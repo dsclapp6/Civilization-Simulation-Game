@@ -6,7 +6,8 @@
 // world shows a marker at its target. Deterministic, saved in state.ext['objectives'].
 import type { PersonId } from '../state';
 
-export type ObjectiveSource = 'tutorial' | 'chore' | 'job' | 'request' | 'goal' | 'career' | 'story';
+/** `charge`: the matters of the people and land in the player's charge (charge.ts): the week's fields, the noon meal, the blade, new land. */
+export type ObjectiveSource = 'tutorial' | 'chore' | 'job' | 'request' | 'goal' | 'career' | 'story' | 'charge';
 
 export interface ObjectiveTarget {
   kind: 'person' | 'building' | 'strip' | 'parcel' | 'scatter' | 'animal' | 'settlement' | 'place';

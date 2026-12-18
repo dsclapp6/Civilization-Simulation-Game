@@ -196,6 +196,8 @@ export interface Settlement {
   market: boolean;
   /** On the coast or a navigable river. */
   port: boolean;
+  /** Hero pass (docs/HERO.md): a village on a mountain top. */
+  highland?: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -270,4 +272,10 @@ export interface WorldGenOptions {
   kingdoms?: number;
   /** Lower settlement density for fast tests. */
   sparse?: boolean;
+  /** Hero pass (docs/HERO.md): a few villages on the mountain tops. New games from the menu turn it on; it is saved with the
+   *  game (a save regenerates its world from the seed and these options), so older saves and the fixed test worlds keep theirs. */
+  highland?: boolean;
+  /** Hero pass: a countryside thick with villages (about a third more, closer together) and a few more cities (the greatest
+   *  towns grow into them). Saved with the game like `highland`. */
+  moreVillages?: boolean;
 }

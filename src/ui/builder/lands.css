@@ -123,3 +123,7 @@
 .mu-bld-ways { margin: 6px 0 0; display: flex; flex-direction: column; gap: 7px; }
 .mu-bld-ways li { display: flex; gap: 9px; align-items: flex-start; font-size: 14px; color: var(--ink-2); }
 .mu-bld-ways svg { color: var(--gold); margin-top: 2px; flex: none; }
+
+/* the household's hands at a site (builder site card): who, what they do now, and where to send them */
+.mu-bld-crew-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 0; border-top: 1px solid rgba(120, 100, 70, 0.18); }
+.mu-bld-crew-who { min-width: 0; }

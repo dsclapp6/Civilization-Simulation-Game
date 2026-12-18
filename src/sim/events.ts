@@ -51,6 +51,12 @@ export type SimEvents = {
   siege: { phase: 'start' | 'fell' | 'lifted'; settlement: number; besieger: number };
   raid: { settlement: number; raider: number; burned: number; stolen: number; captives: number };
   fightEnded: import('./wave3').FightResult;
+  /** Hero pass (sim/hero): somebody was struck down in a fight, and by whom (0 = a beast, an arrow from the walls). */
+  slain: { victim: PersonId; killer: PersonId; elite: boolean };
+  /** Hero pass, second round: a beast killed in a fight (its kind, who killed it, where). */
+  'beast-slain': { kind: string; killer: PersonId; x: number; z: number; id?: number };
+  /** Hero pass: the hero fell (spared, as on the gentlest difficulty): the hero module takes them to recover. */
+  heroFell: { person: PersonId };
   captured: { captive: PersonId; captor: PersonId; ransom: number };
   /** A House changed its stance to another (oaths, alliances, truces). */
   stance: { a: number; b: number; stance: import('./wave3').Stance };

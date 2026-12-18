@@ -17,6 +17,7 @@ import type { Heraldry, StripState as StripStage } from '../core/view';
 import type { Speed } from '../core/time';
 import type { WorldGenOptions, WorldModel } from '../world/types';
 import type { CareerId } from './careers';
+import type { Might } from './hero/might';
 
 export const NONE = 0;
 export type PersonId = number;
@@ -51,7 +52,11 @@ export interface Condition {
 
 export interface Health { hp: number; conditions: Condition[] }
 /** Satisfaction levels: 1 = fully satisfied (fed, rested, warm, content), 0 = critical. */
-export interface Needs { hunger: number; rest: number; warmth: number; mood: number }
+export interface Needs {
+  hunger: number; rest: number; warmth: number; mood: number;
+  /** Thirst (1 = slaked, 0 = parched): drunk away through the day, more at hard work; water at a well, ale at the table or from the pack. Absent in older saves (= slaked). */
+  thirst?: number;
+}
 export interface Reputation { honour: number; generosity: number; piety: number; cruelty: number; valour: number }
 export type StatBlock = Record<StatId, number>;
 export type SkillBlock = Record<SkillId, number>;
@@ -83,7 +88,9 @@ export interface Genes {
 export interface OfficeHold { office: string; place: number; since: number }
 export interface Pregnancy { due: number; father: PersonId; conceived: number }
 
-export type FlagId = 'player' | 'captive' | 'outlaw' | 'keep' | 'bastard' | 'regent' | 'heir' | 'exile';
+export type FlagId = 'player' | 'captive' | 'outlaw' | 'keep' | 'bastard' | 'regent' | 'heir' | 'exile'
+  /** Hero pass: lives at a camp in the wilds (a bandit, a rebel, a relic's warden): never in a village's day. */
+  | 'camp';
 export type PersonFlags = Partial<Record<FlagId, true>>;
 
 export interface Person {
@@ -134,6 +141,10 @@ export interface Person {
   marriedDay: number;
   /** Stat points gained by training on top of natural growth (sim/skills.ts). */
   statBonus?: Partial<StatBlock>;
+  /** The hero's multipliers from level, gear, skills and upgrades (sim/hero/might.ts); only the hero has them. */
+  might?: Might;
+  /** Level 1..40 of anyone else who has faced the hero (the danger of where they live, their trade; sim/hero). */
+  lvl?: number;
 }
 
 export const OPINION_CAP = 16;
@@ -288,6 +299,8 @@ export interface RunState {
   endedReason: 'extinct' | 'abandoned' | null;
   /** While the player fights as one of their lord's knights ("Fight as him"), the lord to go back to (0 = none). */
   liege?: PersonId;
+  /** Hero pass (docs/HERO.md): one hero of a class lives the whole run, no switching (sim/hero). */
+  hero?: { cls: 'knight' | 'archer' | 'thief'; /** The story mode (sim/hero/story.ts); absent means on. */ story?: boolean };
   /** Set while phase === 'choosing': who died and who may be chosen. */
   pendingSuccession: { person: PersonId; cause: DeathCause; eligible: PersonId[] } | null;
 }

@@ -132,10 +132,10 @@ describe('the wheel’s icons', () => {
 });
 
 describe('the setting', () => {
-  it('asks before living as someone by default, and keeps a stored answer', () => {
-    expect(DEFAULT_SETTINGS.askBeforeLiveAs).toBe(true);
-    expect(readSettings({ settings: {} } as never).askBeforeLiveAs).toBe(true);
-    expect(readSettings({ settings: { askBeforeLiveAs: false } } as never).askBeforeLiveAs).toBe(false);
-    expect(readSettings({ settings: { askBeforeLiveAs: 'no' } } as never).askBeforeLiveAs).toBe(true);
+  it('switches straight away by default, and keeps a stored answer', () => {
+    expect(DEFAULT_SETTINGS.askBeforeLiveAs).toBe(false);
+    expect(readSettings({ settings: {} } as never).askBeforeLiveAs).toBe(false);
+    expect(readSettings({ settings: { askBeforeLiveAs: true, thirdPersonDefault: true } } as never).askBeforeLiveAs).toBe(true);
+    expect(readSettings({ settings: { askBeforeLiveAs: 'no', thirdPersonDefault: true } } as never).askBeforeLiveAs).toBe(false);
   });
 });

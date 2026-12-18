@@ -27,6 +27,8 @@ import { storyBorn, storyHourly, storyMarried } from './story';
 import { closeDay, logAction, logTalk, logTrade, startLog, summaryOf } from './summary';
 import { suggest } from './suggest';
 import { moreDuty } from './duties';
+import { chargeFinished, chargeHour, chargeProvider } from './charge';
+import { rescueHour } from './rescue';
 import { makeJobs } from './work';
 import type { Objective, ObjectivesApi, ObjectiveTarget } from './types';
 
@@ -95,6 +97,8 @@ export function installObjectives(sim: Simulation, deps: Wave3Deps): ObjectivesR
       round(O, null);
     } else if (o.source === 'chore' && state === 'done') {
       choreDone(O, o.title, o.giver);
+    } else if (o.source === 'charge') {
+      chargeFinished(O, o, state);
     } else if (o.source === 'goal') {
       O.save.seen[o.key] = O.dayNo;
       if (state === 'done') refreshGoals(O);
@@ -182,6 +186,8 @@ export function installObjectives(sim: Simulation, deps: Wave3Deps): ObjectivesR
       }
     }
     storyHourly(O);
+    chargeHour(O, info.hour);
+    rescueHour(O);
     syncRequests(O);
     if (info.hour % 6 === 0) { retireGoals(O); if (info.day > O.save.goalsDay) refreshGoals(O); }
     round(O, { t: 'poll', slow: true });
@@ -189,6 +195,8 @@ export function installObjectives(sim: Simulation, deps: Wave3Deps): ObjectivesR
   }));
   offs.push(on('playerSwitched', () => { O.reset(); begin(false); markers.invalidate(); follow(); }));
   offs.push(on('playerDied', () => { O.touch(); }));
+  // the verbs of the matters in the player's charge (charge.ts): on the person to see
+  offs.push(sim.actions.register(chargeProvider(O)));
 
   // ---- the periodic look (cheap: only the current step of each live objective) ----
   let polls = 0;

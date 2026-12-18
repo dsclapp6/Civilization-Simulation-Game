@@ -59,8 +59,12 @@ describe('hotkeys and the dock', () => {
     expect(DOCK_ENTRIES.find((d) => d.id === 'ruler')!.key).toBe(keyLabel(KEYMAP.ui.ruler));
     expect(DOCK_ENTRIES.find((d) => d.id === 'builder')!.needs).toBe('construction');
     expect(DOCK_ENTRIES.find((d) => d.id === 'ruler')!.needs).toBe('realm');
-    const keys = DOCK_ENTRIES.map((d) => d.key);
+    // hero pass: the Hero button (U) and the buttons a hero run hides never show together; each run's set has unique keys
+    const keys = DOCK_ENTRIES.filter((d) => d.needs !== 'hero').map((d) => d.key);
     expect(new Set(keys).size).toBe(keys.length);
+    const heroKeys = DOCK_ENTRIES.filter((d) => !d.notHero).map((d) => d.key);
+    expect(new Set(heroKeys).size).toBe(heroKeys.length);
+    expect(DOCK_ENTRIES.find((d) => d.id === 'hero')!.key).toBe(keyLabel(KEYMAP.ui.ruler));
     expect(DOCK_ENTRIES.find((d) => d.id === 'army')!.key).toBe(keyLabel(KEYMAP.ui.command));
     expect(DOCK_ENTRIES.find((d) => d.id === 'politics')!.key).toBe(keyLabel(KEYMAP.ui.politics));
   });

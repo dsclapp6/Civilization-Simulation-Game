@@ -7,7 +7,13 @@ import type { DockNeeds } from './requests';
 export function hasModule(sim: Simulation, needs: DockNeeds | undefined): boolean {
   if (!needs) return true;
   const services = (sim as unknown as { services?: Record<string, unknown> }).services;
+  if (needs === 'hero') return isHeroRun(sim);
   return !!services && !!services[needs];
+}
+
+/** Hero pass (docs/HERO.md): a run of one hero (no building, ruling or living as others). */
+export function isHeroRun(sim: Simulation): boolean {
+  return !!sim.state.run.hero && !!sim.services.hero?.active();
 }
 
 export interface DockBadge { count: number; tone: 'gold' | 'vermilion' }

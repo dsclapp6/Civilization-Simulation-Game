@@ -106,6 +106,23 @@ const SNOW_HOLD: Partial<Record<Phenology, number>> = { conifer: 0.78, grass: 0.
 
 const tA = new THREE.Color(), tB = new THREE.Color(), tC = new THREE.Color(), tD = new THREE.Color();
 
+/**
+ * Hero pass, second round: the game's year is sixteen days, so the bare months were hours of play under leafless trees.
+ * Leaves now come out within the first day of spring, and the winter crown is thin rather than bare: oak and beech hold
+ * their dry brown leaves through the winter (as they do), the others keep a thin crown. Applied to the keys above at
+ * load, so the colours stay as they were authored.
+ */
+const WINTER_FLOOR: Partial<Record<string, number>> = { oak: 0.55, beech: 0.6, birch: 0.32, ash: 0.3, willow: 0.38, apple: 0.35, hawthorn: 0.4 };
+/** Spring's leaf-out squeezed into the first tenth of the season (key time t ≤ 0.25 → t × 0.4). */
+function quickSpring(keys: Key[]): Key[] {
+  return keys.map(([t, a, b, l]) => [t <= 0.25 ? t * 0.4 : t, a, b, l] as Key);
+}
+for (const [kind, floor] of Object.entries(WINTER_FLOOR)) {
+  const keys = DECID_KEYS[kind];
+  if (!keys || floor === undefined) continue;
+  DECID_KEYS[kind] = quickSpring(keys).map(([t, a, b, l]) => [t, a, b, Math.max(l, floor + (1 - floor) * l * 0.5)] as Key);
+}
+
 function sample(keys: Key[], y: number, outA: THREE.Color, outB: THREE.Color): number {
   let i = 0;
   while (i < keys.length - 1 && keys[i + 1][0] <= y) i++;

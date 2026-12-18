@@ -153,8 +153,9 @@ export class InputLayer {
       {
         cameraYaw: r ? r.getCameraYaw() : 0,
         // the buttons strike and guard only when the mouse is looking (never for the click that took it); with the
-        // weapon drawn, J and K do the same from the keyboard alone
-        attack: (this.locked && this.modes.attack) || (this.host.drawn() && this.down.has(KEYMAP.input.strike)),
+        // weapon drawn, J and K do the same from the keyboard alone. A tap of J pressed and let go between two frames
+        // (a slow frame) still counts: held for this frame, let go the next, so the strike is not lost
+        attack: (this.locked && this.modes.attack) || (this.host.drawn() && (this.down.has(KEYMAP.input.strike) || this.pressed.has(KEYMAP.input.strike))),
         block: (this.locked && this.modes.block) || (this.host.drawn() && this.down.has(KEYMAP.input.guard)),
         aim: r && mode === 'follow' ? this.cameraRay(r) : null,
         riding: !!this.host.mounted?.(),

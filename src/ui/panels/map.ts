@@ -179,7 +179,32 @@ export function mapPanel(ctx: PanelCtx): UiPanel {
           row.here ? button('Jobs here', { icon: 'hammer', onClick: () => ctx.open({ panel: 'jobs', settlement: c.id }) }) : null),
         h('div.mu-row.mu-gap-6.mu-wrap', { style: { marginTop: '6px' } },
           button('People here', { icon: 'users', tip: 'Everyone who lives in this place, by calling: live as any of them', onClick: () => showPeople(c.id) }),
-          offer ? button(offer.label, { icon: 'crown', tip: offer.tip, onClick: () => { ctx.close(); ctx.open(offer.request); } }) : null)));
+          offer ? button(offer.label, { icon: 'crown', tip: offer.tip, onClick: () => { ctx.close(); ctx.open(offer.request); } }) : null,
+          attackButton(c.id, c.name, lands.house))));
+  };
+
+  /**
+   * Owner's pass (Dec 2026): an attack on any place that is not your own, straight from its card on the map (before, only a hostile
+   * House's seat could be attacked, from a page of the ruler's seat). Your host is raised, marches, and you ride with it; the campaign
+   * shows the march, the camp and the battle. Refusals say why (no men to raise, a campaign under way, a journey).
+   */
+  const attackButton = (id: number, name: string, holder: string | null): HTMLElement | null => {
+    const campaign = (ctx.game as unknown as { campaign?: { plan(target: number): { ok: boolean; reason?: string } } }).campaign;
+    const me = sim.state.persons.get(ctx.playerId());
+    const mine = me ? sim.state.houses.get(me.house)?.name ?? null : null;
+    if (!campaign || !holder || holder === mine) return null;
+    return button('Attack this place', {
+      icon: 'swords', variant: 'danger', tip: `Raise your host and march on ${name}, held by House ${holder}. You ride with it.`,
+      onClick: () => ctx.confirm({
+        title: `Attack ${name}?`,
+        text: `Your banners are raised and your host marches on ${name}. It means a feud with House ${holder}: they will answer in kind. You ride with your men.`,
+        confirmLabel: 'Raise the host', cancelLabel: 'Not yet', danger: true,
+        onConfirm: () => {
+          const r = campaign.plan(id);
+          if (r.ok) { ctx.say('info', `Your host marches on ${name}.`); ctx.close(); } else { message = r.reason ?? 'Your host cannot march.'; renderDetail(); }
+        },
+      }),
+    });
   };
 
   // ---- a deposit's card

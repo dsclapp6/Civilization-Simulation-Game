@@ -393,3 +393,28 @@
 .mu-look-hint:hover { filter: brightness(1.06); }
 /* with the crosshair up its label says what E does; the plate at the bottom would only say it twice */
 body.mu-looking .mu-hud-prompt { display: none; }
+
+/* Owner's pass (Dec 2026): the bar shows the core of play (build, people, rule, war, map, journal); the rest folds behind More */
+.mu-dock:not(.expanded) .mu-dock-more, .mu-dock:not(.expanded) .mu-dock-break { display: none; }
+.mu-dock .mu-dock-primary svg { width: 21px; height: 21px; }
+.mu-dock .mu-dock-moretoggle { opacity: 0.8; }
+.mu-dock.expanded .mu-dock-moretoggle svg { transform: rotate(45deg); }
+
+/* the swing into the saddle (player/mountTry.ts): a bar above the action bar, a needle and a gold band */
+.mu-mountqte { position: absolute; left: 50%; bottom: 168px; transform: translateX(-50%); width: 300px; padding: 8px 12px 10px;
+  background: rgba(20, 16, 12, 0.82); border: 1px solid rgba(214, 178, 94, 0.45); border-radius: 8px; display: none; pointer-events: none;
+  color: #efe6d2; font-size: 13px; text-align: center; box-shadow: 0 4px 16px rgba(0,0,0,0.35); }
+.mu-mountqte.on { display: block; }
+.mu-mountqte-label { margin-bottom: 7px; }
+.mu-mountqte-track { position: relative; height: 12px; border-radius: 6px; background: rgba(255,255,255,0.1); overflow: hidden; }
+.mu-mountqte-gold { position: absolute; top: 0; bottom: 0; background: linear-gradient(180deg, #f0cf6a, #c99a2e); opacity: 0.85; }
+.mu-mountqte-needle { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1.5px; background: #fff; box-shadow: 0 0 6px rgba(255,255,255,0.8); }
+.mu-mountqte.in .mu-mountqte-track { box-shadow: 0 0 0 1px #f0cf6a, 0 0 10px rgba(240,207,106,0.55); }
+
+/* ---- HUD size (Settings → Interface → HUD size; hud.ts sets --hud-s, default 0.78): the corner plates, the bars, the
+   prompt and the fight cards all shrink together with CSS zoom, so their own layout (and the dial, the bars, the selects)
+   keeps its proportions. The 3D view gets the room back. ---- */
+.mu-hud > .mu-hud-left, .mu-hud > .mu-hud-right, .mu-hud > .mu-dock, .mu-hud > .mu-feed, .mu-hud > .mu-hud-action,
+.mu-hud > .mu-hud-gains, .mu-hud > .mu-hud-combat, .mu-hud > .mu-toasts, .mu-hud > .mu-hud-saved, .mu-hud > .mu-hud-prompt,
+.mu-hud .mu-hero-plate, .mu-hud .mu-cc, .mu-hud .mu-bt-bar, .mu-hud .mu-bt-hint, .mu-hud .mu-bt-storm, .mu-hud .mu-duel,
+.mu-hud .mu-mini, .mu-hud .mu-mountqte, .mu-hud > .mu-law-plaque, .mu-look-hint { zoom: var(--hud-s, 0.78); }

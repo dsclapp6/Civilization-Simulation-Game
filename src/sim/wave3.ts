@@ -14,6 +14,8 @@ import type { ConstructionApi } from './construction/types';
 import type { RealmApi } from './realm/types';
 import type { TerritoryApi } from './territory/types';
 import type { LawApi } from './law/types';
+import type { RaidsApi } from './raids/types';
+import type { ImportsApi } from './imports';
 
 // ---------------------------------------------------------------------------------------------
 // Combat (src/combat)
@@ -72,6 +74,8 @@ export interface CombatApi {
   // ---- additive (combat module); optional so other modules' fakes need not implement them ----
   /** The fight a person is in (0 = none). */
   fightOf?(person: PersonId): number;
+  /** Hero pass: brings a person into the fight `ally` is in, on his side; false if there is none or he is busy. */
+  joinAlly?(person: PersonId, ally: PersonId): boolean;
   /** Breaks a fight off (everyone goes back to their lives, no winner). */
   disperse?(fight: number): void;
   /** Is any fight going on in the detail zone? */
@@ -136,6 +140,9 @@ export interface PlayerCombatPose {
   // ---- additive: the duel's reading (for the HUD) ----
   /** Where the player's guard is held ('high' | 'mid' | 'low'), or null when not guarding. */
   guardLine?: string | null;
+  /** Hero pass, combos: the form of the blow being played (CharacterDrawItem.animVariant) and the place in the chain (1..3). */
+  animVariant?: number;
+  combo?: number;
   /** The line of the blow coming at the player (the foe's windup), or null. */
   threat?: string | null;
   /** Seconds left to riposte after a parry (0 = none). */
@@ -157,6 +164,8 @@ export interface PlayerCombatPort {
   dodge(): boolean;
   /** Forget everything held (character switch, death, a panel took the focus). */
   reset(): void;
+  /** Hero pass (optional): the class skill (1) or the peak skill (2) of the hero's tree, now. */
+  ability?(slot: 1 | 2): void;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -322,4 +331,10 @@ export interface Wave3Services {
   realm?: RealmApi;
   /** Wave B: trespass, patrols and captivity (src/sim/law). */
   law?: LawApi;
+  /** Overhaul: people carried off by raiders, ransom and rescue (src/sim/raids). */
+  raids?: RaidsApi;
+  /** Overhaul: goods and people sent for from afar (src/sim/imports). */
+  imports?: ImportsApi;
+  /** Hero pass: the single hero's level, gear, skills and tasks (src/sim/hero). */
+  hero?: import('./hero').HeroRuntime;
 }

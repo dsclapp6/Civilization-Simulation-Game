@@ -35,14 +35,51 @@ const GradeShader = {
     }`,
 };
 
+/**
+ * Contrast-adaptive sharpening (after AMD's CAS, simplified): each pixel is pushed away from the mean of its four neighbours by an
+ * amount that falls where the neighbourhood already has strong contrast, so flat faces and silhouettes get crisp without halos.
+ * Runs last, on display-referred colour.
+ */
+const SharpenShader = {
+  name: 'MillenniaSharpen',
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    uTexel: { value: new THREE.Vector2(1 / 1920, 1 / 1080) },
+    uAmount: { value: 0.35 },
+  },
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tDiffuse;
+    uniform vec2 uTexel;
+    uniform float uAmount;
+    varying vec2 vUv;
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, uTexel.y)).rgb;
+      vec3 s = texture2D(tDiffuse, vUv - vec2(0.0, uTexel.y)).rgb;
+      vec3 e = texture2D(tDiffuse, vUv + vec2(uTexel.x, 0.0)).rgb;
+      vec3 w = texture2D(tDiffuse, vUv - vec2(uTexel.x, 0.0)).rgb;
+      vec3 mn = min(c.rgb, min(min(n, s), min(e, w)));
+      vec3 mx = max(c.rgb, max(max(n, s), max(e, w)));
+      // headroom to the nearer limit: little where the contrast is already strong
+      vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0);
+      vec3 wgt = -sqrt(amp) * mix(0.125, 0.2, uAmount);
+      vec3 outc = (c.rgb + (n + s + e + w) * wgt) / (1.0 + 4.0 * wgt);
+      gl_FragColor = vec4(clamp(outc, 0.0, 1.0), c.a);
+    }`,
+};
+
 export class PostFx {
   readonly composer: EffectComposer;
   private readonly renderPass: RenderPass;
   private readonly bloom: UnrealBloomPass;
   private readonly grade: ShaderPass;
   private readonly output: OutputPass;
+  private readonly sharpen: ShaderPass | null;
 
-  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, width: number, height: number) {
+  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, width: number, height: number, sharpen = 0) {
     const rt = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, samples: 4 });
     this.composer = new EffectComposer(renderer, rt);
     this.renderPass = new RenderPass(scene, camera);
@@ -53,11 +90,17 @@ export class PostFx {
     this.composer.addPass(this.bloom);
     this.composer.addPass(this.grade);
     this.composer.addPass(this.output);
+    this.sharpen = sharpen > 0 ? new ShaderPass(SharpenShader) : null;
+    if (this.sharpen) {
+      this.sharpen.uniforms.uAmount.value = sharpen;
+      this.composer.addPass(this.sharpen);
+    }
   }
 
   setSize(w: number, h: number, pixelRatio: number): void {
     this.composer.setPixelRatio(pixelRatio);
     this.composer.setSize(w, h);
+    if (this.sharpen) (this.sharpen.uniforms.uTexel.value as THREE.Vector2).set(1 / Math.max(1, w * pixelRatio), 1 / Math.max(1, h * pixelRatio));
   }
 
   update(dusk: number, night: number): void {
@@ -74,6 +117,7 @@ export class PostFx {
     this.bloom.dispose();
     this.grade.dispose?.();
     this.output.dispose();
+    this.sharpen?.dispose?.();
     this.composer.renderTarget1.dispose();
     this.composer.renderTarget2.dispose();
     this.composer.dispose();

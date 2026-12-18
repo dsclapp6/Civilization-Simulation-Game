@@ -37,6 +37,8 @@ const AIM_DISTANCE = 3.2;
 const MAP_MAX = 30000;
 /** Overview camera (builder mode, tactical view): default pitch (~55°), its range, and the glide in and out (s). */
 const OV_PITCH = 0.96, OV_PITCH_MIN = 0.62, OV_PITCH_MAX = 1.36, OV_GLIDE = 0.8;
+/** Third person: how quickly the boom follows the mouse (1/s); ~60 ms to most of the way, a sweep rather than a cut. */
+const BOOM_EASE = 22;
 
 interface Overview { cx: number; cz: number; radius: number; lx: number; lz: number; dist: number; yaw: number; pitch: number;
   /** Smoothed values the camera actually shows. */
@@ -51,6 +53,10 @@ export class CameraRig {
   private targetValid = false;
   yaw = Math.PI * 0.85;
   pitch = 0.3;
+  /** Third person: the yaw and pitch the boom actually shows, eased after `yaw` / `pitch` (BOOM_EASE). */
+  private boomYaw = Math.PI * 0.85;
+  private boomPitch = 0.3;
+  private boomSmoothValid = false;
   distance = 9;
   private curDistance = 9;
   // map
@@ -82,7 +88,7 @@ export class CameraRig {
   private reachSm = 99;
   private clearT = 0;
   /** First person: wanted (the wheel's choice), how far the blend to the eyes has got (0 boom … 1 eyes), the eyes (set each frame by the renderer) and the head bob. */
-  firstPerson = true;
+  firstPerson = false;
   private fpK = 0;
   private readonly eye = new THREE.Vector3();
   private eyeValid = false;
@@ -449,7 +455,7 @@ export class CameraRig {
 
   private boomDir(pitch: number, out: THREE.Vector3): THREE.Vector3 {
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
-    return out.set(-Math.sin(this.yaw) * cp, sp, -Math.cos(this.yaw) * cp);
+    return out.set(-Math.sin(this.boomYaw) * cp, sp, -Math.cos(this.boomYaw) * cp);
   }
 
   /** First person: the eyes (with a gentle bob that follows the stride) looking along yaw and pitch. */
@@ -489,6 +495,13 @@ export class CameraRig {
     if (Math.abs(this.fpK - fpWant) < 0.002) this.fpK = fpWant;
     this.stepWorkLook(dt);
     if (this.fpK > 0) this.computeEyes(this.fpPose, dt);
+    // third person: the boom swings after the mouse over a few hundredths of a second, so a quick turn of the view is a sweep, not a
+    // cut (first person and aiming keep the raw view: the crosshair must sit where the hand put it)
+    const snap = dt <= 0 || this.fpK > 0 || this.aimWant || !this.boomSmoothValid;
+    const ks = snap ? 1 : 1 - Math.exp(-dt * BOOM_EASE);
+    this.boomYaw += Math.atan2(Math.sin(this.yaw - this.boomYaw), Math.cos(this.yaw - this.boomYaw)) * ks;
+    this.boomPitch += (this.pitch - this.boomPitch) * ks;
+    this.boomSmoothValid = true;
     if (this.fpK >= 1) { out.pos.copy(this.fpPose.pos); out.quat.copy(this.fpPose.quat); out.fov = this.fpPose.fov; return; }
     const head = this.tmp2.copy(this.target);
     head.y += 1.55;
@@ -500,11 +513,11 @@ export class CameraRig {
     if (this.aimWant) this.aimK = Math.max(this.aimK, Math.min(1, this.aimHeld * 3.5));
     // close in the camera rides over the right shoulder, so the character is not a wall in front of the view
     const shoulder = Math.max(this.aimK * AIM_SHOULDER, AIM_SHOULDER * 0.7 * smoothstep(9, 3.6, this.distance));
-    head.x += -Math.cos(this.yaw) * shoulder;
-    head.z += Math.sin(this.yaw) * shoulder;
+    head.x += -Math.cos(this.boomYaw) * shoulder;
+    head.z += Math.sin(this.boomYaw) * shoulder;
     head.y += 0.1 * this.aimK;
     const want = this.distance + (Math.min(this.distance, AIM_DISTANCE) - this.distance) * this.aimK;
-    const dir = this.boomDir(this.pitch, this.tmp);
+    const dir = this.boomDir(this.boomPitch, this.tmp);
     // Buildings never shove the camera round: it only gets closer when something really is in the way, eases there, and
     // lets go again slowly once the way has stayed clear (no jitter walking along a wall or through a door).
     const raw = this.boomReach(head, dir, want);

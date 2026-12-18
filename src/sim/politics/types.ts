@@ -355,6 +355,8 @@ export interface PoliticsRuntime extends PoliticsApi {
   setRealmLaw(person: PersonId, kingdom: number, change: Partial<RealmLaws>): Result;
   /** A liege grants a vassal title (or one of his own) to a person. */
   grantTitle(liege: PersonId, title: TitleId, to: PersonId): Result;
+  /** Hero pass (docs/HERO.md): a conquered place given outright to the man who won it, held of `liege`'s highest title. */
+  bestow?(title: TitleId, to: PersonId, liege: PersonId, why: string): Result;
   revokeTitle(liege: PersonId, title: TitleId): Result;
   petitions(person?: PersonId): readonly Petition[];
   resolvePetition(id: number, choice: 'grant' | 'refuse' | 'compromise'): Result;

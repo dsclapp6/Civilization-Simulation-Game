@@ -7,6 +7,8 @@ export type PanelKey =
   | 'politics' | 'techs' | 'requests' | 'wounds' | 'help' | 'journal' | 'minimap' | 'whatNow'
   /** Civilization pass: builder mode (B), ruler mode (U), live as the person under the cursor / in front (V). */
   | 'builder' | 'ruler' | 'liveAs'
+  /** Overhaul: "Send for…" (the apostrophe). */
+  | 'imports'
   /** H1: "Go to…" (;). */
   | 'goto';
 
@@ -46,6 +48,7 @@ const TOGGLES: ReadonlyArray<readonly [string, PanelKey]> = [
   [KEYMAP.ui.ruler, 'ruler'],
   [KEYMAP.ui.liveAs, 'liveAs'],
   [KEYMAP.ui.goto, 'goto'],
+  [KEYMAP.ui.imports, 'imports'],
 ];
 
 export function keyIntent(code: string, state: KeyState): KeyIntent | null {

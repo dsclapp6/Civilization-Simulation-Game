@@ -5,7 +5,7 @@
 // ones everybody gets.
 import { clamp, yawTo } from '../core/math';
 import { SIM_DT } from '../core/time';
-import type { Person } from '../sim/state';
+import type { Person, PersonId } from '../sim/state';
 import type { PlayerAim, PlayerCombatFrame, PlayerCombatPort, PlayerCombatPose } from '../sim/wave3';
 import { gap, type Arena } from './arena';
 import { S, normAngle, type Fighter, type Line } from './fighter';
@@ -13,6 +13,7 @@ import { feint } from './ai';
 import { ballisticPitch } from './projectiles';
 import { absorbRate } from './aiHelpers';
 import { COUCH_MIN_SPEED, couchable, type AttackKey } from './weapons';
+import { useAbility } from './heroAbilities';
 
 const HEAVY_HOLD = 0.26;
 /** The line the movement keys choose: forward high, back low, else the middle. */
@@ -37,6 +38,12 @@ export class PlayerPort implements PlayerCombatPort {
   private pendingFor = 0;
   private holdT = 0;
   private releaseEdge = false;
+  /**
+   * A click released while the last blow still recovers (combos, docs/HERO.md): kept, and thrown the moment the recovery lets
+   * it. Before, a quick strike fired only on the release itself, so a click let go early in the recovery was lost and a
+   * chain hung on releasing in its last half.
+   */
+  private quickQueued = false;
   private blockEdge = false;
   private aim: PlayerAim | null = null;
   private readonly aimBuf: PlayerAim = { x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 1 };
@@ -48,6 +55,13 @@ export class PlayerPort implements PlayerCombatPort {
   private lowAmmoWarned = false;
   private aimingNow = false;
   private chargeCool = 0;
+
+  /**
+   * Riding someone down with the lance couched when no fight is on yet: the module makes it an attack on them (the same as the wheel's
+   * *Attack*, with its crime and witnesses) and the point lands in the same step. Before, a couched lance passed through anyone not
+   * already in a fight with you (owner's report, Dec 2026). Set by the combat module; absent in bare tests.
+   */
+  rideDown: ((victim: PersonId) => boolean) | null = null;
 
   constructor(private readonly arena: Arena) {}
 
@@ -69,10 +83,31 @@ export class PlayerPort implements PlayerCombatPort {
   }
 
   reset(): void {
-    this.attackHeld = this.blockHeld = this.attackPending = this.releaseEdge = this.blockEdge = false;
+    this.attackHeld = this.blockHeld = this.attackPending = this.releaseEdge = this.blockEdge = this.quickQueued = false;
     this.engagedT = 0;
     this.personId = 0;
     this.arena.dropPlayer();
+  }
+
+  /** Hero pass: the class skill (1, Q) or the peak skill (2, V) the hero module has in the slot. */
+  ability(slot: 1 | 2): void {
+    const a = this.arena;
+    const hero = a.env.ctx.services?.hero;
+    if (!hero?.active()) return;
+    const pid = a.env.ctx.state.run.playerId;
+    const id = hero.abilityIn(slot);
+    if (!id) {
+      a.env.notify('info', slot === 1 ? 'You have not learned your class skill yet (the Hero page, U).' : 'No peak skill yet: it is the last node of a path (the Hero page, U).', pid);
+      return;
+    }
+    const pf = a.player ?? (pid ? a.ensurePlayer(pid) : null);
+    if (!pf || pf.st === S.Dead || pf.st === S.Down) return;
+    const why = hero.abilityReady(id);
+    if (why) { a.env.notify('info', why, pid); return; }
+    const r = useAbility(a, pf, id);
+    if (!r.ok) { a.env.notify('info', r.text, pid); return; }
+    pf.staminaDebt += hero.spendAbility(id);
+    a.env.notify('gain', r.text, pid);
   }
 
   dodge(): boolean {
@@ -126,7 +161,7 @@ export class PlayerPort implements PlayerCombatPort {
     const hasBow = pf.gear.ranged !== null && pf.preferRanged;
     if (fr.busy && pf.st !== S.Hit && pf.st !== S.Stagger && pf.st !== S.Down) {
       if (pf.st === S.Block || pf.st === S.Aim || pf.st === S.Draw) a.toIdle(pf);
-      this.attackPending = false; this.blockEdge = false; this.releaseEdge = false;
+      this.attackPending = false; this.blockEdge = false; this.releaseEdge = false; this.quickQueued = false;
       this.finish(pf, out, fr, inFight);
       return;
     }
@@ -144,6 +179,7 @@ export class PlayerPort implements PlayerCombatPort {
     }
     if (pf.st !== S.Down || helpless) a.tickShared(pf, fr.dt);
     this.attackPending = this.attackPending && this.pendingFor < QUEUE_SECONDS;
+    if (!this.attackPending) this.quickQueued = false;
     this.releaseEdge = false; this.blockEdge = false;
     this.finish(pf, out, fr, inFight);
   }
@@ -166,17 +202,19 @@ export class PlayerPort implements PlayerCombatPort {
     const a = this.arena;
     const idleLike = pf.st === S.Idle || pf.st === S.Block || pf.st === S.Recover;
     if (this.attackPending) {
-      this.pendingFor += fr.dt;
+      // a click in the recovery waits for it (the queue's clock does not run there): the next blow of a chain is not lost
+      if (pf.st !== S.Recover) this.pendingFor += fr.dt;
       if (this.attackHeld) this.holdT += fr.dt;
       const heavy = this.attackHeld && this.holdT >= HEAVY_HOLD;
-      const quick = this.releaseEdge && !heavy;
+      if (this.releaseEdge && !heavy) this.quickQueued = true;
+      const quick = this.quickQueued && !heavy;
       if ((heavy || quick) && (pf.st === S.Idle || pf.st === S.Block || (pf.st === S.Recover && pf.t > pf.dur * 0.55))) {
         if (pf.st === S.Recover) a.toIdle(pf);
         const key = this.pick(pf, heavy);
         this.aimMelee(pf);
         // the line of the blow: W with it comes over the top, S with it cuts at the legs, A or D with it thrusts
         const line: Line = key === 'overhead' ? 'high' : this.stickF < -0.5 && key === 'slash' ? 'low' : 'mid';
-        if (a.startAttack(pf, key, false, line)) { this.attackPending = false; this.engagedT = ENGAGED_LINGER; pf.cooldown = 0.05; }
+        if (a.startAttack(pf, key, false, line)) { this.attackPending = false; this.quickQueued = false; this.engagedT = ENGAGED_LINGER; pf.cooldown = 0.05; }
       }
     }
     // a feint: the guard key in the first part of one's own swing checks the blow and draws the foe's guard
@@ -208,6 +246,8 @@ export class PlayerPort implements PlayerCombatPort {
     if (Math.abs(this.stickR) > 0.5 && this.stickF >= -0.5) return 'thrust';
     if (this.stickF < -0.5) return 'slash';
     if (w.id === 'spear' || w.id === 'lance') return 'thrust';
+    // a knife stabs: low under the ribs, then rising at the throat (arena.blowForm)
+    if (w.held === 'dagger') return 'thrust';
     if (t && absorbRate(t) >= 12 && w.attacks.thrust.ap > w.attacks.slash.ap + 0.1) return 'thrust';
     return 'slash';
   }
@@ -324,7 +364,17 @@ export class PlayerPort implements PlayerCombatPort {
       if (pf.st !== S.Charge && (pf.st === S.Idle || pf.st === S.Block)) pf.set(S.Charge, 'ride_charge', 99);
     } else if (pf.st === S.Charge) a.toIdle(pf);
     this.engagedT = couching ? ENGAGED_LINGER : this.engagedT;
-    if (pf.st !== S.Charge || !fight || this.chargeCool > 0) return;
+    if (!couching) pf.shockDealt = false;
+    if (pf.st !== S.Charge || this.chargeCool > 0) return;
+    if (!fight) {
+      // no fight yet: a person square in front within the lance's length is ridden down (the module opens the fight)
+      const v = this.rideDown ? this.personAhead(pf, pf.gear.weapon.reach + 0.6) : 0;
+      if (v && this.rideDown!(v)) {
+        const e = a.fighterOf(v);
+        if (e && e.fight === pf.fight && pf.fight !== 0) { a.lanceStrike(pf, e, fr.speed); this.chargeCool = 1.4; }
+      }
+      return;
+    }
     // the point meets whoever is ahead within the lance's length
     const reach = pf.gear.weapon.reach + 0.6;
     for (let si = 0; si < fight.sides.length; si++) {
@@ -340,6 +390,22 @@ export class PlayerPort implements PlayerCombatPort {
         return;
       }
     }
+  }
+
+  /** The person (not in any fight) nearest the lance's line within `reach` m, or 0. */
+  private personAhead(pf: Fighter, reach: number): PersonId {
+    const zone = this.arena.env.zone;
+    if (!zone) return 0;
+    let best: PersonId = 0, bd = Infinity;
+    for (const ag of zone.agents()) {
+      if (ag.personId === pf.personId || !ag.visible) continue;
+      const d = Math.hypot(ag.x - pf.x, ag.z - pf.z) - 0.35;
+      if (d > reach || d >= bd) continue;
+      if (Math.abs(normAngle(yawTo(pf.x, pf.z, ag.x, ag.z) - pf.yaw)) > 0.38) continue;
+      if (this.arena.inFight(ag.personId)) continue;
+      best = ag.personId; bd = d;
+    }
+    return best;
   }
 
   // ---- the answer ----
@@ -367,9 +433,11 @@ export class PlayerPort implements PlayerCombatPort {
     const engaged = hostile || this.engagedT > 0 || this.aimingNow || pf.st !== S.Idle;
     out.engaged = engaged;
     const stt = pf.st;
+    out.animVariant = 0;
+    out.combo = pf.st === S.Windup || pf.st === S.Recover || pf.comboT > 0 ? pf.combo : 0;
     // what the body does
     switch (stt) {
-      case S.Windup: case S.Recover: out.anim = pf.anim; out.animTime = this.arena.clipTime(pf, fr.dt); break;
+      case S.Windup: case S.Recover: out.anim = pf.anim; out.animTime = this.arena.clipTime(pf, fr.dt); out.animVariant = pf.variant; out.combo = pf.combo; break;
       case S.Block: out.anim = 'block'; out.animTime = this.arena.clipTime(pf, fr.dt); break;
       case S.Hit: out.anim = 'hit'; out.animTime = pf.t; break;
       case S.Stagger: out.anim = 'stagger'; out.animTime = pf.t; break;

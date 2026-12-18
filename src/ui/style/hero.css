@@ -1,0 +1,105 @@
+/* Hero pass (docs/HERO.md): the Hero page (src/ui/panels/hero.ts) and the class cards of the new-run menu. */
+
+.mu-hero-head { padding: 2px 2px 10px; border-bottom: 1px solid var(--rule-soft); margin-bottom: 6px; }
+.mu-hero-head .mu-bar { margin: 4px 0 2px; max-width: 420px; }
+.mu-hero-lvl {
+  flex: none; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%;
+  font: 700 22px/1 var(--font-display); color: #2a1b0f; background: var(--gold-leaf);
+  box-shadow: 0 0 0 2px rgba(26, 17, 9, 0.85), 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.mu-hero-kv { display: grid; grid-template-columns: max-content 1fr max-content 1fr; gap: 3px 14px; }
+.mu-hero-kv dt { color: var(--ink-3); }
+.mu-hero-kv dd { margin: 0; font-weight: 600; }
+
+/* rarities: common grey-brown, uncommon green, rare blue, legendary gold, mythic violet-red */
+.mu-hero-rar {
+  display: inline-block; padding: 0 6px; border-radius: 3px; font-size: 11.5px; font-variant: small-caps; letter-spacing: 0.06em;
+  font-weight: 700; vertical-align: 1px; color: #fff; background: #6f6250;
+}
+.mu-hero-rar.uncommon { background: #3b7a35; }
+.mu-hero-rar.rare { background: #2a54a8; }
+.mu-hero-rar.legendary { background: linear-gradient(135deg, #c48a12, #f1c24a 50%, #b07a0c); color: #2a1b0f; }
+.mu-hero-rar.mythic { background: linear-gradient(135deg, #6a1a8c, #c2304f 55%, #f0a23a); box-shadow: 0 0 6px rgba(194, 48, 79, 0.55); }
+.mu-hero-item { gap: 8px; }
+.mu-hero-item.uncommon { box-shadow: inset 3px 0 0 #3b7a35; }
+.mu-hero-item.rare { box-shadow: inset 3px 0 0 #2a54a8; }
+.mu-hero-item.legendary { box-shadow: inset 3px 0 0 #d9a12a; background: linear-gradient(90deg, rgba(242, 193, 78, 0.16), transparent 60%); }
+.mu-hero-item.mythic { box-shadow: inset 3px 0 0 #c2304f; background: linear-gradient(90deg, rgba(194, 48, 79, 0.14), rgba(106, 26, 140, 0.06) 40%, transparent 70%); }
+.mu-hero-item .mu-prow-main { min-width: 180px; }
+.mu-hero-empty { opacity: 0.6; }
+
+/* the class tree */
+.mu-hero-tier { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
+.mu-hero-tier.col { flex-direction: column; flex-wrap: nowrap; position: relative; padding-top: 14px; }
+.mu-hero-tierno { position: absolute; top: 0; left: 0; font-size: 11px; font-variant: small-caps; letter-spacing: 0.08em; color: var(--ink-3); }
+.mu-hero-paths { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.mu-hero-path { padding: 8px; border: 1px solid var(--rule-soft); border-radius: 6px; background: rgba(255, 248, 228, 0.35); }
+.mu-hero-path h4 { margin: 0; font-family: var(--font-display); font-size: 15px; }
+.mu-hero-path.peak { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold-hi) inset; }
+.mu-hero-path.closed { opacity: 0.55; }
+.mu-hero-node {
+  min-width: 150px; flex: 1 1 150px; padding: 5px 8px; border-radius: 5px; border: 1px solid var(--rule-soft); background: rgba(255, 250, 235, 0.55);
+  position: relative; transition: background 0.12s var(--ease), border-color 0.12s var(--ease);
+}
+.mu-hero-node-name { font-weight: 700; font-size: 13.5px; display: flex; gap: 4px; align-items: center; padding-right: 30px; }
+.mu-hero-node-ranks { position: absolute; top: 5px; right: 7px; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.mu-hero-node-desc { font-size: 12px; color: var(--ink-2); line-height: 1.25; }
+.mu-hero-node.some { border-color: var(--lapis); }
+.mu-hero-node.full { border-color: var(--green); background: rgba(143, 207, 134, 0.22); }
+.mu-hero-node.ability .mu-hero-node-name { color: var(--vermilion); }
+.mu-hero-node.locked { opacity: 0.5; }
+.mu-hero-node.can { cursor: pointer; border-color: var(--gold-hi); box-shadow: 0 0 0 1px var(--gold-hi), 0 0 8px rgba(236, 189, 66, 0.55); }
+.mu-hero-node.can:hover { background: rgba(242, 193, 78, 0.28); }
+
+/* class cards of the new-run menu */
+.mu-class ul.mu-bullets li { font-size: 13px; }
+.mu-grid.c3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+
+/* the HUD's hero plate: level and experience under the health */
+.mu-hero-plate {
+  position: absolute; left: 16px; bottom: 16px; z-index: 3;
+  display: flex; align-items: center; gap: 7px; padding: 3px 9px 3px 4px; border-radius: 14px; background: var(--plate); color: var(--cream);
+  font-size: 13px; pointer-events: auto; cursor: pointer;
+}
+.mu-hero-plate b { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--gold-leaf); color: #2a1b0f; font: 700 12px/1 var(--font-display); }
+.mu-hero-plate .mu-bar { width: 90px; }
+.mu-hero-plate .pts { color: var(--green-hi); font-weight: 700; }
+.mu-hero-plate .cd { color: var(--gold-hi); font-variant-numeric: tabular-nums; }
+
+/* the Story tab (src/sim/hero/story.ts): a scene to read, the chapter's objectives, the side quests */
+.mu-story-act { font: 700 13px/1.2 var(--font-display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--vermilion); }
+.mu-story-scene {
+  margin: 6px 0 10px; padding: 12px 16px; border-radius: 6px; border: 1px solid var(--gold);
+  background: linear-gradient(180deg, rgba(255, 246, 220, 0.85), rgba(246, 232, 196, 0.75));
+  box-shadow: 0 0 0 1px rgba(236, 189, 66, 0.35) inset, 0 2px 10px rgba(0, 0, 0, 0.18);
+}
+.mu-story-scene h3 { margin: 0 0 6px; font-family: var(--font-display); font-size: 19px; }
+.mu-story-line { margin: 0 0 6px; line-height: 1.4; font-size: 14px; }
+.mu-story-line.narrator { font-style: italic; color: var(--ink-2); }
+.mu-story-who { font-weight: 700; color: var(--lapis); font-variant: small-caps; letter-spacing: 0.04em; }
+.mu-story-choices { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; align-items: flex-start; }
+.mu-story-obj { display: flex; gap: 8px; align-items: flex-start; padding: 3px 0; font-size: 13.5px; }
+.mu-story-obj.done { color: var(--ink-3); text-decoration: line-through; }
+.mu-story-obj.later { color: var(--ink-3); }
+.mu-story-obj.now { font-weight: 600; }
+.mu-story-side.done { opacity: 0.6; }
+.mu-story-side.later { opacity: 0.5; }
+.mu-story-chapters { display: flex; flex-wrap: wrap; gap: 4px; }
+.mu-story-ch { font-size: 11.5px; padding: 1px 6px; border-radius: 3px; border: 1px solid var(--rule-soft); color: var(--ink-3); }
+.mu-story-ch.done { background: rgba(143, 207, 134, 0.25); color: var(--ink-2); }
+.mu-story-ch.now { border-color: var(--gold); background: rgba(242, 193, 78, 0.3); color: var(--ink); font-weight: 700; }
+.mu-hero-fall { margin-top: 5px; color: var(--vermilion); line-height: 1.35; }
+
+/* the Gear tab's portrait: the hero in what he wears (docs/HERO.md §Gear on the body) */
+.mu-hero-wornwrap { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 10px; align-items: start; }
+.mu-hero-wornlist { min-width: 0; }
+.mu-hero-doll { position: sticky; top: 0; display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 6px;
+  background: radial-gradient(ellipse at 50% 38%, rgba(255, 236, 200, 0.22), rgba(40, 30, 20, 0.06) 70%), var(--paper-2, rgba(0, 0, 0, 0.04));
+  border: 1px solid var(--rule, rgba(60, 40, 20, 0.25)); }
+.mu-hero-doll-stage { position: relative; height: 300px; }
+.mu-hero-doll-cv { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+.mu-hero-doll-cv:active { cursor: grabbing; }
+.mu-hero-doll-svg { position: absolute; inset: 8px 16px; }
+.mu-hero-doll-bar { justify-content: center; }
+.mu-hero-doll-cap { font-size: 11px; line-height: 1.35; color: var(--ink-2, #5a4a3a); text-align: center; }
+@media (max-width: 760px) { .mu-hero-wornwrap { grid-template-columns: 1fr; } .mu-hero-doll { position: static; } }

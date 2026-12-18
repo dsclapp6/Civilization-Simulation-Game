@@ -65,6 +65,8 @@ function spike(b: MeshBuilder, h: number, r: number, col: number): void {
 
 function broadleaf(o: {
   H: number; trunkH: number; r0: number; barkCol: number; crown: { c: V3; r: V3; d: number }[]; limbs: number; spread: number; amp: number; lean?: number;
+  /** Hero pass, second round: small leafy sprays standing out of the crown at LOD 0, so its edge reads as leaves, not a blob. */
+  sprigs?: number;
 }): (b: MeshBuilder, lod: 0 | 1 | 2) => void {
   return (b, lod) => {
     setSway(b, o.H, o.amp);
@@ -84,6 +86,15 @@ function broadleaf(o: {
         bark(b, [top[0], top[1] - 0.4, top[2]], end, o.r0 * 0.5, o.r0 * 0.25, 5, o.barkCol, a);
       }
       o.crown.forEach((k, i) => clump(b, k.c, k.r, k.d, i * 13 + 5));
+      const c0 = o.crown[0];
+      const n = o.sprigs ?? 3;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + 0.35 + posHash(i, o.H, 7) * 0.8;
+        const up = (posHash(i, o.H, 9) - 0.3) * 0.9;
+        const rr = 0.85 + posHash(i, o.H, 11) * 0.45;
+        const c: V3 = [c0.c[0] + Math.cos(a) * c0.r[0] * 1.02, c0.c[1] + up * c0.r[1], c0.c[2] + Math.sin(a) * c0.r[2] * 1.02];
+        clump(b, c, [rr * 1.15, rr * 0.85, rr * 1.15], 0, 40 + i * 3, 0.38);
+      }
     } else {
       const c0 = o.crown[0];
       clump(b, c0.c, [c0.r[0] * 1.08, c0.r[1] * 1.05, c0.r[2] * 1.08], 0, 5);
@@ -106,14 +117,14 @@ export const PLANTS: Record<ScatterKind, PlantSpec> = {
   oak: {
     phen: 'oak', doubleSided: false,
     build: broadleaf({
-      H: 14, trunkH: 4.4, r0: 0.55, barkCol: BARK_OAK, limbs: 4, spread: 3.0, amp: 0.32,
+      H: 14, trunkH: 4.4, r0: 0.55, barkCol: BARK_OAK, limbs: 4, spread: 3.0, amp: 0.32, sprigs: 3,
       crown: [{ c: [0.2, 9.4, 0.1], r: [4.4, 3.3, 4.4], d: 1 }, ...ring(5, 4.1, 8.4, 0.9, [2.9, 2.3, 2.9], 0.5)],
     }),
   },
   beech: {
     phen: 'beech', doubleSided: false,
     build: broadleaf({
-      H: 17, trunkH: 6.0, r0: 0.42, barkCol: BARK_GREY, limbs: 3, spread: 2.2, amp: 0.3,
+      H: 17, trunkH: 6.0, r0: 0.42, barkCol: BARK_GREY, limbs: 3, spread: 2.2, amp: 0.3, sprigs: 4,
       crown: [{ c: [0, 11.6, 0], r: [3.9, 5.2, 3.9], d: 1 }, ...ring(4, 3.0, 10.0, 1.4, [2.5, 2.8, 2.5], 0.2)],
     }),
   },
@@ -151,7 +162,7 @@ export const PLANTS: Record<ScatterKind, PlantSpec> = {
   ash: {
     phen: 'ash', doubleSided: false,
     build: broadleaf({
-      H: 16, trunkH: 5.5, r0: 0.45, barkCol: 0x7f786c, limbs: 4, spread: 3.2, amp: 0.38,
+      H: 16, trunkH: 5.5, r0: 0.45, barkCol: 0x7f786c, limbs: 4, spread: 3.2, amp: 0.38, sprigs: 4,
       crown: [{ c: [0, 11.2, 0], r: [3.4, 3.0, 3.4], d: 1 }, ...ring(4, 3.7, 9.6, 1.2, [2.3, 1.9, 2.3], 0.9)],
     }),
   },

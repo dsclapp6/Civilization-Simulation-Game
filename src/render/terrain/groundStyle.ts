@@ -15,6 +15,14 @@ export const ROCK_WEIGHT = new Float32Array([1, 1, 1, 1, 1, 1, 0.6, 0.5, 0.5, 0,
 /** Grounds that get the woodland darkening (natural cover). */
 export const FOREST_WEIGHT = new Float32Array([1, 1, 0.8, 0.7, 0.4, 0.3, 0.2, 0, 0, 0, 0, 0, 0.2, 0, 0, 0.6, 0]);
 
+/**
+ * Photo-texture weights per ground (render/terrain/terrainMaterial.ts, assets/core/surfaceTextures.ts): bare soil and tracks,
+ * sand and shingle, ploughed or trodden mud. The rest is grass or, under trees, forest floor; bare rock comes from the slope.
+ */
+export const TEX_SOIL = new Float32Array([0, 0, 0.35, 0.25, 0.1, 1, 0.25, 0, 0.15, 0.4, 0, 1, 1, 0.8, 0.1, 0, 0.6]);
+export const TEX_SAND = new Float32Array([0, 0, 0, 0, 0, 0, 0, 1, 0.85, 0, 0, 0, 0, 0, 0, 0, 0]);
+export const TEX_FIELD = new Float32Array([0, 0, 0, 0.1, 0, 0, 0.75, 0, 0, 0, 0, 0, 0, 0.2, 0.9, 0.45, 0]);
+
 export interface GroundStyle {
   /** sRGB bytes per ground id (r, g, b). */
   rgb: Uint8Array;

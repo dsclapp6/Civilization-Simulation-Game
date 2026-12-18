@@ -147,6 +147,8 @@ export interface GardenBed {
   p?: number;
   /** 1 = dug and ready for sowing. */
   d?: 1;
+  /** The sower's hand (the seed-and-cover game): how evenly the seed went in, 0.55..1.05 (absent: an even sowing). */
+  q?: number;
 }
 
 export function newFarmSave(): FarmSave { return { v: 1, s: {}, fert: {}, g: {} }; }

@@ -4,6 +4,7 @@
 // camera glide, "Who you are now") is the live-as panel's (src/ui/panels, ext panel 'liveAs'); this only builds the request.
 import { settlementName } from '../../sim/api';
 import { fullName, type PersonId } from '../../sim/state';
+import { isHeroRun } from '../core/modules';
 import type { PanelRequest } from '../core/requests';
 import type { GameServices } from '../types';
 
@@ -32,6 +33,8 @@ type Needs = Pick<GameServices, 'sim' | 'realm'>;
 export function ruleOffer(game: Needs, settlement: number): RuleOffer | null {
   const realm = game.realm;
   if (!realm || settlement < 0) return null;
+  // a hero serves; he rules nowhere and lives as no one else (docs/HERO.md)
+  if (isHeroRun(game.sim)) return null;
   const sim = game.sim;
   const ruler = realm.rulerOf(settlement);
   if (!ruler) return null;

@@ -63,10 +63,12 @@ describe('the lord\'s agenda', () => {
 });
 
 describe('the compact HUD setting', () => {
-  it('is off by default, and is read back from the profile', () => {
+  it('is on by default, and a choice made since the third-person default is read back from the profile', () => {
     const prof = newProfile();
+    expect(readSettings(prof).compactHud).toBe(true);
+    prof.settings = { compactHud: false, thirdPersonDefault: true };
     expect(readSettings(prof).compactHud).toBe(false);
-    prof.settings = { compactHud: true };
+    prof.settings = { compactHud: false };
     expect(readSettings(prof).compactHud).toBe(true);
   });
 });

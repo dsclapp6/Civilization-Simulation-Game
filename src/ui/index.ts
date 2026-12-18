@@ -7,6 +7,7 @@ import './style/screens.css';
 import './style/panels.css';
 import './style/clarity.css';
 import './style/lives.css';
+import './style/hero.css';
 
 export const createUI: CreateUI = (root, host): GameUIExt => createUiApp(root, host);
 

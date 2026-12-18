@@ -6,7 +6,7 @@ import { DEFAULT_SETTINGS, type QualitySetting, type Settings } from '../ui/type
 
 const QUALITIES: readonly QualitySetting[] = ['low', 'medium', 'high'];
 
-const RANGES: Record<string, readonly [number, number]> = { mouseSensitivity: [0.1, 4], volume: [0, 1], uiScale: [0.8, 1.4], viewDistance: [0, 140] };
+const RANGES: Record<string, readonly [number, number]> = { mouseSensitivity: [0.1, 4], volume: [0, 1], uiScale: [0.8, 1.4], hudScale: [0.6, 1.2], viewDistance: [0, 140] };
 
 /** The settings stored in a profile, validated and completed with defaults. */
 export function readSettings(profile: Profile): Settings {
@@ -22,6 +22,13 @@ export function readSettings(profile: Profile): Settings {
     } else out[key] = v;
   }
   if (!(QUALITIES as readonly string[]).includes(out.quality as string)) out.quality = DEFAULT_SETTINGS.quality;
+  // a profile from before the third-person default stored the old first-person 0 (and the full HUD): move it over once
+  if (raw.thirdPersonDefault !== true) {
+    out.viewDistance = DEFAULT_SETTINGS.viewDistance;
+    out.compactHud = DEFAULT_SETTINGS.compactHud;
+    out.askBeforeLiveAs = DEFAULT_SETTINGS.askBeforeLiveAs;
+    out.thirdPersonDefault = true;
+  }
   return out as unknown as Settings;
 }
 

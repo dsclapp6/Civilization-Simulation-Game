@@ -17,15 +17,17 @@ describe('needs', () => {
 
   it('describes each need and finds the worst', () => {
     const views = needViews({ hunger: 0.9, rest: 0.3, warmth: 0.1, mood: 0.6 });
-    expect(views.map((v) => `${v.id}:${v.level}`)).toEqual(['hunger:ok', 'rest:low', 'warmth:critical', 'mood:ok']);
-    expect(views[2].hint).toContain('Freezing');
+    // thirst is shown slaked when a source does not report it
+    expect(views.map((v) => `${v.id}:${v.level}`)).toEqual(['hunger:ok', 'thirst:ok', 'rest:low', 'warmth:critical', 'mood:ok']);
+    expect(views[3].hint).toContain('Freezing');
+    expect(needViews({ hunger: 1, rest: 1, warmth: 1, mood: 1, thirst: 0.1 })[1].hint).toContain('Parched');
     expect(views[0].hint).toBe('Hunger: Well fed.');
     expect(lowestNeed(views)?.id).toBe('warmth');
     expect(lowestNeed(needViews({ hunger: 1, rest: 1, warmth: 1, mood: 1 }))).toBeNull();
   });
 
   it('clamps out-of-range values', () => {
-    expect(needViews({ hunger: 2, rest: -1, warmth: 0.5, mood: NaN })[1].value).toBe(0);
+    expect(needViews({ hunger: 2, rest: -1, warmth: 0.5, mood: NaN })[2].value).toBe(0);
     expect(needViews({ hunger: 2, rest: -1, warmth: 0.5, mood: NaN })[0].value).toBe(1);
   });
 

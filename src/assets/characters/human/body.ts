@@ -108,7 +108,7 @@ function layersFor(look: CharacterLook, d: HumanDims): Layers {
     skirt: c.tunic, skirtFlag: MAT.cloth,
     skirtHem: hem.hem, skirtFlare: hem.flare, skirtJag: hem.jag,
     leg: c.legs, legFlag: MAT.cloth,
-    hand: look.skin, handFlag: MAT.cloth,
+    hand: look.skin, handFlag: MAT.skin,
     foot: c.shoes === 'bare' ? look.skin : shoeColor(look),
     footKind: c.shoes,
     wideSleeves: style === 'robe' || style === 'habit' || (style === 'gown' && c.trim !== undefined),
@@ -466,22 +466,57 @@ function buildArm(b: MeshBuilder, look: CharacterLook, d: HumanDims, L: Layers, 
       { y: wy - 0.01 * H, rx: 0.026 * H * g, rz: 0.03 * H * g, x, z },
     ], { seg: 7 });
   }
-  // mitten: palm → knuckles → curled fingertips, plus a thumb on the inner front edge
   b.push().translate(x, wy, z);
-  b.loft([
-    { y: hand * 0.06, rx: hand * 0.13, rz: hand * 0.2 },
-    { y: -hand * 0.22, rx: hand * 0.16, rz: hand * 0.26, z: hand * 0.02 },
-    { y: -hand * 0.5, rx: hand * 0.15, rz: hand * 0.26, z: hand * 0.05 },
-    { y: -hand * 0.74, rx: hand * 0.13, rz: hand * 0.22, z: hand * 0.12 },
-    { y: -hand * 0.86, rx: hand * 0.09, rz: hand * 0.15, z: hand * 0.2 },
-  ], { seg: 6, capEnd: true, phase: Math.PI / 6 });
-  if (!LOD) {
-    b.push().translate(-s * hand * 0.06, -hand * 0.16, hand * 0.2).rotate(-0.55, 0, s * 0.3);
-    b.loft([{ y: 0, rx: hand * 0.075, rz: hand * 0.075 }, { y: -hand * 0.32, rx: hand * 0.06, rz: hand * 0.06 }], { seg: 5, capEnd: true });
-    b.pop();
-  }
+  if (LOD) {
+    // far: a mitten, palm → knuckles → curled fingertips
+    b.loft([
+      { y: hand * 0.06, rx: hand * 0.13, rz: hand * 0.2 },
+      { y: -hand * 0.22, rx: hand * 0.16, rz: hand * 0.26, z: hand * 0.02 },
+      { y: -hand * 0.5, rx: hand * 0.15, rz: hand * 0.26, z: hand * 0.05 },
+      { y: -hand * 0.74, rx: hand * 0.13, rz: hand * 0.22, z: hand * 0.12 },
+      { y: -hand * 0.86, rx: hand * 0.09, rz: hand * 0.15, z: hand * 0.2 },
+    ], { seg: 6, capEnd: true, phase: Math.PI / 6 });
+  } else buildHand(b, hand, s, L.hand, gauntlet);
   b.pop();
   b.flag(MAT.cloth);
+}
+
+/**
+ * Characters pass: a hand of a palm, four fingers of two joints each (curled a little toward the palm, the index longest
+ * after the middle) and a thumb on the inner front edge, with knuckles. Local frame: the wrist at the origin, the hand
+ * hanging down −y, its width along z (the thumb forward), the palm facing in (−s·x).
+ */
+function buildHand(b: MeshBuilder, hand: number, s: number, colour: number, gauntlet: boolean): void {
+  const k = hand;
+  // palm: wrist → knuckles
+  b.loft([
+    { y: k * 0.06, rx: k * 0.12, rz: k * 0.19 },
+    { y: -k * 0.16, rx: k * 0.135, rz: k * 0.245, z: k * 0.015 },
+    { y: -k * 0.38, rx: k * 0.12, rz: k * 0.255, z: k * 0.03, x: -s * k * 0.01 },
+    { y: -k * 0.46, rx: k * 0.1, rz: k * 0.235, z: k * 0.035, x: -s * k * 0.02 },
+  ], { seg: 7, capEnd: true, phase: Math.PI / 7 });
+  // knuckles (on the back of the hand)
+  b.color(shade(colour, gauntlet ? 1.1 : 0.96));
+  const fz = [0.165, 0.058, -0.05, -0.15];
+  for (const zf of fz) b.sphere(s * k * 0.04, -k * 0.42, (zf + 0.035) * k, k * 0.05, k * 0.045, k * 0.05, 5, 3);
+  b.color(colour);
+  // fingers: index, middle, ring, little
+  const len = [0.37, 0.41, 0.38, 0.3];
+  const wide = [0.05, 0.052, 0.048, 0.042];
+  for (let i = 0; i < 4; i++) {
+    const L = len[i] * k, w = wide[i] * k;
+    b.push().translate(-s * k * 0.01, -k * 0.43, (fz[i] + 0.035) * k).rotate(0, 0, -s * (0.08 + i * 0.03));
+    b.loft([{ y: 0, rx: w, rz: w * 0.95 }, { y: -L * 0.52, rx: w * 0.9, rz: w * 0.88 }], { seg: 5, capStart: true, phase: Math.PI / 5 });
+    b.translate(0, -L * 0.52, 0).rotate(0, 0, -s * (0.26 + i * 0.05));
+    b.loft([{ y: 0, rx: w * 0.9, rz: w * 0.88 }, { y: -L * 0.48, rx: w * 0.7, rz: w * 0.7 }], { seg: 5, capEnd: true, phase: Math.PI / 5 });
+    b.pop();
+  }
+  // thumb: from the heel of the palm, forward and in, two joints
+  b.push().translate(-s * k * 0.05, -k * 0.1, k * 0.18).rotate(-0.42, 0, -s * 0.1);
+  b.loft([{ y: 0, rx: k * 0.075, rz: k * 0.08 }, { y: -k * 0.2, rx: k * 0.062, rz: k * 0.065 }], { seg: 5, capStart: true, phase: Math.PI / 5 });
+  b.translate(0, -k * 0.2, 0).rotate(-0.12, 0, -s * 0.14);
+  b.loft([{ y: 0, rx: k * 0.062, rz: k * 0.065 }, { y: -k * 0.17, rx: k * 0.05, rz: k * 0.05 }], { seg: 5, capEnd: true, phase: Math.PI / 5 });
+  b.pop();
 }
 
 function buildLeg(b: MeshBuilder, look: CharacterLook, d: HumanDims, L: Layers, s: number): void {

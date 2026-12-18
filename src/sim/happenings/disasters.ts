@@ -12,6 +12,7 @@ import { fullName, type BuildingState, type Person } from '../state';
 import type { Settlement } from '../../world/types';
 import type { Hap } from './core';
 import { DATA, FIREPROOF } from './data';
+import { takeCount } from '../raids';
 import type { HappeningKind, HappeningRec } from './types';
 
 const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
@@ -548,9 +549,11 @@ function resolveBandits(H: Hap, rec: HappeningRec): void {
     if (combat) combat.harm(p.id, 0.6, 'bandits');
     else if (rng.chance(0.3)) killPerson(H.sim, p, 'violence', H.day);
   }
-  H.sim.events.emit('raid', { settlement: sid, raider: 0, burned, stolen: Math.round(stolen), captives: 0 });
+  // overhaul: they carry folk off too, to sell to a gaoler nearby (src/sim/raids): none on the gentlest difficulty, up to three on the hardest
+  const carried = H.sim.services.raids?.carryOff?.(sid, takeCount(H.state.difficulty, rng.next())) ?? [];
+  H.sim.events.emit('raid', { settlement: sid, raider: 0, burned, stolen: Math.round(stolen), captives: carried.length });
   H.end(rec, {}, true);
-  const text = `Bandits raided ${H.placeName(sid)}, carrying off ${Math.round(stolen)} measures of stores${burned ? ' and burning a barn' : ''}.`;
+  const text = `Bandits raided ${H.placeName(sid)}, carrying off ${Math.round(stolen)} measures of stores${carried.length ? ` and ${carried.length === 1 ? 'one of its folk' : `${carried.length} of its folk`}` : ''}${burned ? ' and burning a barn' : ''}.`;
   if (H.relevant(sid, -1)) { H.notifyPlayer(text, 'loss'); H.state.log(H.day, 'happening', text, [H.playerId]); }
   else H.state.log(H.day, 'happening', text, []);
 }

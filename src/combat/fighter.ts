@@ -107,6 +107,13 @@ export class Fighter {
   guardLine: Line = 'mid';
   /** Seconds left to answer a parry with a riposte (a quicker, surer, harder blow). */
   riposteT = 0;
+  /**
+   * Hero pass, the chain of blows: the place of the blow under way in a combo (1 the opener, 2 the follow, 3 the finisher) and the
+   * seconds left after a blow's recovery to throw the next one into the chain. The form of the blow drawn (animVariant).
+   */
+  combo = 0;
+  comboT = 0;
+  variant = 0;
   /** Seconds the guard is thrown wide (by a parry, or drawn by a feint): blows land more surely. */
   openT = 0;
   /** Feints thrown in this fight (the AI reads a habit of feinting). */
@@ -173,6 +180,9 @@ export class Fighter {
   slot = 0;
   aimJitter = 0;
   moving = false;
+  /** Hero pass, second round (ai.ts): one of the few men pressing his target now; seconds he gives way after a blow. */
+  pressing = false;
+  turnRest = 0;
 
   // ---- mounted (the player's horse) ----
   mounted = false;
@@ -182,12 +192,27 @@ export class Fighter {
   sidearm: WeaponDef | null = null;
   /** Seconds an NPC rider still wheels away after a pass with the lance. */
   wheel = 0;
+  /** A rider under a charge order has swung in passing: once the swing is over he rides on through and wheels (ai.ts `passThink`). */
+  passing = false;
+  /** The first blow of a charge has landed (the shock of it is dealt once per pass: arena.ts `chargeShock`). */
+  shockDealt = false;
   /** The last mobility worked out and until when it stands (arena.mobility). */
   mobT = 0; mobV = 1;
   /** Seconds the horse rears from a wound (drawn rearing; the rider is shaken). */
   rearT = 0;
   /** The coat of the horse under him (for the corpse it leaves). */
   coat = -1;
+
+  // ---- hero pass (combat/heroic.ts): ability states, in seconds left ----
+  /** Unseen (a thief's Melt Away, the smoke): foes lose him, his next blow is from hiding. */
+  hiddenT = 0;
+  /** Marked by the hunter: he takes half again from the hero. */
+  markT = 0;
+  /** Soul Rend: his blows drain half the harm they do. */
+  rendT = 0;
+  /** The next arrow is a Piercing Shot; the next blow a Death Mark. */
+  pierceNext = false;
+  deathMark = false;
 
   // ---- troop groups, formations and orders (command.ts) ----
   /** Kind of fighting man for the groups: 0 foot, 1 archers, 2 horse. */

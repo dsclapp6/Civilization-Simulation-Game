@@ -913,8 +913,40 @@ class BuilderMode {
             title: 'Cancel this work?', text: site.progress > 0.02 ? 'Most of the materials delivered come back to your stores (70 %); the labour already put in is lost.' : 'Nothing has been built yet: all the materials delivered come back.',
             confirmLabel: 'Cancel the work', cancelLabel: 'Keep it', danger: true, onConfirm: () => { this.order(this.cons.cancel(me, site.id), 'The work is cancelled.'); this.picked = null; this.render(); },
           }) })));
+      const crew = this.crewSection(site);
+      if (crew) append(wrap, crew);
     } else append(wrap, h('p.mu-tiny.mu-dim', { style: { marginTop: '8px' } }, 'It is not your work to order.'));
     return wrap;
+  }
+
+  /**
+   * Your own people at this work: each grown member of the household with what they are doing right now (the zone's word for
+   * it) and the task the head has given them, and a click to send them to the site, back to the fields, or to their own choice.
+   */
+  private crewSection(site: SiteView): HTMLElement | null {
+    const me = this.ctx.playerId();
+    const eco = this.eco;
+    const person = this.sim.state.persons.get(me);
+    const hh = person ? this.sim.state.households.get(person.household) : undefined;
+    if (!hh || hh.head !== me || !eco.householdPlan || !eco.setTask) return null;
+    const lines = eco.householdPlan(hh.id).filter((l) => l.person !== me);
+    const people = lines.map((l) => ({ l, p: this.sim.state.persons.get(l.person) })).filter((x) => x.p && !x.p.death && this.sim.absDay - x.p.birthDay >= 12 * 16);
+    if (!people.length) return null;
+    const zone = this.ctx.game.zone;
+    const TASK_WORD: Record<string, string> = { build: 'on the site', fields: 'in the fields', garden: 'in the garden', livestock: 'with the beasts', craft: 'at the bench', wood: 'cutting wood', auto: 'as they see fit' };
+    const set = (who: number, task: 'build' | 'fields' | 'auto'): void => this.order(eco.setTask(me, who, task), task === 'build' ? 'They will work on the site.' : task === 'fields' ? 'Back to the fields.' : 'They will choose their own work.');
+    const rows = people.map(({ l, p }) => {
+      let doing = '';
+      try { doing = zone?.whereabouts(l.person).label ?? ''; } catch { doing = ''; }
+      return h('div.mu-bld-crew-row', null,
+        h('div.mu-bld-crew-who', null, h('b', null, p!.first), h('span.mu-tiny.mu-dim', null, ` ${TASK_WORD[l.task] ?? l.task}${l.set ? '' : ' (their choice)'}`),
+          doing ? h('div.mu-tiny.mu-ink2.mu-ital', null, `Now: ${doing.charAt(0).toLowerCase()}${doing.slice(1)}`) : null),
+        h('div.mu-row.mu-gap-4', null,
+          button('Site', { size: 'small', icon: 'hammer', disabled: l.task === 'build' && l.set, tip: `Send ${p!.first} to work on ${site.kind ? 'this site' : 'the works'}`, onClick: () => set(l.person, 'build') }),
+          button('Fields', { size: 'small', icon: 'wheat', disabled: l.task === 'fields' && l.set, onClick: () => set(l.person, 'fields') }),
+          button('Auto', { size: 'small', disabled: !l.set, onClick: () => set(l.person, 'auto') })));
+    });
+    return h('div', null, caption('Your people'), h('p.mu-tiny.mu-dim', { style: { margin: '0 0 6px' } }, 'Who works where. Hands on the site build faster; hands off the fields leave the crop to the weeds.'), ...rows);
   }
 
   private order(r: { ok: boolean; reason?: string } | undefined, okText?: string): void {

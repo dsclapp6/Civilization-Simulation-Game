@@ -12,6 +12,8 @@ export interface QualitySettings {
   shadowDistance: number;
   shadowRadius: number;
   postFx: boolean;
+  /** Contrast-adaptive sharpening after the post chain (0 = off); only with postFx. */
+  sharpen: number;
   /** Terrain quadtree: finest level (8 = 62.5 m nodes), split factor and draw distance. */
   terrainMaxLevel: number;
   terrainSplit: number;
@@ -46,7 +48,8 @@ export interface QualitySettings {
 }
 
 const BASE: Omit<QualitySettings, 'level'> = {
-  pixelRatioCap: 1.25,
+  // native resolution on the common 125-150 % laptop displays (1.25 rendered a 150 % screen at 83 % and the whole image went soft)
+  pixelRatioCap: 1.5,
   pixelRatioScale: 1,
   antialias: true,
   shadows: true,
@@ -54,6 +57,7 @@ const BASE: Omit<QualitySettings, 'level'> = {
   shadowDistance: 110,
   shadowRadius: 1, // (three r186 PCF: a radius of 2.5-3 texels at these map sizes wipes every shadow out; 1 is soft and whole)
   postFx: false,
+  sharpen: 0,
   terrainMaxLevel: 9,
   terrainSplit: 1.55,
   terrainDistance: 7000,
@@ -88,7 +92,7 @@ export const QUALITY: Record<QualityLevel, QualitySettings> = {
   medium: { ...BASE, level: 'medium' },
   high: {
     ...BASE, level: 'high',
-    pixelRatioCap: 2, shadowMapSize: 4096, shadowDistance: 190, shadowRadius: 1, postFx: true,
+    pixelRatioCap: 2, shadowMapSize: 4096, sharpen: 0.35, shadowDistance: 190, shadowRadius: 1, postFx: true,
     terrainSplit: 2.0, terrainDistance: 9500, terrainCacheNodes: 900, generationBudgetMs: 5,
     vegNear: 160, vegMid: 650, vegFar: 2400, vegGrass: 70, vegMaxPerKind: 120000, vegKindTris: 500000,
     buildingDetail: 2200, buildingDrawBudget: 380, cropRadius: 100, cropMax: 40000, cropTris: 1100000, stripDistance: 4500, roadRadius: 450,

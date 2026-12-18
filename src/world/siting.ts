@@ -411,6 +411,64 @@ export function generateSites(s: GenState): void {
   }
   lap(s, 's.hamlets');
 
+  // hero pass (docs/HERO.md): a few villages on the mountain tops (placed last, so every other site stays where it was): the highest broad, level summits of the mainland, apart
+  // from everything else, with a little fertility for their terraces (tagged 'highland')
+  {
+    const want = !s.opts.highland ? 0 : sparse ? 1 : 5;
+    // "high" is this world's high ground: the top fifth of the mainland's heights (at least 140 m)
+    const hs: number[] = [];
+    for (let k = 0; k < NN; k += 7) if (mainland[k] && land[k] && water[k] === 0) hs.push(height[k]);
+    hs.sort((a, b) => a - b);
+    const high = Math.max(140, hs.length ? hs[Math.floor(hs.length * 0.8)] : 230);
+    const cand: number[] = [];
+    for (let k = 0; k < NN; k += 1) {
+      if ((k & 1) !== 0 || ((k / N) & 1) !== 0 || !mainland[k] || !land[k] || water[k] !== 0) continue;
+      const b = biome[k];
+      if (b === Biome.Snow || b === Biome.Lake || b === Biome.Marsh || height[k] < high || height[k] > 900 || slope[k] > 0.12 || prom[k] < 3) continue;
+      // level ground round the site for the houses
+      const i = k % N, j = (k - i) / N;
+      let flat = 0, all = 0;
+      for (let dj = -3; dj <= 3; dj++) for (let di = -3; di <= 3; di++) {
+        const kk = (j + dj) * N + i + di;
+        if (kk < 0 || kk >= NN) continue;
+        all++;
+        if (land[kk] && water[kk] === 0 && slope[kk] < 0.15) flat++;
+      }
+      if (flat < all * 0.6) continue;
+      cand.push(k);
+    }
+    const hiScore = (k: number): number => height[k] / Math.max(1, high) + prom[k] * 0.04 + 0.4 * fert(k) - 3 * smoothstep(0.03, 0.1, slope[k]) + 0.1 * hash01(k, 17, 5);
+    cand.sort((a, b) => hiScore(b) - hiScore(a));
+    let made = 0;
+    for (const k of cand) {
+      if (made >= want) break;
+      const x = cxOf(k), z = czOf(k);
+      if (!spacingOk(x, z, (o) => o.tags.includes('highland') ? 2200 : o.kind === 'city' ? 1100 : o.kind === 'town' ? 900 : 600)) continue;
+      addSite('village', x, z, -1, ['highland']);
+      made++;
+    }
+  }
+  // hero pass (docs/HERO.md): more villages, closer together, and the greatest towns grown into cities (placed last too)
+  if (s.opts.moreVillages) {
+    const extra = sparse ? 3 : Math.round(sites.filter((x) => x.kind === 'village').length * 0.35);
+    let made = 0;
+    for (const k of villageCells) {
+      if (made >= extra) break;
+      if (vScore.get(k) < -0.4) break;
+      const x = cxOf(k) + (hash01(k, 21, 2) - 0.5) * 24, z = czOf(k) + (hash01(k, 22, 2) - 0.5) * 24;
+      if (!spacingOk(x, z, (o) => o.kind === 'village' ? 620 : o.kind === 'town' ? 800 : o.kind === 'city' ? 1000 : o.kind === 'castle' ? 480 : 520)) continue;
+      const st = addSite('village', x, z);
+      if (coast[k] < 700) st.tags.push('coast');
+      made++;
+    }
+    const towns = sites.filter((x) => x.kind === 'town').sort((a, b) => b.population - a.population);
+    for (const t of towns.slice(0, sparse ? 0 : Math.max(1, Math.round(K / 3)))) {
+      if (!spacingOk(t.x, t.z, (o) => o === t ? 0 : o.kind === 'city' ? 2200 : 0)) continue;
+      t.kind = 'city';
+      t.population = Math.round(t.population * 1.8);
+      t.tags.push('grown');
+    }
+  }
   // ---------- counties ----------
   const seats: { site: number; kingdom: number }[] = [];
   for (let kd = 0; kd < K; kd++) { seats.push({ site: kd, kingdom: kd }); for (const id of seatCastles[kd]) seats.push({ site: id, kingdom: kd }); }
@@ -497,6 +555,7 @@ export function generateSites(s: GenState): void {
       id: st.id, name: settlementName(st.culture, st.kind, nameRng2, usedNames), kind: st.kind, x: st.x, z: st.z, radius,
       kingdom: st.kingdom, county, culture: st.culture, population: st.population, plots: [], strips: [], parcels: [],
       parent: st.parent >= 0 ? st.parent : undefined, market, port,
+      ...(st.tags.includes('highland') ? { highland: true } : {}),
     });
     counties[county].settlements.push(st.id);
   }

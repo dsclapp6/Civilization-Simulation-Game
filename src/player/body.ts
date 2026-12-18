@@ -2,10 +2,10 @@
 // zone's navigation (collisions, ground snapping). Everything here is plain data + pure-ish functions
 // so the movement can be unit-tested against a fake `NavApi`.
 import type { MoveResult, NavApi } from '../agents/types';
-import { clamp } from '../core/math';
+import { angleDiff, clamp } from '../core/math';
 import type { InputState } from './types';
 import {
-  FOOT_RADIUS, RIDE_RADIUS, WADE_FACTOR, DODGE_COST, ageFactor, agilityFactor, approach, footSpeed, loadFactor, maxStamina, pickFootGait,
+  FOOT_RADIUS, RIDE_RADIUS, RUN_SPEED, WADE_FACTOR, DODGE_COST, ageFactor, agilityFactor, approach, footSpeed, loadFactor, maxStamina, pickFootGait,
   pickRideGait, rideSpeed, ridingFactor, slopeFactor, stepStamina, turnToward, type Gait, type StaminaState,
 } from './movement';
 
@@ -54,7 +54,22 @@ export interface BodyState {
   onWalk: boolean;
   /** Metres dropped when the walk gave way this step (0 = none): the controller makes it a fall. */
   fell: number;
+  /** The way the feet are going on foot (unit vector), eased toward what the keys ask so a change of way is never a snap. */
+  hx: number;
+  hz: number;
 }
+
+/** Third person on foot: how quickly the body comes round to a new way (1/s, exponential), at a walk or run and at a sprint. */
+const TURN_EASE = 11;
+const TURN_EASE_FAST = 7;
+/** The least and the greatest turning rate (rad/s): the last few degrees are not crept over, and a reversal takes about 0.4 s. */
+const TURN_MIN_RATE = 2.5;
+const TURN_MAX_RATE = 8.5;
+/** Beyond this angle off (rad) a change of way is a pivot: the pace drops to PIVOT_SPEED (m/s) until the body has come round. */
+const PIVOT_ANGLE = 2.0;
+const PIVOT_SPEED = 1.1;
+/** First person: how quickly a strafe blends into a new way (1/s). */
+const STRAFE_EASE = 16;
 
 export interface BodyTraits {
   agility: number;
@@ -89,6 +104,7 @@ export function createBody(x: number, z: number, yaw: number, y: number, enduran
     x, y, z, yaw, px: x, py: y, pz: z, pyaw: yaw, vx: 0, vz: 0, speed: 0, baseSpeed: 0, gait: 'idle',
     stamina: { value: max, max, exhausted: false }, sitting: false, mounted: null, lock: null,
     dodgeT: 0, dodgeCd: 0, dodgeDx: 0, dodgeDz: 0, wading: false, blocked: false, odometer: 0, rideHeld: 0, onWalk: false, fell: 0,
+    hx: Math.sin(yaw), hz: Math.cos(yaw),
   };
 }
 
@@ -212,13 +228,28 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
       b.speed = approach(b.speed, target, (target > b.speed ? 5 : 9) * dt);
       moveX = Math.sin(b.yaw) * b.speed; moveZ = Math.cos(b.yaw) * b.speed;
     } else {
-      b.speed = approach(b.speed, target, (target > b.speed ? 15 : 24) * dt);
       if (input.faceCamera) b.yaw = turnToward(b.yaw, input.cameraYaw, 18, dt); // first person: the body looks where the camera does
-      if (mag > 0.05) {
-        if (!input.faceCamera) b.yaw = turnToward(b.yaw, Math.atan2(dirX, dirZ), 13, dt);
-        moveX = dirX * b.speed; moveZ = dirZ * b.speed;
+      if (mag > 0.05 && !input.faceCamera) {
+        // third person: the body leans round into a new way on a short arc instead of snapping to it, and a reversal is a pivot (the
+        // pace drops while the body comes round, then picks up), so a change of keys reads as a person turning, not a sprite flipping
+        const want = Math.atan2(dirX, dirZ);
+        const off = Math.abs(angleDiff(b.yaw, want));
+        if (off > PIVOT_ANGLE) target = Math.min(target, PIVOT_SPEED);
+        else if (off > 0.6) target *= 1 - 0.35 * (off - 0.6) / (PIVOT_ANGLE - 0.6);
+        // eased: fast while far off, gentle over the last degrees, never more than TURN_MAX_RATE
+        const ease = b.speed > RUN_SPEED ? TURN_EASE_FAST : TURN_EASE;
+        b.yaw = turnToward(b.yaw, want, clamp(off * ease, TURN_MIN_RATE, TURN_MAX_RATE), dt);
+      }
+      b.speed = approach(b.speed, target, (target > b.speed ? 15 : 24) * dt);
+      if (mag > 0.05 && input.faceCamera) {
+        // first person: the feet go where the keys say (strafing), the way of going blends over a few hundredths of a second
+        const k = 1 - Math.exp(-dt * STRAFE_EASE);
+        b.hx += (dirX - b.hx) * k; b.hz += (dirZ - b.hz) * k;
+        const hl = Math.hypot(b.hx, b.hz) || 1;
+        moveX = (b.hx / hl) * b.speed; moveZ = (b.hz / hl) * b.speed;
       } else {
-        moveX = Math.sin(b.yaw) * b.speed; moveZ = Math.cos(b.yaw) * b.speed;
+        b.hx = Math.sin(b.yaw); b.hz = Math.cos(b.yaw);
+        moveX = b.hx * b.speed; moveZ = b.hz * b.speed;
       }
     }
   }

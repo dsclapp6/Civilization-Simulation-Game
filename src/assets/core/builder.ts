@@ -4,6 +4,7 @@
 // states are derived generically from those tags (see buildings/states.ts), and each material
 // channel becomes one mesh with one shared material.
 import * as THREE from 'three';
+import { surfaceFor } from './surfaceClass';
 
 export type V3 = [number, number, number];
 export type V2 = [number, number];
@@ -106,7 +107,7 @@ export function posHash(x: number, y: number, z: number, salt = 0): number {
 export interface GeometryOptions {
   /** Which material channel to emit. */
   mat?: MatId;
-  /** Emit the aSurf attribute (x = snow mask, y = seasonal grass tint mask). */
+  /** Emit the aSurf attribute (x = snow mask, y = seasonal grass tint mask) and aTex (photo layer + 1, 0 = none: core/surfaceClass.ts). */
   surf?: boolean;
   /** Emit aSway (wind weight). */
   sway?: boolean;
@@ -522,6 +523,7 @@ export class MeshBuilder {
     const nv = idx.length * 3;
     const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), C = new Float32Array(nv * 3);
     const S = opts.surf ? new Float32Array(nv * 2) : null;
+    const T = opts.surf ? new Float32Array(nv) : null;
     const W = opts.sway ? new Float32Array(nv) : null;
     const Lf = opts.leaf ? new Float32Array(nv) : null;
     const Ct = opts.leaf ? new Float32Array(nv * 3) : null;
@@ -538,6 +540,7 @@ export class MeshBuilder {
       const nl = Math.hypot(nx, ny, nz) || 1;
       nx /= nl; ny /= nl; nz /= nl;
       const fl = this.tFlags[t];
+      const tex = T ? surfaceFor((this.col[o] + this.col[o + 3] + this.col[o + 6]) / 3, (this.col[o + 1] + this.col[o + 4] + this.col[o + 7]) / 3, (this.col[o + 2] + this.col[o + 5] + this.col[o + 8]) / 3, this.tLayer[t]) : 0;
       for (let v = 0; v < 3; v++) {
         const pi = o + v * 3, wi = (w + v) * 3;
         P[wi] = this.pos[pi]; P[wi + 1] = this.pos[pi + 1]; P[wi + 2] = this.pos[pi + 2];
@@ -550,6 +553,7 @@ export class MeshBuilder {
         }
         C[wi] = this.col[pi] * k; C[wi + 1] = this.col[pi + 1] * k; C[wi + 2] = this.col[pi + 2] * k;
         if (S) { S[(w + v) * 2] = fl & F.Snow ? 1 : 0; S[(w + v) * 2 + 1] = fl & F.Grass ? 1 : 0; }
+        if (T) T[w + v] = tex;
         if (W) W[w + v] = this.sway[t * 3 + v];
         if (Lf) Lf[w + v] = this.leaf[t * 3 + v];
         if (Ct) { Ct[wi] = this.ctr[pi]; Ct[wi + 1] = this.ctr[pi + 1]; Ct[wi + 2] = this.ctr[pi + 2]; }
@@ -561,6 +565,7 @@ export class MeshBuilder {
     g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
     g.setAttribute('color', new THREE.BufferAttribute(C, 3));
     if (S) g.setAttribute('aSurf', new THREE.BufferAttribute(S, 2));
+    if (T) g.setAttribute('aTex', new THREE.BufferAttribute(T, 1));
     if (W) g.setAttribute('aSway', new THREE.BufferAttribute(W, 1));
     if (Lf) g.setAttribute('aLeaf', new THREE.BufferAttribute(Lf, 1));
     if (Ct) g.setAttribute('aCenter', new THREE.BufferAttribute(Ct, 3));

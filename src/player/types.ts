@@ -25,6 +25,11 @@ export const KEYMAP = {
     /** Fighting from the keyboard alone, while the weapon is drawn: strike (hold for a heavy blow, or to draw a bow), guard. */
     strike: 'KeyJ', guard: 'KeyK',
   },
+  /** Hero pass (docs/HERO.md): the class skill (Q, with the weapon out or in a fight) and the peak skill (V). They share their
+   *  keys on purpose with cancel (Q: only a timed action listens) and live-as (V: a hero run lives as no one else, ui.ts). */
+  hero: {
+    skill1: 'KeyQ', skill2: 'KeyV',
+  },
   ui: {
     menu: 'Escape', character: 'Tab', inventory: 'KeyI', ledger: 'KeyJ', map: 'KeyM', command: 'KeyC',
     family: 'KeyH', chronicle: 'KeyL', rest: 'KeyZ',
@@ -38,6 +43,8 @@ export const KEYMAP = {
     builder: 'KeyB', ruler: 'KeyU', liveAs: 'KeyV',
     /** H1: "Go to…" — skip the walk to a place of your lands (the semicolon: every letter is taken). */
     goto: 'Semicolon',
+    /** Overhaul: "Send for…" — goods and folk from afar, your people held by others (the apostrophe, beside the semicolon). */
+    imports: 'Quote',
   },
   /** Civilization pass (CIV §9): in battle, select troop groups (all / foot / archers / horse) and toggle the tactical view
    *  (C, which opens the command panel outside battle). Handled by the battle HUD through the UI's hotkey hook. */
@@ -70,6 +77,8 @@ export interface InputState {
   faceCamera?: boolean;
   /** Clarity pass, edge-triggered: draw / sheathe the weapon (G). */
   weapon?: boolean;
+  /** Hero pass, edge-triggered: the class skill (1) or the peak skill (2). */
+  skill?: 1 | 2;
   // held
   attack: boolean;
   block: boolean;
@@ -117,6 +126,10 @@ export interface PlayerHud {
   rest: number;
   warmth: number;
   mood: number;
+  /** Thirst 0..1 (1 = slaked); absent from older HUD sources. */
+  thirst?: number;
+  /** The swing into the saddle being played: how far it is (0..1) and the gold band (mountTry.ts); null otherwise. */
+  mountTry?: { p: number; lo: number; hi: number } | null;
   money: number;
   carried: number;
   capacity: number;
@@ -169,6 +182,8 @@ export interface PlayerCombatHud {
   threat?: string | null;
   riposte?: number;
   breath?: number;
+  /** The chain of blows: the place of the blow in a combo (1..3, 3 the finisher), 0 when no chain is open. */
+  combo?: number;
 }
 
 export interface Result { ok: boolean; reason?: string }

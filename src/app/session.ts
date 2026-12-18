@@ -26,6 +26,10 @@ import { installConstruction } from '../sim/construction';
 import { installRealm } from '../sim/realm';
 import { installTerritory } from '../sim/territory';
 import { installLaw } from '../sim/law';
+import { installRaids } from '../sim/raids';
+import { installImports } from '../sim/imports';
+import { installHero } from '../sim/hero';
+import { installConquestLore } from '../sim/military/spoils';
 import type { CampaignApi, GameServices, QualitySetting, UiRendererControls } from '../ui/types';
 import { wrapWithDevZone } from './devZone';
 import { MockObjectives } from '../ui/dev/mockObjectives';
@@ -95,6 +99,9 @@ export async function buildSession(sim: Simulation, o: SessionOptions): Promise<
   const construction = installConstruction(sim, w3);
   const realm = installRealm(sim, w3);
   const law = installLaw(sim, w3);
+  // overhaul: people carried off by raiders and getting them back; goods and folk sent for from afar
+  installRaids(sim, w3);
+  installImports(sim, w3);
   // the camera looks where the character faces: at the start, and after taking over someone else
   const alignCamera = (): void => {
     const b = player.body();
@@ -129,6 +136,20 @@ export async function buildSession(sim: Simulation, o: SessionOptions): Promise<
     rideWith: (army) => campaign.rideWith(army),
     retreat: () => campaign.retreat(),
   };
+  // hero pass (docs/HERO.md): the one hero's levels, gear, skills, tasks and sites; his lord's conquests march through planAttack
+  const hero = installHero(sim, w3, {
+    march: (lord, target) => planAttack(sim, campaign, lord, target),
+    // the story's last act: the hero's own house marches under his banner (docs/STORY.md)
+    marchOwn: (lord, target, size) => planAttack(sim, campaign, lord, target, { armyTo: size }),
+    pin: (t) => {
+      if (t?.person) { objectives.trackPlace?.(null); objectives.trackPerson(t.person); }
+      else { objectives.trackPerson(0); objectives.trackPlace?.(t ? { kind: 'place', id: -1, x: t.x, z: t.z, label: t.label } : null); }
+    },
+  });
+  // a fallen place's know-how passes to its conqueror (sim/military/spoils.ts)
+  const lore = installConquestLore(sim);
+  offs.push(() => lore.dispose());
+  offs.push(() => hero.dispose());
   // H1: "Go to…" — travel within your lands by skipping the walk (src/app/goto.ts); "Go there now" also on a building's wheel
   const gotoMode = new GotoMode({ sim, player, zone, campaignPhase: () => campaign.phase, economy, social });
   offs.push(sim.actions.register(gotoMode.provider()), () => gotoMode.dispose());
@@ -203,5 +224,6 @@ export function makeControls(renderer: GameRenderer): UiRendererControls {
     zoom: (n) => renderer.zoom(n),
     pan: (dx, dy) => renderer.pan(dx, dy),
     pick: (x, y) => renderer.pick(x, y),
+    portrait: (canvas, spec) => renderer.portrait?.(canvas, spec) ?? false,
   };
 }

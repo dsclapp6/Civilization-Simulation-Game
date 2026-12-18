@@ -4,6 +4,7 @@
 // detailed quadtree nodes (coverage mask).
 import * as THREE from 'three';
 import { BUILD_TINT_PARS, createBuildAreaUniforms, type BuildAreaUniforms } from '../feedback/buildArea';
+import { GLSL_SURF_PARS, SURFACE_TEX } from '../../assets/core/surfaceTextures';
 
 /** The terrain's uniforms; the builder's land tint (BuildAreaUniforms) is shared with the strips and roads. */
 export interface TerrainUniforms extends BuildAreaUniforms {
@@ -41,14 +42,70 @@ export function createTerrainUniforms(worldSize: number): TerrainUniforms {
   };
 }
 
+/**
+ * Photo detail on the near ground (assets/core/surfaceTextures.ts): grass or forest floor, stony soil, sand and ploughed
+ * earth by the ground's weights (render/terrain/groundStyle.ts TEX_*), mapped from above; bare rock on slopes from three
+ * sides; snow where the snow cover lies. The colour stays the ground's own; the photos add grain and relief.
+ */
+const GLSL_TERRAIN_SURF_PARS = /* glsl */ `
+vec3 tsTangentToWorld(vec3 n, vec3 wn) {
+  vec3 T = normalize(vec3(1.0, 0.0, 0.0) - wn * wn.x);
+  vec3 B = normalize(vec3(0.0, 0.0, -1.0) + wn * wn.z);
+  return T * n.x + B * n.y + wn * n.z;
+}`;
+const GLSL_TERRAIN_SURF = /* glsl */ `
+{
+  float sf = surfFadeAt(length(vViewPosition)) * (1.0 - uOverlayStrength);
+  if (sf > 0.002) {
+    vec3 wn = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+    float wRock = vTMat2.w;
+    float wSoil = vTMat2.x, wSand = vTMat2.y, wField = vTMat2.z;
+    float wGreen = max(0.0, 1.0 - wRock - wSoil - wSand - wField);
+    float fo = clamp(vTMat.w * 1.6, 0.0, 1.0);
+    float keep = 1.0 - mlSnowAmt;
+    float w0 = wGreen * (1.0 - fo) * keep, w1 = wGreen * fo * keep;
+    float w2 = wSoil * keep, w3 = wSand * keep, w4 = wField * keep, w5 = wRock * keep, w6 = mlSnowAmt;
+    vec2 uv = vec2(vTWorld.x, -vTWorld.z);
+    vec3 col = vec3(0.0), nrm = vec3(0.0);
+    float ws = 0.0;
+    if (w0 > 0.01) { vec2 q = surfUV(0, uv); col += surfColor(0, q) * w0; nrm += surfRelief(0, q) * w0; ws += w0; }
+    if (w1 > 0.01) { vec2 q = surfUV(1, uv); col += surfColor(1, q) * w1; nrm += surfRelief(1, q) * w1; ws += w1; }
+    if (w2 > 0.01) { vec2 q = surfUV(2, uv); col += surfColor(2, q) * w2; nrm += surfRelief(2, q) * w2; ws += w2; }
+    if (w3 > 0.01) { vec2 q = surfUV(3, uv); col += surfColor(3, q) * w3; nrm += surfRelief(3, q) * w3; ws += w3; }
+    if (w4 > 0.01) { vec2 q = surfUV(4, uv); col += surfColor(4, q) * w4; nrm += surfRelief(4, q) * w4; ws += w4; }
+    if (w6 > 0.01) { vec2 q = surfUV(6, uv); col += surfColor(6, q) * w6; nrm += surfRelief(6, q) * w6; ws += w6; }
+    vec3 worldN = ws > 0.0 ? tsTangentToWorld(normalize(nrm), wn) * ws : vec3(0.0);
+    if (w5 > 0.01) {
+      // rock from three sides (whiteout blend), so cliffs do not smear
+      vec3 bw = pow(abs(wn), vec3(4.0));
+      bw /= (bw.x + bw.y + bw.z);
+      vec2 ux = surfUV(5, vTWorld.zy), uy = surfUV(5, vTWorld.xz), uz = surfUV(5, vTWorld.xy);
+      vec3 c = surfColor(5, ux) * bw.x + surfColor(5, uy) * bw.y + surfColor(5, uz) * bw.z;
+      vec3 tx = surfRelief(5, ux), ty = surfRelief(5, uy), tz = surfRelief(5, uz);
+      tx = vec3(tx.xy + wn.zy, abs(tx.z) * wn.x);
+      ty = vec3(ty.xy + wn.xz, abs(ty.z) * wn.y);
+      tz = vec3(tz.xy + wn.xy, abs(tz.z) * wn.z);
+      vec3 rn = normalize(tx.zyx * bw.x + ty.xzy * bw.y + tz.xyz * bw.z);
+      col += c * w5; worldN += rn * w5; ws += w5;
+    }
+    if (ws > 0.0) {
+      diffuseColor.rgb *= mix(vec3(1.0), col / ws, sf);
+      vec3 vn = normalize((viewMatrix * vec4(normalize(worldN), 0.0)).xyz);
+      normal = normalize(mix(normal, vn, sf));
+    }
+  }
+}`;
+
 export function createTerrainMaterial(u: TerrainUniforms, far: boolean): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   mat.name = far ? 'terrain-far' : 'terrain';
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u);
+    if (!far) Object.assign(shader.uniforms, SURFACE_TEX);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute vec4 aMat;
+${far ? '' : 'attribute vec4 aMat2;\nvarying vec4 vTMat2;'}
 varying vec4 vTMat;
 varying vec3 vTWorld;
 varying float vTUp;`)
@@ -57,6 +114,7 @@ varying float vTUp;`)
 vColor.rgb = vColor.rgb * (vColor.rgb * (vColor.rgb * 0.305306011 + 0.682171111) + 0.012522878);`)
       .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
 vTMat = aMat;
+${far ? '' : 'vTMat2 = aMat2;'}
 vTWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
 vTUp = normalize(mat3(modelMatrix) * objectNormal).y;`);
     shader.fragmentShader = shader.fragmentShader
@@ -77,6 +135,7 @@ ${BUILD_TINT_PARS}
 varying vec4 vTMat;
 varying vec3 vTWorld;
 varying float vTUp;
+${far ? '' : `varying vec4 vTMat2;\n${GLSL_SURF_PARS}\n${GLSL_TERRAIN_SURF_PARS}`}
 float tHash(vec2 p) { p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
 float tNoise(vec2 p) {
   vec2 i = floor(p); vec2 f = fract(p); vec2 w = f * f * (3.0 - 2.0 * f);
@@ -86,6 +145,7 @@ float tNoise(vec2 p) {
 ${far ? `if (texture2D(uMask, vTWorld.xz / uWorldSize).r > 0.5) discard;` : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 float mlBuildM = mlBuildIn(vTWorld.xz);
+float mlSnowAmt = 0.0;
 {
   vec3 base = diffuseColor.rgb;
   float grassW = vTMat.x;
@@ -118,6 +178,7 @@ float mlBuildM = mlBuildIn(vTWorld.xz);
   float snow = max(seasonal, alt * smoothstep(0.3, 0.62, vTUp));
   snow *= smoothstep(-0.3, 0.4, vTWorld.y);
   base = mix(base, vec3(0.60, 0.63, 0.69) + n * 0.09, clamp(snow, 0.0, 1.0));
+  mlSnowAmt = clamp(snow, 0.0, 1.0);
   // rain: darker, slightly more saturated ground
   float wet = uWetness * vTMat.z * (1.0 - snow);
   base = mix(base, base * base * 1.6, wet * 0.35);
@@ -128,6 +189,8 @@ float mlBuildM = mlBuildIn(vTWorld.xz);
   }
   diffuseColor.rgb = mlBuildTint(base, mlBuildM);
 }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+${far ? '' : GLSL_TERRAIN_SURF}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 totalEmissiveRadiance += mlBuildGlow(mlBuildM);`);
   };

@@ -231,6 +231,7 @@ export class TerrainSystem implements QuadBoundsSource {
     geo.setAttribute('normal', new THREE.BufferAttribute(data.normal, 3, true));
     geo.setAttribute('color', new THREE.BufferAttribute(data.color, 3, true));
     geo.setAttribute('aMat', new THREE.BufferAttribute(data.mat, 4, true));
+    geo.setAttribute('aMat2', new THREE.BufferAttribute(data.mat2, 4, true));
     geo.setDrawRange(0, data.vertexCount);
     const cy = (data.minY + data.maxY) / 2, hy = (data.maxY - data.minY) / 2 + 5;
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(size / 2, cy, size / 2), Math.sqrt(size * size * 0.5 + hy * hy));

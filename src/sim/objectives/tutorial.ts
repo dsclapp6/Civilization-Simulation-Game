@@ -304,8 +304,10 @@ export function startTutorial(O: Obj): void {
   const t = O.save.tut;
   t.cls = chainOf(O);
   t.stage = 0;
-  t.done = false;
+  // hero pass (docs/HERO.md): a hero's first lessons are his lord's missions and the Hero page, not a household's chores
+  t.done = !!O.state.run.hero;
   t.since = O.dayNo;
+  if (t.done) { O.touch(); return; }
   advanceTutorial(O);
 }
 

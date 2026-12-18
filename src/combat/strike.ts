@@ -2,11 +2,14 @@
 // where it lands and what armour makes of it, and the reaction of the body that is hit.
 import { angleDiff, clamp, yawTo } from '../core/math';
 import type { HitLocation, WoundKind } from '../sim/wave3';
-import { gap, type Arena } from './arena';
-import { R, S, guardCover, normAngle, type Fighter, type Line } from './fighter';
+import { PARTS, partOfArrow, rollPart, vitalWords, type HitPart } from './parts';
+import { COMBO_FINISHER, gap, type Arena } from './arena';
+import { D, R, S, guardCover, normAngle, type Fighter, type Line } from './fighter';
 import { ballisticPitch, type Shot } from './projectiles';
 import { absorb, rollLocation, shapeWound, type LocationOpts, type Shaped } from './wounds';
 import { ATTACK_KEYS, DAMAGE_QUALITY } from './weapons';
+import { EDGE_WEAR_BLOW, edgeFactor, edgeOf, wearEdge } from '../sim/edge';
+import { afterHit, extraArrows, incoming, outgoing, scatterMult } from './heroic';
 
 /** How much further a rider's arm reaches than a man's on foot (m), and how high the saddle is above the ground: arrows below it hit the horse. */
 const MOUNT_REACH = 0.45;
@@ -50,11 +53,16 @@ export interface Blow {
   accuracy: number;
   /** The line it comes on (melee): a guard on another line covers it only in part. */
   line?: Line;
+  /** The part it found (an arrow's, from where it struck), else rolled in the region (parts.ts). */
+  part?: HitPart;
+  /** A critical blow: it seeks the vital parts. */
+  vital?: boolean;
 }
 
 export interface BlowResult {
   outcome: BlowOutcome;
   location: HitLocation | null;
+  part?: HitPart;
   damage: number;
   killed: boolean;
   stagger: boolean;
@@ -98,11 +106,17 @@ export function impact(a: Arena, f: Fighter): void {
   // a tired arm hits softer; a riposte off a parry hits harder and surer; a guard drawn wide is easy to find
   const breath = clamp(f.stamina / Math.max(1, f.staminaMax), 0, 1);
   const riposte = f.riposteT > 0;
-  const dmg = baseDamage(f, atk.dmg, atk.kind === 'bite', a.rng.next()) * (0.72 + 0.28 * breath) * (riposte ? 1.15 : 1);
+  const og = outgoing(a, f, best, false);
+  // the third blow of the player's chain is the finisher: it lands harder
+  const finisher = f.combo === 3 && f.isPlayer ? COMBO_FINISHER : 1;
+  const dmg = baseDamage(f, atk.dmg, atk.kind === 'bite', a.rng.next()) * (0.72 + 0.28 * breath) * (riposte ? 1.15 : 1) * og.mult * finisher;
+  if (og.crit || og.backstab) a.env.fx.add('sparks', best.x, best.y + 1.2, best.z, og.backstab ? 1.2 : 0.9);
+  if (f.isPlayer && og.backstab && best.person) a.env.notify('gain', og.crit ? 'A critical blow from behind!' : 'A blow from behind!', f.personId);
   const blow: Blow = {
     kind: atk.kind, dmg: dmg * f.charge * ride, ap: atk.ap, how: f.line === 'low' && f.attackKey === 'slash' ? 'low' : f.attackKey, weapon: f.gear.weapon.id, fromX: f.x, fromZ: f.z, melee: true,
     heightDiff: (f.charge > 1 ? 0.9 : f.mounted ? 0.7 : 0) - (best.mounted ? 0.7 : 0),
     accuracy: meleeAccuracy(f) + (riposte ? 0.12 : 0) + (best.openT > 0 ? 0.15 : 0) - (1 - breath) * 0.1, line: f.line,
+    vital: og.crit || og.backstab,
   };
   f.riposteT = 0;
   const r = applyBlow(a, f, best, blow);
@@ -140,11 +154,20 @@ export function meleeAccuracy(f: Fighter): number {
 }
 
 /** Applies one blow to one body. All the rolls come from the combat stream, in a fixed order. */
+/** Morale shaken from the men round the first man struck by a charge (at the struck man; less with distance, none past 7 m). */
+export const CHARGE_SHOCK_FOOT = 4;
+export const CHARGE_SHOCK_HORSE = 10;
+export const CHARGE_SHOCK_LANCE = 15;
+
 export function applyBlow(a: Arena, att: Fighter | null, v: Fighter, b0: Blow): BlowResult {
   const env = a.env;
   // a man taking a prisoner strikes with the flat and the haft: less force, and nothing that kills
   const subdue = !!att && att.subduing && v.person !== null;
-  const b: Blow = subdue ? { ...b0, dmg: b0.dmg * SUBDUE_FORCE, kind: b0.kind === 'cut' || b0.kind === 'pierce' || b0.kind === 'arrow' ? 'blunt' : b0.kind } : b0;
+  const b1: Blow = subdue ? { ...b0, dmg: b0.dmg * SUBDUE_FORCE, kind: b0.kind === 'cut' || b0.kind === 'pierce' || b0.kind === 'arrow' ? 'blunt' : b0.kind } : b0;
+  // the player's own steel: a keen edge bites deeper, a blunt one glances (sim/edge.ts); nobody else's edge is tracked
+  const edged = !!att && att.isPlayer && att.person !== null && b1.melee && (b1.kind === 'cut' || b1.kind === 'pierce');
+  const state = a.env.ctx.state;
+  const b: Blow = edged ? { ...b1, dmg: b1.dmg * edgeFactor(edgeOf(state, att!.person!.id)) } : b1;
   const rng = a.rng;
   const fx = env.fx;
   const fight = a.fights.get(v.fight);
@@ -161,6 +184,14 @@ export function applyBlow(a: Arena, att: Fighter | null, v: Fighter, b0: Blow): 
   }
   // ---- dodge ----
   if (v.dodgeI > 0 && !asleep) return { ...none, outcome: 'dodged' };
+  // the hero's footwork, and everyone's level (heroic.ts): a blow slipped, or less of it let through
+  const inc = asleep ? { dodged: false, mult: v.person?.might ? 1 : 1 } : incoming(a, v);
+  if (inc.dodged) {
+    if (v.isPlayer) env.notify('info', 'You slip the blow.', v.personId);
+    return { ...none, outcome: 'dodged' };
+  }
+  // whatever it meets now, flesh, mail or another blade, takes a little off the edge
+  if (edged) wearEdge(state, att!.person!.id, EDGE_WEAR_BLOW);
   // ---- the answer: parry or block ----
   let remaining = b.dmg;
   if (v.st === S.Block && !asleep) {
@@ -173,7 +204,7 @@ export function applyBlow(a: Arena, att: Fighter | null, v: Fighter, b0: Blow): 
       const skill = 0.74 + 0.26 * Math.min(1, v.melee / 12);
       // the guard must be on the blow's line: a high guard is no use against a cut at the legs
       const cover = b.melee && b.line ? guardCover(v.guardLine, b.line, side) : 1;
-      const strength = clamp(base * skill, 0, 0.93) * (b.how === 'overhead' ? 0.82 : 1) * cover;
+      const strength = clamp(base * skill * (v.person?.might?.block ?? 1), 0, 0.95) * (b.how === 'overhead' ? 0.82 : 1) * cover;
       if (b.melee && cover < 0.6 && v.isPlayer) env.notify('warn', b.line === 'low' ? 'The cut comes under your guard!' : b.line === 'high' ? 'The blow comes over your guard!' : 'The blow slips past your guard!', v.personId);
       if (v.guardT < 0.24 && b.melee && cover >= 0.99) {
         // met at the moment of the blow: turned aside
@@ -201,6 +232,7 @@ export function applyBlow(a: Arena, att: Fighter | null, v: Fighter, b0: Blow): 
       }
     }
   }
+  remaining *= asleep ? 1 : inc.mult;
   // ---- does it land? ----
   if (b.melee && !asleep) {
     let acc = b.accuracy - 0.012 * (v.agi - 10) - (v.st === S.Block ? 0.05 : 0);
@@ -219,11 +251,15 @@ export function applyBlow(a: Arena, att: Fighter | null, v: Fighter, b0: Blow): 
   let deflected = false;
   let mortal = false;
   const y = v.y + v.height * LOC_Y[loc];
+  const part: HitPart = b.part ?? rollPart(rng, loc, b.how, !!b.vital);
   if (v.person) {
     const ab = absorb(rng, v.gear.armour, loc, b.kind, remaining, b.ap);
     deflected = ab.absorbed > 0 && ab.through <= 0.5;
-    const shaped = shapeWound(rng, loc, b.kind, ab.through, v.maxHp);
+    const shaped = shapeWound(rng, loc, b.kind, ab.through, v.maxHp, part, ab.through / Math.max(0.01, remaining));
     if (subdue) spareLife(shaped, v);
+    // the hero is hard to kill outright: no sudden death from a wound that is not grave, slower bleeding as health grows
+    const hm = v.person.might;
+    if (hm) { if (shaped.severity < 0.6) shaped.mortal = false; shaped.rate /= Math.max(1, hm.hp); shaped.stun *= 0.5; }
     const out = env.book.inflict(v.person, shaped, b.weapon, b.melee ? 'violence' : 'violence');
     v.mobT = 0; // a wound changes how he moves at once
     damage = shaped.damage;
@@ -234,27 +270,64 @@ export function applyBlow(a: Arena, att: Fighter | null, v: Fighter, b0: Blow): 
     if (shaped.stun > 0 && !killed) down = true;
   } else {
     const mult = loc === 'head' ? 1.3 : loc === 'torso' ? 1 : 0.7;
-    damage = remaining * mult;
+    // a beast's heart and skull are as mortal as a man's
+    damage = remaining * mult * (part === 'heart' || part === 'skull' || part === 'eye' || part === 'neck' ? PARTS[part].dmg : 1);
     v.beastHp -= damage;
     hpLost = damage / Math.max(1, v.beastMax);
     killed = v.beastHp <= 0;
     down = killed;
   }
+  if (att && damage > 0) afterHit(a, att, v, damage);
   // ---- effects ----
   if (damage >= 1) fx.add(b.kind === 'blunt' ? 'impact' : 'blood', hx, y, hz, clamp(damage / 14, 0.4, 2.4));
-  if (v.isPlayer && damage >= 1) env.notify('danger', hurtLine(loc, b.kind, killed), v.personId);
+  if (v.isPlayer && damage >= 1) env.notify('danger', hurtLine(loc, b.kind, killed, v.person ? part : undefined), v.personId);
+  // the striker sees a blow that found something vital
+  if (att?.isPlayer && damage >= 3) { const words = vitalWords(part, !b.melee); if (words) env.notify('gain', words, att.personId); }
   if (deflected) fx.add('sparks', hx, y, hz, 0.6);
   v.hitsTaken++;
   v.morale -= 2 + 62 * hpLost;
   if (att) att.morale += 2;
+  // the first blow of a charge carries its weight into the men round the one struck (a lance's is dealt in lanceStrike)
+  if (att && att.dMode === D.Charge && !att.shockDealt && b.melee) { att.shockDealt = true; a.chargeShock(att, v, att.mounted ? CHARGE_SHOCK_HORSE : CHARGE_SHOCK_FOOT); }
   if (killed) {
     a.markDead(v, att);
-    return { outcome: 'hit', location: loc, damage, killed: true, stagger: true };
+    return { outcome: 'hit', location: loc, damage, killed: true, stagger: true, part };
   }
-  if (damage < 0.8 && !down) return { outcome: 'stopped', location: loc, damage, killed: false, stagger: false };
-  // ---- the body answers ----
+  if (damage < 0.8 && !down) return { outcome: 'stopped', location: loc, damage, killed: false, stagger: false, part };
+  // ---- the body answers: by where it was struck (parts.ts) ----
+  const effect = v.person ? PARTS[part].effect : undefined;
+  if (effect === 'kneel' && damage >= 4 && !down && !mortal) {
+    // the knee gives way: down on one knee for a moment, wide open
+    interrupt(v);
+    v.set(S.Stagger, 'kneel', 1.25);
+    if (v.isPlayer) env.notify('danger', 'Your knee buckles!', v.personId);
+    return { outcome: 'hit', location: loc, damage, killed: false, stagger: true, part };
+  } else if (effect === 'wind' && damage >= 2) {
+    spend(v, v.staminaMax * (PARTS[part] === PARTS.lung ? 0.4 : 0.22)); // the wind knocked out of him
+  } else if (effect === 'disarm' && damage >= 3) {
+    v.cooldown += 0.9;
+    if (v.st === S.Block) v.openT = Math.max(v.openT, 0.6);
+    if (v.isPlayer) env.notify('warn', part === 'hand' ? 'Your hand is struck: you nearly lose your grip!' : 'Your shoulder is struck: your arm is weak!', v.personId);
+  } else if (effect === 'doubled' && damage >= 4 && !down && !mortal) {
+    interrupt(v);
+    v.set(S.Stagger, 'stagger', 1.2);
+    return { outcome: 'hit', location: loc, damage, killed: false, stagger: true, part };
+  } else if (effect === 'blind' && damage >= 2) {
+    v.morale -= 25;
+    if (v.isPlayer) env.notify('danger', 'You are struck in the eye!', v.personId);
+  }
   const armourSteady = v.gear.worn > 0 ? 1 + v.gear.worn * 0.02 : 1;
-  if (down || mortal) {
+  if ((down || mortal) && a.lethal(v)) {
+    // a fight to the death: beaten down is killed (arena.beatenDown); only dazed, he reels
+    const why = mortal ? 'wounds' : env.book.downBy(v.personId) ?? 'stun';
+    a.beatenDown(v, why, att);
+    if (why === 'leg') { fx.add('dust', v.x, v.y + 0.1, v.z, 0.7); return { outcome: 'hit', location: loc, damage, killed: false, stagger: true, part }; }
+    if (v.person?.death) {
+      fx.add('dust', v.x, v.y + 0.1, v.z, 0.7);
+      return { outcome: 'hit', location: loc, damage, killed: true, stagger: true, part };
+    }
+    return { outcome: 'hit', location: loc, damage, killed: false, stagger: true, part };
+  } else if (down || mortal) {
     a.fall(v);
     fx.add('dust', v.x, v.y + 0.1, v.z, 0.7);
   } else if (hpLost * armourSteady >= 0.22) {
@@ -265,7 +338,7 @@ export function applyBlow(a: Arena, att: Fighter | null, v: Fighter, b0: Blow): 
     interrupt(v);
     v.set(S.Hit, 'hit', 0.42);
   }
-  return { outcome: 'hit', location: loc, damage, killed: false, stagger: false };
+  return { outcome: 'hit', location: loc, damage, killed: false, stagger: false, part };
 }
 
 function interrupt(v: Fighter): void {
@@ -309,7 +382,7 @@ export function releaseShot(a: Arena, f: Fighter): void {
     }
   }
   // scatter: skill, perception, breath, motion, wounds, a drawn arm that has begun to shake
-  const sigma = scatterOf(f, r.id === 'crossbow' ? 0.6 : 1) + f.wobble;
+  const sigma = (scatterOf(f, r.id === 'crossbow' ? 0.6 : 1) + f.wobble) * scatterMult(f);
   const wind = env.wind();
   const yaw = Math.atan2(dx, dz) + rng.gauss(0, sigma) + (wind.x * Math.cos(Math.atan2(dx, dz)) - wind.z * Math.sin(Math.atan2(dx, dz))) * 0.0016;
   const pitch = Math.asin(clamp(dy, -1, 1)) + rng.gauss(0, sigma * 0.8);
@@ -318,11 +391,24 @@ export function releaseShot(a: Arena, f: Fighter): void {
   const speed = r.speed * (0.82 + 0.18 * Math.min(1, strRatio));
   const skill = 1 + 0.01 * f.archery;
   const dmg = r.dmg * (DAMAGE_QUALITY[f.gear.rangedQ] ?? 1) * clamp(0.75 + 0.25 * strRatio, 0.7, 1.15) * skill * archerPerk(f);
+  const pierce = f.pierceNext;
+  f.pierceNext = false;
   env.proj.launch({
     kind: r.type === 'crossbow' ? 'bolt' : 'arrow', x: ox, y: oy, z: oz,
     vx: Math.sin(yaw) * cp * speed, vy: Math.sin(pitch) * speed, vz: Math.cos(yaw) * cp * speed,
-    shooter: f.key, side: f.side, fight: f.fight, dmg, ap: r.ap, weapon: r.id, range: r.range,
+    shooter: f.key, side: f.side, fight: f.fight, dmg: pierce ? dmg * 3 : dmg, ap: r.ap + (pierce ? 0.6 : 0), weapon: r.id, range: r.range,
   });
+  // the hero's sheaf (heroic.ts): more arrows fanned about the first, each a little weaker; one arrow from the quiver
+  const extra = extraArrows(f);
+  for (let k = 1; k <= extra; k++) {
+    const side = k % 2 === 1 ? 1 : -1;
+    const ey = yaw + side * Math.ceil(k / 2) * 0.045 + rng.gauss(0, sigma * 0.5);
+    env.proj.launch({
+      kind: r.type === 'crossbow' ? 'bolt' : 'arrow', x: ox, y: oy, z: oz,
+      vx: Math.sin(ey) * cp * speed, vy: Math.sin(pitch) * speed, vz: Math.cos(ey) * cp * speed,
+      shooter: f.key, side: f.side, fight: f.fight, dmg: dmg * 0.6, ap: r.ap, weapon: r.id, range: r.range,
+    });
+  }
   f.stamina = Math.max(0, f.stamina - (r.type === 'bow' ? 5 + r.drawWeight / 40 : 2));
   f.shotsLeft = Math.max(0, f.shotsLeft - 1);
   f.gear.ammo = Math.max(0, f.gear.ammo - 1);
@@ -369,20 +455,22 @@ export function arrowStrike(a: Arena, s: Shot, shooter: Fighter | null, v: Fight
     return true;
   }
   const rel = (hitY - (v.mounted ? v.y + SADDLE : v.y)) / Math.max(0.5, v.height);
+  const lat = (s.x - v.x) * Math.cos(v.yaw) - (s.z - v.z) * Math.sin(v.yaw);
   let loc: HitLocation;
   if (v.st === S.Down) loc = rel > 0.35 ? 'torso' : 'leg_l';
   else if (rel > 0.86) loc = 'head';
   else if (rel > 0.5) {
     // lateral offset from the body's axis picks an arm
-    const c = Math.cos(v.yaw), sn = Math.sin(v.yaw);
-    const lat = (s.x - v.x) * c - (s.z - v.z) * sn;
     loc = Math.abs(lat) > 0.2 ? (lat > 0 ? 'arm_l' : 'arm_r') : 'torso';
-  } else loc = (s.x - v.x) * Math.cos(v.yaw) - (s.z - v.z) * Math.sin(v.yaw) > 0 ? 'leg_l' : 'leg_r';
+  } else loc = lat > 0 ? 'leg_l' : 'leg_r';
   const flown = Math.hypot(s.x - s.x0, s.z - s.z0);
   const fall = clamp(1 - 0.45 * (flown / s.range) * (flown / s.range), 0.4, 1);
+  const og = shooter ? outgoing(a, shooter, v, true) : null;
+  if (og?.crit) a.env.fx.add('sparks', v.x, hitY, v.z, 0.8);
+  const part = v.st === S.Down ? undefined : partOfArrow(a.rng, loc, rel, lat, !!og?.crit);
   const blow: Blow = {
-    kind: 'arrow', dmg: s.dmg * fall * (0.92 + 0.16 * a.rng.next()), ap: s.ap, how: 'arrow', location: loc, weapon: s.weapon,
-    fromX: s.x - s.vx * 0.2, fromZ: s.z - s.vz * 0.2, melee: false, heightDiff: 0, accuracy: 1,
+    kind: 'arrow', dmg: s.dmg * fall * (0.92 + 0.16 * a.rng.next()) * (og?.mult ?? 1), ap: s.ap, how: 'arrow', location: loc, weapon: s.weapon,
+    fromX: s.x - s.vx * 0.2, fromZ: s.z - s.vz * 0.2, melee: false, heightDiff: 0, accuracy: 1, part, vital: !!og?.crit,
   };
   const r = applyBlow(a, shooter, v, blow);
   if (r.outcome === 'dodged' || r.outcome === 'missed') return false;
@@ -395,11 +483,13 @@ void ATTACK_KEYS;
 const KIND_WORDS: Record<WoundKind, string> = { cut: 'cuts', pierce: 'stabs', blunt: 'batters', arrow: 'pierces', burn: 'burns', bite: 'bites' };
 const LOC_WORDS: Record<HitLocation, string> = { head: 'head', torso: 'chest', arm_l: 'left arm', arm_r: 'right arm', leg_l: 'left leg', leg_r: 'right leg' };
 
-/** The feed line for a blow that lands on the player: where, and how. */
-function hurtLine(loc: HitLocation, kind: WoundKind, killed: boolean): string {
+/** The feed line for a blow that lands on the player: where (the part, when known: "your knee"), and how. */
+function hurtLine(loc: HitLocation, kind: WoundKind, killed: boolean, part?: HitPart): string {
   if (killed) return 'A killing blow!';
-  if (kind === 'bite') return `Teeth tear at your ${LOC_WORDS[loc]}!`;
-  return kind === 'arrow' ? `An arrow strikes your ${LOC_WORDS[loc]}!` : `A blow ${KIND_WORDS[kind]} your ${LOC_WORDS[loc]}!`;
+  const side = loc.endsWith('_l') ? 'left ' : loc.endsWith('_r') ? 'right ' : '';
+  const where = part ? `${PARTS[part].vital || loc === 'head' || loc === 'torso' ? '' : side}${PARTS[part].name}` : LOC_WORDS[loc];
+  if (kind === 'bite') return `Teeth tear at your ${where}!`;
+  return kind === 'arrow' ? `An arrow strikes your ${where}!` : `A blow ${KIND_WORDS[kind]} your ${where}!`;
 }
 
 /** Breath lost to a blow. The player's real stamina lives in the controller: the port hands the debt over. */
