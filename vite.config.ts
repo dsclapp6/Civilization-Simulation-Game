@@ -13,6 +13,7 @@ export default defineConfig({
   // World generation in tests can take seconds on a loaded machine. Timing budgets live in
   // *.perf.test.ts and run alone, one file at a time: `npm run test:perf`.
   test: {
+    setupFiles: process.env.MILLENNIA_WASM ? ['./tests/core/load-engine.ts'] : [],
     exclude: [...configDefaults.exclude, '.claude/**', ...(process.env.PERF ? [] : ['**/*.perf.test.ts'])],
     testTimeout: 30000,
   },

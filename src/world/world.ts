@@ -10,6 +10,7 @@ import * as G from './grid';
 import type { GenState } from './state';
 import { BCOLS, BUCKET, Csr, TerrainModel } from './terrainmodel';
 import type { LayoutCtx } from './layout/common';
+import { Rng } from '../core/rng';
 import { Scatter } from './scatter';
 import { distPointSeg, pointInQuad } from './geom';
 
@@ -78,6 +79,16 @@ export class World implements WorldModel {
 
   private fRoadKind = 0;
   private fFlags = 0;
+
+  /** Structured clone preserves aliases and typed arrays, but drops class methods. */
+  static restore(w: World): World {
+    Object.setPrototypeOf(w, World.prototype);
+    Object.setPrototypeOf(w.s.rng, Rng.prototype);
+    TerrainModel.restore(w.tm);
+    for (const index of [w.roadCsr, w.platCsr, w.stripCsr, w.gardenCsr]) Object.setPrototypeOf(index, Csr.prototype);
+    Scatter.restore(w.scatter);
+    return w;
+  }
 
   constructor(s: GenState, tm: TerrainModel, ctx: LayoutCtx, deposits: readonly Deposit[] = []) {
     this.s = s; this.tm = tm;

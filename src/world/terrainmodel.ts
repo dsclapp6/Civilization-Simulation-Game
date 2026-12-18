@@ -66,6 +66,12 @@ export class TerrainModel {
   private hz = NaN;
   readonly hit: RiverHit = { d: Infinity, hw: 0, surface: 0, width: 0, river: -1, depthMul: 1 };
 
+  static restore(tm: TerrainModel): void {
+    Object.setPrototypeOf(tm, TerrainModel.prototype);
+    Object.setPrototypeOf(tm.riverCsr, Csr.prototype);
+    for (const n of [tm.n1, tm.n2, tm.n3]) Object.setPrototypeOf(n, Simplex2.prototype);
+  }
+
   constructor(readonly s: GenState) {
     const h = s.height;
     this.hp = new Float32Array(PAD * PAD);

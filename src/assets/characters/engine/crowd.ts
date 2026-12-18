@@ -306,7 +306,12 @@ export class SkinnedCrowd {
   private usedSlots = 0;
   private dirtyGeo = false;
   private vDirty: [number, number] = [Infinity, -Infinity];
-  private iDirty: [number, number] = [Infinity, -Infinity];
+  // Geometry lives at stable offsets. Only the visible index stream is packed,
+  // and only when an actor crosses the frustum or changes equipment.
+  private indices = new Uint32Array(0);
+  private readonly chunks = new Set<Chunk>();
+  private readonly visibleSlots = new Set<number>();
+  private repack = true;
 
   constructor(opts: CrowdOptions) {
     const vCap = opts.initialVertices ?? 65536;
@@ -402,13 +407,16 @@ export class SkinnedCrowd {
       col.set(this.color.array as Uint8Array);
       skn.set(this.skin.array as Uint8Array);
       slt.set(this.slotAttr.array as Uint16Array);
-      idx.set(this.index.array as Uint32Array);
     }
     this.position = new THREE.BufferAttribute(pos, 3);
     this.normal = new THREE.BufferAttribute(nrm, 3, true);
     this.color = new THREE.BufferAttribute(col, 3, true);
     this.skin = new THREE.BufferAttribute(skn, 4, false);
     this.slotAttr = new THREE.BufferAttribute(slt, 1, false);
+    const source = new Uint32Array(iCap);
+    source.set(this.indices);
+    this.indices = source;
+    this.repack = true;
     this.index = new THREE.BufferAttribute(idx, 1);
     for (const a of [this.position, this.normal, this.color, this.skin, this.slotAttr, this.index]) a.setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', this.position);
@@ -489,11 +497,13 @@ export class SkinnedCrowd {
 
   /** Collapse every bone of a slot (actor invisible). */
   hideSlot(s: number): void {
+    if (this.visibleSlots.delete(s)) this.repack = true;
     const o = s * SLOT_TEXELS * 4;
     this.bones.fill(0, o, o + SLOT_TEXELS * 4);
   }
 
   setParams(s: number, highlight: number, flash: number, extra = 0): void {
+    if (!this.visibleSlots.has(s)) { this.visibleSlots.add(s); this.repack = true; }
     const o = (s * SLOT_TEXELS + PARAM_TEXEL) * 4;
     this.bones[o] = highlight; this.bones[o + 1] = flash; this.bones[o + 2] = extra;
   }
@@ -517,7 +527,7 @@ export class SkinnedCrowd {
     const col = this.color.array as Uint8Array;
     const skn = this.skin.array as Uint8Array;
     const slt = this.slotAttr.array as Uint16Array;
-    const idx = this.index.array as Uint32Array;
+    const idx = this.indices;
     pos.set(g.position, vs * 3);
     nrm.set(g.normal, vs * 3);
     col.set(g.color, vs * 3);
@@ -533,15 +543,16 @@ export class SkinnedCrowd {
     slt.fill(slot, vs, vs + g.vertexCount);
     for (let i = 0; i < g.indexCount; i++) idx[is + i] = g.index[i] + vs;
     this.markV(vs, g.vertexCount);
-    this.markI(is, g.indexCount);
-    return { vStart: vs, vCount: g.vertexCount, iStart: is, iCount: g.indexCount, slot };
+    this.repack = true;
+    const chunk = { vStart: vs, vCount: g.vertexCount, iStart: is, iCount: g.indexCount, slot };
+    this.chunks.add(chunk);
+    return chunk;
   }
 
   removeChunk(c: Chunk | null): void {
     if (!c) return;
-    const idx = this.index.array as Uint32Array;
-    idx.fill(0, c.iStart, c.iStart + c.iCount); // degenerate triangles
-    this.markI(c.iStart, c.iCount);
+    this.chunks.delete(c);
+    this.repack = true;
     this.vAlloc.release(c.vStart, c.vCount);
     this.iAlloc.release(c.iStart, c.iCount);
   }
@@ -550,11 +561,6 @@ export class SkinnedCrowd {
     this.vDirty[0] = Math.min(this.vDirty[0], s); this.vDirty[1] = Math.max(this.vDirty[1], s + n);
     this.dirtyGeo = true;
   }
-  private markI(s: number, n: number): void {
-    this.iDirty[0] = Math.min(this.iDirty[0], s); this.iDirty[1] = Math.max(this.iDirty[1], s + n);
-    this.dirtyGeo = true;
-  }
-
   private growGeometry(vNeed: number, iNeed: number): void {
     let vCap = this.vAlloc.capacity, iCap = this.iAlloc.capacity;
     while (vCap < this.vAlloc.highWater() + vNeed + 1) vCap *= 2;
@@ -567,7 +573,6 @@ export class SkinnedCrowd {
     this.mesh.geometry = this.geometry;
     old.dispose();
     this.vDirty = [Infinity, -Infinity];
-    this.iDirty = [Infinity, -Infinity];
     this.dirtyGeo = false;
   }
 
@@ -582,15 +587,22 @@ export class SkinnedCrowd {
         this.skin.addUpdateRange(s * 4, n * 4); this.skin.needsUpdate = true;
         this.slotAttr.addUpdateRange(s, n); this.slotAttr.needsUpdate = true;
       }
-      if (this.iDirty[1] > this.iDirty[0]) {
-        this.index.addUpdateRange(this.iDirty[0], this.iDirty[1] - this.iDirty[0]);
-        this.index.needsUpdate = true;
-      }
       this.vDirty = [Infinity, -Infinity];
-      this.iDirty = [Infinity, -Infinity];
       this.dirtyGeo = false;
     }
-    this.geometry.setDrawRange(0, this.iAlloc.highWater());
+    if (this.repack) {
+      const dst = this.index.array as Uint32Array;
+      let end = 0;
+      for (const c of this.chunks) {
+        if (!this.visibleSlots.has(c.slot)) continue;
+        dst.set(this.indices.subarray(c.iStart, c.iStart + c.iCount), end);
+        end += c.iCount;
+      }
+      this.geometry.setDrawRange(0, end);
+      this.index.clearUpdateRanges();
+      if (end) { this.index.addUpdateRange(0, end); this.index.needsUpdate = true; }
+      this.repack = false;
+    }
     this.boneTex.needsUpdate = true;
   }
 

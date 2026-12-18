@@ -58,6 +58,7 @@ export type QualitySetting = 'low' | 'medium' | 'high';
 
 export interface Settings {
   quality: QualitySetting;
+  adaptiveResolution?: boolean;
   mouseSensitivity: number;
   invertY: boolean;
   /** 0..1 */
@@ -93,7 +94,7 @@ export interface Settings {
 export const THIRD_PERSON_DISTANCE = 5.5;
 
 export const DEFAULT_SETTINGS: Settings = {
-  quality: 'medium', mouseSensitivity: 1, invertY: false, volume: 0.7, labels: true, uiScale: 1, pauseInMenus: true, hints: true,
+  quality: 'medium', adaptiveResolution: true, mouseSensitivity: 1, invertY: false, volume: 0.7, labels: true, uiScale: 1, pauseInMenus: true, hints: true,
   alwaysLook: false, viewDistance: THIRD_PERSON_DISTANCE, thirdPersonDefault: true, headBob: true, minimap: true, askBeforeLiveAs: false,
   compactHud: true, hudScale: 0.78,
 };

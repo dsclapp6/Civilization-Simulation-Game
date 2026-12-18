@@ -1,3 +1,4 @@
+import { route } from '../../engine/kernels';
 // Weighted A* over the navigation grid with line-of-sight "string pulling", and a time-sliced
 // request queue. All buffers are preallocated; a search is bounded to ±120 cells (240 m) around the
 // start, and to a fixed number of expansions so one request never costs more than about a millisecond.
@@ -129,59 +130,70 @@ export class Pathfinder {
     if (!this.nearestFree(gi, gj, 5)) { this.failures++; this.failGoal++; return false; }
     const ei = this.sf.i, ej = this.sf.j;
 
-    const run = ++this.run;
-    const seen = run * 2, closed = run * 2 + 1;
-    const g = this.g, parent = this.parent, mark = this.mark, open = this.open;
-    open.clear();
-    const ns = 128 + 128 * 256;
-    const goalA = ei - si + 128, goalB = ej - sj + 128;
-    const goalN = goalA + goalB * 256;
-    g[ns] = 0; parent[ns] = -1; mark[ns] = seen;
-    const hScale = CELL * H_WEIGHT;
-    const hOf = (a: number, b: number): number => {
-      const dx = Math.abs(a - goalA), dz = Math.abs(b - goalB);
-      return (Math.max(dx, dz) + (SQRT2 - 1) * Math.min(dx, dz)) * hScale;
-    };
-    open.push(hOf(128, 128), ns);
-    let expanded = 0, found = false;
-    let bestN = ns, bestH = hOf(128, 128);
-    const limit = maxLength > 0 ? maxLength : Infinity;
-    while (open.size > 0) {
-      const n = open.pop();
-      if (mark[n] === closed) continue;
-      mark[n] = closed;
-      if (n === goalN) { found = true; bestN = n; break; }
-      if (++expanded > MAX_EXPANSIONS) break;
-      const a = n & 255, b = n >> 8;
-      const ci = si + a - 128, cj = sj + b - 128;
-      const gn = g[n];
-      const hn = hOf(a, b);
-      if (hn < bestH) { bestH = hn; bestN = n; }
-      for (let d = 0; d < 8; d++) {
-        const na = a + DX[d], nb = b + DZ[d];
-        if (na < 128 - R || na > 128 + R || nb < 128 - R || nb > 128 + R) continue;
-        const c = grid.cost(ci + DX[d], cj + DZ[d]);
-        if (c === 0) continue;
-        if (d >= 4 && (grid.cost(ci + DX[d], cj) === 0 || grid.cost(ci, cj + DZ[d]) === 0)) continue;
-        const m = na + nb * 256;
-        if (mark[m] === closed) continue;
-        const ng = gn + c * COST_UNIT * (d >= 4 ? SQRT2 : 1);
-        if (ng > limit) continue;
-        if (mark[m] !== seen || ng < g[m]) {
-          g[m] = ng; parent[m] = n; mark[m] = seen;
-          open.push(ng + hOf(na, nb), m);
+    const path = route(grid, si, sj, ei, ej, maxLength > 0 ? maxLength : Infinity);
+    let k = 0, found = false;
+    if (path) {
+      out.expanded = path[0];
+      this.totalExpanded += path[0];
+      found = !!path[1];
+      for (; k < path[2]; k++) {
+        this.cellsI[k] = path[3 + 2 * k];
+        this.cellsJ[k] = path[4 + 2 * k];
+      }
+    } else {
+      const run = ++this.run;
+      const seen = run * 2, closed = run * 2 + 1;
+      const g = this.g, parent = this.parent, mark = this.mark, open = this.open;
+      open.clear();
+      const ns = 128 + 128 * 256;
+      const goalA = ei - si + 128, goalB = ej - sj + 128;
+      const goalN = goalA + goalB * 256;
+      g[ns] = 0; parent[ns] = -1; mark[ns] = seen;
+      const hScale = CELL * H_WEIGHT;
+      const hOf = (a: number, b: number): number => {
+        const dx = Math.abs(a - goalA), dz = Math.abs(b - goalB);
+        return (Math.max(dx, dz) + (SQRT2 - 1) * Math.min(dx, dz)) * hScale;
+      };
+      open.push(hOf(128, 128), ns);
+      let expanded = 0;
+      let bestN = ns, bestH = hOf(128, 128);
+      const limit = maxLength > 0 ? maxLength : Infinity;
+      while (open.size > 0) {
+        const n = open.pop();
+        if (mark[n] === closed) continue;
+        mark[n] = closed;
+        if (n === goalN) { found = true; bestN = n; break; }
+        if (++expanded > MAX_EXPANSIONS) break;
+        const a = n & 255, b = n >> 8;
+        const ci = si + a - 128, cj = sj + b - 128;
+        const gn = g[n];
+        const hn = hOf(a, b);
+        if (hn < bestH) { bestH = hn; bestN = n; }
+        for (let d = 0; d < 8; d++) {
+          const na = a + DX[d], nb = b + DZ[d];
+          if (na < 128 - R || na > 128 + R || nb < 128 - R || nb > 128 + R) continue;
+          const c = grid.cost(ci + DX[d], cj + DZ[d]);
+          if (c === 0) continue;
+          if (d >= 4 && (grid.cost(ci + DX[d], cj) === 0 || grid.cost(ci, cj + DZ[d]) === 0)) continue;
+          const m = na + nb * 256;
+          if (mark[m] === closed) continue;
+          const ng = gn + c * COST_UNIT * (d >= 4 ? SQRT2 : 1);
+          if (ng > limit) continue;
+          if (mark[m] !== seen || ng < g[m]) {
+            g[m] = ng; parent[m] = n; mark[m] = seen;
+            open.push(ng + hOf(na, nb), m);
+          }
         }
       }
-    }
-    out.expanded = expanded;
-    this.totalExpanded += expanded;
-    // cells from the goal (or best node) back to the start
-    let k = 0;
-    for (let n = bestN; n >= 0 && k < this.cellsI.length; n = parent[n]) {
-      this.cellsI[k] = si + (n & 255) - 128;
-      this.cellsJ[k] = sj + (n >> 8) - 128;
-      k++;
-      if (n === ns) break;
+      out.expanded = expanded;
+      this.totalExpanded += expanded;
+      // cells from the goal (or best node) back to the start
+      for (let n = bestN; n >= 0 && k < this.cellsI.length; n = parent[n]) {
+        this.cellsI[k] = si + (n & 255) - 128;
+        this.cellsJ[k] = sj + (n >> 8) - 128;
+        k++;
+        if (n === ns) break;
+      }
     }
     if (k === 0) { this.failures++; return false; }
     // reverse into the point buffer; the first point is where the walker really stands when that

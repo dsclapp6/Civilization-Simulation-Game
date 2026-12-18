@@ -174,6 +174,9 @@ export class BuildingSystem {
   private readonly tmpQ2 = new THREE.Quaternion();
   private proxyStore: Float32Array[] = [new Float32Array(0), new Float32Array(0), new Float32Array(0)];
   private proxyLaidOut = false;
+  private proxyColors: Float32Array[] = [];
+  private proxyLimit = 0;
+  private proxyCentre = new THREE.Vector3(Infinity, Infinity, Infinity);
   private readonly tmpV = new THREE.Vector3();
   private readonly tmpS = new THREE.Vector3();
   private readonly tmpC = new THREE.Color();
@@ -250,7 +253,7 @@ export class BuildingSystem {
     this.root.add(this.poolMesh);
   }
 
-  configure(s: BuildingSettings): void { this.settings = s; }
+  configure(s: BuildingSettings): void { this.settings = s; this.evalPos.setScalar(Infinity); this.nearValid = false; }
 
   /** Gates (open, shut, broken) and breaches of walls and palisades: the models follow them (rebuilt when they change). */
   setForts(list: readonly FortView[], version: number): void {
@@ -490,8 +493,8 @@ export class BuildingSystem {
     let changed = false;
     if (version !== this.version || this.fortsDirty) { this.version = version; this.fortsDirty = false; this.sync(list); changed = true; }
     // the full scan (distances, nearest-first selection, LODs) runs when the camera moved or
-    // work is outstanding; other frames only animate and feed FX for the detailed buildings
-    if (changed || generous || this.pending.length > 0 || cp.distanceToSquared(this.evalPos) > 4 || this.frame - this.evalFrame >= 15) {
+    // a periodic eviction pass is due; other frames only animate and feed FX for the detailed buildings
+    if (changed || generous || cp.distanceToSquared(this.evalPos) > 4 || this.frame - this.evalFrame >= 120) {
       this.evaluate(cp);
     }
     // create / swap assets: cached models within the time budget; a first-time model (5-60 ms of
@@ -518,7 +521,7 @@ export class BuildingSystem {
       created = true;
       if (cold && !generous) this.genCooldown = Math.min(30, Math.floor((performance.now() - tg) / 4));
     }
-    this.pending = this.pending.filter((j): j is { e: Entry; lod: 0 | 1 | 2 } => j !== null);
+    if (created) this.pending = this.pending.filter((j): j is { e: Entry; lod: 0 | 1 | 2 } => j !== null);
     // nothing uncached needed right now: warm the cache for buildings just beyond the detail range
     if (!generous && fresh > 0 && this.genCooldown === 0 && this.pending.length === 0 && performance.now() < deadline && this.frame % 4 === 0) {
       for (const e of this.ordered) {
@@ -542,7 +545,7 @@ export class BuildingSystem {
     for (const e of this.detailedList) {
       if (!e.asset || !e.detailed) continue;
       detailed++;
-      const d = Math.hypot(e.x - cp.x, e.y - cp.y, e.z - cp.z);
+      const d = Math.sqrt((e.x - cp.x) ** 2 + (e.y - cp.y) ** 2 + (e.z - cp.z) ** 2);
       if (d < 700) e.asset.update?.(time, dt);
       // the library multiplies by the night level itself (docs/ART.md section 6)
       const lit = e.occupied ? 1 : 0;
@@ -551,7 +554,14 @@ export class BuildingSystem {
     }
     this.detailedCount = detailed;
     this.updatePools();
-    if (this.proxyDirty) this.rebuildProxies();
+    // Repack far settlement silhouettes only on crossing a 64m region or changing detail.
+    const altitude = cp.y - this.world.heightAt(Math.max(0, Math.min(this.world.size, cp.x)), Math.max(0, Math.min(this.world.size, cp.z)));
+    const limit = altitude > 1800 ? Infinity : altitude > 550 ? 7500 : Math.max(2600, s.detailDistance * 2.4);
+    if (this.proxyDirty || this.proxyLimit !== limit || cp.distanceToSquared(this.proxyCentre) > 4096) {
+      this.proxyLimit = limit;
+      this.proxyCentre.copy(cp);
+      this.rebuildProxies();
+    }
     if (this.batchDirty && this.frame - this.lastBatch >= 8) this.rebuildBatches();
     return this.fxOut;
   }
@@ -608,7 +618,7 @@ export class BuildingSystem {
     const cands: Entry[] = [];
     this.nearList.length = 0;
     for (const e of this.ordered) {
-      e.dist = Math.hypot(e.x - cp.x, e.y - cp.y, e.z - cp.z);
+      e.dist = Math.sqrt((e.x - cp.x) ** 2 + (e.y - cp.y) ** 2 + (e.z - cp.z) ** 2);
       if (e.dist < NEAR_R) this.nearList.push(e);
       if (e.dist < s.detailDistance * (e.detailed ? 1.08 : 1)) cands.push(e);
     }
@@ -798,41 +808,34 @@ export class BuildingSystem {
       }
     }
     const meshes = [walls, roofs, towers];
-    const counts = [nw, nr, nt];
-    for (let k = 0; k < 3; k++) {
-      const m = meshes[k];
-      (m.instanceMatrix.array as Float32Array).fill(0);
-      m.count = counts[k];
-      m.instanceMatrix.clearUpdateRanges();
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    }
+    this.proxyColors = meshes.map(m => m.instanceColor ? new Float32Array(m.instanceColor.array) : new Float32Array());
     this.proxyLaidOut = true;
-    // show everything that is not drawn in detail
-    for (const e of this.ordered) this.showProxy(e, !(e.detailed && e.asset));
-    for (const m of meshes) { m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.needsUpdate = true; }
-  }
-
-  /** Show or hide one building's proxy slots (a zero matrix collapses an instance). */
-  private showProxy(e: Entry, show: boolean): void {
-    if (e.proxyShown === show) return;
-    e.proxyShown = show;
-    const meshes = [this.wallMesh, this.roofMesh, this.towerMesh];
-    for (let k = 0; k < 3; k++) {
-      const slot = e.proxySlots[k];
-      if (slot < 0) continue;
-      const arr = meshes[k].instanceMatrix.array as Float32Array;
-      if (show) arr.set(this.proxyStore[k].subarray(slot * 16, slot * 16 + 16), slot * 16);
-      else arr.fill(0, slot * 16, slot * 16 + 16);
-      meshes[k].instanceMatrix.addUpdateRange(slot * 16, 16);
-      meshes[k].instanceMatrix.needsUpdate = true;
-    }
   }
 
   private rebuildProxies(): void {
     this.proxyDirty = false;
-    if (!this.proxyLaidOut) { this.layoutProxies(); return; }
-    for (const e of this.ordered) this.showProxy(e, !(e.detailed && e.asset));
+    if (!this.proxyLaidOut) this.layoutProxies();
+    const meshes = [this.wallMesh, this.roofMesh, this.towerMesh];
+    for (const m of meshes) m.count = 0;
+    for (const e of this.ordered) {
+      e.proxyShown = !(e.detailed && e.asset) && e.dist <= this.proxyLimit;
+      if (!e.proxyShown) continue;
+      for (let k = 0; k < 3; k++) {
+        const slot = e.proxySlots[k];
+        if (slot < 0) continue;
+        const m = meshes[k], dst = m.count++;
+        m.instanceMatrix.array.set(this.proxyStore[k].subarray(slot * 16, slot * 16 + 16), dst * 16);
+        m.instanceColor!.array.set(this.proxyColors[k].subarray(slot * 3, slot * 3 + 3), dst * 3);
+      }
+    }
+    for (const m of meshes) {
+      if (!m.count) continue;
+      for (const a of [m.instanceMatrix, m.instanceColor!]) {
+        a.clearUpdateRanges();
+        a.addUpdateRange(0, m.count * a.itemSize);
+        a.needsUpdate = true;
+      }
+    }
   }
 
   /** The detailed model drawn for a building (placed in world space; hidden while batched), or null. */

@@ -79,6 +79,7 @@ export class DebugOverlay {
     lines.push(`input ${t.input.toFixed(2)} · sim ${t.sim.toFixed(2)} · player ${t.player.toFixed(2)} · render ${t.render.toFixed(2)} · ui ${t.ui.toFixed(2)}`);
     if (renderer) {
       const s = renderer.stats();
+      lines.push(`${s.pixels?.join(' × ')} · GPU ${s.gpuMs === undefined ? 'n/a' : s.gpuMs.toFixed(2) + ' ms'}`);
       lines.push(`${s.drawCalls} draws · ${(s.triangles / 1000).toFixed(0)}k tris · terrain ${s.chunks}/${s.chunksCached} (+${s.chunksPending}) · veg ${s.vegetationInstances} · ${s.cameraMode} · ${s.quality}`);
     }
     if (g) {

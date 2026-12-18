@@ -48,6 +48,8 @@ export class SkyEnvironment {
   private timer = 0;
   private enabled = true;
   private intensity = 0;
+  private previousSun = new THREE.Vector3();
+  private previousSky = new THREE.Vector3();
   /** Overall reflection strength (envMapIntensity at full day). */
   strength = 0.45;
 
@@ -85,7 +87,14 @@ export class SkyEnvironment {
     this.timer -= dt;
     if (this.timer <= 0 || !this.rt) {
       this.timer = REBUILD_S;
-      this.rebuild(atmo);
+      // Reuse the filtered cube while time stands still or the light barely moved.
+      if (!this.rt || this.previousSun.distanceToSquared(atmo.lightDir) > 0.0009 ||
+          Math.abs(this.previousSky.x - atmo.skyTop.r) + Math.abs(this.previousSky.y - atmo.skyTop.g) +
+          Math.abs(this.previousSky.z - atmo.skyTop.b) > 0.035) {
+        this.rebuild(atmo);
+        this.previousSun.copy(atmo.lightDir);
+        this.previousSky.set(atmo.skyTop.r, atmo.skyTop.g, atmo.skyTop.b);
+      }
       this.sweep();
     }
     for (const m of this.mats) m.envMapIntensity = this.intensity;

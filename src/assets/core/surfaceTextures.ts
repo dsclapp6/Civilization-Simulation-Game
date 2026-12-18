@@ -154,38 +154,61 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
+let generation = 0;
+type Pixels = { alb: Uint8Array; nor: Uint8Array };
+
+async function surfacePixels(size: number): Promise<Pixels> {
+  const base = baseUrl() + (size === 256 || size === 512 ? size + '/' : '');
+  const urls = SURF_LAYERS.map(d => new URL(base + d.key, document.baseURI).href);
+  if (typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined') {
+    let worker: Worker | undefined;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await new Promise<Pixels>((resolve, reject) => {
+        worker = new Worker(new URL('./surfaces.worker.ts', import.meta.url), { type: 'module' });
+        worker.onmessage = e => e.data ? resolve(e.data) : reject(new Error('Image decode failed'));
+        worker.onerror = worker.onmessageerror = reject;
+        timeout = setTimeout(reject, 60000);
+        worker.postMessage({ size, urls });
+      });
+    } catch (err) { console.warn('Using canvas texture decoder', err); }
+    finally { clearTimeout(timeout); worker?.terminate(); }
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = size; canvas.height = size;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  const per = size * size;
+  const alb = new Uint8Array(per * 4 * SURF_COUNT);
+  const nor = new Uint8Array(per * 2 * SURF_COUNT);
+  for (const [i, url] of urls.entries()) {
+    const [a, n] = await Promise.all([loadImage(url + '_a.jpg'), loadImage(url + '_n.jpg')]);
+    ctx.drawImage(a, 0, 0, size, size);
+    alb.set(ctx.getImageData(0, 0, size, size).data, i * per * 4);
+    ctx.drawImage(n, 0, 0, size, size);
+    const nd = ctx.getImageData(0, 0, size, size).data;
+    const o = i * per * 2;
+    for (let p = 0; p < per; p++) { nor[o + p * 2] = nd[p * 4]; nor[o + p * 2 + 1] = nd[p * 4 + 1]; }
+  }
+  return { alb, nor };
+}
+
 /**
  * Load the photo layers at `size` px (256, 512 or 1024; 0 turns the detail off) and switch them on. Safe to call again:
  * a new size reloads, the same size does nothing. Browser only (needs Image and a 2D canvas).
  */
 export function loadSurfaceTextures(renderer: THREE.WebGLRenderer, size: number): Promise<void> {
-  if (size <= 0) { SURFACE_TEX.uSurfOn.value = 0; return Promise.resolve(); }
+  if (size <= 0) { generation++; loadedSize = 0; SURFACE_TEX.uSurfOn.value = 0; return Promise.resolve(); }
   // inspection hook for the screenshot tools (toggle uSurfOn for before/after pairs)
   (globalThis as { __surfaceTex?: typeof SURFACE_TEX }).__surfaceTex = SURFACE_TEX;
   if (typeof document === 'undefined' || typeof Image === 'undefined') return Promise.resolve();
   if (loading && loadedSize === size) return loading;
+  const batch = ++generation;
   loadedSize = size;
-  const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const aniso = Math.min(size === 256 ? 2 : size === 512 ? 4 : 8, renderer.capabilities.getMaxAnisotropy());
   loading = (async () => {
-    const canvas = document.createElement('canvas');
-    canvas.width = size; canvas.height = size;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return;
-    const per = size * size;
-    const alb = new Uint8Array(per * 4 * SURF_COUNT);
-    const nor = new Uint8Array(per * 2 * SURF_COUNT);
-    const base = baseUrl();
-    // decode in parallel, copy in order
-    const pairs = await Promise.all(SURF_LAYERS.map((d) => Promise.all([loadImage(`${base}${d.key}_a.jpg`), loadImage(`${base}${d.key}_n.jpg`)])));
-    pairs.forEach(([a, n], i) => {
-      ctx.clearRect(0, 0, size, size);
-      ctx.drawImage(a, 0, 0, size, size);
-      alb.set(ctx.getImageData(0, 0, size, size).data, i * per * 4);
-      ctx.drawImage(n, 0, 0, size, size);
-      const nd = ctx.getImageData(0, 0, size, size).data;
-      const o = i * per * 2;
-      for (let p = 0; p < per; p++) { nor[o + p * 2] = nd[p * 4]; nor[o + p * 2 + 1] = nd[p * 4 + 1]; }
-    });
+    SURFACE_TEX.uSurfFade.value.set(size === 256 ? 28 : 68, size === 256 ? 92 : 185);
+    const { alb, nor } = await surfacePixels(size);
+    if (batch !== generation) return;
     const ta = new THREE.DataArrayTexture(alb, size, size, SURF_COUNT);
     ta.format = THREE.RGBAFormat;
     ta.colorSpace = THREE.SRGBColorSpace;
@@ -206,6 +229,8 @@ export function loadSurfaceTextures(renderer: THREE.WebGLRenderer, size: number)
     SURFACE_TEX.uSurfOn.value = 1;
     oldA.dispose(); oldN.dispose();
   })().catch((e: unknown) => {
+    if (batch !== generation) return;
+    loadedSize = 0;
     // the game is whole without them: keep the plain colours
     console.warn('[millennia] surface textures unavailable:', e);
     SURFACE_TEX.uSurfOn.value = 0;

@@ -13,6 +13,7 @@ import { ageYears, type Person, type PersonId } from '../sim/state';
 import { kinshipLabel } from '../sim/api';
 import { AnimalSystem } from './animals';
 import { Agent, St } from './agent';
+import { Mode } from './schedule';
 import { endOrder, replan, updateAgent } from './behaviour';
 import { ADULT_RADIUS, CHILD_RADIUS, ENTER_RADIUS, LEAVE_RADIUS, NAV_BUILD_BUDGET_MS, PATH_BUDGET_MS, RIDER_RADIUS, SPAWN_BUDGET_MS } from './config';
 import { SpatialHash } from './hash';
@@ -233,8 +234,20 @@ export class Zone {
       a.distFocus = Math.sqrt(dx * dx + dz * dz);
       if (a.person.death) { a.dead = true; continue; }
       if (a.distFocus > LEAVE_RADIUS && !a.summoned) { a.dead = true; continue; }
-      updateAgent(this, a, dt);
-      if (!a.dead && a.counter % 90 === 7) this.refreshLook(a);
+      // Stagger only settled, distant AI. Keep movement, deadlines, speech, orders,
+      // arrivals and every interaction at full precision. The clock still advances.
+      const period = a.distFocus > 140 ? 4 : a.distFocus > 70 ? 2 : 1;
+      if (period > 1 && (this.stepCount + a.personId) % period !== 0 &&
+          a.control === 'ai' && a.st === St.Idle && a.mode === Mode.Stay && !a.summoned &&
+          a.speech === null && !a.mounted && a.overlay === '' && this.now < a.replanAt &&
+          a.timer > dt && !a.speed && a.group < 0 &&
+          (a.tx - a.x) ** 2 + (a.tz - a.z) ** 2 < 0.16) {
+        a.timer -= dt;
+        a.draw.animTime += dt * this.clockSpeed;
+        a.dx = a.dy = a.dz = 0;
+      } else updateAgent(this, a, dt);
+      // The behaviour RNG counter can stay unchanged for many ticks.
+      if (!a.dead && (this.stepCount + a.personId) % 90 === 7) this.refreshLook(a);
     }
     this.compact();
     this.stats.agentMs = performance.now() - tA;
@@ -307,8 +320,8 @@ export class Zone {
     const day = Math.floor(this.now);
     const playerId = this.player ? this.player.person : -1;
     for (const s of this.world.settlements) {
-      const d = Math.hypot(s.x - fx, s.z - fz) - s.radius;
-      if (d > ENTER_RADIUS + 40) continue;
+      const radius = ENTER_RADIUS + 40 + s.radius;
+      if ((s.x - fx) ** 2 + (s.z - fz) ** 2 > radius * radius) continue;
       for (const p of st.residentsOf(s.id)) if (p.id !== playerId) list.push(p);
       // a market town draws visitors from the villages round about
       if (s.market) {

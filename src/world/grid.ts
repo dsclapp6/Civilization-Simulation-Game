@@ -1,4 +1,5 @@
 // Raster helpers for the macro grid (512 x 512, 31.25 m cells; index = j * N + i, i = east, j = south).
+import { raster } from '../engine/kernels';
 import { MACRO_CELL, MACRO_RES } from './types';
 
 export const N = MACRO_RES;
@@ -35,6 +36,7 @@ export function bilerp(arr: ArrayLike<number>, x: number, z: number): number {
 /** Two-pass chamfer distance transform (metres) from cells where `src` is non-zero. Unreached = large. */
 export function distanceTransform(src: ArrayLike<number>, out?: Float32Array): Float32Array {
   const d = out ?? new Float32Array(NN);
+  if (src instanceof Uint8Array && raster(0, src, d)) return d;
   const BIG = 1e9;
   for (let i = 0; i < NN; i++) d[i] = src[i] ? 0 : BIG;
   const a = CELL, b = CELL * Math.SQRT2;
@@ -69,8 +71,9 @@ export function distanceTransform(src: ArrayLike<number>, out?: Float32Array): F
 
 /** Separable box blur on the macro grid (in place into `out`). */
 export function boxBlur(src: Float32Array, radius: number, out?: Float32Array): Float32Array {
-  const tmp = new Float32Array(NN);
   const dst = out ?? new Float32Array(NN);
+  if (raster(1, src, dst, radius)) return dst;
+  const tmp = new Float32Array(NN);
   const w = radius * 2 + 1;
   for (let j = 0; j < N; j++) {
     let sum = 0;
@@ -122,6 +125,7 @@ export function labelComponents(mask: ArrayLike<number>): { labels: Int32Array; 
 /** Slope (rise/run) from central differences of a height field. */
 export function slopeField(h: ArrayLike<number>): Float32Array {
   const s = new Float32Array(NN);
+  if (h instanceof Float32Array && raster(2, h, s)) return s;
   for (let j = 0; j < N; j++) {
     for (let i = 0; i < N; i++) {
       const i0 = i > 0 ? i - 1 : i, i1 = i < N - 1 ? i + 1 : i;

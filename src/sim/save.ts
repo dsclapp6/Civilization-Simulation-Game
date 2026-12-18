@@ -66,11 +66,11 @@ export function saveProfile(store: SaveStore, profile: Profile): Promise<void> {
 export interface LoadedRun { world: WorldModel; state: GameState; keys: string[] }
 
 /** Loads the saved run: regenerates the world from its seed and lays the saved state over it. */
-export async function loadRun(store: SaveStore, generateWorld: (seed: string, options?: WorldGenOptions) => WorldModel): Promise<LoadedRun | null> {
+export async function loadRun(store: SaveStore, generateWorld: (seed: string, options?: WorldGenOptions) => WorldModel | Promise<WorldModel>): Promise<LoadedRun | null> {
   const records = await store.loadRun();
   if (!records || !records['meta']) return null;
   const raw = migrate(parseRecords(records));
-  const world = generateWorld(raw.meta.seed, raw.meta.wo);
+  const world = await generateWorld(raw.meta.seed, raw.meta.wo);
   const state = rawToState(raw, world);
   return { world, state, keys: Object.keys(records) };
 }
