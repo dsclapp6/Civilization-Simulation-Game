@@ -31,6 +31,21 @@ export function buildPlantGeometry(kind: ScatterKind, lod: 0 | 1 | 2): THREE.Buf
   PLANTS[kind].build(b, lod);
   const g = b.toGeometry({ leaf: true, sway: true })!;
   if (PLANTS[kind].soft) bendNormalsUp(g, 0.3);
+  else if (PLANTS[kind].phen !== 'none') {
+    // Round the lighting across each leaf clump while keeping its silhouette
+    // and the facets of the bark. Bake this once per kit, never per tree.
+    const p = g.getAttribute('position'), n = g.getAttribute('normal');
+    const center = g.getAttribute('aCenter'), leaf = g.getAttribute('aLeaf');
+    const dir = new THREE.Vector3(), face = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      if (leaf.getX(i) < 0 || center.getY(i) <= 0) continue;
+      dir.set(p.getX(i) - center.getX(i), p.getY(i) - center.getY(i), p.getZ(i) - center.getZ(i)).normalize();
+      face.fromBufferAttribute(n, i).lerp(dir, 0.65);
+      face.y += 0.23;
+      face.normalize();
+      n.setXYZ(i, face.x, face.y, face.z);
+    }
+  }
   return g;
 }
 
@@ -71,6 +86,7 @@ export function createVegetationKits(u: SharedUniforms): VegetationKits {
       const f = fol(kind);
       const ds = PLANTS[kind].doubleSided;
       m = { m: createVegetationMaterial(u, f, ds, !!PLANTS[kind].soft), d: createVegetationDepthMaterial(u, f, ds) };
+      if (!PLANTS[kind].soft && PLANTS[kind].phen !== 'none') (m.m as THREE.MeshLambertMaterial).flatShading = false;
       m.m.name = `veg:${kind}`;
       mats.set(mk, m);
     }

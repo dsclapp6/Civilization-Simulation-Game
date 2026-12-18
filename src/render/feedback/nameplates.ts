@@ -42,7 +42,7 @@ const TONE_WEIGHT: Record<LabelTone, number> = {
 const CSS = `
 .mil-plate{pointer-events:none;white-space:nowrap;}
 .mil-plate-in{display:flex;flex-direction:column;align-items:center;transform-origin:50% 100%;
- font-family:Georgia,"Palatino Linotype","Book Antiqua","Times New Roman",serif;
+ font-family:"EB Garamond",Georgia,"Palatino Linotype","Book Antiqua","Times New Roman",serif;
  text-shadow:0 1px 1px rgba(0,0,0,.95),0 0 3px rgba(0,0,0,.85),0 0 8px rgba(0,0,0,.5);}
 .mil-plate-name{font-weight:700;font-size:15px;line-height:16px;letter-spacing:.04em;font-variant:small-caps;color:var(--tone,#d8d0c0);}
 .mil-plate-sub{font-style:italic;font-size:12px;line-height:14px;color:#efe6d2;opacity:.9;letter-spacing:.01em;}

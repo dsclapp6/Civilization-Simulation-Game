@@ -51,6 +51,8 @@ interface VegChunk {
 interface BandMesh {
   mesh: THREE.InstancedMesh | null;
   capacity: number;
+  // Unchanged stretches retain their GPU offsets across nearby chunk changes.
+  spans: Map<KindArrays, {start: number; count: number; sink: number}>;
   dirty: boolean;
   count: number;
   /** Per-instance distance fade window of this band (see createVegetationMaterial). */
@@ -129,12 +131,13 @@ export class VegetationSystem {
       }
     }
     for (let b = 0; b < 4; b++) {
-      this.meshes.push(KINDS.map(() => ({ mesh: null, capacity: 0, dirty: false, count: 0, fade: NO_FADE.clone() })));
+      this.meshes.push(KINDS.map(() => ({ mesh: null, capacity: 0, spans: new Map(), dirty: false, count: 0, fade: NO_FADE.clone() })));
     }
   }
 
   configure(s: VegetationSettings): void {
     this.settings = s;
+    for (const band of this.meshes) for (const m of band) m.dirty = true;
     this.forceEval = true;
   }
 
@@ -235,7 +238,12 @@ export class VegetationSystem {
         const dyEst = c ? Math.max(c.minY - cp.y, 0, cp.y - c.maxY) : Math.max(0, cp.y - 1500);
         const d = Math.sqrt(dx * dx + dz * dz + dyEst * dyEst);
         if (d > R) continue;
-        if (!c) { want.push({ key, d }); continue; }
+        if (!c) {
+          // Don't generate unseen forests behind the camera. Keep a full ring for turns.
+          _box.set(_v1.set(x0, -120, z0), _v2.set(x0 + CHUNK_SIZE, 1850, z0 + CHUNK_SIZE));
+          if (d < s.mid || this.wideFrustum.intersectsBox(_box)) want.push({ key, d });
+          continue;
+        }
         c.lastUsed = this.frame;
         if (Math.abs(c.dist - d) > 40) this.markBandDirty(c);
         c.dist = d;
@@ -408,6 +416,7 @@ export class VegetationSystem {
         if (ratio < 1) need = 0, list.forEach((a) => { need += Math.floor(avail(a) * ratio); });
         if (need === 0) {
           if (bm.mesh) bm.mesh.count = 0;
+          bm.spans.clear();
           bm.count = 0;
           continue;
         }
@@ -427,27 +436,45 @@ export class VegetationSystem {
 
           mesh.matrixAutoUpdate = false;
           this.root.add(mesh);
+          bm.spans.clear();
           bm.mesh = mesh;
           bm.capacity = cap;
         }
         const mats = bm.mesh.instanceMatrix.array as Float32Array;
-        let o = 0;
+        let o = 0, first = Infinity, last = 0;
+        const spans: BandMesh['spans'] = new Map();
         for (let li = 0; li < list.length; li++) {
           const a = list[li];
           const n = ratio < 1 ? Math.floor(avail(a) * ratio) : avail(a);
           if (!n) continue;
-          mats.set(a.matrices.subarray(0, n * 16), o * 16);
-          const sink = sinks[li];
-          if (sink > 0) for (let q = 0; q < n; q++) mats[(o + q) * 16 + 13] -= sink;
+          let sink = sinks[li];
+          const prev = bm.spans.get(a);
+          if (prev && Math.abs(prev.sink - sink) < 0.07) sink = prev.sink;
+          if (!prev || prev.start !== o || prev.count !== n || prev.sink !== sink) {
+            mats.set(a.matrices.subarray(0, n * 16), o * 16);
+            if (sink > 0) for (let q = 0; q < n; q++) mats[(o + q) * 16 + 13] -= sink;
+            first = Math.min(first, o);
+            last = o + n;
+          }
+          spans.set(a, { start: o, count: n, sink });
           o += n;
         }
         // the kit's material is per (kind, lod), and each band uses its own lod: set its fade window
         const fadeU = (bm.mesh.material as THREE.Material).userData?.lodFade as { value: THREE.Vector4 } | undefined;
         fadeU?.value.copy(bm.fade);
         bm.mesh.count = o;
-        bm.mesh.instanceMatrix.clearUpdateRanges();
-        bm.mesh.instanceMatrix.addUpdateRange(0, o * 16);
-        bm.mesh.instanceMatrix.needsUpdate = true;
+        bm.spans = spans;
+        if (last > first) {
+          const attr = bm.mesh.instanceMatrix;
+          // During warm-up several edits may precede a single draw.
+          for (const range of attr.updateRanges) {
+            first = Math.min(first, range.start / 16);
+            last = Math.max(last, (range.start + range.count) / 16);
+          }
+          attr.clearUpdateRanges();
+          attr.addUpdateRange(first * 16, (last - first) * 16);
+          attr.needsUpdate = true;
+        }
         bm.count = o;
         total += o;
       }

@@ -169,6 +169,23 @@ export function buildBridgesGeometry(world: WorldModel, palette: Palette): THREE
   const acc: Acc = { pos: [], nor: [], col: [] };
   for (const br of world.bridges) buildBridge(acc, world, br, palette);
   for (const f of world.fords) buildFord(acc, world, f, palette);
+  return geometry(acc);
+}
+
+/** Keep bridges and fords in local batches so the sun and camera can cull independently. */
+export function bridgeTiles(world: WorldModel, palette: Palette): THREE.BufferGeometry[] {
+  const tiles = new Map<number, Acc>();
+  const bucket = ({ x, z }: Bridge | Ford) => {
+    const key = Math.floor(x / 1024) + 32 * Math.floor(z / 1024);
+    if (!tiles.has(key)) tiles.set(key, { pos: [], nor: [], col: [] });
+    return tiles.get(key)!;
+  };
+  for (const b of world.bridges) buildBridge(bucket(b), world, b, palette);
+  for (const f of world.fords) buildFord(bucket(f), world, f, palette);
+  return Array.from(tiles.values(), geometry).filter((g): g is THREE.BufferGeometry => !!g);
+}
+
+function geometry(acc: Acc): THREE.BufferGeometry | null {
   if (!acc.pos.length) return null;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(acc.pos, 3));

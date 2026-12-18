@@ -22,7 +22,7 @@ const boot =
   mode === 'world' ? import('./render/worldViewer') :
   mode === 'village' ? import('./agents/dev/villageViewer') :
   mode === 'ui' ? import('./ui/dev/gallery') :
-  import('./app/game');
+  import('./app/title');
 
 boot.then((m) => m.start(root)).catch((err) => {
   console.error(err);

@@ -5,11 +5,10 @@ import { clamp } from '../core/math';
 import { newProfile, type Profile } from '../sim/legacy';
 import { MemorySaveStore } from '../sim/save-memory';
 import { hasSavedRun, saveProfile, type SaveStore } from '../sim/save';
-import { Simulation } from '../sim/sim';
+import type { Simulation } from '../sim/sim';
 import type { CameraPose, GameServices, GameUI, Settings, UiHost, UiRendererControls, UiScreen } from '../ui/types';
-import { generateWorld } from '../world/generate';
 import { qualityParam, readSettings, writeSettings } from './settings';
-import { buildSession, type Session } from './session';
+import type { Session } from './session';
 
 export interface HostEnv {
   store: SaveStore;
@@ -36,6 +35,7 @@ export class AppHost implements UiHost {
   /** The input layer (set by game.ts): Esc asks it whether the mouse was looking. */
   input: { releaseLook(): boolean; readonly pointerLocked: boolean; readonly lookState: 'look' | 'wait' | 'free'; takeMouse(): void } | null = null;
   session: Session | null = null;
+  wake?: () => void;
   screen: UiScreen = 'menu';
   /** Notified whenever a session starts or ends. */
   readonly listeners: Array<(s: Session | null) => void> = [];
@@ -102,6 +102,7 @@ export class AppHost implements UiHost {
     writeSettings(this.profileObj, this.settingsObj);
     if (this.session) this.session.sim.state.dirty.profile = true;
     void saveProfile(this.env.store, this.profileObj).catch((e) => console.warn('settings not saved', e));
+    if (change.labels !== undefined) this.session?.renderer.setLabels?.(change.labels);
     if (change.quality && this.session) this.session.renderer.setQuality(this.quality());
   }
 
@@ -117,7 +118,8 @@ export class AppHost implements UiHost {
       const t0 = performance.now();
       // new games have the hero pass's highland villages; the option is saved, so the world regenerates the same on load
       const worldOptions = { highland: true, moreVillages: true };
-      const world = generateWorld(seed, worldOptions);
+      const [{ backgroundWorld }, { Simulation }] = await Promise.all([import('../world/background'), import('../sim/sim')]);
+      const world = await backgroundWorld(seed, worldOptions);
       const t1 = performance.now();
       this.setScreen('loading', { progress: 0.35, label: 'Settling the people…' });
       await paint();
@@ -148,7 +150,8 @@ export class AppHost implements UiHost {
       this.setScreen('loading', { progress: 0.05, label: 'Remembering where you were…' });
       await paint();
       const t0 = performance.now();
-      const sim = await Simulation.load(this.env.store, generateWorld);
+      const [{ backgroundWorld }, { Simulation }] = await Promise.all([import('../world/background'), import('../sim/sim')]);
+      const sim = await Simulation.load(this.env.store, backgroundWorld);
       const t1 = performance.now();
       if (!sim) {
         this.setScreen('menu');
@@ -194,6 +197,7 @@ export class AppHost implements UiHost {
 
   setScreen(screen: UiScreen, info?: { progress?: number; label?: string }): void {
     this.screen = screen;
+    if (screen !== 'menu') this.wake?.();
     this.ui?.setScreen(screen, info);
   }
 
@@ -219,9 +223,12 @@ export class AppHost implements UiHost {
 
   private async begin(sim: Simulation): Promise<void> {
     const params = this.env.params;
+    const { buildSession } = await import('./session');
     const session = await buildSession(sim, {
       container: this.env.viewport,
       quality: this.quality(),
+      profile: params.has('profile') || params.has('debug') || params.has('shots'),
+      adaptive: !params.has('shots') && !params.has('autostart') && this.settingsObj.adaptiveResolution !== false,
       labels: this.settingsObj.labels,
       preserveDrawingBuffer: params.has('shots') || params.has('autostart'),
       devZone: params.has('devzone'),

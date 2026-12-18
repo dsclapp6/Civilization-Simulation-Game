@@ -9,11 +9,10 @@ export function settingsBody(host: UiHost, onChange: () => void): HTMLElement {
     const s = host.settings();
     const set = (change: Partial<Settings>): void => {
       host.setSettings(change);
-      if (change.quality) host.renderer()?.setQuality(change.quality);
       onChange();
     };
     const field = (label: string, control: HTMLElement, value?: HTMLElement, hint?: string): HTMLElement =>
-      h('div.mu-field', null, h('label', null, label), control, value ?? null, hint ? h('div.mu-tiny.mu-dim.mu-field-hint', null, hint) : null);
+      h('div.mu-field', { tip: hint }, h('label', null, label), control, value ?? null);
 
     const sens = h('span.mu-val', null, `${s.mouseSensitivity.toFixed(2)}×`);
     const vol = h('span.mu-val', null, `${Math.round(s.volume * 100)}%`);
@@ -26,6 +25,7 @@ export function settingsBody(host: UiHost, onChange: () => void): HTMLElement {
         { id: 'medium', label: 'Medium' },
         { id: 'high', label: 'High', tip: 'Soft shadows and full draw distance' },
       ], s.quality, (q) => set({ quality: q }))),
+      field('Adaptive resolution', toggle(s.adaptiveResolution !== false, (v) => set({ adaptiveResolution: v }), 'Adaptive resolution')),
       field('Mouse sensitivity', slider(0.2, 3, 0.05, s.mouseSensitivity, (v) => { sens.textContent = `${v.toFixed(2)}×`; set({ mouseSensitivity: v }); }), sens),
       field('Invert vertical look', toggle(s.invertY, (v) => set({ invertY: v }), 'Invert vertical look')),
       field('Head bob', toggle(s.headBob ?? true, (v) => set({ headBob: v }), 'Head bob'), undefined,
@@ -46,7 +46,7 @@ export function settingsBody(host: UiHost, onChange: () => void): HTMLElement {
         'You may live as anyone alive (V, the wheel, the lists). On: a card names them and asks you to confirm. Off: the glide begins at once'),
       field('Hints for new players', toggle(s.hints ?? true, (v) => set({ hints: v }), 'Hints for new players'), undefined, 'Small notes in the first minutes: what to do and which key does it'),
       h('div.mu-row.mu-end', { style: { marginTop: '10px' } },
-        button('Restore defaults', { size: 'small', onClick: () => { host.setSettings({ ...DEFAULT_SETTINGS }); host.renderer()?.setQuality(DEFAULT_SETTINGS.quality); onChange(); render(); } })),
+        button('Restore defaults', { size: 'small', onClick: () => { host.setSettings({ ...DEFAULT_SETTINGS }); onChange(); render(); } })),
     );
   };
   render();

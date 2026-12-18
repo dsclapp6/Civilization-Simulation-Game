@@ -60,6 +60,13 @@ export class Lighting {
     this.fill.target.position.set(0, 0, 0);
     this.fill.updateMatrixWorld();
     this.fill.target.updateMatrixWorld();
+    if (!this.sun.castShadow || !shadowsActive) {
+      // With no fitted shadow camera the sun still follows the clock.
+      this.sun.position.copy(atmo.lightDir);
+      this.sun.target.position.copy(ORIGIN);
+      this.sun.target.updateMatrixWorld();
+      this.sun.updateMatrixWorld();
+    }
     if (!this.sun.castShadow) return;
     this.sun.shadow.intensity = shadowsActive ? atmo.shadowStrength : 0;
     // keep the map alive: always render it at least once, then only while shadows matter

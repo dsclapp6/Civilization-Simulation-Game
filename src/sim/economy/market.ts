@@ -6,6 +6,7 @@
 //  - every other good has an index price (base × local factor) and is sold by the shops and stalls
 //    the settlement has; what the player sells piles up as a glut that fades over days, so there is
 //    no money machine in selling a hundred sickles to one town.
+import { settleTrade } from '../../engine/kernels';
 import { hash01 } from '../../core/math';
 import { toDate } from '../../core/time';
 import { dayPart, isHolyDay, isMarketDay, nextMarketDay } from '../calendar';
@@ -52,6 +53,8 @@ const CARRIED: readonly string[] = [...CARRIED_FOODS, ...CARRIED_MATERIALS];
 const RELIEF: readonly string[] = ['wheat', 'rye', 'barley', 'oats', 'peas', 'beans'];
 /** Share of a load lost on the road per kg a unit weighs, for the bulky goods (stone and bricks cost most to move). */
 const ROAD_LOSS_PER_KG = 0.004;
+const CARGO = CARRIED.map(g => MACRO_INDEX[g]);
+const FEES = CARRIED.map(g => ROAD_LOSS_PER_KG * (GOODS[g].supply ? GOODS[g].weight : 0));
 /** Seasonal price factors (spring, summer, autumn, winter). */
 const SEASONAL: Record<string, readonly [number, number, number, number]> = {
   wheat: [1.1, 0.92, 0.95, 1.03], rye: [1.1, 0.92, 0.95, 1.03], barley: [1.1, 0.92, 0.95, 1.03], oats: [1.08, 0.92, 0.95, 1.03],
@@ -288,6 +291,13 @@ function marketEdges(E: Econ): Array<[number, number, number]> {
 /** Merchants even out the markets: stock flows from where it is plentiful to where it is short (part of the gap per day, minus the cost of carriage). */
 export function marketFlowsDay(E: Econ): void {
   const edges = marketEdges(E);
+  const done = settleTrade(edges, CARGO, FEES, id => ({ stock: marketRec(E, id).s, target: marketTargets(E, id) }));
+  if (!done) referenceFlows(E, edges);
+  reliefCarts(E);
+  E.touchMarkets();
+}
+
+function referenceFlows(E: Econ, edges: Array<[number,number,number]>): void {
   for (const [a, b, dist] of edges) {
     const ra = marketRec(E, a), rb = marketRec(E, b);
     const ta = marketTargets(E, a), tb = marketTargets(E, b);
@@ -307,8 +317,6 @@ export function marketFlowsDay(E: Econ): void {
       to.s[i] = Math.round((to.s[i] + q * (1 - lost)) * 100) / 100;
     }
   }
-  reliefCarts(E);
-  E.touchMarkets();
 }
 
 /**

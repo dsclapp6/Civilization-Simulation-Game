@@ -8,6 +8,7 @@ import { DAYS_PER_SEASON } from '../core/time';
 import type { CharacterDrawItem, AnimalDrawItem, BuildingView, FortView, SiegeWorkDrawItem, PortraitSpec, SimView, StripView, ViewMode, WorldMarker, WorldPropView } from '../core/view';
 import type { AssetLibrary } from '../assets/types';
 import type { WorldModel } from '../world/types';
+import { displayRatio, GpuTimer, Pacing } from './pacing';
 import { QUALITY, type QualitySettings } from './quality';
 import type { BuildGhost, CameraMode, InteriorsView, GameRenderer, GroundPoint, HoverTarget, OrderMark, OverviewView, PickResult, QualityLevel, RenderStats, RendererOptions } from './types';
 import { computeAtmosphere, createAtmosphereState } from './sky/atmosphere';
@@ -66,6 +67,14 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     preserveDrawingBuffer: !!opts.preserveDrawingBuffer,
     stencil: false,
   });
+  const pacing = new Pacing();
+  const timer = opts.profile ? new GpuTimer(renderer.getContext() as WebGL2RenderingContext) : null;
+  let adaptive = !!opts.adaptive;
+  let displayFps = 0;
+  let shadowAge = Infinity;
+  let streamFrame = 0;
+  const shadowPosition = new THREE.Vector3();
+  const shadowRotation = new THREE.Quaternion();
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1;
@@ -84,7 +93,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
   labelRenderer.domElement.style.top = '0';
   labelRenderer.domElement.style.pointerEvents = 'none';
   container.appendChild(labelRenderer.domElement);
-  const showLabels = opts.labels !== false;
+  let showLabels = opts.labels !== false;
 
   const scene = new THREE.Scene();
   scene.name = 'world';
@@ -115,11 +124,11 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
   const dynamic = new DynamicLayers(assets, heightAt);
   // clarity & feedback: results of work, where to go, gains, who is who, what the cursor is on
   const worldProps = new WorldPropsLayer(assets, heightAt);
-  const beacons = new BeaconLayer(heightAt, showLabels);
+  const beacons = new BeaconLayer(heightAt, true);
   const floaters = new FloaterLayer();
   const interiors = new InteriorLayer(assets, buildings);
   let interiorView: (() => InteriorsView | null) | null = null;
-  const plates = new Nameplates(showLabels);
+  const plates = new Nameplates(true);
   // civilization pass: quest marks over people, the builder's ghost, orders on the ground
   const marks = new QuestMarks();
   const ghost = new GhostLayer(world, assets, heightAt);
@@ -147,7 +156,8 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
   terrain.uniforms.uMapBase.value = mapBaseTex;
   const mapLabels = new MapLabels(world);
   const overlayScene = new THREE.Scene();
-  if (showLabels) overlayScene.add(plates.scene, beacons.labelScene, mapLabels.scene);
+  overlayScene.add(plates.scene, beacons.labelScene, mapLabels.scene);
+  let showingMap = false;
 
   const rig = new CameraRig(1, {
     heightAt,
@@ -203,7 +213,8 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
 
   function applyPixelRatio(): void {
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-    const pr = opts.pixelRatio ?? Math.min(dpr, quality.pixelRatioCap) * quality.pixelRatioScale;
+    const native = Math.min(dpr, quality.pixelRatioCap);
+    const pr = opts.pixelRatio ?? (adaptive ? displayRatio(width, height, native, quality.level, pacing.scale) : native * quality.pixelRatioScale);
     renderer.setPixelRatio(pr);
     post?.setSize(width, height, pr);
   }
@@ -211,16 +222,19 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
   function resize(): void {
     width = Math.max(1, container.clientWidth || window.innerWidth);
     height = Math.max(1, container.clientHeight || window.innerHeight);
+    pacing.reset();
+    shadowAge = Infinity;
     renderer.setSize(width, height, true);
     labelRenderer.setSize(width, height);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     applyPixelRatio();
-    post?.setSize(width, height, renderer.getPixelRatio());
   }
 
   function setQuality(q: QualityLevel): void {
     quality = QUALITY[q];
+    pacing.reset();
+    shadowAge = Infinity;
     void loadSurfaceTextures(renderer, surfaceSizeFor(quality.level));
     assets.setDetail?.(quality.level);
     applyPixelRatio();
@@ -314,7 +328,21 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     lighting.update(atmo, shadowsOn);
     skyEnv.update(atmo, dt);
     // first person: a tighter shadow slice (J2) so your own shadow has a readable head
-    if (quality.shadows) lighting.fitShadow(camera, atmo.lightDir, rig.inFirstPerson ? Math.min(quality.shadowDistance, 45) : quality.shadowDistance);
+    // Cache the complete map between updates. Never move its projection without refreshing it.
+    shadowAge = shadowsOn ? shadowAge + dt : Infinity;
+    if (quality.shadows) {
+      const changed = shadowPosition.distanceToSquared(camera.position) > 0.04 ||
+        1 - Math.abs(shadowRotation.dot(camera.quaternion)) > 0.00015;
+      const refresh = !lighting.sun.shadow.map || (lighting.sun.shadow.autoUpdate &&
+        (quality.level === 'high' || changed || shadowAge >= 1 / 30 || !draw || dt === 0));
+      lighting.sun.shadow.autoUpdate = refresh;
+      if (refresh) {
+        lighting.fitShadow(camera, atmo.lightDir, rig.inFirstPerson ? Math.min(quality.shadowDistance, 45) : quality.shadowDistance);
+        shadowPosition.copy(camera.position);
+        shadowRotation.copy(camera.quaternion);
+        shadowAge = draw ? 0 : Infinity;
+      }
+    }
     renderer.toneMappingExposure = atmo.exposure;
     wind.set(weather.windX, weather.windZ);
     const fogOut = tmpColor;
@@ -354,19 +382,22 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
 
     // streaming (time-sliced)
     const budget = (opts.generationBudgetMs ?? quality.generationBudgetMs) * budgetScale;
-    // one streaming budget per frame: terrain first (3/4), scatter, roads and fields share the rest
-    let g = terrain.update(camera, frustum, budget * 0.75);
-    terrainMs = g;
-    g += vegetation.update(camera, Math.max(0.4 * budgetScale, budget - g));
+    // One deadline. Rotate a small minimum slice so cold tiles cannot starve roads or buildings.
+    const streamStart = performance.now();
+    const deadline = streamStart + budget;
+    const turn = streamFrame++ % 4;
+    const slice = (id: number) => Math.max(deadline - performance.now(), budgetScale > 1 ? budget * 0.2 : turn === id ? 0.45 : 0);
+    terrainMs = terrain.update(camera, frustum, budget * 0.60);
+    vegetation.update(camera, slice(0));
     vegetation.setFelled(view.felledVersion(), view.felled());
     // angle of one screen pixel, so thin water ribbons can fade before they alias
     const pixelAngle = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / Math.max(1, height * renderer.getPixelRatio());
-    water.update(atmo, time, weather.rain, mapBlend, pixelAngle);
-    g += roads.update(camera, Math.max(0.5 * budgetScale, budget - g));
+    water.update(atmo, time, weather.rain, mapBlend, pixelAngle, camera.position);
+    roads.update(camera, slice(1));
     buildings.nightLight = atmo.nightLight * (1 - mapBlend);
     lastBuildings = view.buildings();
     buildings.setForts(view.forts?.() ?? NO_FORTS, view.fortsVersion?.() ?? 0);
-    const bfx = buildings.update(lastBuildings, view.buildingsVersion(), camera, time, dt, Math.max(1.5, budget * 0.6), budgetScale > 1);
+    const bfx = buildings.update(lastBuildings, view.buildingsVersion(), camera, time, dt, slice(2), budgetScale > 1);
     deposits.update(camera, lastBuildings, view.buildingsVersion(), time, atmo.day * (1 - atmo.overcast * 0.7), mapBlend < 0.9);
     // insides of buildings and the leaves of their doors (docs/INTERIORS.md)
     interiors.update(mapBlend < 0.5 ? (interiorView?.() ?? null) : null, camera, focusFor(view), dt, atmo.day * (1 - atmo.overcast * 0.5));
@@ -374,8 +405,8 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     // BuildingSystem.setInteriorFocus — and the cut-away keeps the room in view; a first-person eye sees the room whole)
     lastStrips = view.strips();
     const sv = view.stripsVersion();
-    g += fields.update(lastStrips, sv, camera, Math.max(0.5 * budgetScale, budget - g), dt);
-    genMs = g;
+    fields.update(lastStrips, sv, camera, slice(3), dt);
+    genMs = performance.now() - streamStart;
 
     // dynamic content
     const chars = view.characters();
@@ -412,7 +443,15 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     hover.update(dt, camera);
     feedbackMs = performance.now() - tf;
     precip.update(camera, dt, time, weather.rain, weather.snow, weather.windX, weather.windZ, 0.25 + 0.75 * atmo.day, renderer.getPixelRatio() * height / 1080, above);
-    mapLabels.update(camera.position.y, heightAt, mapBlend > 0.02 ? view.mapMarkers() : [], mapBlend);
+    if (showLabels && mapBlend > 0.02) {
+      if (!showingMap) overlayScene.add(mapLabels.scene);
+      mapLabels.update(camera.position.y, heightAt, view.mapMarkers(), mapBlend);
+      showingMap = true;
+    } else if (showingMap) {
+      mapLabels.update(camera.position.y, heightAt, [], 0);
+      overlayScene.remove(mapLabels.scene);
+      showingMap = false;
+    }
 
     // draw
     if (!draw) return;
@@ -469,7 +508,13 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
   resize();
   setQuality(quality.level);
   const onResize = () => resize();
+  const onVisibility = () => {
+    pacing.reset(pacing.scale);
+    displayFps = 0;
+    shadowAge = Infinity;
+  };
   window.addEventListener('resize', onResize);
+  document.addEventListener('visibilitychange', onVisibility);
 
   let portraitRig: Portrait | null = null;
   const api: GameRenderer = {
@@ -488,9 +533,23 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
       };
       return portraitRig.draw(canvas, item, spec, scene.environment, renderer.toneMappingExposure);
     },
+    setLabels(enabled) {
+      showLabels = enabled;
+      labelRenderer.domElement.hidden = !enabled;
+    },
+    observeFrame(ms, enabled) {
+      if (disposed || opts.pixelRatio !== undefined) return;
+      if (ms > 0) displayFps = displayFps ? displayFps * 0.9 + 100 / ms : 1000 / ms;
+      if (adaptive !== enabled) {
+        adaptive = enabled;
+        pacing.reset();
+        applyPixelRatio();
+      } else if (adaptive && pacing.sample(ms, quality.level === 'low' ? 30 : 60)) applyPixelRatio();
+    },
     render(view: SimView, dt: number): void {
       if (disposed) return;
-      frame(view, dt, 1);
+      timer?.begin();
+      try { frame(view, dt, 1); } finally { timer?.end(); }
     },
     setCameraMode(mode: CameraMode): void { rig.setMode(mode); },
     getCameraMode(): CameraMode { return rig.reportedMode; },
@@ -600,6 +659,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
       if (disposed) return;
       disposed = true;
       window.removeEventListener('resize', onResize);
+      document.removeEventListener('visibilitychange', onVisibility);
       interiors.dispose();
       post?.dispose();
       terrain.dispose();
@@ -628,13 +688,17 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
       lighting.dispose();
       skyEnv.dispose();
       scene.clear();
+      timer?.dispose();
       renderer.dispose();
       renderer.domElement.remove();
       labelRenderer.domElement.remove();
     },
     stats(): RenderStats {
       return {
-        fps: fpsAvg,
+        fps: displayFps || fpsAvg,
+        pixels: [renderer.domElement.width, renderer.domElement.height],
+        renderScale: pacing.scale,
+        gpuMs: timer?.ms,
         frameMs: frameMsAvg,
         drawCalls: renderer.info.render.calls,
         triangles: renderer.info.render.triangles,
