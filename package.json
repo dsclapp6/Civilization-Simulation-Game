@@ -15,8 +15,7 @@
     "test:long": "SIM_LONG=1 vitest run demography.test longrun.test",
     "test:engine": "MILLENNIA_WASM=1 vitest run --maxWorkers=3 --testTimeout=150000",
     "build:engine": "cargo build --manifest-path engine/Cargo.toml --release --target wasm32-unknown-unknown && install -m 644 engine/target/wasm32-unknown-unknown/release/millennia_engine.wasm src/engine/core.wasm",
-    "bench:browser": "node tools/browser-bench.mjs",
-    "postbuild": "node tools/worker-build.mjs"
+    "bench:browser": "node tools/browser-bench.mjs"
   },
   "dependencies": {
     "three": "0.186.1"
