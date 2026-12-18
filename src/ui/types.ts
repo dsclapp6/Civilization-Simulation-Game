@@ -3,6 +3,7 @@
 // helpers in src/sim/api.ts, and changes it only through commands, actions and the module APIs.
 import type { ZoneApi } from '../agents/types';
 import type { Difficulty } from '../core/domain';
+import type { PortraitSpec } from '../core/view';
 import type { PlayerApi } from '../player/types';
 import type { UiRequest } from '../sim/actions';
 import type { EconomyApi, ItemKey } from '../sim/economy/types';
@@ -70,8 +71,10 @@ export interface Settings {
   hints?: boolean;
   /** Retired: the mouse now always looks (Alt / Option frees the cursor). Kept so old profiles read. */
   alwaysLook?: boolean;
-  /** The view the wheel last settled on: 0 = first person (the default), else the third-person camera distance (m). */
+  /** The view the wheel last settled on: 0 = first person, else the third-person camera distance (m). Default: third person, 5.5 m. */
   viewDistance?: number;
+  /** Owner's pass (Dec 2026): set once a profile has been moved to the third-person default, so an old first-person 0 is not kept. */
+  thirdPersonDefault?: boolean;
   /** The gentle head bob of first person. Default true. */
   headBob?: boolean;
   /** Clarity pass: the corner minimap (N). Default true. */
@@ -82,11 +85,17 @@ export interface Settings {
   askBeforeLiveAs?: boolean;
   /** The compact HUD (Settings → Interface): flat soft cards, narrower columns, a slim button bar. Default false. */
   compactHud?: boolean;
+  /** The size of the HUD's corner plates, bars and fight cards against the rest of the interface (0.6..1.2). Default 0.78. */
+  hudScale?: number;
 }
+
+/** The default camera: over the shoulder, close enough to read the character, far enough to see round them (m). */
+export const THIRD_PERSON_DISTANCE = 5.5;
 
 export const DEFAULT_SETTINGS: Settings = {
   quality: 'medium', mouseSensitivity: 1, invertY: false, volume: 0.7, labels: true, uiScale: 1, pauseInMenus: true, hints: true,
-  alwaysLook: false, viewDistance: 0, headBob: true, minimap: true, askBeforeLiveAs: true, compactHud: false,
+  alwaysLook: false, viewDistance: THIRD_PERSON_DISTANCE, thirdPersonDefault: true, headBob: true, minimap: true, askBeforeLiveAs: false,
+  compactHud: true, hudScale: 0.78,
 };
 
 /** Renderer controls the UI may use (map panel, settings). */
@@ -119,6 +128,8 @@ export interface UiRendererControls {
   pan?(dxPixels: number, dyPixels: number): void;
   /** What is under a screen position: a character, an animal, a building or the ground. */
   pick?(x: number, y: number): { type: 'character' | 'animal' | 'building' | 'ground' | 'none'; id?: number; point?: { x: number; y: number; z: number } };
+  /** Hero pass: draw a person in the given gear into a canvas of the UI's (the Gear tab's portrait). False when it cannot. */
+  portrait?(canvas: HTMLCanvasElement, spec: PortraitSpec): boolean;
 }
 
 /** The app side of the UI: lifecycle and meta state. */
@@ -126,7 +137,7 @@ export interface UiHost {
   profile(): Profile;
   hasSavedRun(): Promise<boolean>;
   /** New continent + new character with the chosen difficulty and bought stat ranks (gold is spent), or (`start: 'lord'`) a manor of one's own. */
-  startNewRun(opts: { difficulty: Difficulty; statUpgrades: StatUpgrades; start?: 'birth' | 'lord' }): Promise<void>;
+  startNewRun(opts: { difficulty: Difficulty; statUpgrades: StatUpgrades; start?: 'birth' | 'lord' | 'hero'; heroClass?: 'knight' | 'archer' | 'thief'; story?: boolean }): Promise<void>;
   continueRun(): Promise<void>;
   /** The running game, or null at the menu / while loading. */
   game(): GameServices | null;

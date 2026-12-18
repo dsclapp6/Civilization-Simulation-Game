@@ -4,7 +4,9 @@
 // plus a parameter texel. Vertices carry (slot, boneA, boneB, weight, material flag)
 // and are skinned in the vertex shader (patched MeshStandardMaterial + depth materials).
 // Geometry chunks are sub-allocated from the shared buffers (first-fit free lists).
-import { GLSL_INDOOR, INDOOR_LIGHTS } from '../../core/materials';
+import { GLSL_INDOOR, GLSL_SURF_FRAG_PARS, GLSL_SURF_VERT_PARS, INDOOR_LIGHTS, glslSurfVert } from '../../core/materials';
+import { GLSL_SURF_PARS, SURF, SURFACE_TEX } from '../../core/surfaceTextures';
+import { PALETTE } from '../../palette';
 import * as THREE from 'three';
 import type { GeometryData } from './builder';
 
@@ -77,6 +79,7 @@ varying float vCrowdFlag;
 varying float vCrowdHide;
 varying float vCrowdShadowOff;
 varying vec4 vCrowdParams;
+varying float vCrowdAo;
 mat4 crowdBone( const in int s, const in int b ) {
   int x = b * 3;
   vec4 r0 = texelFetch( crowdBones, ivec2( x, s ), 0 );
@@ -94,6 +97,8 @@ const VERT_SKIN = /* glsl */`
     crowdM += ( crowdB - crowdM ) * ( skin.z / 255.0 );
   }
   vCrowdFlag = skin.w;
+  // ground occlusion (hero pass, realism): the sky reaches the feet and shins less than the shoulders (bind-pose height, metres)
+  vCrowdAo = mix( 0.58, 1.0, smoothstep( 0.0, 0.95, position.y ) );
   // first person (docs/CLARITY.md): the player's own body (slot crowdHide.x) is left out of the camera's view, all of it, but stays in the
   // shadow pass; the view-model clone (slot crowdHideB.x) shows only the bones its mask lets through and casts no shadow. The masks are
   // two 16-bit halves of a bit set of bone ids (.y low, .z high).
@@ -106,13 +111,114 @@ const VERT_SKIN = /* glsl */`
   vCrowdParams = texelFetch( crowdBones, ivec2( ${PARAM_TEXEL}, crowdSlot ), 0 );
 `;
 
+/** Skin tones (linear) for telling bare skin from cloth: both carry the cloth flag. */
+const SKIN_TONES = PALETTE.skinTones.map((h) => new THREE.Color(h));
+const GLSL_SKIN_TONES = SKIN_TONES.map((c) => `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`).join(', ');
+
+/** What the photo detail dresses: people (fabrics, hair, armour) or animals (fur, fleece, harness). */
+export type CrowdSurface = 'people' | 'animals';
+
+/**
+ * Photo detail on people and animals (assets/core/surfaceTextures.ts), mapped in the bind pose so it sticks to the body.
+ * People: pale garments are woven linen, darker dyed ones wool twill; leather has its grain, steel and gold worn plate,
+ * hafts and shields wood, hair fine strands; bare skin (a skin-tone colour on a cloth face) stays smooth.
+ * Animals (and horses, which ride with the people): a short coat (MAT.fur) gets fine fur strands, fleece, manes and tails longer ones; harness leather and wood as on people.
+ * Each class sets its own scale (vTexUV is multiplied) and strength (vTexGain): people are small and seen close, so their
+ * detail is finer and stronger than on a wall. Only the brightness of the photo is used, so every dye keeps its colour.
+ */
+function vertSurf(kind: CrowdSurface): string {
+  const L = (k: keyof typeof SURF): string => `${SURF[k] + 1}.0`;
+  const people = /* glsl */`
+  if ( fl == 0 ) {
+    vec3 sc = vColor.rgb;
+    float sl = dot( sc, vec3( 0.2126, 0.7152, 0.0722 ) ) + 1e-3;
+    bool bare = false;
+    vec3 tones[6] = vec3[6]( ${GLSL_SKIN_TONES} );
+    for ( int k = 0; k < 6; k++ ) {
+      float tl = dot( tones[k], vec3( 0.2126, 0.7152, 0.0722 ) ) + 1e-3;
+      if ( length( sc / sl - tones[k] / tl ) < 0.16 && abs( log( sl / tl ) ) < 0.45 ) bare = true;
+    }
+    if ( !bare ) {
+      bool heavy = sl < 0.11;
+      crowdTex = heavy ? ${L('wool')} : ${L('linen')};
+      crowdK = heavy ? 0.75 : 1.15;
+      crowdGain = heavy ? 1.25 : 1.7;
+    }
+  }
+  else if ( fl == 1 ) { crowdTex = ${L('leather')}; crowdK = 1.6; crowdGain = 1.5; }
+  else if ( fl == 2 || fl == 3 ) { crowdTex = ${L('metal')}; crowdK = 2.2; crowdGain = 1.35; }
+  else if ( fl == 6 ) { crowdTex = ${L('thatch')}; crowdK = 7.0; crowdGain = 1.6; }
+  else if ( fl == 8 ) { crowdTex = ${L('timber')}; crowdK = 1.5; crowdGain = 1.4; }
+  else if ( fl == 9 ) { crowdTex = ${L('thatch')}; crowdK = 4.5; crowdGain = 0.75; }`;
+  const animals = /* glsl */`
+  if ( fl == 0 || fl == 9 ) { crowdTex = ${L('thatch')}; crowdK = 4.5; crowdGain = 0.75; }
+  else if ( fl == 6 ) { crowdTex = ${L('thatch')}; crowdK = 3.2; crowdGain = 1.3; }
+  else if ( fl == 1 ) { crowdTex = ${L('leather')}; crowdK = 1.6; crowdGain = 1.4; }
+  else if ( fl == 2 || fl == 3 ) { crowdTex = ${L('metal')}; crowdK = 2.2; crowdGain = 1.3; }
+  else if ( fl == 8 ) { crowdTex = ${L('timber')}; crowdK = 1.5; crowdGain = 1.3; }`;
+  return /* glsl */`
+float crowdTex = 0.0;
+float crowdK = 1.0;
+float crowdGain = 1.0;
+{
+  int fl = int( skin.w + 0.5 );
+${kind === 'animals' ? animals : people}
+}
+${glslSurfVert('crowdTex', 'mat3( modelViewMatrix ) * mat3( crowdM )')}
+vTexUV *= crowdK;
+vTexGain = crowdGain;
+`;
+}
+
+/** The detail itself: like the buildings' (materials.ts GLSL_SURF_FRAG), with the per-class strength and brightness only. */
+const FRAG_SURF = /* glsl */`
+if ( vTex > 0.5 ) {
+  float sf = surfFadeAt( length( vViewPosition ) );
+  if ( sf > 0.0 ) {
+    int sl = int( vTex - 0.5 );
+    vec2 suv = surfUV( sl, vTexUV );
+    float sv = dot( surfColor( sl, suv ), vec3( 0.2126, 0.7152, 0.0722 ) );
+    sv = clamp( 1.0 + ( sv - 1.0 ) * vTexGain, 0.2, 2.4 );
+    diffuseColor.rgb *= mix( 1.0, sv, sf );
+    vec3 sn = surfRelief( sl, suv );
+    sn = normalize( vec3( sn.xy * vTexGain, sn.z ) );
+    vec3 sT = normalize( vTexT ), sB = normalize( vTexB );
+    normal = normalize( mix( normal, normalize( sT * sn.x + sB * sn.y + normal * sn.z ), sf ) );
+  }
+}
+`;
+
+/**
+ * Characters pass: bare skin (10) and eyes (5) take the smooth vertex normal (faces and hands read as round). The rest is faceted
+ * (the screen derivatives' face normal) on low; from medium (hero pass, realism: `crowdSmooth`) cloth, leather, hair, mail and
+ * limbs are shaded smooth too, and fall back to the facet only where the vertex normal leaves the face far behind — a box's
+ * corner, a plate's edge, a blade's bevel stay crisp while sleeves, hose and hoods round out.
+ */
+const FRAG_NORMAL = /* glsl */`
+{
+  int crowdNf = int( vCrowdFlag + 0.5 );
+  if ( crowdNf != 10 && crowdNf != 5 ) {
+    vec3 crowdFn = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
+    float crowdW = crowdSmooth * smoothstep( 0.45, 0.8, dot( normal, crowdFn ) );
+    // wood (8) keeps its facets: hafts and shields' planks
+    if ( crowdNf == 8 ) crowdW *= 0.35;
+    normal = normalize( mix( crowdFn, normal, crowdW ) );
+  }
+}
+`;
+
+/** How smooth people are shaded (0 the low-poly facets … 1 smooth but for hard edges); set by the quality preset. */
+export const CROWD_SMOOTH = { value: 1 };
+
 const FRAG_PARS = /* glsl */`
+uniform float crowdSmooth;
+varying float vCrowdAo;
 varying float vCrowdHide;
 varying float vCrowdFlag;
 varying vec4 vCrowdParams;
 `;
 
-// Material flags (see builder MAT): 0 cloth 1 leather 2 steel 3 gold 4 glow 5 glossy 6 hair 7 ring 8 wood
+// Material flags (see builder MAT): 0 cloth 1 leather 2 steel 3 gold 4 glow 5 glossy 6 hair 7 ring 8 wood 9 fur
 const FRAG_ROUGH = /* glsl */`
   float roughnessFactor = roughness;
   float crowdMetal = 0.0;
@@ -123,6 +229,7 @@ const FRAG_ROUGH = /* glsl */`
   else if ( crowdFlagI == 5 ) { roughnessFactor = 0.22; }
   else if ( crowdFlagI == 6 ) { roughnessFactor = 0.7; }
   else if ( crowdFlagI == 8 ) { roughnessFactor = 0.78; }
+  else if ( crowdFlagI == 10 ) { roughnessFactor = 0.6; }
 `;
 
 const FRAG_METAL = /* glsl */`
@@ -169,6 +276,8 @@ export interface CrowdOptions {
   initialVertices?: number;
   initialIndices?: number;
   initialSlots?: number;
+  /** Which photo detail the actors wear (default people). */
+  surface?: CrowdSurface;
 }
 
 export class SkinnedCrowd {
@@ -203,6 +312,7 @@ export class SkinnedCrowd {
     const vCap = opts.initialVertices ?? 65536;
     const iCap = opts.initialIndices ?? 196608;
     this.slotCap = opts.initialSlots ?? 128;
+    const surface: CrowdSurface = opts.surface ?? 'people';
     this.vAlloc = new RangeAllocator(vCap);
     this.iAlloc = new RangeAllocator(iCap);
     this.geometry = this.makeGeometry(vCap, iCap, null);
@@ -213,7 +323,8 @@ export class SkinnedCrowd {
     this.hideBUniform = { value: new THREE.Vector3(-1, 0, 0) };
 
     this.material = new THREE.MeshStandardMaterial({
-      vertexColors: true, flatShading: true, roughness: 0.86, metalness: 0, side: THREE.DoubleSide,
+      // smooth normals reach the fragment; everything but skin and eyes is faceted there (FRAG_NORMAL)
+      vertexColors: true, flatShading: false, roughness: 0.86, metalness: 0, side: THREE.DoubleSide,
     });
     this.material.name = `${opts.name}-crowd`;
     const uniform = this.boneUniform;
@@ -223,19 +334,27 @@ export class SkinnedCrowd {
       shader.uniforms.crowdBones = uniform;
       shader.uniforms.crowdHide = hide;
       shader.uniforms.crowdHideB = hideB;
+      shader.uniforms.crowdSmooth = CROWD_SMOOTH;
       shader.uniforms.uILight = INDOOR_LIGHTS.pos;
       shader.uniforms.uILightCol = INDOOR_LIGHTS.col;
-      shader.vertexShader = patchVertex(shader.vertexShader, true);
+      Object.assign(shader.uniforms, SURFACE_TEX);
+      shader.vertexShader = patchVertex(shader.vertexShader, true)
+        .replace('#include <common>', `#include <common>\n${GLSL_SURF_VERT_PARS}\nvarying float vTexGain;`)
+        .replace('#include <project_vertex>', `${vertSurf(surface)}\n#include <project_vertex>`);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${FRAG_PARS}\n${GLSL_INDOOR}`)
+        .replace('#include <common>', `#include <common>\n${FRAG_PARS}\n${GLSL_INDOOR}\n${GLSL_SURF_PARS}\n${GLSL_SURF_FRAG_PARS}\nvarying float vTexGain;`)
+        .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>\n${FRAG_NORMAL}`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAG_SURF}`)
         .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if ( vCrowdHide > 0.5 ) discard;')
         // the hearth and the candles of the room one is in light the people too (docs/INTERIORS.md)
         .replace('#include <opaque_fragment>', 'outgoingLight += mlIndoor(diffuseColor.rgb, normal, -vViewPosition);\n#include <opaque_fragment>')
         .replace('#include <roughnessmap_fragment>', FRAG_ROUGH)
         .replace('#include <metalnessmap_fragment>', FRAG_METAL)
-        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${FRAG_EMISSIVE}`);
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${FRAG_EMISSIVE}`)
+        // the ground occludes the sky low on the body: indirect light only (sun and shadows stay as they are)
+        .replace('#include <aomap_fragment>', `reflectedLight.indirectDiffuse *= mix( 1.0, vCrowdAo, crowdSmooth );\nreflectedLight.indirectSpecular *= mix( 1.0, vCrowdAo, 0.6 * crowdSmooth );\n#include <aomap_fragment>`);
     };
-    this.material.customProgramCacheKey = () => 'millennia-crowd-std-v4';
+    this.material.customProgramCacheKey = () => `millennia-crowd-std-v8-${surface}`;
 
     this.depthMat = new THREE.MeshDepthMaterial();
     this.depthMat.onBeforeCompile = (shader) => {

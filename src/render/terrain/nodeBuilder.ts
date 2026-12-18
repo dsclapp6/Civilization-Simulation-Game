@@ -8,7 +8,7 @@ import { hash3, smoothstep } from '../../core/math';
 import type { Simplex2 } from '../../core/noise';
 import { Ground, type WorldModel } from '../../world/types';
 import {
-  FOREST_WEIGHT, GRASS_WEIGHT, ROCK_WEIGHT, SNOW_WEIGHT, WET_WEIGHT, type GroundStyle,
+  FOREST_WEIGHT, GRASS_WEIGHT, ROCK_WEIGHT, SNOW_WEIGHT, TEX_FIELD, TEX_SAND, TEX_SOIL, WET_WEIGHT, type GroundStyle,
 } from './groundStyle';
 
 export interface TerrainBuildParams {
@@ -31,6 +31,8 @@ export interface TerrainNodeData {
   normal: Int8Array;
   color: Uint8Array;
   mat: Uint8Array;
+  /** Photo-texture weights (soil, sand, field, rock), 0..255. */
+  mat2: Uint8Array;
   vertexCount: number;
   waterPosition: Float32Array | null;
   waterDepth: Float32Array | null;
@@ -63,6 +65,7 @@ export class TerrainNodeJob {
   private readonly normal: Int8Array;
   private readonly color: Uint8Array;
   private readonly mat: Uint8Array;
+  private readonly mat2: Uint8Array;
   /** Per quad: index of its first triangle's first vertex (for skirt colours). */
   private readonly quadTri: Int32Array;
   private waterPos: Float32Array | null = null;
@@ -79,8 +82,9 @@ export class TerrainNodeJob {
   private readonly smooth: boolean;
   private vCol: Float32Array | null = null;
   private vMat: Uint8Array | null = null;
+  private vMat2: Uint8Array | null = null;
   private vNor: Float32Array | null = null;
-  private readonly shadeOut = new Float32Array(8);
+  private readonly shadeOut = new Float32Array(12);
 
   constructor(p: TerrainBuildParams) {
     this.p = p;
@@ -93,6 +97,7 @@ export class TerrainNodeJob {
     this.normal = new Int8Array(verts * 3);
     this.color = new Uint8Array(verts * 3);
     this.mat = new Uint8Array(verts * 4);
+    this.mat2 = new Uint8Array(verts * 4);
     this.quadTri = new Int32Array(n * n);
     this.seaCell = p.world.macro.water;
     this.smooth = this.step_ <= SMOOTH_STEP;
@@ -100,6 +105,7 @@ export class TerrainNodeJob {
       const W = (n + 1) * (n + 1);
       this.vCol = new Float32Array(W * 3);
       this.vMat = new Uint8Array(W * 4);
+      this.vMat2 = new Uint8Array(W * 4);
       this.vNor = new Float32Array(W * 3);
     }
   }
@@ -150,7 +156,7 @@ export class TerrainNodeJob {
   result(): TerrainNodeData {
     const wc = this.waterVerts;
     return {
-      position: this.position, normal: this.normal, color: this.color, mat: this.mat, vertexCount: this.vert,
+      position: this.position, normal: this.normal, color: this.color, mat: this.mat, mat2: this.mat2, vertexCount: this.vert,
       waterPosition: wc > 0 && this.waterPos ? this.waterPos.slice(0, wc * 3) : null,
       waterDepth: wc > 0 && this.waterDepth ? this.waterDepth.slice(0, wc) : null,
       waterCount: wc,
@@ -228,6 +234,9 @@ export class TerrainNodeJob {
     const snowW = SNOW_WEIGHT[g] * (1 - smoothstep(0.22, 0.45, slope)) * (1 - smoothstep(0.55, 1, forest) * 0.3);
     // 4th channel: woodland cover (distant forests are tinted towards canopy colour)
     o[3] = grassW * 255; o[4] = snowW * 255; o[5] = WET_WEIGHT[g] * 255; o[6] = forest * FOREST_WEIGHT[g] * 255;
+    // photo textures: soil, sand, field and bare rock (the rest is grass or forest floor)
+    const keep = 1 - rw;
+    o[7] = TEX_SOIL[g] * keep * 255; o[8] = TEX_SAND[g] * keep * 255; o[9] = TEX_FIELD[g] * keep * 255; o[10] = rw * 255;
   }
 
   /** Height on the grid, or from the world just outside it (smooth normals match across tiles). */
@@ -243,7 +252,7 @@ export class TerrainNodeJob {
   private shadeVertexRow(j: number): void {
     const { world, noise, x0, z0 } = this.p;
     const n = this.n, s = this.step_, W = n + 1;
-    const vCol = this.vCol!, vMat = this.vMat!, vNor = this.vNor!, o = this.shadeOut, rgb = this.p.style.rgb;
+    const vCol = this.vCol!, vMat = this.vMat!, vMat2 = this.vMat2!, vNor = this.vNor!, o = this.shadeOut, rgb = this.p.style.rgb;
     const k = Math.max(1, Math.round(ROCK_BASELINE / (2 * s)));
     for (let i = 0; i <= n; i++) {
       const x = Math.min(x0 + i * s, world.size), z = Math.min(z0 + j * s, world.size);
@@ -266,17 +275,17 @@ export class TerrainNodeJob {
       const n2 = noise.noise(x / 23 + 17.3, z / 23 - 4.1);
       this.shade(g, rgb[g * 3], rgb[g * 3 + 1], rgb[g * 3 + 2], forest, slope, h, n0, n1, n2, 0, o);
       vCol[vi * 3] = o[0]; vCol[vi * 3 + 1] = o[1]; vCol[vi * 3 + 2] = o[2];
-      for (let c = 0; c < 4; c++) vMat[vi * 4 + c] = Math.round(o[3 + c]);
+      for (let c = 0; c < 4; c++) { vMat[vi * 4 + c] = Math.round(o[3 + c]); vMat2[vi * 4 + c] = Math.round(o[7 + c]); }
     }
   }
 
   private buildQuadRow(j: number): void {
     const { world, style, noise, x0, z0, seed } = this.p;
     const n = this.n, s = this.step_, H = this.heights, W = n + 1;
-    const pos = this.position, nor = this.normal, col = this.color, mat = this.mat;
+    const pos = this.position, nor = this.normal, col = this.color, mat = this.mat, mat2 = this.mat2;
     const fineGround = s <= 4.5;
     const smooth = this.smooth;
-    const vCol = this.vCol, vMat = this.vMat, vNor = this.vNor, o = this.shadeOut;
+    const vCol = this.vCol, vMat = this.vMat, vMat2 = this.vMat2, vNor = this.vNor, o = this.shadeOut;
     for (let i = 0; i < n; i++) {
       const h00 = H[j * W + i], h10 = H[j * W + i + 1], h01 = H[(j + 1) * W + i], h11 = H[(j + 1) * W + i + 1];
       const lx = i * s, lz = j * s;
@@ -348,7 +357,7 @@ export class TerrainNodeJob {
               const val = vCol![gi * 3 + c] * fade;
               col[vi * 3 + c] = val < 0 ? 0 : val > 255 ? 255 : val;
             }
-            for (let c = 0; c < 4; c++) mat[vi * 4 + c] = vMat![gi * 4 + c];
+            for (let c = 0; c < 4; c++) { mat[vi * 4 + c] = vMat![gi * 4 + c]; mat2[vi * 4 + c] = vMat2![gi * 4 + c]; }
           }
           this.vert += 3;
           continue;
@@ -363,6 +372,7 @@ export class TerrainNodeJob {
         const R = o[0] < 0 ? 0 : o[0] > 255 ? 255 : o[0], G = o[1] < 0 ? 0 : o[1] > 255 ? 255 : o[1], B = o[2] < 0 ? 0 : o[2] > 255 ? 255 : o[2];
         const NX = Math.round(nx * 127), NY = Math.round(ny * 127), NZ = Math.round(nz * 127);
         const MG = Math.round(o[3]), MS = Math.round(o[4]), MW = Math.round(o[5]), MR = Math.round(o[6]);
+        const TA = Math.round(o[7]), TB = Math.round(o[8]), TC = Math.round(o[9]), TD = Math.round(o[10]);
         for (let k = 0; k < 3; k++) {
           const vi = v + k;
           pos[vi * 3] = k === 0 ? ax : k === 1 ? bx : cx;
@@ -371,6 +381,7 @@ export class TerrainNodeJob {
           nor[vi * 3] = NX; nor[vi * 3 + 1] = NY; nor[vi * 3 + 2] = NZ;
           col[vi * 3] = R; col[vi * 3 + 1] = G; col[vi * 3 + 2] = B;
           mat[vi * 4] = MG; mat[vi * 4 + 1] = MS; mat[vi * 4 + 2] = MW; mat[vi * 4 + 3] = MR;
+          mat2[vi * 4] = TA; mat2[vi * 4 + 1] = TB; mat2[vi * 4 + 2] = TC; mat2[vi * 4 + 3] = TD;
         }
         this.vert += 3;
       }
@@ -393,7 +404,7 @@ export class TerrainNodeJob {
 
   private buildSkirts(): void {
     const n = this.n, s = this.step_, H = this.heights, W = n + 1;
-    const pos = this.position, nor = this.normal, col = this.color, mat = this.mat;
+    const pos = this.position, nor = this.normal, col = this.color, mat = this.mat, mat2 = this.mat2;
     const drop = s * 1.6 + 3;
     // edges: [start i, start j, di, dj, outward x, outward z, quad index fn]
     const edges: [number, number, number, number, number, number][] = [
@@ -424,6 +435,7 @@ export class TerrainNodeJob {
           nor[vi * 3] = nor[src * 3]; nor[vi * 3 + 1] = nor[src * 3 + 1]; nor[vi * 3 + 2] = nor[src * 3 + 2];
           col[vi * 3] = col[src * 3] * 0.9; col[vi * 3 + 1] = col[src * 3 + 1] * 0.9; col[vi * 3 + 2] = col[src * 3 + 2] * 0.9;
           mat[vi * 4] = mat[src * 4]; mat[vi * 4 + 1] = 0; mat[vi * 4 + 2] = mat[src * 4 + 2]; mat[vi * 4 + 3] = mat[src * 4 + 3];
+          for (let c = 0; c < 4; c++) mat2[vi * 4 + c] = mat2[src * 4 + c];
         }
       }
     }

@@ -21,7 +21,7 @@ export interface GuideFacts {
   interacted: number;
   /** Panel ids that have been opened this run. */
   opened: ReadonlySet<string>;
-  needs: { hunger: number; rest: number; warmth: number; mood: number };
+  needs: { hunger: number; rest: number; warmth: number; mood: number; thirst?: number };
   holyDay: boolean;
   /** The weapon is out (a fight is on). */
   engaged: boolean;

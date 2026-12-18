@@ -21,9 +21,13 @@ import { FightCommand } from './command';
 import { SiegeScene } from './scene';
 import { BEASTS, BEAST_KEY_BASE, Fighter, R, S, normAngle, turnTo, type Line } from './fighter';
 import { FxQueue } from './fx';
+import { tickHeroic } from './heroic';
 import { gearOf, type Gear, type GearEnv } from './gear';
 import { Projectiles } from './projectiles';
-import { SADDLE, applyBlow, baseDamage, impact, meleeAccuracy, releaseShot, type Blow } from './strike';
+import { CHARGE_SHOCK_LANCE, SADDLE, applyBlow, baseDamage, impact, meleeAccuracy, releaseShot, type Blow } from './strike';
+
+/** A couched lance at this pace (m/s, a full gallop) deals its whole shock; slower, less. */
+const LANCE_FULL_SPEED = 9.5;
 import { ARMOUR, RANGED, SHIELDS, WEAPONS, couchWeight, couchable, type ArmourDef } from './weapons';
 import { LOCATION_NAMES, WoundBook, maxHpOf, shapeWound } from './wounds';
 import type { HitLocation } from '../sim/wave3';
@@ -153,18 +157,28 @@ export class Arena {
 
   gearFor(p: Person): Gear {
     const g = gearOf(this.env.gearEnv, p);
-    const k = this.kitOverrides.get(p.id);
+    // the hero's gear (sim/hero) stands for a kit of the combat tables: his sword, shield, bow and armour
+    const k = this.kitOverrides.get(p.id) ?? p.might?.kit;
     if (!k) return g;
+    if (p.might?.kit && !this.kitOverrides.has(p.id)) {
+      const q = Math.max(0, Math.min(4, Math.round(p.might.kitQ ?? 1))) as 0 | 1 | 2 | 3 | 4;
+      g.weaponQ = q; g.shieldQ = q; g.rangedQ = q;
+    }
     if (k.weapon !== undefined) g.weapon = WEAPONS[k.weapon] ?? g.weapon;
     if (k.shield !== undefined) g.shield = k.shield ? SHIELDS[k.shield] ?? null : null;
     if (k.ranged !== undefined) { g.ranged = k.ranged ? RANGED[k.ranged] ?? null : null; g.rangedMain = !!g.ranged; g.ammo = g.ranged ? Math.max(g.ammo, 30) : 0; }
-    if (k.armour) { g.armour = k.armour.map((id) => ARMOUR[id]).filter((d): d is ArmourDef => !!d).map((def) => ({ def, quality: 1 as const })); }
+    if (k.armour) { g.armour = k.armour.map((id) => ARMOUR[id]).filter((d): d is ArmourDef => !!d).map((def) => ({ def, quality: (p.might?.kit === k ? g.weaponQ : 1) })); }
     g.worn = g.armour.reduce((s, x) => s + x.def.weight, 0) + (g.shield?.weight ?? 0);
     return g;
   }
 
   makePerson(p: Person): Fighter {
     const env = this.env;
+    // everyone the hero meets has a level: the danger of where they live and their trade (sim/hero), fixed once
+    if (p.lvl === undefined && !p.might && !p.flags.player) {
+      const l = env.ctx.services?.hero?.levelFor(p.id) ?? 0;
+      if (l > 0) { p.lvl = l; env.ctx.state.touch(p); }
+    }
     const gear: Gear = this.gearFor(p);
     const f = new Fighter({ person: p, gear });
     const look = env.gearEnv.appearance.get(env.ctx.state, p, this.absDay).look;
@@ -208,7 +222,7 @@ export class Arena {
     f.melee = skillOf(p, 'melee');
     f.archery = skillOf(p, 'archery');
     f.maxHp = maxHpOf(p);
-    f.staminaMax = Math.round(30 + 7 * p.trained.end);
+    f.staminaMax = Math.round((30 + 7 * p.trained.end) * (p.might?.stamina ?? 1));
   }
 
   private baseMorale(p: Person, gear: Gear): number {
@@ -291,6 +305,25 @@ export class Arena {
     if (opts.siege) this.startScene(fight, opts.siege);
     env.fightsChanged();
     return fight.id;
+  }
+
+  /** Hero pass (docs/HERO.md): a person comes into a fight under way on the side of `ally` (a hired man to his captain). */
+  joinAlly(person: PersonId, ally: PersonId): boolean {
+    const af = this.byKey.get(ally);
+    const fight = af && af.fight ? this.fights.get(af.fight) : undefined;
+    if (!af || !fight || fight.ended) return false;
+    const p = this.env.ctx.state.persons.get(person);
+    if (!p || p.death) return false;
+    let f = this.byKey.get(person);
+    if (f && f.fight !== 0 && !f.gone) return false;
+    const fresh = !f;
+    if (!f) { f = this.makePerson(p); this.addFighter(f); } else this.refreshStats(f);
+    f.side = af.side; f.fight = fight.id; f.faction = fight.sides[af.side].faction;
+    fight.sides[af.side].members.push(f);
+    if (fresh) this.place(fight, [f]);
+    f.target = null; f.cooldown = 0.4;
+    this.env.fightsChanged();
+    return true;
   }
 
   /** A storm: walls, gate, ram, ladders, the defenders on their stations. */
@@ -544,6 +577,7 @@ export class Arena {
     for (let k = 0; k < n; k++) {
       const f = list[(start + k) % n];
       if (f.gone) continue;
+      tickHeroic(f, dt);
       if (f.external) {
         this.followPlayerBody(f);
         if (f.person?.death && f.st !== S.Dead) this.markDead(f, null);
@@ -603,9 +637,44 @@ export class Arena {
     const p = f.person;
     if (p) {
       if (p.death) { this.markDead(f, null); return; }
-      if (f.st === S.Down || f.st === S.Dead || f.st === S.Gone) return;
-      if (this.env.book.down(p.id) && f.st !== S.Yield) this.fall(f);
+      if (f.st === S.Down || f.st === S.Dead || f.st === S.Gone || f.st === S.Yield) return;
+      const why = this.env.book.downBy(p.id);
+      if (!why) return;
+      if (this.lethal(f)) { this.beatenDown(f, why, this.lastAttackerOf(f)); return; }
+      this.fall(f);
     } else if (f.beastHp <= 0 && f.st !== S.Dead) this.markDead(f, null);
+  }
+
+  /**
+   * A fight to the death: a man who can no longer stand is killed where he falls, and he stays dead. Only the player (spared,
+   * see wounds.kill), a duel (to the yield) and a patrol taking a man alive ('subdue') leave the beaten alive.
+   */
+  lethal(f: Fighter): boolean {
+    const p = f.person;
+    if (!p || f.isPlayer || p.flags.player) return false;
+    const fight = this.fights.get(f.fight);
+    if (!fight || fight.reason === 'duel') return false;
+    // a patrol strikes to take alive, but the men it fights strike to kill
+    return fight.intent === 'kill' || f.side === fight.subdueSide;
+  }
+
+  /**
+   * In a fight to the death: beaten down by his wounds (or a mortal blow), he is killed; a leg that gives way drops him
+   * where he lies, alive (finished if his side loses, see endFight); only dazed, he reels a moment and fights on.
+   */
+  beatenDown(f: Fighter, why: 'stun' | 'leg' | 'wounds', killer: Fighter | null): void {
+    const p = f.person;
+    if (!p) return;
+    if (why === 'leg') { this.fall(f); return; }
+    if (why === 'stun') {
+      this.env.book.clearStun(p.id);
+      if (f.st !== S.Stagger) f.set(S.Stagger, 'stagger', 1.1);
+      return;
+    }
+    if (f.mounted) this.dismount(f);
+    this.env.book.kill(p, 'battle');
+    if (p.death) this.markDead(f, killer);
+    else this.fall(f);
   }
 
   /** Knocked down: falls, lies, may rise again later if not dying. */
@@ -719,6 +788,7 @@ export class Arena {
     f.t += dt;
     f.animT += dt;
     if (f.riposteT > 0) f.riposteT = Math.max(0, f.riposteT - dt);
+    if (f.comboT > 0 && f.st !== S.Recover && f.st !== S.Windup) { f.comboT -= dt; if (f.comboT <= 0) f.combo = 0; }
     if (f.openT > 0) f.openT = Math.max(0, f.openT - dt);
     f.cooldown -= dt;
     f.dodgeI -= dt;
@@ -810,6 +880,8 @@ export class Arena {
   }
 
   toIdle(f: Fighter): void {
+    // a blow's recovery ends (or is cut short by the next blow): the chain stays open for a moment
+    if (f.st === S.Recover) f.comboT = COMBO_WINDOW;
     f.set(S.Idle, 'idle');
     f.impacted = false;
     f.attack = null;
@@ -831,6 +903,11 @@ export class Arena {
     if (f.stamina < cost * 0.25) return false;
     f.stamina = Math.max(0, f.stamina - cost);
     f.staminaIdle = 0;
+    // the chain of blows: a blow thrown out of the last one's recovery, or soon after it, follows on (2nd, 3rd: the finisher)
+    const chained = f.combo > 0 && (f.st === S.Recover || f.comboT > 0);
+    f.combo = chained ? (f.combo % 3) + 1 : 1;
+    f.comboT = 0;
+    f.variant = blowForm(w.held, key, f.combo, f.serial);
     f.attackKey = key;
     f.attack = a;
     f.heavy = key === 'overhead';
@@ -842,7 +919,10 @@ export class Arena {
     // (a fresh arm swings at the table's pace; only below half its breath does it flag, down to a third slower)
     const tired = 1 + 0.35 * clamp((0.5 - f.stamina / Math.max(1, f.staminaMax)) / 0.5, 0, 1);
     const quick = f.riposteT > 0 ? 0.65 : 1;
-    const sp = this.speedOf(f, true) * tired * quick;
+    // a blow that flows out of the last comes quicker (the blade is already moving). The player's chains only: other men vary
+    // the form of their blows (blowForm) but keep the table's pace, so the fights among them weigh as before
+    const flow = f.combo > 1 && f.isPlayer ? COMBO_FLOW : 1;
+    const sp = this.speedOf(f, true) * tired * quick * flow;
     f.set(S.Windup, a.anim, a.windup * sp);
     f.lunge = key === 'thrust' ? 1.7 : key === 'slash' ? 0.9 : 0.6;
     f.charge = 1;
@@ -866,6 +946,8 @@ export class Arena {
       fromX: f.x, fromZ: f.z, melee: true, heightDiff: 0.9, accuracy: meleeAccuracy(f) + 0.2,
     };
     const r = applyBlow(this, f, e, blow);
+    // a lance that lands (or is only just turned) shakes the men round the one it struck, once a pass
+    if (r.outcome !== 'missed' && r.outcome !== 'dodged' && !f.shockDealt) { f.shockDealt = true; this.chargeShock(f, e, CHARGE_SHOCK_LANCE * clamp(speed / LANCE_FULL_SPEED, 0.4, 1.2)); }
     if (r.outcome === 'hit') {
       f.hitsLanded++;
       if (!r.killed && mult > 1.2 && this.rng.next() < 0.7) { if (e.mounted && this.rng.next() < 0.55) this.throwRider(e); else this.fall(e); }
@@ -874,6 +956,26 @@ export class Arena {
         if (f.isPlayer) this.env.notify('info', f.sidearm ? 'Your lance shatters on the blow.' : 'Your spear breaks on the blow.', f.personId);
       }
     }
+  }
+
+  /**
+   * The shock of a charge (owner's report, Dec 2026: a charge "hit" but the enemy line never felt it). The men of the struck man's side
+   * within 7 m lose morale, most at the struck man; a line that is already shaken breaks (ai.ts `moraleBreaks`), a steady one holds.
+   * Braced spears and a shield wall take half.
+   */
+  chargeShock(by: Fighter, struck: Fighter, mass: number): void {
+    const fight = this.fights.get(struck.fight);
+    if (!fight) return;
+    const side = fight.sides[struck.side];
+    if (!side) return;
+    for (const m of side.members) {
+      if (!m.active || m.gone || m.st === S.Dead) continue;
+      const d = Math.hypot(m.x - struck.x, m.z - struck.z);
+      if (d > 7) continue;
+      const steady = m.st === S.Block || (m.gear.weapon.reach >= 1.9 && !m.mounted) ? 0.5 : 1;
+      m.morale -= mass * (1 - d / 8) * steady;
+    }
+    if (by.isPlayer) this.env.notify('info', 'Your charge strikes home: their line reels.', by.personId);
   }
 
   /** A man on foot with a spear, facing the rider, steady (not mid-swing, not down): his point is set against the charge. */
@@ -1222,6 +1324,22 @@ export class Arena {
         } else if (f.beastHp <= 0) { /* beasts die in the dirt */ }
       }
     }
+    // no quarter in a fight to the death: the beaten side's men lying on the field (not taken for ransom) are finished
+    if (winnerSide >= 0 && fight.intent === 'kill' && fight.reason !== 'duel') {
+      for (let si = 0; si < fight.sides.length; si++) {
+        if (si === winnerSide) continue;
+        for (const f of fight.sides[si].members) {
+          const p = f.person;
+          if (!p || p.death || f.isPlayer || p.flags.player || f.st !== S.Down || f.fled) continue;
+          if (result.captured.some((c) => c.captive === p.id)) continue;
+          env.book.kill(p, 'battle');
+          if (!p.death) continue;
+          this.markDead(f, this.captorFor(f, live[winnerSide]));
+          result.dead.push(p.id);
+          result.wounded = result.wounded.filter((id) => id !== p.id);
+        }
+      }
+    }
     for (const c of result.captured) {
       const captive = state.persons.get(c.captive);
       if (!captive) continue;
@@ -1236,7 +1354,8 @@ export class Arena {
     }
     // everyone goes back to their lives; those struck down are left lying a while
     for (const side of fight.sides) for (const f of side.members) {
-      if (f.st === S.Down && f.person && !f.person.death && !f.isPlayer && (f.summonedByUs || !this.env.zone?.agent(f.personId))) this.addCorpse(f);
+      // (only those still beaten down by their wounds: a man merely knocked off his feet gets up and goes)
+      if (f.st === S.Down && f.person && !f.person.death && !f.isPlayer && env.book.downBy(f.personId) === 'wounds' && (f.summonedByUs || !this.env.zone?.agent(f.personId))) this.addCorpse(f);
       f.fight = 0;
       if (f.mounted && !f.isPlayer) this.dismount(f);
       if (f.isPlayer) { f.target = null; if (f.st !== S.Dead && f.st !== S.Down) this.toIdle(f); continue; }
@@ -1307,6 +1426,8 @@ export class Arena {
     const d = a.draw;
     d.anim = f.anim;
     d.animTime = this.clipTime(f, dt);
+    d.animVariant = f.st === S.Windup || f.st === S.Recover ? f.variant : 0;
+    d.fightStance = f.person !== null && f.st !== S.Dead && f.st !== S.Down && f.st !== S.Flee && f.st !== S.Yield;
     d.moveSpeed = f.st === S.Idle || f.st === S.Block || f.st === S.Recover || f.st === S.Draw || f.st === S.Aim ? f.speed : 0;
     const h = f.hands();
     d.mainHand = h.main; d.offHand = h.off;
@@ -1358,12 +1479,15 @@ export class Arena {
    */
   clipTime(f: Fighter, _dt: number): number {
     if (f.st === S.Windup || f.st === S.Recover) {
+      // the clip is fitted to the blow (hero pass, smoother fighting): the windup plays the clip from its start to the moment of
+      // impact, however quick or slow the arm; the recovery plays the follow-through and the return to the guard, so the next
+      // blow or the guard takes up from where the blade is
       const { off, tempo } = loopPhase(f.key);
       const impactClip = f.attackKey === 'overhead' ? 0.5 : f.attackKey === 'thrust' ? 0.4 : 0.45;
-      const windup = f.attack ? f.attack.windup * this.speedOf(f, true) : impactClip;
-      const skew = impactClip / tempo - windup;
-      const elapsed = f.st === S.Windup ? f.t : windup + f.t;
-      return elapsed + skew - off / tempo;
+      const clipEnd = (f.attackKey === 'thrust' ? 0.9 : 1.1) - 0.06;
+      const k = clamp(f.t / Math.max(0.05, f.dur), 0, 1);
+      const c = f.st === S.Windup ? impactClip * k : impactClip + (clipEnd - impactClip) * k;
+      return (c - off) / tempo;
     }
     if (f.anim === 'block') return f.animT - loopPhase(f.key).off / loopPhase(f.key).tempo;
     return f.animT;
@@ -1463,6 +1587,27 @@ export class Arena {
     this.beastCorpses.length = 0;
     this.env.proj.clear();
   }
+}
+
+/** Seconds after a blow's recovery in which the next blow still joins the chain. */
+export const COMBO_WINDOW = 0.55;
+/** The windup of a blow that follows in a chain (×). */
+export const COMBO_FLOW = 0.85;
+/** The finisher (the third blow of a chain) strikes harder (×). */
+export const COMBO_FINISHER = 1.2;
+/** How many forms each blow has (the clips attack_*, attack_*_1, attack_*_2). */
+export const BLOW_FORMS: Record<'slash' | 'overhead' | 'thrust', number> = { slash: 3, overhead: 2, thrust: 3 };
+
+/**
+ * The form a blow takes (CharacterDrawItem.animVariant): the place in the chain picks it, so a combo reads as forehand, backhand
+ * and a full diagonal finisher; a knife's point goes in low under the ribs first, then rising at the throat, then straight. Men
+ * who do not chain still vary their cuts a little (by the blow's serial).
+ */
+export function blowForm(held: HeldItem, key: 'slash' | 'overhead' | 'thrust', combo: number, serial: number): number {
+  const n = BLOW_FORMS[key];
+  if (key === 'thrust' && held === 'dagger') return [1, 2, 0][(combo - 1) % 3];
+  if (combo <= 1) return key === 'slash' && serial % 4 === 3 ? 1 : 0;
+  return (combo - 1) % n;
 }
 
 export function loopPhase(id: number): { off: number; tempo: number } {

@@ -97,6 +97,7 @@ export class InputMapper {
     }
     i.dodge = pressed.has(KEYMAP.input.dodge);
     i.cancel = pressed.has(KEYMAP.input.cancel);
+    i.skill = pressed.has(KEYMAP.hero.skill1) ? 1 : pressed.has(KEYMAP.hero.skill2) ? 2 : undefined;
     i.attack = ctx.attack;
     i.block = ctx.block;
     i.aim = ctx.aim ?? null;

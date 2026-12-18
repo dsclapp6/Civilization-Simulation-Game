@@ -6,7 +6,7 @@ import type {
   Bridge, County, Ford, Kingdom, Lake, LandParcel, Plot, River, Road, RoadGraph, Settlement, Strip,
 } from './types';
 
-export interface GenOptions { kingdoms: number; sparse: boolean; }
+export interface GenOptions { kingdoms: number; sparse: boolean; highland?: boolean; moreVillages?: boolean }
 
 /** A river polyline in generation form (world metres). */
 export interface RiverGen extends River {

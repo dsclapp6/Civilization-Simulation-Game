@@ -14,6 +14,7 @@ export function keyLabel(code: string): string {
     case 'Space': return 'Space';
     case 'Escape': return 'Esc';
     case 'AltLeft': case 'AltRight': return 'Alt';
+    case 'Quote': return "'";
     default: return code;
   }
 }
@@ -46,6 +47,8 @@ export const CONTROL_GROUPS: readonly ControlGroup[] = [
       { keys: [k(K.ui.rest)], what: 'Sleep or wait until a time you choose.' },
       // H1: Go to…
       { keys: [k(K.ui.goto)], what: 'Go to…: pick a place of your lands (home, your fields, the smithy, the mill, the market, the church, your lord, the next village) and the walk there is skipped: the time passes and you stand at its door. Not in a fight, with the host, bound or on hostile land.' },
+      // overhaul: Send for…
+      { keys: [k(K.ui.imports)], what: 'Send for…: a carter for goods, settlers and craftsmen for the places you hold, a hired hand for your household; and your people held by others (pay the ransom, send smugglers, or see where they are kept).' },
       { keys: [k(K.ui.whatNow)], what: 'What now? The next step of your task and what else is worth doing; choose one to be shown the way.' },
       { keys: [k(K.ui.journal)], what: 'The journal: your tasks, who wants something of you (a gold ! over their head), what kind of day it is, the people you know (with Live as) and the places (each with Find).' },
       { keys: [k(K.ui.minimap)], what: 'Show or hide the minimap in the corner.' },

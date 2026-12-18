@@ -13,6 +13,13 @@ import type { HitLocation, Wound } from '../../sim/wave3';
 import { ageYears, fullName, type Person } from '../../sim/state';
 import { skillOf } from '../../sim/skills';
 
+/** The part of the region a wound found (combat/parts.ts), when the book recorded it: "Torso (heart)". */
+function partName(w: Wound): string {
+  const part = (w as Wound & { part?: string }).part;
+  if (!part || part === 'skull') return '';
+  return ` (${part === 'neck' ? 'throat' : part.replace('_', ' ')})`;
+}
+
 const LOCATION_NAMES: Record<HitLocation, string> = {
   head: 'Head', torso: 'Torso', arm_l: 'Left arm', arm_r: 'Right arm', leg_l: 'Left leg', leg_r: 'Right leg',
 };
@@ -150,7 +157,7 @@ export function woundsView(ctx: PanelCtx, id: number, onTitle?: (title: string, 
     bloodNum.textContent = `${Math.round(blood * 100)}%`;
     const rows = wounds.length
       ? [...wounds].sort((a, b) => b.severity - a.severity).map((w) => h('div.mu-wound', { class: w.bleeding ? 'bleeding' : '' },
-        h('div', null, h('b', null, `${LOCATION_NAMES[w.location]}: ${KIND_NAMES[w.kind] ?? w.kind}`), ' ', h('span.mu-dim.mu-small', null, `${severityWord(w.severity)} · ${relativeDay(w.since, sim.absDay)}`)),
+        h('div', null, h('b', null, `${LOCATION_NAMES[w.location]}${partName(w)}: ${KIND_NAMES[w.kind] ?? w.kind}`), ' ', h('span.mu-dim.mu-small', null, `${severityWord(w.severity)} · ${relativeDay(w.since, sim.absDay)}`)),
         h('span.mu-num.mu-small.mu-dim', null, `${Math.round(w.severity * 100)}%`),
         h('div.mu-wound-tags', null, tags(w))))
       : [h('p.mu-small.mu-good', null, `${id === ctx.playerId() ? 'You are' : 'They are'} unhurt.`)];

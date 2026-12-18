@@ -244,7 +244,7 @@ export class VegetationSystem {
         const dh = Math.sqrt(dx * dx + dz * dz);
         const band = dh < s.grass ? 0 : dh < s.near ? 1 : dh < s.mid ? 2 : 3;
         const edge = band <= 1 && dh + CHUNK_REACH > s.near - FADE;
-        _box.set(_v1.set(x0, c.minY - 2, z0), _v2.set(x0 + CHUNK_SIZE, c.maxY + 30, z0 + CHUNK_SIZE));
+        _box.set(_v1.set(x0, c.minY - 2, z0), _v2.set(x0 + CHUNK_SIZE, c.maxY + 44, z0 + CHUNK_SIZE));
         const vis = d < 40 || this.wideFrustum.intersectsBox(_box);
         if (band !== c.band || vis !== c.visible || edge !== c.edge) {
           this.markBandDirty(c);
@@ -347,8 +347,14 @@ export class VegetationSystem {
       minY = Math.min(minY, y); maxY = Math.max(maxY, y);
       const v = it.variant % 4;
       const stretch = 0.9 + v * 0.06;
+      let sx = it.scale, sy = it.scale * stretch;
+      // hero pass, second round: about a fifth of the trees are old giants, a third to two-thirds taller and broader in the crown
+      if (TREES.has(it.kind) && it.kind !== 'apple' && it.kind !== 'deadtree') {
+        const g = hash01(Math.abs(it.id) + 7, it.variant, 91);
+        if (g < 0.2) { const k = 1.3 + g * 1.8; sy *= k; sx *= 1 + (k - 1) * 0.5; }
+      }
       _q.setFromAxisAngle(_y, it.rot);
-      _m.compose(_p.set(it.x, y, it.z), _q, _s.set(it.scale, it.scale * stretch, it.scale));
+      _m.compose(_p.set(it.x, y, it.z), _q, _s.set(sx, sy, sx));
       _m.toArray(arr.matrices, arr.count * 16);
       arr.count++;
       if (inWood[idx]) arr.farCount++;

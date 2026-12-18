@@ -41,6 +41,8 @@ interface PersonRec {
   am: string; fl?: FlagId[]; ge: number[]; pg?: Pregnancy; lb?: number; md?: number;
   /** Stat training bonus (sim/skills.ts). */
   sb?: Partial<Record<StatId, number>>;
+  /** Level given by the hero module (sim/hero). */
+  lv?: number;
 }
 
 interface HouseholdRec { i: number; k: HouseholdKind; hd: number; m: number[]; h?: number; s: number; p?: number; st?: Record<string, number>; t?: number; hs?: number }
@@ -120,6 +122,7 @@ function personToRec(p: Person): PersonRec {
   if (p.lastBirth !== -99999) r.lb = p.lastBirth;
   if (p.marriedDay !== -1) r.md = p.marriedDay;
   if (p.statBonus && Object.keys(p.statBonus).length) r.sb = p.statBonus;
+  if (p.lvl) r.lv = p.lvl;
   return r;
 }
 
@@ -146,6 +149,7 @@ function recToPerson(r: PersonRec): Person {
     opinions: r.op ?? {}, ambition: r.am, flags, genes,
     pregnancy: r.pg ?? null, lastBirth: r.lb ?? -99999, marriedDay: r.md ?? -1,
     ...(r.sb ? { statBonus: r.sb } : {}),
+    ...(r.lv ? { lvl: r.lv } : {}),
   };
 }
 

@@ -439,10 +439,13 @@ function stripBout(E: Econ, p: Person, d: StripData, f: number): ActionOutcome {
     const team = E.state.householdList(st.settlement).find((h) => (h.stores.ox ?? 0) >= 2 && h.id !== E.hhOf(p)?.id);
     if (team) E.credit(team, (d.fee / d.bouts) * f);
   }
+  // the hand in the bout's game (seed and cover for the sower, the stroke for the rest): −1 when it was not played
+  const perf = E.sim.actions.performance(p.id);
   if (d.task === 'sow' && d.crop) {
     const need = (seedFor(E, st, d.crop) / d.bouts) * f;
     const got = takeSeed(E, p, CROPS[d.crop].good, need);
-    ex.t = round2(Math.min(1, (ex.t ?? 0) + got / seedFor(E, st, d.crop)));
+    // seed dropped and covered in time takes; seed thrown anyhow feeds the crows: the stand is as even as the hand
+    ex.t = round2(Math.min(1, (ex.t ?? 0) + (got / seedFor(E, st, d.crop)) * sowHand(perf)));
     if (got < need * 0.5) return { ok: false, message: 'You are out of seed.' };
   }
   const tool = d.tool ? toolFor(E, p, d.tool.split('#')[0]) : null;
@@ -450,7 +453,7 @@ function stripBout(E: Econ, p: Person, d: StripData, f: number): ActionOutcome {
   const toolQ = tool ? tool.quality : null;
   // progress
   ex.p = Math.round(((ex.p ?? 0) + f / d.bouts) * 1000) / 1000;
-  const care = careOf(p, skill, toolQ);
+  const care = withHand(careOf(p, skill, toolQ), perf);
   const w = 0.2 * f;
   ex.c = Math.max(0.3, Math.min(1, round2((ex.c ?? 0.5) * (1 - w) + care * w)));
   ex.a = p.id;
@@ -461,6 +464,7 @@ function stripBout(E: Econ, p: Person, d: StripData, f: number): ActionOutcome {
   if (pay > 0) gains.push({ label: 'Wages', amount: round2(pay), ref: 'money' });
   if (d.access === 'week') gains.push({ label: "Week-work for the lord", amount: round2(BOUT_DAYS * f), ref: 'days' });
   let message = `${taskLabel(d.task, st)}: ${Math.min(100, Math.round(ex.p * 100))}%.`;
+  if (d.task === 'sow' && perf >= 0 && sowHand(perf) < 0.8) message += ' The seed fell unevenly: there will be bare patches.';
   if (ex.p >= 0.985) {
     ex.p = 0;
     const done = finishTask(E, p, st, ex, d);
@@ -825,6 +829,19 @@ function listGardenOptions(E: Econ, p: Person, hhId: number, buildingId: number,
   }
 }
 
+/**
+ * How much of the seed takes, from the sower's hand in the seed-and-cover game: 1.05 for a perfect sowing, 0.55 for a sower who
+ * misses every beat, 0.9 when the game is not played (a fair, unthinking sowing: playing well is worth a tenth more).
+ */
+export function sowHand(perf: number): number {
+  return perf < 0 ? 0.9 : Math.min(1.05, 0.55 + 0.5 * perf);
+}
+
+/** The care of a bout with the hand in it: half the worker's standing care, half how the bout was played (unplayed: as before). */
+export function withHand(care: number, perf: number): number {
+  return perf < 0 ? care : Math.max(0.3, Math.min(1, care * 0.55 + (0.35 + 0.65 * perf) * 0.45));
+}
+
 function gardenBout(E: Econ, p: Person, d: GardenData, f: number): ActionOutcome {
   const hh = E.hhOf(p);
   if (!hh) return { ok: false };
@@ -842,14 +859,20 @@ function gardenBout(E: Econ, p: Person, d: GardenData, f: number): ActionOutcome
     bed.p = 0;
     switch (d.step) {
       case 'dig': bed.d = 1; message = 'The bed is dug and ready for sowing.'; break;
-      case 'sow': bed.c = d.crop ?? 'cabbage'; bed.s = Math.round(E.day * 100) / 100; delete bed.w; delete bed.d; message = `Sown with ${bed.c}.`; break;
+      case 'sow': {
+        bed.c = d.crop ?? 'cabbage'; bed.s = Math.round(E.day * 100) / 100; delete bed.w; delete bed.d;
+        const hand = sowHand(E.sim.actions.performance(p.id));
+        if (hand < 0.999) bed.q = round2(hand); else delete bed.q;
+        message = hand >= 0.98 ? `Sown with ${bed.c}: neat rows, every seed covered.` : hand < 0.8 ? `Sown with ${bed.c}, but raggedly: some seed lies bare for the birds.` : `Sown with ${bed.c}.`;
+        break;
+      }
       case 'weed': bed.w = 1; message = 'The bed is weeded.'; break;
       case 'harvest': {
         const def = GARDEN_CROPS[bed.c];
-        const lb = Math.max(1, stoch(E, (def?.yield ?? 12) * (bed.w ? 1.2 : 1) * (1 + perkSum(p, 'farming', 'yield')) * (0.85 + 0.03 * skillLevel(p.skills.farming))));
+        const lb = Math.max(1, stoch(E, (def?.yield ?? 12) * (bed.w ? 1.2 : 1) * (bed.q ?? 1) * (1 + perkSum(p, 'farming', 'yield')) * (0.85 + 0.03 * skillLevel(p.skills.farming))));
         bagAdd(p.inventory, 'vegetables', lb);
         E.state.touch(p);
-        bed.c = ''; delete bed.w; bed.d = 1;
+        bed.c = ''; delete bed.w; delete bed.q; bed.d = 1;
         // a basket of what was gathered stands by the cleared bed for a while (drawn only: docs/WORK.md)
         let g = E.notes.gathered.get(hh.id);
         if (!g) E.notes.gathered.set(hh.id, (g = new Map()));

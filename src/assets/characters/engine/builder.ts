@@ -24,6 +24,8 @@ export const MAT = {
   hair: 6,
   ring: 7,     // highlight ring (emissive, unlit-ish)
   wood: 8,
+  fur: 9,      // an animal's coat (photo detail: fine strands, not cloth)
+  skin: 10,    // bare skin: smooth-shaded, no weave (faces, hands)
 } as const;
 
 /** Bone binding: one bone, or [boneA, boneB, weightOfB]. */

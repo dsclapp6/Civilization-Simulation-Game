@@ -175,7 +175,8 @@ describe('queries', () => {
     roadCosts = [];
     for (const r of w.roads) {
       const p = r.points[Math.floor(r.points.length / 2)];
-      if (w.waterSurfaceAt(p.x, p.z) !== null || w.fords.some((f) => Math.hypot(f.x - p.x, f.z - p.z) < 14)) continue;
+      // a ford flags the whole road segment it lies on (world.ts), and a track's segment can run 20-30 m past it
+      if (w.waterSurfaceAt(p.x, p.z) !== null || w.fords.some((f) => Math.hypot(f.x - p.x, f.z - p.z) < 32)) continue;
       const c = w.walkCostAt(p.x, p.z);
       roadCosts.push(c);
       const slope = w.s.slope[Math.floor(p.z / 31.25) * 512 + Math.floor(p.x / 31.25)];

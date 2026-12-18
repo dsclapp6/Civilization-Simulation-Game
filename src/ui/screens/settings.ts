@@ -18,6 +18,7 @@ export function settingsBody(host: UiHost, onChange: () => void): HTMLElement {
     const sens = h('span.mu-val', null, `${s.mouseSensitivity.toFixed(2)}×`);
     const vol = h('span.mu-val', null, `${Math.round(s.volume * 100)}%`);
     const scale = h('span.mu-val', null, `${Math.round(s.uiScale * 100)}%`);
+    const hudSize = h('span.mu-val', null, `${Math.round((s.hudScale ?? 0.78) * 100)}%`);
 
     root.replaceChildren(
       field('Graphics quality', seg<QualitySetting>([
@@ -36,6 +37,8 @@ export function settingsBody(host: UiHost, onChange: () => void): HTMLElement {
       // work pass (docs/WORK.md): the hands-on games can be switched off
       field('Work games', toggle(s.workGames ?? true, (v) => set({ workGames: v }), 'Work games'), undefined, 'Play each bout of hands-on work with J and K (a good hand works quicker and better). Off, the work simply runs'),
       field('Interface size', slider(0.8, 1.4, 0.05, s.uiScale, (v) => { scale.textContent = `${Math.round(v * 100)}%`; set({ uiScale: v }); }), scale),
+      field('HUD size', slider(0.6, 1.2, 0.02, s.hudScale ?? 0.78, (v) => { hudSize.textContent = `${Math.round(v * 100)}%`; set({ hudScale: v }); }), hudSize,
+        'The clock, your plate, the task card, the button bar and the fight cards round the edges of the screen'),
       field('Compact HUD', toggle(s.compactHud ?? false, (v) => set({ compactHud: v }), 'Compact HUD'), undefined, 'Flat soft cards, narrower columns and a slim button bar: more of the world, less of the frame'),
       h('h4.mu-field-head', null, 'Play'),
       field('Pause in menus', toggle(s.pauseInMenus ?? true, (v) => set({ pauseInMenus: v }), 'Pause in menus'), undefined, 'Time stands still while the character sheet, inventory and similar panels are open'),

@@ -6,7 +6,7 @@ import type { PlayerHud, TravelState } from '../../player/types';
 import type { JobView } from '../../sim/actions';
 import { clamp01, plural, trim } from './format';
 
-export type NeedId = 'hunger' | 'rest' | 'warmth' | 'mood';
+export type NeedId = 'hunger' | 'thirst' | 'rest' | 'warmth' | 'mood';
 export type NeedLevel = 'ok' | 'low' | 'critical';
 
 /** Satisfaction below this is "low" (the icon asks for attention); below CRITICAL it pulses. */
@@ -26,6 +26,10 @@ const NEED_TEXT: Record<NeedId, { label: string; ok: string; low: string; critic
     label: 'Hunger', ok: 'Well fed.',
     low: 'Hungry. Work slows and training stops until you eat.', critical: 'Starving. Eat now or you will weaken and die.',
   },
+  thirst: {
+    label: 'Thirst', ok: 'Not thirsty.',
+    low: 'Thirsty. Work slows: drink at a well, at home, or ale from your pack.', critical: 'Parched. Drink now or you will sicken.',
+  },
   rest: {
     label: 'Rest', ok: 'Rested.',
     low: 'Tired. Work slows; find a bed (Z).', critical: 'Exhausted. You will collapse if you do not sleep.',
@@ -40,12 +44,12 @@ const NEED_TEXT: Record<NeedId, { label: string; ok: string; low: string; critic
   },
 };
 
-export const NEED_ORDER: readonly NeedId[] = ['hunger', 'rest', 'warmth', 'mood'];
+export const NEED_ORDER: readonly NeedId[] = ['hunger', 'thirst', 'rest', 'warmth', 'mood'];
 
-export function needViews(hud: Pick<PlayerHud, NeedId>, out: NeedView[] = []): NeedView[] {
+export function needViews(hud: Pick<PlayerHud, Exclude<NeedId, 'thirst'>> & { thirst?: number }, out: NeedView[] = []): NeedView[] {
   out.length = 0;
   for (const id of NEED_ORDER) {
-    const value = clamp01(hud[id]);
+    const value = clamp01(hud[id] ?? 1);
     const level = needLevel(value);
     const t = NEED_TEXT[id];
     out.push({ id, value, level, label: t.label, hint: `${t.label}: ${t[level]}` });

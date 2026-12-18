@@ -6,7 +6,7 @@ import { hashState } from '../../src/sim/serialize';
 import { Simulation } from '../../src/sim/sim';
 import { installSocial } from '../../src/sim/social';
 import { mockGenerator } from '../sim/helpers';
-import { FakeZone, input, rig, run } from './fakes';
+import { FakeZone, input, mountUp, rig, run } from './fakes';
 
 async function reload(store: MemorySaveStore, setup?: (z: FakeZone) => void): Promise<{ sim: Simulation; zone: FakeZone; body: ReturnType<ReturnType<typeof installPlayer>['body']> }> {
   const sim = (await Simulation.load(store, mockGenerator('tiny')))!;
@@ -55,8 +55,7 @@ describe('saving the player', () => {
     const p = r.sim.state.persons.get(r.pid)!;
     const b = { ...r.player.body()! };
     r.zone.addAnimal(500, 'horse', b.x + 2, b.z, p.household);
-    r.player.setInput(input({ mount: true }));
-    r.sim.step(0.05);
+    expect(mountUp(r)).toBe(true);
     run(r, 2, {});
     expect(r.player.mounted!()).toBe(true);
     r.player.persist!();

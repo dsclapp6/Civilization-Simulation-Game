@@ -21,6 +21,7 @@ import type { GearEnv } from './gear';
 import { Healers, dailyCare, harmPerson } from './macro';
 import { PlayerPort } from './playerport';
 import { Projectiles } from './projectiles';
+import { makeWallFire } from './wallfire';
 import type { Services } from './services';
 import { WoundBook } from './wounds';
 
@@ -100,7 +101,10 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
   function onKill(killer: Fighter | null, victim: Fighter): void {
     const state = sim.state;
     const vp = victim.person;
-    if (!vp) return;
+    if (!vp) {
+      if (victim.isAnimal && victim.animalKind) sim.events.emit('beast-slain', { kind: victim.animalKind, killer: killer?.person?.id ?? 0, x: victim.x, z: victim.z, id: victim.animalId });
+      return;
+    }
     const kp = killer?.person ?? null;
     // the dead man's own people do not forget
     if (social) {
@@ -124,6 +128,7 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
       state.touch(kp);
     }
     if (victim.isPlayer) notify('danger', 'You have been slain.', vp.id);
+    sim.events.emit('slain', { victim: vp.id, killer: kp?.id ?? 0, elite: false });
   }
 
   function onFightEnd(fight: Fight, result: FightResult): void {
@@ -255,6 +260,8 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
   }
 
   const services: Services = { sim, arena, book, economy, social, zone, player, assault, challenge };
+  // the couched lance at someone not yet fighting: an attack on them, as the wheel's *Attack* would be
+  port.rideDown = (victim) => assault(sim.state.run.playerId, victim).ok;
   sim.actions.register(createCombatProvider(services));
   sim.actions.register(createWarProvider(services));
   sim.actions.register(createWallWalkProvider(services));
@@ -281,6 +288,7 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
       return () => { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); };
     },
     fightOf: (person) => arena.fighterOf(person)?.fight ?? 0,
+    joinAlly: (person, ally) => arena.joinAlly(person, ally),
     disperse: (id) => { const f = arena.fights.get(id); if (f) arena.endFight(f, 'dispersed'); },
     anyFight: () => arena.anyFight(),
     blood: (person) => book.rec(person)?.blood ?? 1,
@@ -306,12 +314,15 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
 
   // ---- systems ----
   const offs: Array<() => void> = [];
+  // hero pass: the walls of a hostile place shoot at the player and at a host before them (wallfire.ts)
+  const wallFire = makeWallFire(sim, arena);
   offs.push(sim.registerSystem({
     name: 'combat.step', phase: 'perStep', order: 65,
     run: (_c, info) => {
       try {
         arena.step(info.dt);
         ambush(info.dt);
+        wallFire.step(info.dt);
       } catch (err) {
         // a fight must never take the simulation down with it: break everything off and carry on
         console.error('[combat] step failed, fights dispersed', err);

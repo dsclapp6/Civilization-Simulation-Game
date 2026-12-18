@@ -5,6 +5,7 @@
 import type { Simulation } from '../sim';
 import type { PriceTip, SocialApi } from '../social/types';
 import { Econ } from './core';
+import { edgeProvider } from '../edge';
 import { PERK_BY_ID, GOODS, GOOD_LIST, ENTRY_TESTS, MACRO_INDEX, basePriceOf, describeItem } from './data';
 import { holdingsDaily, holding, householdPlan, ledger, listingsAt, buyOrRent, setTask, hire, dismiss, stackList } from './holdings';
 import { applyForJob, careerPaths, employmentDaily, employmentOf, jobsAt, quitJob, workSpot } from './jobs';
@@ -58,6 +59,8 @@ export function installEconomy(sim: Simulation, deps: EconomyDeps): EconomyRunti
   offs.push(sim.actions.register(craftProvider(E)));
   offs.push(sim.actions.register(stockProvider(E)));
   offs.push(sim.actions.register(miscProvider(E)));
+  // the edge of the player's blade (sim/edge.ts): the grindstone and the whetstone
+  offs.push(sim.actions.register(edgeProvider(sim)));
   offs.push(deps.social.registerTopic(economyTopics(E)));
   offs.push(attachObligationEvents(E));
   offs.push(attachConstructionEvents(E));

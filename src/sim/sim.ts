@@ -79,6 +79,10 @@ export interface NewGameOptions {
   statUpgrades?: StatUpgrades;
   /** 'birth' (default) or 'lord': a manor of one's own from the first morning (src/sim/run.ts). */
   start?: RunStart;
+  /** Hero pass: the hero's class with `start: 'hero'`. */
+  heroClass?: 'knight' | 'archer' | 'thief';
+  /** Hero pass: false begins the hero run without the story (sim/hero/story.ts). */
+  story?: boolean;
   generateWorld: (seed: string, options?: WorldGenOptions) => WorldModel;
   worldOptions?: WorldGenOptions;
   store?: SaveStore;
@@ -176,7 +180,7 @@ export class Simulation implements SimContext {
       throw new Error('Simulation.newGame: pass the loaded profile (save.loadProfile) when a store is given');
     }
     const { world, state } = newRun({
-      seed: opts.seed, difficulty: opts.difficulty, statUpgrades: opts.statUpgrades, start: opts.start,
+      seed: opts.seed, difficulty: opts.difficulty, statUpgrades: opts.statUpgrades, start: opts.start, heroClass: opts.heroClass, story: opts.story,
       generateWorld: opts.generateWorld, worldOptions: opts.worldOptions, profile: opts.profile,
     });
     const sim = new Simulation({ world, state, store: opts.store, profile: opts.profile, autosave: opts.autosave, fresh: true });

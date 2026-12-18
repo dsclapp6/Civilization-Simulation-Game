@@ -147,7 +147,7 @@ export function buildQuadruped(q: QuadDims, tack?: TackOpts): GeometryData {
   const bh = s.barrelH * k * (q.young ? 0.88 : 1);
   const bw = s.barrelW * k * (q.young ? 0.9 : 1);
   const bodyY = q.bodyY;
-  b.flag(s.wool ? MAT.hair : MAT.cloth);
+  b.flag(s.wool ? MAT.hair : MAT.fur);
 
   // ---------------- barrel (loft along +z) ----------------
   const rumpY = s.rump * k;
@@ -308,7 +308,7 @@ export function buildQuadruped(q: QuadDims, tack?: TackOpts): GeometryData {
       b.quad(base[i], tipR[i], tipR[i + 1], base[i + 1]);
       b.quad(tipL[i], tipL[i + 1], tipR[i + 1], tipR[i]);
     }
-    b.flag(MAT.cloth);
+    b.flag(MAT.fur);
   }
 
   // ---------------- head ----------------
@@ -345,7 +345,7 @@ export function buildQuadruped(q: QuadDims, tack?: TackOpts): GeometryData {
     // eyes
     b.color(0x15100c).flag(MAT.glossy);
     for (const x of [-1, 1]) b.sphere(x * hW * 0.45, hl0 * 0.3, -hH * 0.2, hW * 0.075, hW * 0.075, hH * 0.075, 5, 3);
-    b.flag(MAT.cloth);
+    b.flag(MAT.fur);
     // jaw (separate bone so mouths can open)
     b.bind(QB.jaw).color(muzzleC);
     b.loft([
@@ -354,7 +354,7 @@ export function buildQuadruped(q: QuadDims, tack?: TackOpts): GeometryData {
     ], { seg: 6, capEnd: true });
     b.bind(hd);
     // beard (goats)
-    if (s.beard && !q.young) b.color(shade(face, 0.8)).flag(MAT.hair).box(0, hl0 * 0.62, hH * 0.6, hW * 0.12, hW * 0.12, hH * 0.5, 0.4, 0.6).flag(MAT.cloth);
+    if (s.beard && !q.young) b.color(shade(face, 0.8)).flag(MAT.hair).box(0, hl0 * 0.62, hH * 0.6, hW * 0.12, hW * 0.12, hH * 0.5, 0.4, 0.6).flag(MAT.fur);
     // tusks
     if (s.tusks && !q.young) {
       b.color(0xeee6d0).flag(MAT.glossy);
@@ -363,7 +363,7 @@ export function buildQuadruped(q: QuadDims, tack?: TackOpts): GeometryData {
         b.loft([{ y: 0, rx: hW * 0.04, rz: hW * 0.04 }, { y: hH * 0.35, rx: hW * 0.005, rz: hW * 0.005 }], { seg: 4 });
         b.pop();
       }
-      b.flag(MAT.cloth);
+      b.flag(MAT.fur);
     }
     b.pop();
     // horns
@@ -394,7 +394,7 @@ export function buildQuadruped(q: QuadDims, tack?: TackOpts): GeometryData {
           px = nx; py = ny; pz = nz; r = r2;
         }
       }
-      b.flag(MAT.cloth);
+      b.flag(MAT.fur);
     }
     if (s.antlers && q.male && !q.young) {
       b.bind(hd).color(0xc8b48c).flag(MAT.wood);
@@ -409,7 +409,7 @@ export function buildQuadruped(q: QuadDims, tack?: TackOpts): GeometryData {
           b.tube(px, py, pz, px + x * hW * 0.15, py + hH * 0.55, pz + hH * 0.45, hW * 0.045, hW * 0.02, 4);
         }
       }
-      b.flag(MAT.cloth);
+      b.flag(MAT.fur);
     }
     // forelock
     if (s.mane) {
@@ -417,7 +417,7 @@ export function buildQuadruped(q: QuadDims, tack?: TackOpts): GeometryData {
       b.push().translate(0, ph[0] + hH * 0.45, ph[1] + hl0 * 0.15).rotate(0.6, 0, 0);
       b.box(0, -hH * 0.1, 0, hW * 0.3, hH * 0.35, hW * 0.12, 0.6, 1);
       b.pop();
-      b.flag(MAT.cloth);
+      b.flag(MAT.fur);
     }
   }
   // ears
@@ -440,14 +440,14 @@ export function buildQuadruped(q: QuadDims, tack?: TackOpts): GeometryData {
     const end = [x0 + dy * 2, z0 + dz * 2];
     const tc = s.tail.bushy > 0.5 ? (s.colors.mane ?? coat) : coat;
     const r = s.tail.r * k;
-    b.color(tc).flag(s.tail.bushy > 0.3 ? MAT.hair : MAT.cloth);
+    b.color(tc).flag(s.tail.bushy > 0.3 ? MAT.hair : MAT.fur);
     b.bind(t1).tube(0, x0, z0, 0, x1, z1, r, r * (0.8 + s.tail.bushy * 0.6), 6, false);
     b.bind(t2).tube(0, x1, z1, 0, end[0], end[1], r * (0.8 + s.tail.bushy * 0.6), s.tail.bushy > 0.5 ? r * 1.2 * s.tail.bushy : r * 0.3, 6, true);
     if (s.colors.tailTip !== undefined) {
       b.color(s.colors.tailTip).bind(t2).sphere(0, end[0] + (x1 - x0) * 0.05, end[1] + (z1 - z0) * 0.05, r * 1.25, r * 1.25, r * 1.25, 6, 3);
     }
     if (s.tail.tuft) b.color(shade(coat, 0.5)).bind(t2).sphere(0, end[0], end[1], r * 1.8, r * 2.6, r * 1.8, 5, 3);
-    b.flag(MAT.cloth);
+    b.flag(MAT.fur);
   }
 
   // ---------------- tack ----------------
@@ -456,14 +456,14 @@ export function buildQuadruped(q: QuadDims, tack?: TackOpts): GeometryData {
   // ---------------- selection ring (unit radius, scaled at runtime) ----------------
   b.bind(QB.ring).color(0xffd36a).flag(MAT.ring);
   b.loft([{ y: 0, rx: 0.92, rz: 0.92 }, { y: 0.004, rx: 1.0, rz: 1.0 }], { seg: 24 });
-  b.flag(MAT.cloth);
+  b.flag(MAT.fur);
 
   void mix;
   return b.finish();
 }
 
 function foot(b: MeshBuilder, kind: Feet, x: number, y: number, z: number, r: number, color: number, bone: number, k: number): void {
-  b.bind(bone).color(color).flag(kind === 'paw' ? MAT.cloth : MAT.glossy);
+  b.bind(bone).color(color).flag(kind === 'paw' ? MAT.fur : MAT.glossy);
   if (kind === 'hoof') {
     b.loft([{ y: y, rx: r * 1.25, rz: r * 1.35, x, z: z + r * 0.15 }, { y: y + r * 1.5, rx: r * 1.05, rz: r * 1.05, x, z: z - r * 0.1 }], { seg: 7, capStart: true, capEnd: true });
   } else if (kind === 'cloven' || kind === 'trotter') {
@@ -471,7 +471,7 @@ function foot(b: MeshBuilder, kind: Feet, x: number, y: number, z: number, r: nu
   } else {
     b.color(color).box(x, y + r * 0.45, z + r * 0.55, r * 1.7, r * 0.9, r * 2.4, 0.85, 0.8);
   }
-  b.flag(MAT.cloth);
+  b.flag(MAT.fur);
   void k;
 }
 
@@ -485,7 +485,7 @@ function buildTack(b: MeshBuilder, q: QuadDims, t: TackOpts): void {
     // caparison: cloth over body falling to the knees, front and rear panels
     const c = t.barding;
     const ch = t.bardingCharge ?? shade(c, 1.4);
-    b.flag(MAT.cloth);
+    b.flag(MAT.fur);
     const dropY = q.legF[0] * 0.75;
     b.push().translate(0, q.bodyY, 0).rotate(Math.PI / 2, 0, 0);
     const R = (z: number, rx: number, ry: number, cy: number, bind: Bind): Ring => ({ y: z, rx, rz: ry, z: -cy, b: bind });
@@ -524,7 +524,7 @@ function buildTack(b: MeshBuilder, q: QuadDims, t: TackOpts): void {
   }
   if (t.saddle) {
     // saddle cloth
-    b.bind(QB.body).color(t.barding !== undefined ? shade(t.barding, 0.7) : 0x7a2a22).flag(MAT.cloth);
+    b.bind(QB.body).color(t.barding !== undefined ? shade(t.barding, 0.7) : 0x7a2a22).flag(MAT.fur);
     b.push().translate(0, top - bh * 0.02, len * 0.08).rotate(Math.PI / 2, 0, 0);
     b.loft([{ y: -len * 0.16, rx: bw * 0.56, rz: bh * 0.15, z: bh * 0.08 }, { y: len * 0.16, rx: bw * 0.56, rz: bh * 0.15, z: bh * 0.08 }], { seg: 8, arc: [Math.PI * 0.5, Math.PI * 1.5] });
     b.pop();
@@ -577,5 +577,5 @@ function buildTack(b: MeshBuilder, q: QuadDims, t: TackOpts): void {
       b.bind(hd).color(0x9a9ea6).flag(MAT.steel).box(side * hW * 0.4, bitY, bitZ, 0.012, 0.04, 0.04).color(leather).flag(MAT.leather);
     }
   }
-  b.bind(QB.body).flag(MAT.cloth);
+  b.bind(QB.body).flag(MAT.fur);
 }

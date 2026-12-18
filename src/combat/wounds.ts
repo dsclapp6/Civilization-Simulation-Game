@@ -15,8 +15,10 @@ import type { GameState, Person, PersonId } from '../sim/state';
 import { fullName } from '../sim/state';
 import type { DeathCause } from '../sim/state';
 import { killPerson } from '../sim/succession';
+import { hpMult } from '../sim/hero/might';
 import type { HitLocation, Wound, WoundKind } from '../sim/wave3';
 import { ABSORB_QUALITY, type ArmourDef } from './weapons';
+import { PARTS, type HitPart } from './parts';
 import type { Quality } from '../sim/economy/types';
 
 export const EXT_KEY = 'combat';
@@ -39,6 +41,8 @@ export interface WoundRec extends Wound {
   by?: string;
   /** The worst the wound ever was: scars and lameness depend on how bad it got, not how it ended. */
   peak: number;
+  /** Second round (parts.ts): the part of the region it found (the heart, the knee…). */
+  part?: HitPart;
 }
 
 export interface HurtRec {
@@ -170,33 +174,45 @@ export interface Shaped {
   mortal: boolean;
   /** Knocked senseless (a blow to the head). */
   stun: number;
+  /** The part of the region (parts.ts), when the blow knew it. */
+  part?: HitPart;
 }
 
-export function shapeWound(rng: Rng, where: HitLocation, kind: WoundKind, through: number, maxHp: number): Shaped {
-  const damage = through * LOCATION_DAMAGE[where];
+export function shapeWound(rng: Rng, where: HitLocation, kind: WoundKind, through: number, maxHp: number, part?: HitPart, depth = 1): Shaped {
+  // the part (parts.ts) weighs the region's harm, bleeding and danger: the heart and the eye kill, a hand or a foot rarely.
+  // `depth` (0..1, how much of the blow got past the armour) scales what a vital part adds: a point that barely gets
+  // through the mail does not reach the heart.
+  const P = part ? PARTS[part] : null;
+  const deep = (m: number): number => (m > 1 ? 1 + (m - 1) * clamp(depth, 0, 1) : m);
+  const damage = through * LOCATION_DAMAGE[where] * (P ? deep(P.dmg) : 1);
   const severity = clamp(damage / (maxHp * 0.9), 0, 1);
+  const edged = kind === 'cut' || kind === 'pierce' || kind === 'arrow';
   let rate = 0;
   if (damage > 0.5) {
-    rate = BLEED_BASE * severity * KIND_BLEED[kind] * LOCATION_BLEED[where];
+    rate = BLEED_BASE * severity * KIND_BLEED[kind] * LOCATION_BLEED[where] * (P ? deep(P.bleed) : 1);
     if (kind === 'blunt' && severity > 0.55) rate = BLEED_BASE * severity * 0.3;
-    // a great vessel opened: the inner thigh, the neck, the armpit
-    if ((kind === 'cut' || kind === 'pierce' || kind === 'arrow') && severity > 0.25 && rng.next() < 0.07) rate *= 2.4;
+    // a great vessel opened: the inner thigh, the neck, the armpit (where the part is known, those parts most of all)
+    if (edged && severity > 0.25 && rng.next() < (P ? (P.effect === 'artery' ? 0.4 : 0.03) : 0.07)) rate *= 2.4;
   }
   const limb = where !== 'head' && where !== 'torso';
   let fracture = false;
-  if (kind === 'blunt') fracture = rng.next() < severity * (limb ? 1.1 : 0.7);
-  else if (limb && severity > 0.5 && (kind === 'cut' || kind === 'arrow')) fracture = rng.next() < 0.35;
-  const mortal = damage > 4 && rng.next() < MORTAL[kind][where] * (0.3 + severity * 1.6);
+  if (kind === 'blunt') fracture = rng.next() < severity * (limb ? 1.1 : 0.7) + (P?.fracture ?? 0) * severity;
+  else if (limb && severity > 0.5 && (kind === 'cut' || kind === 'arrow')) fracture = rng.next() < 0.35 + (P?.fracture ?? 0) * 0.5;
+  // a point through the heart or the eye is death in most cases; the region's own odds for the rest
+  const mortalP = MORTAL[kind][where] * (P ? deep(P.mortal) : 1) * (0.3 + severity * 1.6);
+  const pierced = P && (part === 'heart' || part === 'eye') && edged && depth > 0.6 && severity > 0.3;
+  const mortal = damage > 4 && rng.next() < (pierced ? Math.max(0.8, Math.min(0.95, mortalP)) : Math.min(0.95, mortalP));
   let stun = 0;
-  if (where === 'head' && kind === 'blunt' && damage > 5) stun = clamp(severity * 28 + rng.range(2, 8), 0, 40);
-  return { location: where, kind, damage, severity, bleeding: rate > 0.0004, rate, fracture, mortal, stun };
+  if (where === 'head' && kind === 'blunt' && damage > 5 && (!P || P.effect === 'stun')) stun = clamp(severity * 28 + rng.range(2, 8), 0, 40);
+  return { location: where, kind, damage, severity, bleeding: rate > 0.0004, rate, fracture, mortal, stun, part };
 }
 
 // ---------------------------------------------------------------------------------------------
 // The book
 // ---------------------------------------------------------------------------------------------
 
-export function maxHpOf(p: Person): number { return Math.round(40 + 4 * p.trained.end); }
+/** Health: endurance, times the level's and the hero's gear's (sim/hero/might.ts; 1 for anyone the hero has never faced). */
+export function maxHpOf(p: Person): number { return Math.round((40 + 4 * p.trained.end) * hpMult(p)); }
 
 export function causeOfKind(kind: WoundKind, battle: boolean): DeathCause {
   if (battle) return 'battle';
@@ -258,6 +274,25 @@ export class WoundBook {
     return this.isDown(p, r);
   }
 
+  /**
+   * Why the person cannot stand (null: he can): beaten down by blood and blows ('wounds'), dying of a mortal wound, a leg
+   * that will not bear him ('leg': he lies, alive), or only stunned for a moment ('stun').
+   */
+  downBy(id: PersonId): 'stun' | 'leg' | 'wounds' | null {
+    const r = this.ext().hurt[id];
+    const p = this.state.persons.get(id);
+    if (!r || !p || !this.isDown(p, r)) return null;
+    if (r.dying !== undefined || p.health.hp <= 0.18 || r.blood < BLOOD_DOWN) return 'wounds';
+    for (const w of r.wounds) if ((w.location === 'leg_l' || w.location === 'leg_r') && (w.fracture || w.severity >= 0.55)) return 'leg';
+    return 'stun';
+  }
+
+  /** The daze passes (a man stunned in a fight to the death reels and fights on). */
+  clearStun(id: PersonId): void {
+    const r = this.ext().hurt[id];
+    if (r && r.stunned !== undefined) { delete r.stunned; this.touch(); }
+  }
+
   private isDown(p: Person, r: HurtRec): boolean {
     if (r.dying !== undefined || (r.stunned ?? 0) > 0) return true;
     if (p.health.hp <= 0.18 || r.blood < BLOOD_DOWN) return true;
@@ -306,6 +341,7 @@ export class WoundBook {
       id: e.seq++, location: s.location, kind: s.kind, severity: round3(s.severity), bleeding: s.bleeding, fracture: s.fracture,
       infected: false, since: this.ctx.absDay, rate: s.rate, care: 0, lodged: (s.kind === 'arrow' && s.severity > 0.2) || undefined, by, peak: round3(s.severity),
     };
+    if (s.part) wound.part = s.part;
     if (s.severity > 0.04 || s.fracture) rec.wounds.push(wound);
     if (rec.wounds.length > 14) rec.wounds.splice(0, rec.wounds.length - 14);
     p.health.hp = round3(Math.max(0, p.health.hp - hpLost));
@@ -328,8 +364,11 @@ export class WoundBook {
 
   kill(p: Person, cause: DeathCause): void {
     if (p.death) return;
-    // the character you play is not lost to a blow or a fever: they fall gravely hurt and must recuperate
-    if (p.flags.player && cause !== 'old_age') { this.spare(p); return; }
+    // death is for good (civilization pass): only on the gentlest difficulty (squire) is the character you play spared a blow or a
+    // fever, falling gravely hurt to recuperate; otherwise they die, and the House goes on with an heir, or the run ends
+    if (p.flags.player && cause !== 'old_age' && this.state.difficulty === 'squire') { this.spare(p); return; }
+    // the hero (sim/hero) is never killed by a blow or a fever: he falls, and wakes where he can mend, poorer
+    if (p.flags.player && p.might && cause !== 'old_age') { this.spare(p); this.ctx.events.emit('heroFell', { person: p.id }); return; }
     delete this.ext().hurt[p.id];
     this.touch();
     killPerson(this.ctx, p, cause, this.ctx.absDay);
@@ -576,7 +615,7 @@ export class WoundBook {
   describe(p: Person): string {
     const r = this.rec(p.id);
     if (!r || r.wounds.length === 0) return `${fullName(p)} is unhurt.`;
-    return r.wounds.map((w) => `${LOCATION_NAMES[w.location]} (${w.kind})`).join(', ');
+    return r.wounds.map((w) => `${w.part ? PARTS[w.part].name : LOCATION_NAMES[w.location]} (${w.kind})`).join(', ');
   }
 }
 

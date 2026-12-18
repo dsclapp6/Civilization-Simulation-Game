@@ -470,6 +470,11 @@ export class Schedule {
     const marketTown = this.marketGoer(p, day, age);
     const ownMarket = !!sp && sp.settlement.market && isMarketDay(day, p.settlement);
     const alert: AlertLevel = this.alert && !p.flags.captive ? this.alert(p.settlement) : 'peace';
+    if (p.flags.camp) {
+      // a band's man (sim/hero): out at the camp in the wilds, raised there only when the hero comes near
+      o.away = true; o.activity = 'home'; o.label = 'At the camp';
+      return;
+    }
     if (p.flags.captive) {
       // a prisoner neither works nor travels: he is in the cell he was put in (or away, held in another place) until he is freed
       this.fromUntil(o, day, 0, 1);
@@ -1051,6 +1056,35 @@ export class Schedule {
         return;
       }
     }
+    if (!(wet > 0.4 || cold) && sp && age >= 14) {
+      // hero pass (docs/HERO.md): a livelier evening
+      const soldier = p.career === 'soldier' || p.career === 'man_at_arms' || p.career === 'archer' || p.career === 'sergeant';
+      const barracks = soldier ? sp.first('barracks') ?? sp.first('gatehouse') : null;
+      if (barracks && j(day % 5 + 40) < 0.45) {
+        doorStand(barracks, this.door2, 1.6);
+        const slot = Math.floor(hash01(p.id, 41) * 6);
+        const a = slot / 6 * Math.PI * 2;
+        o.x = this.door2.x + Math.cos(a) * 1.1; o.z = this.door2.z + Math.sin(a) * 1.1; o.building = -1;
+        o.yaw = Math.atan2(this.door2.x - o.x, this.door2.z - o.z);
+        o.activity = 'talk'; o.label = j(day % 3 + 42) < 0.5 ? 'Dicing with the lads' : 'Swapping tales by the barracks';
+        o.anim = slot < 3 ? 'sit' : 'talk'; o.seat = slot < 3 ? 0.4 : 0; o.group = barracks.id * 7 + 3; o.mode = Mode.Stay;
+        return;
+      }
+      const town = sp.settlement.kind === 'town' || sp.settlement.kind === 'city';
+      if (town && j(day % 6 + 44) < 0.3) {
+        const mc = sp.marketCentre;
+        const a = hash01(p.id, day + 45) * Math.PI * 2, r = 3 + 10 * Math.sqrt(hash01(p.id, 46));
+        o.x = mc.x + Math.cos(a) * r; o.z = mc.z + Math.sin(a) * r; o.building = -1;
+        o.activity = 'walk'; o.label = 'Taking the evening air'; o.anim = 'walk'; o.mode = Mode.Wander; o.radius = 9;
+        return;
+      }
+      if (j(day % 4 + 47) < 0.22) {
+        o.x = sp.green.x + (hash01(p.id, 48) - 0.5) * 9; o.z = sp.green.z + (hash01(p.id, 49) - 0.5) * 9; o.building = -1;
+        o.activity = 'talk'; o.label = 'Gathered on the green'; o.anim = 'talk';
+        o.group = 2000 + Math.floor(hash01(p.id, day * 7 + 50) * 4); o.mode = Mode.Wander; o.radius = 0.6;
+        return;
+      }
+    }
     if (wet > 0.4 || cold || j(day % 4 + 20) < 0.4) { this.atHome(o, home, true, 'home', 'Indoors by the fire'); return; }
     this.homeYard(p, home, sp, o, 95);
     o.activity = 'home';
@@ -1105,9 +1139,14 @@ export class Schedule {
       if (this.applySpot(p, o, spot, day, wet, home, sp)) return;
     }
     // market day: sellers stand at stalls; many others shop
-    if (marketDay && sp) {
-      const seller = MARKET_SELLERS.has(c) && age >= 14;
-      const shopper = !seller && age >= 14 && hash01(p.id, day * 3 + 8) < (p.sex === 'f' ? 0.35 : 0.2);
+    // towns and cities trade every day besides (hero pass, docs/HERO.md): half the sellers keep their stalls, a few shop
+    const town = !!sp && (sp.settlement.kind === 'town' || sp.settlement.kind === 'city');
+    const dailyTrade = !marketDay && town && !isHolyDay(day) && wet < 0.5;
+    if ((marketDay || dailyTrade) && sp) {
+      const keep = marketDay ? 1 : 0.5;
+      const seller = MARKET_SELLERS.has(c) && age >= 14 && hash01(p.id, day * 5 + 7) < keep;
+      const shop = marketDay ? (p.sex === 'f' ? 0.35 : 0.2) : (p.sex === 'f' ? 0.12 : 0.06);
+      const shopper = !seller && age >= 14 && hash01(p.id, day * 3 + 8) < shop;
       if (seller || shopper) {
         this.marketSpot(p, o, sp, seller, day, morning);
         return;

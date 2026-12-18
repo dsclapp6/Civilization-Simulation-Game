@@ -9,6 +9,7 @@ import { PALETTE } from '../assets/palette';
 import { createCharacterLayer } from '../assets/characters/layer';
 import { createAnimalLayer } from '../assets/animals/layer';
 import { createStage } from './characters/env';
+import { loadSurfaceTextures } from '../assets/core/surfaceTextures';
 import { ALL_ANIMAL_ANIMS, ALL_ANIMS, buildScene, type SceneDef, type SceneOptions, VIGNETTES } from './characters/scenes';
 
 type LayerStats = { updateMs: number; animated: number; culled: number; built: number };
@@ -26,6 +27,7 @@ export function start(root: AppRoot): void {
   const params = root.params;
   const shot = params.get('shot');
   const stage = createStage(root.viewport, shot ? 1 : undefined);
+  const surf = loadSurfaceTextures(stage.renderer, 1024);
   const { renderer, scene, camera, controls } = stage;
   const chars = createCharacterLayer(PALETTE) as ReturnType<typeof createCharacterLayer> & { stats: LayerStats; options: { buildBudgetMs: number; lod: boolean; animLod: boolean }; crowd: { stats(): { vertices: number; triangles: number } } };
   const animals = createAnimalLayer(PALETTE) as ReturnType<typeof createAnimalLayer> & { stats: LayerStats; options: { buildBudgetMs: number; animLod: boolean }; crowd: { stats(): { vertices: number; triangles: number } } };
@@ -270,10 +272,9 @@ export function start(root: AppRoot): void {
       const med = (a: number[]): number => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
       benchStats = { benchFrames: bench, charAvg: avg(cs), charMed: med(cs), charP95: p95(cs), animalAvg: avg(as), animalMed: med(as), animalP95: p95(as) };
     }
-    renderer.render(scene, camera);
-    placeLabels();
-    renderer.render(scene, camera);
-    window.__charsReady = true;
+    // the photo detail (assets/core/surfaceTextures.ts) streams in: shoot once it is there
+    const finish = (): void => { renderer.render(scene, camera); placeLabels(); renderer.render(scene, camera); window.__charsReady = true; };
+    void surf.then(finish, finish);
     root.ready();
     return;
   }

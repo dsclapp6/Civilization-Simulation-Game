@@ -150,6 +150,8 @@ export interface AssetLibrary {
   readonly palette: Palette;
   /** Push time/season/wind/snow into shared uniforms; call once per frame before rendering. */
   setEnvironment(env: AssetEnvironment): void;
+  /** Hero pass, realism: how finely people are shaded (low keeps the faceted look; medium and high round them out). */
+  setDetail?(level: 'low' | 'medium' | 'high'): void;
   building(req: BuildingRequest): BuildingAsset;
   /** lod 0 = near (full), 1 = mid, 2 = far (billboard/impostor allowed). */
   vegetation(kind: ScatterKind, lod: 0 | 1 | 2): InstancedKit;

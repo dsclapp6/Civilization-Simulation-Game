@@ -15,7 +15,7 @@ import { CAREER_ECON, GOODS, GOOD_LIST, careerEcon, keyOf, pd } from './data';
 import { bagAdd, bagEntries, bagGet, bagTake, countGood } from './items';
 import { employmentOf } from './jobs';
 import { buyFreedom, fleeToTown, manumissionPrice } from './obligations';
-import { POTTAGE, consume, eatAtHome } from './needs';
+import { DRINK_SLAKE, POTTAGE, consume, drinkWater, eatAtHome } from './needs';
 import { openChoices, perkSum } from './perks';
 import { butcher, listButchery, slaughter } from './butchery';
 import {
@@ -218,7 +218,7 @@ export function stockProvider(E: Econ): ActionProvider {
 // Errands, odd jobs and practice
 // ---------------------------------------------------------------------------------------------
 
-interface WorkData { act: 'errand' | 'practise' | 'collect' | 'eat' | 'eat_home' | 'open' | 'become' | 'free' | 'flee'; [k: string]: unknown }
+interface WorkData { act: 'errand' | 'practise' | 'collect' | 'eat' | 'eat_home' | 'drink_water' | 'open' | 'become' | 'free' | 'flee'; [k: string]: unknown }
 
 function errandsToday(E: Econ, p: Person): number {
   const rec = E.save.ww[`e${p.id}`];
@@ -254,6 +254,7 @@ export function miscProvider(E: Econ): ActionProvider {
         case 'collect': return collectArrows(E, p, d.building as number);
         case 'eat': return eatItem(E, p, d.key as string, d.qty as number);
         case 'eat_home': { const r = eatAtHome(E, p); return { ok: r.ok, message: r.message }; }
+        case 'drink_water': { const r = drinkWater(E, p); return { ok: r.ok, message: r.ok ? 'You drink your fill of cold water.' : r.reason }; }
         case 'open': return { ok: true, ui: d.ui as never };
         case 'become': return becomeCareer(E, p, d.career as string);
         case 'free': { const r = buyFreedom(E, p); return { ok: r.ok, message: r.ok ? 'You are free.' : r.reason }; }
@@ -271,14 +272,17 @@ function listSelf(E: Econ, p: Person, out: ActionOption[]): void {
   for (const [k, have] of foods) {
     const g = GOODS[parseItemKey(k).good];
     const hungry = p.needs.hunger;
-    const needed = Math.max(0.1, (0.95 - hungry) / (g.food ?? 0.3));
-    const unit = g.category === 'drink' ? 0.25 : 1;
+    const drink = g.category === 'drink';
+    const thirst = p.needs.thirst ?? 1;
+    const needed = drink ? Math.max(0.1, (0.97 - thirst) / DRINK_SLAKE) : Math.max(0.1, (0.95 - hungry) / (g.food ?? 0.3));
+    const unit = drink ? 0.25 : 1;
     const qty = Math.min(have, Math.max(unit, Math.ceil(needed / unit) * unit));
     const o = option({
-      id: `eat.${k}`, label: `${g.category === 'drink' ? 'Drink' : 'Eat'} ${g.name.toLowerCase()} (${round1(qty)})`, seconds: 3, anim: g.category === 'drink' ? 'drink' : 'eat', mainHand: g.category === 'drink' ? 'cup' : 'none',
-      preview: `Eases hunger by ${Math.round((g.food ?? 0) * qty * 100)}%`, priority: hungry < 0.5 ? 60 : 10, ...base, data: { act: 'eat', key: k, qty } as WorkData,
+      id: `eat.${k}`, label: `${drink ? 'Drink' : 'Eat'} ${g.name.toLowerCase()} (${round1(qty)})`, seconds: 3, anim: drink ? 'drink' : 'eat', mainHand: drink ? 'cup' : 'none',
+      preview: drink ? `Slakes thirst by ${Math.round(Math.min(1 - thirst, DRINK_SLAKE * qty) * 100)}%` : `Eases hunger by ${Math.round((g.food ?? 0) * qty * 100)}%`,
+      priority: (drink ? thirst < 0.4 : hungry < 0.5) ? 60 : 10, ...base, data: { act: 'eat', key: k, qty } as WorkData,
     });
-    if (hungry >= 0.97) { o.enabled = false; o.reason = 'You are not hungry'; }
+    if (drink ? thirst >= 0.95 && hungry >= 0.97 : hungry >= 0.97) { o.enabled = false; o.reason = drink ? 'You are not thirsty' : 'You are not hungry'; }
     out.push(o);
   }
   // open panels
@@ -366,6 +370,16 @@ function listBuilding(E: Econ, p: Person, id: number, out: ActionOption[]): void
       id: 'trade.building', label: isMarket ? 'Trade at the stalls' : `Buy or sell at the ${BUILDINGS[b.kind].name.toLowerCase()}`, seconds: 0, category: 'trade', priority: 13, ...base,
       data: { act: 'open', ui: { panel: 'trade', partner: isMarket ? { kind: 'market', settlement: b.settlement } : partner } } as WorkData,
     }));
+  }
+  // water: the well, and the bucket by the door at home
+  if (b.kind === 'well' || (hh && hh.home === id)) {
+    const thirst = p.needs.thirst ?? 1;
+    const o = option({
+      id: 'drink.water', label: b.kind === 'well' ? 'Draw a bucket and drink' : 'Drink from the water butt', seconds: 3, anim: 'drink', mainHand: 'cup', category: 'use',
+      priority: thirst < 0.4 ? 65 : 4, ...base, preview: 'Slakes your thirst', data: { act: 'drink_water' } as WorkData,
+    });
+    if (thirst >= 0.97) { o.enabled = false; o.reason = 'You are not thirsty'; }
+    out.push(o);
   }
   // boards and halls
   if (['market_hall', 'guildhall', 'tavern', 'alehouse', 'manor_house', 'great_hall'].includes(b.kind)) {

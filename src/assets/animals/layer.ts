@@ -57,7 +57,7 @@ function writeBones(bind: Float32Array, W: Float32Array, n: number, bones: Float
 
 export function createAnimalLayer(palette: Palette): AnimalLayer {
   void palette;
-  const crowd = new SkinnedCrowd({ name: 'animals', initialVertices: 1 << 18, initialIndices: 1 << 19, initialSlots: 192 });
+  const crowd = new SkinnedCrowd({ name: 'animals', initialVertices: 1 << 18, initialIndices: 1 << 19, initialSlots: 192, surface: 'animals' });
   const object = new THREE.Group();
   object.name = 'animal-layer';
   object.add(crowd.mesh);

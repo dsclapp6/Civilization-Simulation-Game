@@ -115,13 +115,15 @@ export class AppHost implements UiHost {
       await paint();
       const seed = this.env.params.get('seed') ?? randomSeed();
       const t0 = performance.now();
-      const world = generateWorld(seed);
+      // new games have the hero pass's highland villages; the option is saved, so the world regenerates the same on load
+      const worldOptions = { highland: true, moreVillages: true };
+      const world = generateWorld(seed, worldOptions);
       const t1 = performance.now();
       this.setScreen('loading', { progress: 0.35, label: 'Settling the people…' });
       await paint();
       const t2 = performance.now();
       const sim = Simulation.newGame({
-        seed, difficulty: opts.difficulty, statUpgrades: opts.statUpgrades, start: opts.start, generateWorld: () => world,
+        seed, difficulty: opts.difficulty, statUpgrades: opts.statUpgrades, start: opts.start, heroClass: opts.heroClass, story: opts.story, generateWorld: () => world, worldOptions,
         store: opts.practice ? new MemorySaveStore() : this.env.store, profile: opts.practice ? newProfile() : this.profileObj,
       });
       this.practice = opts.practice === true;
@@ -231,6 +233,8 @@ export class AppHost implements UiHost {
       },
     });
     if (params.has('profile')) sim.scheduler.profiling = true;
+    // ?debug: the session on window.__mu for the console and the browser tests (nothing reads it)
+    if (params.has('debug')) (globalThis as unknown as { __mu?: unknown }).__mu = { sim, session, services: session.services };
     this.session = session;
     for (const fn of this.listeners) fn(session);
     this.setScreen('game');

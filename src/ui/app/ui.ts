@@ -25,13 +25,13 @@ import { PinStore } from '../core/pins';
 import {
   noticeForBattle, noticeForCall, noticeForHappening, noticeForRaid, noticeForRequest, noticeForSiege, noticeForWar, type NoticeCtx,
 } from '../core/notices';
-import { hasModule } from '../core/modules';
+import { hasModule, isHeroRun } from '../core/modules';
 import { styledName } from '../core/titles';
 import { classifyAccolade, isKnighting, type AccoladeData } from '../core/accolade';
 import { Hud } from '../hud/hud';
 import { runHotkeys, type HudPartCtx } from '../core/extHud';
 import { liveAsProvider } from '../core/liveAsAction';
-import { whoNowCard, type LiveAsReason } from '../core/liveAsModel';
+import { nextOfYourPeople, whoNowCard, type LiveAsReason } from '../core/liveAsModel';
 import { LifeSwitcher } from '../core/lifeSwitch';
 import { Toasts } from '../hud/toasts';
 import { Guide } from '../hud/guide';
@@ -347,7 +347,7 @@ export class UiApp implements GameUIExt {
     this.lastChronicle = g.sim.state.chronicle[g.sim.state.chronicle.length - 1] ?? null;
   }
 
-  private async startRun(opts: { difficulty: Difficulty; statUpgrades: StatUpgrades; start?: 'birth' | 'lord' }): Promise<void> {
+  private async startRun(opts: { difficulty: Difficulty; statUpgrades: StatUpgrades; start?: 'birth' | 'lord' | 'hero'; heroClass?: 'knight' | 'archer' | 'thief'; story?: boolean }): Promise<void> {
     this.pendingBirth = true;
     this.seatPending = opts.start === 'lord';
     try {
@@ -807,6 +807,16 @@ export class UiApp implements GameUIExt {
       const held = !!top && (top.group === 'screen' || top.group === 'dialogue' || top.group === 'trade' || top.escape === 'ignore');
       if (!held && runHotkeys(e.code, e, this.extCtx)) { e.preventDefault(); e.stopPropagation(); return; }
     }
+    // owner's pass: [ and ] go straight to the previous / next of your own people (household, House, men in your service), no card
+    if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && this.screen === 'game' && this.bound && !this.stack.top() && !isHeroRun(this.bound.game.sim)
+      && !e.ctrlKey && !e.altKey && !e.metaKey && !isTypingTarget(e.target)) {
+      const g = this.bound.game;
+      const next = nextOfYourPeople(g, g.sim.state.run.playerId, e.code === 'BracketRight' ? 1 : -1);
+      if (next === null) this.say('info', 'There is nobody of your own here to go on as. V on anyone, or People (the bar), to choose.');
+      else { const r = this.liveAs(next, { reason: 'choose' }); if (!r.ok) this.say('warn', r.reason ?? 'Not now.'); }
+      e.preventDefault(); e.stopPropagation();
+      return;
+    }
     if (!intent) return;
     if (this.screen === 'menu') {
       if (intent.type === 'escape' && this.menu.back()) { e.preventDefault(); e.stopPropagation(); }
@@ -839,6 +849,17 @@ export class UiApp implements GameUIExt {
         if (top) return false;
         this.hud.whatNow.toggle();
         return true;
+      }
+      // hero pass (docs/HERO.md): one hero builds, rules and lives as no one else. U is the Hero page; V is left to the
+      // game (the second class skill in a fight); B, ; and ' say why there is nothing
+      const sim = this.bound?.game.sim;
+      if (sim && isHeroRun(sim)) {
+        if (intent.panel === 'liveAs') return false;
+        if (intent.panel === 'ruler') { if (this.stack.has('hero')) this.stack.close('hero'); else this.openPanel({ panel: 'ext', name: 'hero' }); return true; }
+        if (intent.panel === 'builder' || intent.panel === 'imports' || intent.panel === 'goto') {
+          this.say('info', 'A knight in service builds and sends for nothing: earn your keep with your sword (U for the Hero page).');
+          return true;
+        }
       }
       this.togglePanelKey(intent.panel);
       return true;

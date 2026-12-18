@@ -5,7 +5,7 @@
 // `siege` events. See docs/POLITICS.md.
 import type { Simulation } from '../sim';
 import { setSuccessionHooks } from '../succession';
-import { fullName, type HouseId, type PersonId, type TitleId } from '../state';
+import { fullName, TITLE_RANK, type HouseId, type PersonId, type TitleId } from '../state';
 import type { Wave3Deps } from '../wave3deps';
 import type { WarView } from '../wave3';
 import { Ai } from './ai';
@@ -14,7 +14,7 @@ import { Diplomacy } from './diplomacy';
 import { Management } from './management';
 import { Offices, OFFICE_BUCKETS } from './offices';
 import { Realms } from './realm';
-import { claimsOfHouse, claimsOnTitle } from './titles';
+import { claimsOfHouse, claimsOnTitle, transferTitle } from './titles';
 import { politicsActions, politicsTopics } from './talk';
 import type { HouseView, PoliticsRuntime, ProposalKind } from './types';
 import { Unrest } from './unrest';
@@ -182,6 +182,20 @@ export function installPolitics(sim: Simulation, deps: Pick<Wave3Deps, 'economy'
     realmLaws: (k) => manage.realmLaws(k),
     setRealmLaw: (p, k, c) => manage.setRealmLaw(p, k, c),
     grantTitle: (l, t, to) => manage.grantTitle(l, t, to),
+    bestow: (title, to, liege, why) => {
+      const t = core.state.titles.get(title);
+      const p = core.living(to);
+      if (!t || !p) return { ok: false, reason: 'Nobody there.' };
+      transferTitle(core, t, p, why);
+      const lp = liege ? core.living(liege) : undefined;
+      if (lp) {
+        const top = [...core.state.titlesHeldBy(lp.id)].sort((a, b) => TITLE_RANK[b.kind] - TITLE_RANK[a.kind] || a.id - b.id)[0];
+        if (top && TITLE_RANK[top.kind] > TITLE_RANK[t.kind]) { t.liege = top.id; core.state.touchTitle(t); }
+      }
+      wars.swearOath(t);
+      core.invalidate();
+      return { ok: true };
+    },
     revokeTitle: (l, t) => manage.revokeTitle(l, t),
     petitions: (p) => manage.petitions(p),
     resolvePetition: (id, c) => manage.resolvePetition(id, c),

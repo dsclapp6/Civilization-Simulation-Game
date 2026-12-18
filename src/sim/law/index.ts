@@ -135,6 +135,7 @@ export function installLaw(sim: Simulation, deps: Wave3Deps): LawRuntime {
       const p = L.alive(person);
       if (!p) return false;
       const rec = seizePerson(L, p, captor, kind, settlement, cause ?? (kind === 'poaching' ? "poaching the lord's deer" : 'trespass'), { level: kind === 'war' ? 'hostile' : 'private' });
+      if (rec) patrol.dropFor(person); // taken: a patrol still halting them is over (the card turns to the cell)
       if (rec && person === L.playerId) restrainPlayer(L, rec);
       return !!rec;
     },

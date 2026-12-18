@@ -118,7 +118,7 @@ export class Guide {
     return {
       seconds: this.seconds, moved: this.moved, age: ageYears(p, sim.absDay), careerChosen: p.career !== 'child',
       worked: this.worked, interacted: this.interacted, opened: this.opened,
-      needs: { hunger: hud.hunger, rest: hud.rest, warmth: hud.warmth, mood: hud.mood },
+      needs: { hunger: hud.hunger, rest: hud.rest, warmth: hud.warmth, mood: hud.mood, thirst: hud.thirst ?? 1 },
       holyDay: dayFlags(sim.absDay, null).holy,
       engaged: !!hud.combat?.engaged, ranged: !!hud.combat?.ranged, wounded: wounds.length > 0,
       speedChanged: this.speedChanged, travelling: !!hud.travel, money: hud.money,

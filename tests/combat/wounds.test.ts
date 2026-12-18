@@ -191,9 +191,16 @@ describe('harm off screen', () => {
   });
 });
 
-describe('the character you play is struck down, not killed', () => {
-  it('a fatal blow leaves the player gravely hurt and recovering; rest mends them; anyone else dies', () => {
-    const { sim, combat } = combatRig({ seed: 'spare' });
+describe('the character you play: spared only at the gentlest difficulty', () => {
+  it('on any harder difficulty a fatal blow kills the player for good', () => {
+    const { sim, combat } = combatRig({ seed: 'spare-not', difficulty: 'knight' });
+    const me = sim.state.persons.get(sim.state.run.playerId)!;
+    combat.book.kill(me, 'battle');
+    expect(me.death).not.toBeNull();
+  });
+
+  it('as a squire, a fatal blow leaves the player gravely hurt and recovering; rest mends them; anyone else dies', () => {
+    const { sim, combat } = combatRig({ seed: 'spare', difficulty: 'squire' });
     const me = sim.state.persons.get(sim.state.run.playerId)!;
     combat.book.kill(me, 'battle');
     expect(me.death).toBeNull();

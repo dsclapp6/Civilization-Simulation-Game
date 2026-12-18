@@ -135,7 +135,7 @@ export class Zone {
       state: sim.state, world: sim.world, places: this.places, economy: deps.economy,
       sites: new SiteWork(() => sim.services.construction, deps.economy, () => sim.absDay),
       // civilization pass (wave B): prisoners are in their cells, a place on alert keeps its watch on the walls
-      held: (person) => { const c = sim.services.law?.captivity(person); return c ? { settlement: c.settlement, building: c.led ? -1 : c.building } : null; },
+      held: (person) => { const c = sim.services.law?.captivity(person); return c ? { settlement: c.settlement, building: c.led ? -1 : c.building } : sim.services.raids?.heldAt(person) ?? null; },
       alert: (settlement) => this.alertOf(settlement),
       posts: (settlement) => this.wallStations(settlement),
     });

@@ -14,13 +14,16 @@ import type { StatUpgrades } from '../../sim/legacy';
 import type { UiHost } from '../types';
 import { MAX_RANKS_PER_STAT, SHOP_BASE_STAT, StatShop } from './shop';
 import { settingsBody } from './settings';
+import { CLASSES } from '../../sim/hero/progress';
+import { pathsOf } from '../../sim/hero/skills';
+import type { HeroClass } from '../../sim/hero/types';
 
-export type MenuView = 'main' | 'difficulty' | 'shop' | 'records' | 'settings';
+export type MenuView = 'main' | 'difficulty' | 'shop' | 'class' | 'records' | 'settings';
 
 export interface MenuDeps {
   host: UiHost;
   /** Start a run (the controller shows loading and the birth reveal). */
-  startRun(opts: { difficulty: Difficulty; statUpgrades: StatUpgrades; start?: 'birth' | 'lord' }): Promise<void>;
+  startRun(opts: { difficulty: Difficulty; statUpgrades: StatUpgrades; start?: 'birth' | 'lord' | 'hero'; heroClass?: HeroClass; story?: boolean }): Promise<void>;
   continueRun(): void;
   onSettingsChanged(): void;
 }
@@ -33,8 +36,11 @@ export class MenuLayer {
   private readonly stage = h('div.mu-menu-stage');
   private view: MenuView = 'main';
   private difficulty: Difficulty = 'knight';
-  /** How the run begins: the birth lottery with the Legacy shop (the default), or a lord with a manor of his own. */
-  private startKind: 'birth' | 'lord' = 'birth';
+  /** How the run begins: one hero of a class (the default, docs/HERO.md), the birth lottery with the Legacy shop, or a lord with a manor of his own. */
+  private startKind: 'birth' | 'lord' | 'hero' = 'hero';
+  private heroClass: HeroClass = 'knight';
+  /** The story mode of a hero run (docs/STORY.md). */
+  private story = true;
   private shop: StatShop;
   private saved = false;
   private starting = false;
@@ -66,7 +72,7 @@ export class MenuLayer {
     if (this.starting) return true;
     switch (this.view) {
       case 'main': return false;
-      case 'shop': this.go('difficulty'); return true;
+      case 'shop': case 'class': this.go('difficulty'); return true;
       default: this.go('main'); return true;
     }
   }
@@ -85,17 +91,18 @@ export class MenuLayer {
 
   go(view: MenuView): void {
     this.view = view;
-    this.stage.classList.toggle('wide', view === 'difficulty' || view === 'shop');
+    this.stage.classList.toggle('wide', view === 'difficulty' || view === 'shop' || view === 'class');
     this.stage.replaceChildren(this.build(view));
   }
 
-  setError(text: string): void { this.error = text; this.starting = false; if (this.view === 'shop' || this.view === 'difficulty') this.go(this.view); }
+  setError(text: string): void { this.error = text; this.starting = false; if (this.view === 'shop' || this.view === 'difficulty' || this.view === 'class') this.go(this.view); }
 
   private build(view: MenuView): HTMLElement {
     switch (view) {
       case 'main': return this.mainView();
       case 'difficulty': return this.difficultyView();
       case 'shop': return this.shopView();
+      case 'class': return this.classView();
       case 'records': return this.recordsView();
       case 'settings': return this.settingsView();
     }
@@ -107,24 +114,15 @@ export class MenuLayer {
     const crest = h('div.mu-crest', null, icon('crown', 30));
     const card = h('section.mu-win.sm.mu-menu-card', null, corners(), h('div.mu-menu-card-body', null,
       this.saved ? button('Continue', { variant: 'primary', size: 'big', icon: 'play', class: 'mu-wide', onClick: () => this.deps.continueRun() }) : null,
-      button('New run', { variant: this.saved ? '' : 'primary', size: 'big', icon: 'sparkle', class: 'mu-wide', onClick: () => { this.shop.setGold(this.gold()); this.go('difficulty'); } }),
-      this.deps.host.startScenario ? button(this.starting ? 'Making the world…' : 'Scenario: the march on the castle', {
-        size: 'big', icon: 'flag', class: 'mu-wide', disabled: this.starting,
-        tip: 'A practice run, never saved: you are a knight in a host of 250 marching on a castle held by 300; camp at nightfall, storm at dawn',
-        onClick: () => {
-          if (this.starting) return;
-          this.starting = true;
-          void this.deps.host.startScenario!('castle').catch((err: unknown) => { this.starting = false; this.error = String(err); this.go('main'); });
-        },
-      }) : null,
-      button('Records', { size: 'big', icon: 'trend_up', class: 'mu-wide', onClick: () => this.go('records') }),
+      // hero pass (docs/HERO.md): one kind of run, a hero in a lord's service; the scenario and the records page are gone
+      button('New run', { variant: this.saved ? '' : 'primary', size: 'big', icon: 'sparkle', class: 'mu-wide', onClick: () => { this.startKind = 'hero'; this.go('class'); } }),
       button('Settings', { size: 'big', icon: 'cog', class: 'mu-wide', onClick: () => this.go('settings') }),
     ));
     return h('div.mu-menu-main', null,
       h('div.mu-title-block', null,
         crest,
         h('h1.mu-title', null, 'Millennia'),
-        h('div.mu-tagline', null, 'Live one life at a time. Build a House that outlasts you.'),
+        h('div.mu-tagline', null, 'One sword in a lord\'s service. Win lands of your own.'),
         divider(),
       ),
       card,
@@ -172,7 +170,7 @@ export class MenuLayer {
   // ---- run start: difficulty ----
 
   private stepper(active: number): HTMLElement {
-    const steps = this.startKind === 'lord' ? ['Difficulty', 'Your seat'] : ['Difficulty', 'Legacy shop', 'Your birth'];
+    const steps = this.startKind === 'lord' ? ['Difficulty', 'Your seat'] : this.startKind === 'hero' ? ['Difficulty', 'Your class', 'Your lord'] : ['Difficulty', 'Legacy shop', 'Your birth'];
     const el = h('ol.mu-stepper');
     steps.forEach((s, i) => el.appendChild(h('li', { class: i === active ? 'on' : i < active ? 'done' : '' }, h('b', null, String(i + 1)), s)));
     return el;
@@ -202,7 +200,7 @@ export class MenuLayer {
         h('div.mu-grid.c4.mu-tiers', { role: 'radiogroup' }, cards),
         h('p.mu-dim.mu-small.mu-ital', { style: { marginTop: '12px' } }, DIFFICULTY_NOTE),
         heading('How do you begin?', 'crown'),
-        h('div.mu-grid.c2.mu-starts', { role: 'radiogroup' }, [this.startCard('birth'), this.startCard('lord')]),
+        h('div.mu-grid.c3.mu-starts', { role: 'radiogroup' }, [this.startCard('hero'), this.startCard('birth'), this.startCard('lord')]),
         this.error ? h('p.mu-bad.mu-bold', { style: { marginTop: '10px' } }, this.error) : null,
       ),
       h('footer.mu-win-foot', null,
@@ -210,16 +208,30 @@ export class MenuLayer {
         h('div.mu-grow'),
         this.startKind === 'lord'
           ? button(this.starting ? 'Making the world…' : 'Begin as a lord', { variant: 'primary', size: 'big', icon: 'play', disabled: this.starting, onClick: () => this.begin() })
-          : button('Legacy shop', { variant: 'primary', size: 'big', icon: 'chev_right', onClick: () => this.go('shop') }),
+          : this.startKind === 'hero'
+            ? button('Choose your class', { variant: 'primary', size: 'big', icon: 'chev_right', onClick: () => this.go('class') })
+            : button('Legacy shop', { variant: 'primary', size: 'big', icon: 'chev_right', onClick: () => this.go('shop') }),
       ),
     );
     return h('div.mu-menu-single', null, win);
   }
 
   /** One of the two ways to begin, as a card to pick. */
-  private startCard(kind: 'birth' | 'lord'): HTMLElement {
+  private startCard(kind: 'birth' | 'lord' | 'hero'): HTMLElement {
     const sel = this.startKind === kind;
     const lord = kind === 'lord';
+    if (kind === 'hero') {
+      const card = h('div.mu-card.click.mu-tier.mu-start', { class: sel ? 'sel' : '', role: 'radio', 'aria-checked': String(sel), tabindex: '0', 'data-start': kind },
+        h('div.mu-tier-top', null,
+          h('span.mu-tier-ico', null, icon('swords', 24)),
+          h('div', null, h('h4', null, 'Live as a hero'), h('div.mu-dim.mu-ital.mu-small', null, 'One knight, archer or thief, sworn to a lord'))),
+        h('p.mu-small.mu-ink2.mu-start-text', null, 'A grown soldier in a lord\'s service. Take his missions, odd jobs and abbey tasks; find chests on the summits and relics under guard; rise from level 1 to 40 with gear of five rarities and a skill tree of three peaks. One life, no taking over others.'),
+        sel ? h('span.mu-tier-check', null, icon('check', 16)) : null);
+      const pick = (): void => { this.startKind = kind; this.go('difficulty'); };
+      card.addEventListener('click', pick);
+      card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+      return card;
+    }
     const card = h('div.mu-card.click.mu-tier.mu-start', { class: sel ? 'sel' : '', role: 'radio', 'aria-checked': String(sel), tabindex: '0', 'data-start': kind },
       h('div.mu-tier-top', null,
         h('span.mu-tier-ico', null, icon(lord ? 'castle' : 'home', 24)),
@@ -299,13 +311,58 @@ export class MenuLayer {
     return h('div.mu-menu-single', null, win);
   }
 
+  // ---- run start: the hero's class ----
+
+  private classView(): HTMLElement {
+    const cards = CLASSES.map((c) => {
+      const sel = c.id === this.heroClass;
+      const card = h('div.mu-card.click.mu-tier.mu-class', { class: sel ? 'sel' : '', role: 'radio', 'aria-checked': String(sel), tabindex: '0', 'data-class': c.id },
+        h('div.mu-tier-top', null,
+          h('span.mu-tier-ico', null, icon(c.id === 'knight' ? 'shield' : c.id === 'archer' ? 'target' : 'dagger', 24)),
+          h('div', null, h('h4', null, c.name), h('div.mu-dim.mu-ital.mu-small', null, c.blurb))),
+        h('div.mu-small.mu-ink2', null, h('b', null, 'Peaks of the tree: '), pathsOf(c.id).map((p) => p.name).join(' · ')),
+        h('ul.mu-bullets', null, pathsOf(c.id).map((p) => h('li', null, h('b', null, `${p.name}: `), p.blurb))),
+        sel ? h('span.mu-tier-check', null, icon('check', 16)) : null);
+      const pick = (): void => { this.heroClass = c.id; this.go('class'); };
+      card.addEventListener('click', pick);
+      card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+      return card;
+    });
+    const name = CLASSES.find((c) => c.id === this.heroClass)?.name ?? 'Knight';
+    const win = h('section.mu-win.xl', null, corners(),
+      h('header.mu-win-head', null, h('span.mu-win-ico', null, icon('swords', 22)), h('h2', null, 'Your Class'), h('span.mu-win-sub', null, 'Who rides out from your lord\'s gate')),
+      h('div.mu-win-body', null,
+        heading('Choose how you fight', 'swords'),
+        h('div.mu-grid.c3.mu-tiers', { role: 'radiogroup' }, cards),
+        heading('How hard a world', 'shield'),
+        h('div.mu-row.mu-wrap', { style: { gap: '8px' } }, DIFFICULTIES.map((d) => button(d.name, {
+          variant: d.id === this.difficulty ? 'primary' : '', icon: TIER_ICON[d.id], tip: d.changes.join(' · '),
+          onClick: () => { this.difficulty = d.id; this.go('class'); },
+        }))),
+        heading('Story', 'book'),
+        h('div.mu-row.mu-wrap', { style: { gap: '8px', alignItems: 'center' } },
+          button('With the story', { variant: this.story ? 'primary' : '', icon: 'book', tip: 'From Spear to Crown: twenty-seven chapters in five acts, from spearman to knight of the Round Table to a lord who conquers under his own banner, and twenty side quests of myth and history', onClick: () => { this.story = true; this.go('class'); } }),
+          button('Open world only', { variant: this.story ? '' : 'primary', icon: 'map', tip: 'No story: missions, troubles and wars as you find them', onClick: () => { this.story = false; this.go('class'); } }),
+          h('span.mu-dim.mu-small', null, this.story ? 'From Spear to Crown: the main tale and its side quests, in the open world.' : 'The open world, without the tale.')),
+        h('p.mu-dim.mu-small.mu-ital', { style: { marginTop: '12px' } }, 'Levels 1 to 40. Each level gives health, stamina and a skill point; money buys upgrades at any village or town. The first two tiers of every path are open to all; the third and fourth (the peak) to one path only. Q and V use your class skills in a fight; U opens the Hero page.'),
+        this.error ? h('p.mu-bad.mu-bold', { style: { marginTop: '10px' } }, this.error) : null,
+      ),
+      h('footer.mu-win-foot', null,
+        button('Back', { icon: 'chev_left', onClick: () => this.go('main') }),
+        h('div.mu-grow'),
+        button(this.starting ? 'Making the world…' : `Begin as ${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name.toLowerCase()}`, { variant: 'primary', size: 'big', icon: 'play', disabled: this.starting, onClick: () => this.begin() }),
+      ),
+    );
+    return h('div.mu-menu-single', null, win);
+  }
+
   private begin(): void {
     if (this.starting) return;
     this.starting = true;
     this.error = '';
-    this.go(this.view === 'difficulty' ? 'difficulty' : 'shop');
-    const lord = this.startKind === 'lord';
-    void this.deps.startRun({ difficulty: this.difficulty, statUpgrades: lord ? {} : this.shop.selection(), start: this.startKind }).catch((err: unknown) => {
+    this.go(this.view === 'difficulty' ? 'difficulty' : this.view === 'class' ? 'class' : 'shop');
+    const lord = this.startKind === 'lord' || this.startKind === 'hero';
+    void this.deps.startRun({ difficulty: this.difficulty, statUpgrades: lord ? {} : this.shop.selection(), start: this.startKind, heroClass: this.startKind === 'hero' ? this.heroClass : undefined, story: this.startKind === 'hero' ? this.story : undefined }).catch((err: unknown) => {
       this.setError(`The world could not be made: ${err instanceof Error ? err.message : String(err)}`);
     });
   }

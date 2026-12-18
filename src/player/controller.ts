@@ -3,7 +3,7 @@
 // character dies or the player switches to someone else. Input arrives as an InputState (src/app/input.ts);
 // the body is advanced in the sim's fixed sub-steps and smoothed between them for drawing.
 import type { InteractCandidate, ZoneApi } from '../agents/types';
-import { angleDiff, clamp, dist, type P2, yawTo } from '../core/math';
+import { angleDiff, clamp, dist, hash01, type P2, yawTo } from '../core/math';
 import { SIM_DT, isNight } from '../core/time';
 import type {
   AnimState, CarryLook, CharacterDrawItem, HeldItem, MapMarker, MountLook, PlayerView, ViewMode,
@@ -19,6 +19,7 @@ import { doorPoint } from '../sim/view-impl';
 import { formatMoney } from '../sim/money';
 import type { FightResult, PlayerCombatFrame, PlayerCombatPort, PlayerCombatPose } from '../sim/wave3';
 import type { PlayerCombatHud } from './types';
+import { applyHeroVisual, heroVisualKey, type HeroVisual } from '../sim/hero/visual';
 import type { WorldModel } from '../world/types';
 import {
   DISMOUNT_SECONDS, MOUNT_SECONDS, createBody, placeBody, stepBody, type BodyEnv, type BodyState, type BodyTraits,
@@ -28,6 +29,7 @@ import {
   type EncounterData, type EncounterEnv,
 } from './encounters';
 import { Interaction, SCAN_INTERVAL } from './interaction';
+import { MOUNT_MISS_STAMINA, judgeMount, mountMissText, mountProgress, newMountTry, stepMountTry, type MountJudgement, type MountTry } from './mountTry';
 import { CLICK_WALK_RANGE, PointerController } from './pointer';
 import { footAnim, rideAnim, maxStamina, workEffort, turnToward } from './movement';
 import { PROVIDER_ID, createPlayerProvider, type ProviderHost } from './providers';
@@ -110,6 +112,11 @@ export class PlayerController implements PlayerApi {
   private readonly input: InputState = { ...EMPTY_INPUT };
   private edgeInteract = false;
   private edgeMount = false;
+  /** The swing into the saddle in progress (mountTry.ts): F again in the gold band. */
+  private mountTry: MountTry | null = null;
+  private mountMisses = 0;
+  private mountSteady = 0;
+  private mountTries = 0;
   private edgeDodge = false;
   private edgeCancel = false;
   private edgeWeapon = false;
@@ -126,6 +133,12 @@ export class PlayerController implements PlayerApi {
   private sheathedInFight = false;
   private fightQuiet = 0;
   private heldWeapon: HeldItem = 'none';
+  /** Hero pass: the shield that comes out with the weapon (a hero's worn shield), else none. */
+  private heldShield: HeldItem = 'none';
+  /** Hero pass, gear on the body: how the worn pieces look (sim/hero/visual.ts), else null. */
+  private heroLook: HeroVisual | null = null;
+  /** The kit object last read (a new one comes with every change of the hero's gear). */
+  private kitSeen: unknown = undefined;
   private weaponName = '';
 
   // ---- combat (wave 3, src/combat): the port is looked up lazily, the module may be absent ----
@@ -399,6 +412,10 @@ export class PlayerController implements PlayerApi {
     if (input.dodge) this.edgeDodge = true;
     if (input.cancel) this.edgeCancel = true;
     if (input.weapon) this.edgeWeapon = true;
+    // hero pass: the class skills go to the fight (Q only with steel out or in a fight, where it has nothing to cancel)
+    if (input.skill && this.sim.services.hero?.active() && (this.drawnWeapon || input.skill === 2 || this.sim.services.combat?.isFighting(this.sim.state.run.playerId))) {
+      this.combat()?.ability?.(input.skill);
+    }
   }
 
   hud(): PlayerHud | null {
@@ -415,7 +432,8 @@ export class PlayerController implements PlayerApi {
     h.hp = Math.round(clamp(p.health.hp, 0, 1) * maxHp);
     h.stamina = Math.round(b.stamina.value);
     h.maxStamina = b.stamina.max;
-    h.hunger = p.needs.hunger; h.rest = p.needs.rest; h.warmth = p.needs.warmth; h.mood = p.needs.mood;
+    h.hunger = p.needs.hunger; h.rest = p.needs.rest; h.warmth = p.needs.warmth; h.mood = p.needs.mood; h.thirst = p.needs.thirst ?? 1;
+    h.mountTry = this.mountTry ? { p: mountProgress(this.mountTry), lo: this.mountTry.lo, hi: this.mountTry.hi } : null;
     h.money = p.money;
     h.carried = Math.round(this.traits.weight * 10) / 10;
     h.capacity = this.traits.capacity;
@@ -476,6 +494,7 @@ export class PlayerController implements PlayerApi {
     c.threat = cp?.threat ?? null;
     c.riposte = cp?.riposte ?? 0;
     c.breath = cp?.breath ?? 1;
+    c.combo = cp?.combo ?? 0;
     const main = cp?.mainHand ?? null;
     c.ranged = state === 'draw' || state === 'aim' || state === 'shoot' || state === 'reload' || main === 'longbow' || main === 'shortbow' || main === 'crossbow';
     return c;
@@ -759,9 +778,25 @@ export class PlayerController implements PlayerApi {
       else if ((wantsMove || eDodge) && active.option.seconds > 0) this.sim.actions.cancel(this.personId, 'moved');
       else if (this.outOfReach(active)) this.sim.actions.cancel(this.personId, 'moved');
     }
+    // ---- the swing into the saddle (F again in the gold band), timed in real seconds at any speed ----
+    let mountUsed = false;
+    if (this.mountSteady > 0) { this.mountSteady -= dt / this.lockScale(); if (this.mountSteady <= 0) this.mountMisses = 0; }
+    const mt = this.mountTry;
+    if (mt) {
+      if (wantsMove || eCancel || pending || talking || b.mounted || rs) this.mountTry = null;
+      else if (eMount) {
+        mountUsed = true;
+        this.mountTry = null;
+        const j = judgeMount(mt);
+        if (j === 'good') {
+          const r = this.swingUp(mt.animal);
+          if (r.message) this.notify(r.ok ? 'info' : 'warn', r.message);
+        } else this.missMount(j);
+      } else if (stepMountTry(mt, dt / this.lockScale())) { this.mountTry = null; this.missMount('late'); }
+    }
     if (!pending && !talking) {
       if (eInteract) this.tapInteract();
-      if (eMount) this.toggleMount();
+      if (eMount && !mountUsed) this.toggleMount();
     } else if (pending && eInteract) {
       // face the standoff: the wheel lists what can be done (tap or hold E)
       this.sim.events.emit('ui', { panel: 'actions' });
@@ -774,7 +809,7 @@ export class PlayerController implements PlayerApi {
     // ---- the body ----
     const wasLocked = b.lock;
     const combatPose = this.stepCombat(p, working, talking || pending, dt);
-    const frozen = working || talking || pending || (combatPose !== null && combatPose.moveScale <= 0.001) || rs?.kind === 'held';
+    const frozen = working || talking || pending || this.mountTry !== null || (combatPose !== null && combatPose.moveScale <= 0.001) || rs?.kind === 'held';
     let driver: InputState = input;
     if (rs) driver = this.restraintDriver(rs, dt);
     else if (combatPose !== null && combatPose.noSprint && input.sprint) { driver = this.combatInput; Object.assign(driver, input); driver.sprint = false; }
@@ -897,6 +932,8 @@ export class PlayerController implements PlayerApi {
     }
     if (this.restraintNow) { this.notify('warn', 'You are bound.'); return; }
     const best = this.nearestOwnedHorse();
+    // hero pass: with no horse at hand, F draws or sheathes the hero's weapon (as G does)
+    if (best === null && this.sim.services.hero?.active()) { this.setDrawn(!this.drawnWeapon); return; }
     if (best === null) { this.notify('info', 'None of your horses is close by. Hold F to call one.'); return; }
     const r = this.mountAnimal(best);
     if (r.message) this.notify(r.ok ? 'info' : 'warn', r.message);
@@ -931,15 +968,44 @@ export class PlayerController implements PlayerApi {
     return best;
   }
 
+  /** Foot in the stirrup: the swing up is played (mountTry.ts). A rider who is already up, bound or busy cannot start one. */
   private mountAnimal(animalId: number): ActionOutcome {
     const b = this.avatar;
     if (this.restraintNow) return { ok: false, message: 'You are bound.' };
     if (b.mounted) return { ok: false, message: 'You are already mounted.' };
-    if (b.lock) return { ok: false, message: 'Wait a moment.' };
+    if (b.lock || this.mountTry) return { ok: false, message: 'Wait a moment.' };
     const own = this.ownsHorse(animalId);
     const a = this.zone.animals().find((x) => x.id === animalId);
     if (!own.owned || !a) return { ok: false, message: own.reason ?? 'You cannot ride that.' };
     if (dist(b.x, b.z, a.x, a.z) > MOUNT_RANGE) return { ok: false, message: 'The horse is too far away.' };
+    this.sim.actions.cancel(this.personId, 'cancelled');
+    this.followId = null;
+    b.sitting = false;
+    this.faceYaw = yawTo(b.x, b.z, a.x, a.z);
+    this.mountTry = newMountTry(animalId, this.traits.ridingLevel, this.mountMisses, hash01(animalId, ++this.mountTries));
+    return { ok: true, message: 'Foot in the stirrup: press F again to swing up as the marker crosses the gold.' };
+  }
+
+  /** A swing that missed: breath lost, and the horse is restless until she is steadied (a few quiet seconds). */
+  private missMount(j: MountJudgement): void {
+    const b = this.avatar;
+    b.stamina.value = Math.max(0, b.stamina.value - MOUNT_MISS_STAMINA);
+    this.mountMisses = Math.min(3, this.mountMisses + 1);
+    this.mountSteady = 4;
+    this.notify('warn', mountMissText(j));
+  }
+
+  /** The swing landed: the rider is up. */
+  private swingUp(animalId: number): ActionOutcome {
+    const b = this.avatar;
+    if (this.restraintNow) return { ok: false, message: 'You are bound.' };
+    if (b.mounted) return { ok: false, message: 'You are already mounted.' };
+    const own = this.ownsHorse(animalId);
+    const a = this.zone.animals().find((x) => x.id === animalId);
+    if (!own.owned || !a) return { ok: false, message: own.reason ?? 'You cannot ride that.' };
+    if (dist(b.x, b.z, a.x, a.z) > MOUNT_RANGE) return { ok: false, message: 'The horse is too far away.' };
+    this.mountMisses = 0;
+    this.mountSteady = 0;
     let claimed = false;
     if (this.zone.claimAnimal) {
       claimed = this.zone.claimAnimal(a.id);
@@ -1293,6 +1359,9 @@ export class PlayerController implements PlayerApi {
     this.autoDrawn = false;
     this.fightQuiet = 0;
     if (on) {
+      // the kit may have changed since the last trait refresh (a new run, a piece just worn on the Hero page)
+      const me = this.sim.state.persons.get(this.personId);
+      if (me) this.refreshTraits(me);
       this.sheathedInFight = false;
       this.go = null;
       this.followId = null;
@@ -1755,6 +1824,13 @@ export class PlayerController implements PlayerApi {
       if (this.switchFx.t > SWITCH_TOTAL) this.switchFx = null;
     }
     this.lookT += dt;
+    // hero pass: gear put on in the Hero page (the clock paused) shows on the body at once, not at the next traits refresh
+    const kitNow = this.sim.state.persons.get(this.personId)?.might?.kit;
+    if (kitNow !== this.kitSeen) {
+      this.kitSeen = kitNow;
+      const me = this.sim.state.persons.get(this.personId);
+      if (me) { this.refreshTraits(me); this.lookT = 2; }
+    }
     if (this.lookT > 1) { this.lookT = 0; this.refreshLook(); }
     this.pointer?.tick(dt);
     this.syncDraw(this.dead || this.journey?.state.phase === 'travelling' ? 1 : alpha, dt);
@@ -1765,19 +1841,22 @@ export class PlayerController implements PlayerApi {
     if (!p) return;
     const c = this.sim.view.appearance.get(this.sim.state, p, this.sim.absDay);
     const cp = this.cpose;
-    const wear = `${cp.armour ?? ''}|${cp.helmet ?? ''}`;
+    const hv = this.heroLook;
+    const wear = `${cp.armour ?? ''}|${cp.helmet ?? ''}|${heroVisualKey(hv)}`;
     if (c.version !== this.shownVersion || wear !== this.shownArmour) {
       this.shownArmour = wear;
       this.shownVersion = c.version;
       let h = 5381;
       for (let k = 0; k < wear.length; k++) h = ((h * 33) ^ wear.charCodeAt(k)) >>> 0;
       // the armour in the equipment slots is what the character is seen wearing
-      if (cp.armour !== null || cp.helmet !== null) {
-        this.draw.look = {
+      if (cp.armour !== null || cp.helmet !== null || hv) {
+        const worn: CharacterDrawItem['look'] = {
           ...c.look,
           armour: (cp.armour as CharacterDrawItem['look']['armour'] | null) ?? c.look.armour,
           helmet: (cp.helmet as CharacterDrawItem['look']['helmet'] | null) ?? c.look.helmet,
         };
+        // the hero's cloak, hood, surcoat and boots (sim/hero/visual.ts)
+        this.draw.look = hv ? applyHeroVisual(worn, hv) : worn;
         this.draw.lookVersion = c.version * 100003 + (h % 99991) + 1;
       } else { this.draw.look = c.look; this.draw.lookVersion = c.version; }
     }
@@ -1875,10 +1954,25 @@ export class PlayerController implements PlayerApi {
       if (cp.offHand !== null) off = cp.offHand;
     }
     if (this.drawnWeapon && !working && main === 'none' && !this.dead) main = this.heldWeapon;
+    if (this.drawnWeapon && !working && off === 'none' && !this.dead) off = this.heldShield;
     d.aimPitch = cp !== null && cp.aimPitch !== null ? cp.aimPitch : undefined;
     d.mainHand = main; d.offHand = off; d.carry = carry;
+    // the chain of blows (the form of this blow) and the guard held between them while the fight is on
+    d.animVariant = combatAnim && cp !== null ? cp.animVariant ?? 0 : 0;
+    d.fightStance = cp !== null && cp.engaged && !working && !mounted && !this.dead && main !== 'none' ? true : undefined;
     // a heavy load shows as a pack on the back
     d.back = !mounted && this.traits.capacity > 0 && this.traits.weight > 0.25 * this.traits.capacity ? 'pack' : 'none';
+    // hero pass (gear on the body): the worn weapon at the belt or across the back, the shield slung in its own shape, the
+    // quiver; gilt by how fine they are
+    const hv = this.heroLook;
+    if (hv && !this.dead) {
+      const handsFree = !working && carry === 'none';
+      d.gearTier = Math.max(hv.weaponTier, this.heldShield !== 'none' ? hv.shieldTier : 0);
+      d.sheathed = handsFree && main === 'none' && this.heldWeapon !== 'none' ? this.heldWeapon : undefined;
+      if (hv.back === 'quiver') d.back = 'quiver';
+      else if (handsFree && off === 'none' && this.heldShield !== 'none') d.back = 'shield';
+      d.backShield = d.back === 'shield' ? this.heldShield : undefined;
+    } else { d.sheathed = undefined; d.backShield = undefined; d.gearTier = undefined; }
     if (mounted && b.mounted) {
       const ml = d.mount;
       if (ml) { ml.coat = b.mounted.coat; ml.anim = horse; ml.animTime = this.animT; ml.barding = b.mounted.barding; }
@@ -2003,6 +2097,16 @@ export class PlayerController implements PlayerApi {
     const armed = !!good && good.category === 'weapon';
     this.heldWeapon = armed && good.held ? good.held : 'none';
     this.weaponName = armed && main ? this.economy.describe(main).replace(/^an? /, '') : '';
+    this.heldShield = 'none';
+    // hero pass (docs/HERO.md): the hero's worn gear is what comes out, not the goods in his pack
+    const kit = p.might?.kit;
+    this.heroLook = kit?.look ?? null;
+    if (kit) {
+      const w = kit.ranged || (kit.weapon === 'fists' ? '' : kit.weapon === 'axe' ? 'war_axe' : kit.weapon) || '';
+      this.heldWeapon = (w || 'none') as HeldItem;
+      this.weaponName = w ? (kit.name ?? w.replace(/_/g, ' ')) : '';
+      this.heldShield = kit.ranged ? 'none' : kit.shield === 'shield' ? 'shield_round' : kit.shield === 'shield_heater' || kit.shield === 'shield_kite' ? kit.shield : 'none';
+    }
     const max = maxStamina(p.trained.end);
     const s = this.avatar.stamina;
     if (max !== s.max) { s.value = s.max > 0 ? s.value * (max / s.max) : max; s.max = max; }
