@@ -10,7 +10,7 @@ import type { Speed } from '../../core/time';
 import { h, replace, textBinder, classBinder, attrBinder } from '../core/dom';
 import { clockText, dayPartLabel, formatMoney, minuteOfDay, pct } from '../core/format';
 import type { Feed, FeedLine, GainChip } from '../core/feed';
-import { actionView, dayFlags, jobBarView, healthLevel, needViews, promptView, secondsText, travelView, type NeedView } from '../core/hudModel';
+import { NEED_ORDER, actionView, dayFlags, jobBarView, healthLevel, needViews, promptView, secondsText, travelView, type NeedView } from '../core/hudModel';
 import { icon, type IconName } from '../core/icons';
 import { DOCK_ENTRIES, type DockEntry, type PanelRequest } from '../core/requests';
 import { dockBadges, hasModule } from '../core/modules';
@@ -58,7 +58,7 @@ export interface HudDeps {
   nameOf(id: number): string;
 }
 
-const NEED_ICON: Record<NeedView['id'], IconName> = { hunger: 'bread', rest: 'moon_z', warmth: 'flame', mood: 'face' };
+const NEED_ICON: Record<NeedView['id'], IconName> = { hunger: 'bread', thirst: 'drop', rest: 'moon_z', warmth: 'flame', mood: 'face' };
 const SPEEDS: readonly Speed[] = [1, 3, 8];
 
 export class Hud {
@@ -132,6 +132,13 @@ export class Hud {
   private stepIndex = -1;
   private readonly promptEl = h('div.mu-hud-prompt.mu-hide');
   private readonly promptKey = keycap('E');
+  /** The swing into the saddle (player/mountTry.ts): a needle runs along the bar; F in the gold throws the leg over. */
+  private readonly mountGold = h('div.mu-mountqte-gold');
+  private readonly mountNeedle = h('div.mu-mountqte-needle');
+  private readonly mountEl = h('div.mu-mountqte', { 'aria-live': 'polite' },
+    h('div.mu-mountqte-label', null, 'Swing up: press ', keycap('F'), ' in the gold'),
+    h('div.mu-mountqte-track', null, this.mountGold, this.mountNeedle));
+  private mountShown = false;
   private readonly promptLabel = h('span.mu-hud-prompt-label');
   private readonly promptTarget = h('span.mu-hud-prompt-target');
   private readonly promptReason = h('div.mu-hud-prompt-reason');
@@ -210,6 +217,7 @@ export class Hud {
   private lastFlagsKey = '';
   private lastSlow = -10;
   private lastArrival = -10;
+  private hudS = '';
   private lastFeedSig = '';
   private lastPlace = '';
   private lastPerkCount = -1;
@@ -266,7 +274,7 @@ export class Hud {
     this.el.append(
       this.leftCol, this.rightCol, this.compass.el, this.banner.el, this.dangerEl, this.deps.toasts.el, this.travelEl, this.edge.el, this.dest.el,
       this.gainsEl, this.mini.el, this.actionEl, this.promptEl, this.feedEl, this.dockEl, this.savedEl, this.reticle, this.hitFlash, this.downEl, this.combatChip, this.drawnChip,
-      this.hoverCard.el, this.sleepEl,
+      this.hoverCard.el, this.sleepEl, this.mountEl,
     );
     this.downEl.append(h('div.mu-hud-down-card', null, icon('skull', 30), h('div.mu-hud-down-title', null, 'You are down'), this.downText));
   }
@@ -276,7 +284,7 @@ export class Hud {
   private buildPlate(): void {
     const money = h('span.mu-chip.gold.mu-hud-money', null, icon('coin', 14), this.moneyEl);
     const needs = h('div.mu-hud-needs');
-    for (const id of ['hunger', 'rest', 'warmth', 'mood'] as const) {
+    for (const id of NEED_ORDER) {
       const el = h('span.mu-need.ok', { tip: id }, icon(NEED_ICON[id], 17));
       this.needEls.set(id, el);
       this.setNeedTip.set(id, attrBinder(el, 'data-tip'));
@@ -339,23 +347,39 @@ export class Hud {
 
   private buildDock(): void {
     let lastGroup = '';
+    let morePlaced = false;
+    const more = h<HTMLButtonElement>('button.mu-dockbtn.mu-dock-moretoggle', { type: 'button', tip: 'More: character, inventory, family, ledger, chronicle, rest, requests, techniques, politics', 'aria-label': 'More' }, icon('plus', 19));
+    const setExpanded = (on: boolean): void => {
+      this.dockEl.classList.toggle('expanded', on);
+      more.classList.toggle('on', on);
+      try { localStorage.setItem('mu.dock.expanded', on ? '1' : '0'); } catch { /* private mode */ }
+    };
+    more.addEventListener('click', () => setExpanded(!this.dockEl.classList.contains('expanded')));
     for (const d of DOCK_ENTRIES) {
+      if (!d.primary && !morePlaced) {
+        // the core buttons first, then the fold: everything else waits behind *More*
+        this.dockEl.appendChild(more);
+        morePlaced = true;
+      }
       if (lastGroup && d.group !== lastGroup) {
         const sep = h('span.mu-dock-break');
         this.dockSeps.push(sep);
         this.dockEl.appendChild(sep);
       }
       lastGroup = d.group;
-      const b = h<HTMLButtonElement>('button.mu-dockbtn', { type: 'button', tip: `${d.label}  (${d.key})`, 'aria-label': d.label },
+      const b = h<HTMLButtonElement>(d.primary ? 'button.mu-dockbtn.mu-dock-primary' : 'button.mu-dockbtn.mu-dock-more', { type: 'button', tip: `${d.label}  (${d.key})`, 'aria-label': d.label },
         icon(dockIcon(d), 19));
       b.addEventListener('click', () => this.deps.open(d.request));
       this.dockBtns.set(d.panelId, b);
       this.dockEntries.set(d.panelId, d);
       this.dockEl.appendChild(b);
     }
-    const menu = h<HTMLButtonElement>('button.mu-dockbtn', { type: 'button', tip: 'Menu  (Esc)', 'aria-label': 'Menu' }, icon('cog', 19));
+    const menu = h<HTMLButtonElement>('button.mu-dockbtn.mu-dock-more', { type: 'button', tip: 'Menu  (Esc)', 'aria-label': 'Menu' }, icon('cog', 19));
     menu.addEventListener('click', () => this.deps.open({ panel: 'pause' }));
     this.dockEl.append(menu);
+    let saved = false;
+    try { saved = localStorage.getItem('mu.dock.expanded') === '1'; } catch { /* private mode */ }
+    setExpanded(saved);
   }
 
   /** Hides the buttons of modules this run does not have, and puts the little count dots on the others. */
@@ -368,7 +392,7 @@ export class Hud {
     let anyRealm = false;
     for (const [pid, b] of this.dockBtns) {
       const d = this.dockEntries.get(pid) as DockEntry;
-      const present = hasModule(sim, d.needs);
+      const present = hasModule(sim, d.needs) && !(d.notHero && hasModule(sim, 'hero'));
       b.classList.toggle('mu-hide', !present);
       if (present && d.group === 'realm') anyRealm = true;
       b.classList.toggle('on', this.deps.isOpen(pid));
@@ -490,6 +514,7 @@ export class Hud {
     const games = this.deps.host.settings().workGames !== false && !hud?.drawn;
     this.mini.update(run && games ? { id: run.option.id, anim: hud?.action?.anim ?? run.option.anim ?? '', label: run.option.label, step: hud?.action?.step, serial: run.serial, seconds: run.option.seconds } : null, sim.clock.paused ? 0 : dt, sim.clock.paused);
     this.updateTravel(hud);
+    this.updateMountTry(hud);
     this.updateCombat(game, hud);
     this.updateOverlays(clock, hud);
     this.updateFeed(now);
@@ -523,6 +548,9 @@ export class Hud {
     this.compass.setVisible(showGuides);
     if (showGuides) this.compass.update(nav);
     this.el.classList.toggle('mu-compact', this.deps.host.settings().compactHud === true);
+    // HUD size (Settings → Interface): the corner plates, the bars and the fight cards zoom by --hud-s (style/hud.css)
+    const hs = String(Math.max(0.6, Math.min(1.2, this.deps.host.settings().hudScale ?? 0.78)));
+    if (hs !== this.hudS) { this.hudS = hs; this.el.style.setProperty('--hud-s', hs); }
     const showMap = nav.street && !!hud && this.deps.host.settings().minimap !== false;
     this.minimap.setVisible(showMap);
     if (showMap) this.minimap.update(now);
@@ -600,6 +628,20 @@ export class Hud {
         this.setNeedTip.get(v.id)?.(`${v.hint} (${pct(v.value)})`);
       }
     }
+  }
+
+  /** The swing into the saddle: shown while it is played, the needle where the swing is. */
+  private updateMountTry(hud: ReturnType<GameServices['player']['hud']>): void {
+    const m = hud?.mountTry ?? null;
+    if (!m) { if (this.mountShown) { this.mountShown = false; this.mountEl.classList.remove('on'); } return; }
+    if (!this.mountShown) {
+      this.mountShown = true;
+      this.mountEl.classList.add('on');
+      this.mountGold.style.left = `${(m.lo * 100).toFixed(1)}%`;
+      this.mountGold.style.width = `${((m.hi - m.lo) * 100).toFixed(1)}%`;
+    }
+    this.mountNeedle.style.left = `${(m.p * 100).toFixed(1)}%`;
+    this.mountEl.classList.toggle('in', m.p >= m.lo && m.p <= m.hi);
   }
 
   /** The reticle, the hit flash, "you are down", the blood row and the stance chip. */
@@ -919,10 +961,12 @@ function dockIcon(d: DockEntry): IconName {
     case 'goto': return 'boot'; // H1: the dock's "Go to…"
     case 'requests': return 'quill';
     case 'builder': return 'hammer';
+    case 'hero': return 'swords';
     case 'ruler': return 'castle'; // the crown is the realm and politics page's
     case 'techs': return 'book';
     case 'politics': return 'crown';
     case 'army': return 'swords';
+    case 'people': return 'users';
     default: return 'dot';
   }
 }

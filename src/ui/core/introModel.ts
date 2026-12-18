@@ -54,6 +54,7 @@ export function introModel(game: GameServices): IntroModel | null {
   if (!me) return null;
   const hh = st.households.get(me.household);
   const home = hh ? st.buildings.get(hh.home) : undefined;
+  if (st.run.hero) return heroIntro(game, me, home);
   const head = hh ? st.persons.get(hh.head) : undefined;
   const d = toDate(sim.absDay);
   const card = settlementCard(sim, me.settlement);
@@ -134,4 +135,32 @@ export function tourViewpoint(game: GameServices, spot: { x: number; z: number }
     }
   }
   return best;
+}
+
+/** Hero pass (docs/HERO.md): the first morning of a hero in a lord's service. */
+function heroIntro(game: GameServices, me: import('../../sim/state').Person, home: BuildingState | undefined): IntroModel {
+  const sim = game.sim;
+  const d = toDate(sim.absDay);
+  const v = sim.services.hero?.view() ?? null;
+  const card = settlementCard(sim, me.settlement);
+  const place = card ? card.name : 'the village';
+  const lord = v?.liege ? sim.state.persons.get(v.liege.id) : undefined;
+  const cls = v?.className.toLowerCase() ?? 'soldier';
+  const paragraphs = [
+    `${SEASON_NAMES[d.season]}. You wake in ${place}, ${/^[aeiou]/.test(cls) ? 'an' : 'a'} ${cls} in the service of ${v?.liege?.name ?? 'your lord'}. Your kit is on you and your purse is thin.`,
+    sim.state.run.hero?.story === false
+      ? `Go to your lord and ask for a mission (E when you stand by him). Villagers pay for a hand with their work, the abbeys have tasks of their own, and outlaws' camps and guarded chests lie further out, harder the further you ride. Ask leave before you leave his lands.`
+      : `The muster bell is ringing: your tale begins with your lord. The marker on the map shows him; E when you stand by him. Between the chapters ask him for missions, lend villagers a hand, take the abbeys' tasks, and hunt the outlaws' camps and guarded chests further out. Ask leave before you leave his lands.`,
+    `U opens the Hero page: ${sim.state.run.hero?.story === false ? '' : 'the story and its side quests, '}your gear, the skill tree, upgrades and the tasks in hand. F or G draws your weapon; Q and V are your class skills.`,
+  ];
+  const spots: TourSpot[] = [];
+  if (lord) {
+    const ag = game.zone?.agent?.(lord.id);
+    const at = ag ?? (lord.household ? sim.state.buildings.get(sim.state.households.get(lord.household)?.home ?? -1) : undefined);
+    if (at) spots.push({ kind: 'home', x: at.x, z: at.z, label: `Your lord, ${v?.liege?.name ?? ''}`.trim(), caption: 'Missions, leave to travel, and his pay. Ask once a day.' });
+  }
+  if (home) spots.push({ kind: 'home', x: home.x, z: home.z, label: 'Where you sleep', caption: 'Rest here to mend. A defeat brings you back to your lord.' });
+  const church = churchOf(game, me.settlement, home ?? { x: 0, z: 0 });
+  if (church) spots.push({ kind: 'church', x: church.x, z: church.z, label: church.kind === 'church' ? 'The church' : 'The chapel', caption: 'A priest here can unlearn your skills, for a price.' });
+  return { title: `${SEASON_NAMES[d.season]}, the first day`, paragraphs, spots };
 }

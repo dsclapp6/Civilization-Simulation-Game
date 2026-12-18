@@ -28,6 +28,8 @@ export function buildWorld(seed: string, opts: WorldGenOptions = {}): World {
   const options: GenOptions = {
     kingdoms: Math.max(2, Math.min(8, Math.round(opts.kingdoms ?? 7))),
     sparse: opts.sparse ?? false,
+    ...(opts.highland ? { highland: true } : {}),
+    ...(opts.moreVillages ? { moreVillages: true } : {}),
   };
   const rng = new Rng(`world:${seed}`);
   const s = newState(seed, options, rng);

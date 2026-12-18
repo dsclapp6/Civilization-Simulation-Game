@@ -45,13 +45,17 @@ export function birthClassOf(p: Person): BirthClass {
 
 /** How a run begins: 'birth' (the default: a twelve-year-old born into a random family, with the Legacy shop's ranks) or 'lord'
  *  (a grown holder of a manor of his own from the first morning, ruling from the seat: no ranks are bought or spent). */
-export type RunStart = 'birth' | 'lord';
+export type RunStart = 'birth' | 'lord' | 'hero';
 
 export interface NewRunOptions {
   seed: string;
   difficulty: Difficulty;
   /** How the run begins (default 'birth'). A world with no lord fit to rule falls back to the birth. */
   start?: RunStart;
+  /** Hero pass (docs/HERO.md): with `start: 'hero'`, the class of the one hero of the run. */
+  heroClass?: 'knight' | 'archer' | 'thief';
+  /** Hero pass: the story mode (sim/hero/story.ts, docs/STORY.md); absent or true means on. */
+  story?: boolean;
   /** Ranks bought in the Legacy shop (applied to the rolled potential, capped at 18). */
   statUpgrades?: StatUpgrades;
   /** Injected so tests can pass a mock (the real one is src/world/generate.ts). */
@@ -66,8 +70,9 @@ export interface NewRun { world: WorldModel; state: GameState }
 /** Creates a fresh world, population and the player's birth. */
 export function newRun(opts: NewRunOptions): NewRun {
   const lord = opts.start === 'lord';
-  // a lord starts as he is: the Legacy shop's ranks are neither applied nor paid for
-  const upgrades = clampUpgrades(lord ? {} : opts.statUpgrades ?? {});
+  const hero = opts.start === 'hero';
+  // a lord (and a hero) starts as he is: the Legacy shop's ranks are neither applied nor paid for
+  const upgrades = clampUpgrades(lord || hero ? {} : opts.statUpgrades ?? {});
   if (opts.profile) {
     const bought = purchaseUpgrades(opts.profile, upgrades);
     if (!bought) throw new Error('not enough Legacy gold for the chosen stat upgrades');
@@ -79,7 +84,8 @@ export function newRun(opts: NewRunOptions): NewRun {
   state.clock.absDay = START_DAY;
   state.clock.firedHour = Math.floor(START_DAY * 24);
   generatePopulation(state, world);
-  rollStart(state, upgrades, lord);
+  if (hero) rollHero(state, opts.heroClass ?? 'knight', opts.story !== false);
+  else rollStart(state, upgrades, lord);
   state.markAllDirty();
   return { world, state };
 }
@@ -246,6 +252,49 @@ function rollStart(state: GameState, upgrades: StatUpgrades, lord: boolean): voi
   } else {
     state.log(day, 'birth', `You are ${fullName(player)}, a ${CAREERS[player.career].label.toLowerCase()} of ${describeBirth(cls)}.`, [player.id]);
   }
+}
+
+/**
+ * Hero pass (docs/HERO.md): a grown soldier sworn to a lord: a man of the retinue of a manor, a town or a barony, or a young
+ * man of the place taken into it. The hero module (sim/hero) gives him his class's kit, his liege and the map on first sight.
+ */
+function rollHero(state: GameState, heroClass: 'knight' | 'archer' | 'thief', story = true): void {
+  const rng = state.rng('birth');
+  const day = state.clock.absDay;
+  const lords = lordCandidates(state);
+  const arms: ReadonlySet<string> = new Set(['soldier', 'man_at_arms', 'sergeant', 'archer', 'crossbowman', 'squire']);
+  let player: Person | null = null;
+  const order = lords.people.length ? rng.shuffle(lords.people.slice()) : [];
+  for (const lord of order) {
+    const men = state.residentsOf(lord.settlement).filter((p) => !p.death && p.sex === 'm' && !p.flags.captive && p.id !== lord.id
+      && ageYears(p, day) >= 17 && ageYears(p, day) <= 34 && state.titlesHeldBy(p.id).size === 0 && p.rankTier <= 4);
+    const soldier = men.find((p) => arms.has(p.career)) ?? men.find((p) => p.estate !== 'clergy' && p.rankTier <= 3);
+    if (soldier) { player = soldier; break; }
+  }
+  if (!player) {
+    // no lord fit to serve: the birth lottery, grown
+    rollStart(state, {}, false);
+    const p = state.persons.get(state.run.playerId);
+    if (p) { p.birthDay = Math.round(day - 19 * DAYS_PER_YEAR); p.trained = trainedFor(p.potential, 19, 'soldier'); }
+    player = p ?? null;
+  }
+  if (!player) return;
+  player.career = heroClass === 'archer' ? 'archer' : 'soldier';
+  player.careerStage = Math.max(1, player.careerStage);
+  player.flags.player = true;
+  state.touch(player);
+  const run = state.run;
+  run.phase = 'alive';
+  run.playerId = player.id;
+  run.houseId = player.house;
+  run.birthClass = birthClassOf(player);
+  run.birthTier = player.rankTier;
+  run.birthSettlement = player.settlement;
+  run.multiplier = BIRTH_CLASS_MULTIPLIER[run.birthClass];
+  run.statUpgrades = {};
+  run.maxTier = player.rankTier;
+  run.startedDay = 0;
+  run.hero = story ? { cls: heroClass } : { cls: heroClass, story: false };
 }
 
 function describeBirth(cls: BirthClass): string {

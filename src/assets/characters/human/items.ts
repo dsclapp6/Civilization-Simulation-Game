@@ -6,6 +6,7 @@
 import type { BackLook, CarryLook, CharacterLook, Heraldry, HeldItem } from '../../../core/view';
 import { type GeometryData, MAT, MeshBuilder, shade } from '../engine/builder';
 import { designPolys, emitPolys } from './heraldry';
+import { humanDims } from './skeleton';
 
 export const IB = { item: 0, string: 1, flag: 2, arrow: 3 } as const;
 
@@ -77,12 +78,17 @@ export const ITEMS: Record<Exclude<HeldItem, 'none'>, ItemDef> = {
 export function isShield(h: HeldItem): boolean { return h === 'shield_round' || h === 'shield_heater' || h === 'shield_kite'; }
 export function isBow(h: HeldItem): boolean { return h === 'longbow' || h === 'shortbow'; }
 
+/** How fine the item being built is (0 common .. 4 mythic): from 3 the hilt, the guard and the rim are gilt; at 4 the steel is bright. */
+let tierNow = 0;
+const hiltMetal = (b: MeshBuilder, plain = IRON): MeshBuilder => (tierNow >= 3 ? b.color(GOLD).flag(MAT.gold) : b.color(plain).flag(MAT.steel));
+const bladeColor = (): number => (tierNow >= 4 ? 0xe2e9f2 : tierNow >= 2 ? 0xc8ced6 : BRIGHT);
+
 // ---------------------------------------------------------------- geometry helpers
 function shaft(b: MeshBuilder, z0: number, z1: number, r0: number, r1 = r0, seg = 6, color = WOOD): void {
   b.color(color).flag(MAT.wood).tube(0, 0, z0, 0, 0, z1, r0, r1, seg);
 }
 
-function blade(b: MeshBuilder, z0: number, z1: number, w0: number, w1: number, t: number, color = BRIGHT): void {
+function blade(b: MeshBuilder, z0: number, z1: number, w0: number, w1: number, t: number, color = bladeColor()): void {
   // flat blade along +Z, width along Y, thickness along X, pointed tip
   b.color(color).flag(MAT.steel);
   b.slabZY([[z0, -w0 / 2], [z1 - w1, -w1 / 2], [z1, 0], [z1 - w1, w1 / 2], [z0, w0 / 2]], t);
@@ -119,7 +125,8 @@ function halfWidthAt(kind: HeldItem, v: number): number {
  * Shield in its own plane: face towards +X, top towards +Y (forearm frame: along the forearm towards the elbow).
  * Used both on the forearm and slung on the back.
  */
-export function buildShield(b: MeshBuilder, kind: HeldItem, heraldry: Heraldry | undefined, fallback: number): void {
+export function buildShield(b: MeshBuilder, kind: HeldItem, heraldry: Heraldry | undefined, fallback: number, tier = tierNow): void {
+  const gilt = tier >= 3;
   const field = heraldry?.field ?? fallback;
   const pts = shieldShape(kind);
   const round = kind === 'shield_round';
@@ -129,12 +136,22 @@ export function buildShield(b: MeshBuilder, kind: HeldItem, heraldry: Heraldry |
   b.push().rotate(0, Math.PI / 2, 0);
   b.slab(pts, thick);
   // rim
-  b.color(round ? IRON : shade(field, 0.7)).flag(round ? MAT.steel : MAT.leather);
+  if (gilt) b.color(GOLD).flag(MAT.gold);
+  else b.color(round ? IRON : shade(field, 0.7)).flag(round ? MAT.steel : MAT.leather);
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i], q = pts[(i + 1) % pts.length];
-    b.tube(p[0], p[1], 0, q[0], q[1], 0, 0.014, 0.014, 4, false);
+    b.tube(p[0], p[1], 0, q[0], q[1], 0, gilt ? 0.017 : 0.014, gilt ? 0.017 : 0.014, 4, false);
   }
   b.pop();
+  // a fine shield has studs round its face
+  if (tier >= 2 && !round) {
+    b.color(gilt ? GOLD : BRIGHT).flag(gilt ? MAT.gold : MAT.steel);
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i], q = pts[(i + 1) % pts.length];
+      const mx = (p[0] + q[0]) / 2 * 0.9, my = (p[1] + q[1]) / 2 * 0.9;
+      b.sphere(thick / 2 + 0.004, my, -mx, 0.011, 0.011, 0.011, 5, 3);
+    }
+  }
   // charge
   if (heraldry) {
     b.color(heraldry.charge).flag(MAT.cloth);
@@ -155,7 +172,7 @@ export function buildShield(b: MeshBuilder, kind: HeldItem, heraldry: Heraldry |
   }
   if (round) {
     // boss
-    b.color(BRIGHT).flag(MAT.steel).push().rotate(0, 0, -Math.PI / 2);
+    (gilt ? b.color(GOLD).flag(MAT.gold) : b.color(BRIGHT).flag(MAT.steel)).push().rotate(0, 0, -Math.PI / 2);
     b.loft([{ y: thick / 2, rx: 0.1, rz: 0.1 }, { y: thick / 2 + 0.05, rx: 0.07, rz: 0.07 }, { y: thick / 2 + 0.08, rx: 0.02, rz: 0.02 }], { seg: 8, capEnd: true });
     b.pop();
   }
@@ -344,23 +361,25 @@ function buildItem(kind: Exclude<HeldItem, 'none'>, look: CharacterLook | null):
       break;
     case 'dagger':
       b.color(LEATHER).flag(MAT.leather).tube(0, 0, -0.05, 0, 0, 0.05, 0.015, 0.014, 5);
-      b.color(IRON).flag(MAT.steel).box(0, 0, 0.055, 0.02, 0.09, 0.015);
+      hiltMetal(b).box(0, 0, 0.055, 0.02, 0.09, 0.015);
+      hiltMetal(b).sphere(0, 0, -0.06, 0.018, 0.018, 0.016, 5, 3);
       blade(b, 0.06, 0.28, 0.035, 0.025, 0.008);
       break;
     case 'sword':
       b.color(LEATHER).flag(MAT.leather).tube(0, 0, -0.06, 0, 0, 0.05, 0.016, 0.016, 5);
       b.color(GOLD).flag(MAT.gold).sphere(0, 0, -0.075, 0.025, 0.025, 0.02, 6, 3);
-      b.color(IRON).flag(MAT.steel).box(0, 0, 0.06, 0.022, 0.2, 0.02, 1, 1);
+      hiltMetal(b).box(0, 0, 0.06, 0.022, 0.2, 0.02, 1, 1);
       blade(b, 0.07, 0.86, 0.05, 0.03, 0.01);
       break;
     case 'longsword':
       b.color(LEATHER).flag(MAT.leather).tube(0, 0, -0.21, 0, 0, 0.05, 0.016, 0.016, 5);
-      b.color(IRON).flag(MAT.steel).sphere(0, 0, -0.23, 0.026, 0.026, 0.022, 6, 3);
-      b.color(IRON).box(0, 0, 0.06, 0.024, 0.24, 0.022, 1, 1);
+      hiltMetal(b).sphere(0, 0, -0.23, 0.026, 0.026, 0.022, 6, 3);
+      hiltMetal(b).box(0, 0, 0.06, 0.024, 0.24, 0.022, 1, 1);
       blade(b, 0.07, 1.05, 0.05, 0.026, 0.011);
       break;
     case 'war_axe':
       shaft(b, -0.24, 0.8, 0.018, 0.02, 6, WOOD_DARK);
+      if (tierNow >= 3) b.color(GOLD).flag(MAT.gold).tube(0, 0, 0.66, 0, 0, 0.7, 0.024, 0.024, 6);
       b.color(IRON).flag(MAT.steel).push().translate(0, -0.03, 0.74);
       b.box(0, 0.02, 0, 0.035, 0.06, 0.08);
       // bearded head: edge faces -Y, beard sweeps back towards the grip
@@ -369,7 +388,8 @@ function buildItem(kind: Exclude<HeldItem, 'none'>, look: CharacterLook | null):
       break;
     case 'mace':
       shaft(b, -0.1, 0.48, 0.016, 0.018, 6, WOOD_DARK);
-      b.color(IRON).flag(MAT.steel).sphere(0, 0, 0.52, 0.045, 0.045, 0.06, 6, 4);
+      if (tierNow >= 3) b.color(GOLD).flag(MAT.gold).tube(0, 0, 0.42, 0, 0, 0.46, 0.022, 0.022, 6);
+      b.color(tierNow >= 4 ? 0xd8dee6 : IRON).flag(MAT.steel).sphere(0, 0, 0.52, 0.045, 0.045, 0.06, 6, 4);
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2;
         b.push().translate(Math.sin(a) * 0.045, Math.cos(a) * 0.045, 0.52).rotate(0, 0, -a);
@@ -521,13 +541,16 @@ function buildItem(kind: Exclude<HeldItem, 'none'>, look: CharacterLook | null):
 
 const cache = new Map<string, GeometryData>();
 /** Geometry template for a held item (heraldic items are keyed by heraldry). */
-export function itemGeometry(kind: Exclude<HeldItem, 'none'>, look: CharacterLook | null): GeometryData {
+export function itemGeometry(kind: Exclude<HeldItem, 'none'>, look: CharacterLook | null, tier = 0): GeometryData {
   const heraldic = kind === 'banner' || kind === 'lance' || isShield(kind);
   const h = look?.heraldry;
-  const key = heraldic && h ? `${kind}:${h.field}:${h.charge}:${h.pattern}` : kind;
+  const t = Math.max(0, Math.min(4, Math.round(tier)));
+  const key = `${heraldic && h ? `${kind}:${h.field}:${h.charge}:${h.pattern}` : kind}${t ? `:t${t}` : ''}`;
   let g = cache.get(key);
   if (!g) {
+    tierNow = t;
     g = buildItem(kind, heraldic ? look : null);
+    tierNow = 0;
     if (cache.size > 400) cache.clear();
     cache.set(key, g);
   }
@@ -535,11 +558,104 @@ export function itemGeometry(kind: Exclude<HeldItem, 'none'>, look: CharacterLoo
 }
 
 // ---------------------------------------------------------------- back items
+/** Gear worn but not in hand (hero pass): the shape of the slung shield, the weapon at the belt or on the back, how fine they are. */
+export interface BackExtra { shield?: HeldItem; sheathed?: HeldItem; tier?: number }
+
+/** Where a weapon is worn when it is not in hand: blades and maces at the belt, bows and staves across the back. */
+export function sheathPlace(kind: HeldItem): 'hip' | 'back' | 'none' {
+  switch (kind) {
+    case 'dagger': case 'sword': case 'longsword': case 'mace': case 'war_axe': case 'hammer': return 'hip';
+    case 'spear': case 'bill': case 'longbow': case 'shortbow': case 'crossbow': return 'back';
+    default: return 'none';
+  }
+}
+
+const SCABBARD = 0x3e2a1c;
+/** Local bones of the back chunk: IB.item is the back bone; IB.string is the hips (layer.ts maps it to the root bone). */
+const TO_HIP = [IB.string, IB.string, IB.string, IB.string];
+const TO_BACK = [IB.item, IB.item, IB.item, IB.item];
+
+/**
+ * A weapon at the belt, authored in the body's own space (the root bone skins it about the hips): a sword or a longsword in its
+ * scabbard on the left hip, sloping back; a dagger on the right; a mace, an axe or a hammer hanging head-down from a loop.
+ */
+function hipWeapon(b: MeshBuilder, kind: HeldItem, look: CharacterLook, tier: number): void {
+  const d = humanDims(look);
+  const side = d.hipX + 0.046 * d.H * d.girth;
+  const beltY = d.waistY - 0.035 * d.H;
+  const dagger = kind === 'dagger';
+  const hanging = kind === 'mace' || kind === 'war_axe' || kind === 'hammer';
+  const a = hanging ? 0.16 : kind === 'longsword' ? 0.7 : dagger ? 0.42 : 0.6; // the slope from the vertical
+  const dirY = -Math.cos(a), dirZ = -Math.sin(a);
+  const along = hanging ? 0.12 : dagger ? 0.055 : 0.07; // the length of the item's frame that sits above the belt
+  const x = dagger ? -side : side;
+  const z = dagger ? -0.03 * d.H : 0.035 * d.H;
+  b.bind(IB.string);
+  b.push().translate(x, beltY - along * dirY, z - along * dirZ).rotate(Math.PI / 2 + a, 0, 0).rotate(0, 0, dagger ? -0.1 : 0.1);
+  b.append(itemGeometry(kind as Exclude<HeldItem, 'none'>, null, tier), TO_HIP);
+  if (!hanging) {
+    // the scabbard over the blade: leather, a metal locket at the throat and a chape at the point
+    const z0 = dagger ? 0.058 : 0.068, z1 = kind === 'longsword' ? 1.08 : kind === 'sword' ? 0.89 : 0.3, w0 = dagger ? 0.045 : 0.066, w1 = dagger ? 0.03 : 0.042;
+    b.bind(IB.string).color(SCABBARD).flag(MAT.leather);
+    b.slabZY([[z0, -w0 / 2], [z1 - w1, -w1 / 2], [z1, 0], [z1 - w1, w1 / 2], [z0, w0 / 2]], dagger ? 0.022 : 0.026);
+    const metal = tier >= 3 ? GOLD : IRON;
+    b.color(metal).flag(tier >= 3 ? MAT.gold : MAT.steel);
+    b.box(0, 0, z0 + 0.025, 0.03, w0 + 0.008, 0.04);
+    b.slabZY([[z1 - w1 * 2.2, -w1 / 2 - 0.004], [z1 - w1, -w1 / 2], [z1 + 0.006, 0], [z1 - w1, w1 / 2], [z1 - w1 * 2.2, w1 / 2 + 0.004]], 0.03);
+    // the belt frog it hangs from
+    b.color(LEATHER).flag(MAT.leather).box(0, 0.03, z0 + 0.06, 0.034, 0.02, 0.07);
+  }
+  b.pop();
+  b.bind(IB.item);
+}
+
+/** A bow, a crossbow or a polearm slung across the back (the back bone's frame: +Y up, the back towards -Z, +X the left). */
+function backWeapon(b: MeshBuilder, kind: HeldItem, tier: number): void {
+  b.bind(IB.item);
+  if (kind === 'longbow' || kind === 'shortbow') {
+    // the stave on a sling, from over the left shoulder to the right hip, the string outermost
+    const L = kind === 'longbow' ? 0.9 : 0.6, brace = kind === 'longbow' ? 0.15 : 0.13;
+    b.push().translate(0, -0.12, -0.12).rotate(0, 0, -0.55);
+    b.color(kind === 'longbow' ? 0xa47a44 : 0x6a4426).flag(MAT.wood);
+    const N = 6;
+    const pt = (k: number): [number, number] => [k * L, -(k * k) * brace * 0.55];
+    for (const sgn of [1, -1]) for (let i = 0; i < N; i++) {
+      const [y0, z0] = pt((sgn * i) / N), [y1, z1] = pt((sgn * (i + 1)) / N);
+      const r0 = 0.018 * (1 - (i / N) * 0.55), r1 = 0.018 * (1 - ((i + 1) / N) * 0.55);
+      b.tube(0, y0, z0, 0, y1, z1, r0, r1, 5, false);
+    }
+    (tier >= 3 ? b.color(GOLD).flag(MAT.gold) : b.color(LEATHER).flag(MAT.leather)).tube(0, -0.06, 0, 0, 0.06, 0, 0.022, 0.022, 6);
+    const [ty, tz] = pt(1);
+    b.color(0xe8e0c8).flag(MAT.cloth).tube(0, ty, tz, 0, -ty, tz, 0.003, 0.003, 3, false);
+    b.pop();
+    return;
+  }
+  if (kind === 'crossbow') {
+    // stock up, the prod above the shoulders, the stock's top against the back
+    b.push().translate(0.04, -0.3, -0.11).rotate(-Math.PI / 2, 0, 0).rotate(0, 0, 0.25);
+    b.append(itemGeometry('crossbow', null, tier), TO_BACK);
+    b.pop();
+    return;
+  }
+  // a spear or a bill: on its sling, the head over the left shoulder
+  b.push().translate(0, -0.05, -0.13).rotate(0, 0, -0.42).rotate(-Math.PI / 2, 0, 0).translate(0, 0, -0.55);
+  b.append(itemGeometry(kind as Exclude<HeldItem, 'none'>, null, tier), TO_BACK);
+  b.pop();
+}
+
 /** Back items are authored relative to the back bone (chest frame, origin at the middle of the upper back surface). */
-export function backGeometry(kind: Exclude<BackLook, 'none'>, look: CharacterLook): GeometryData {
+export function backGeometry(kind: BackLook, look: CharacterLook, extra?: BackExtra): GeometryData {
   const b = new MeshBuilder();
   b.bind(IB.item);
+  const tier = extra?.tier ?? 0;
+  const sh = extra?.sheathed;
+  if (sh && sh !== 'none') {
+    const where = sheathPlace(sh);
+    if (where === 'hip') hipWeapon(b, sh, look, tier);
+    else if (where === 'back') backWeapon(b, sh, tier);
+  }
   switch (kind) {
+    case 'none': break;
     case 'quiver': {
       b.push().translate(-0.1, -0.08, -0.05).rotate(-0.15, 0, -0.45);
       b.color(LEATHER).flag(MAT.leather).loft([{ y: -0.32, rx: 0.055, rz: 0.045 }, { y: 0.26, rx: 0.06, rz: 0.05 }], { seg: 7, capStart: true });
@@ -556,10 +672,10 @@ export function backGeometry(kind: Exclude<BackLook, 'none'>, look: CharacterLoo
       break;
     }
     case 'shield': {
-      const kindS: HeldItem = look.heraldry ? 'shield_heater' : 'shield_round';
-      // face (+X in shield space) points backwards (-Z)
-      b.push().translate(0, -0.1, -0.07).rotate(0, Math.PI / 2, 0);
-      buildShield(b, kindS, look.heraldry, 0x8a5a32);
+      const kindS: HeldItem = extra?.shield && isShield(extra.shield) ? extra.shield : look.heraldry ? 'shield_heater' : 'shield_round';
+      // face (+X in shield space) points backwards (-Z); a kite hangs a little lower, its point at the small of the back
+      b.push().translate(0, kindS === 'shield_kite' ? -0.06 : -0.1, -0.07 - (sh && sheathPlace(sh) === 'back' ? 0.03 : 0)).rotate(0, Math.PI / 2, 0);
+      buildShield(b, kindS, look.heraldry, kindS === 'shield_round' ? 0x8a5a32 : 0x7a2a26, tier);
       b.pop();
       break;
     }

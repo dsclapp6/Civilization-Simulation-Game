@@ -39,9 +39,11 @@ describe('melee fights', () => {
     expect(JSON.stringify(one.results)).toBe(JSON.stringify(two.results));
   });
 
-  it('armour and a shield cost the wearer far less blood than bare skin with the same sword', () => {
-    let armouredLoss = 0, bareLoss = 0;
-    for (let i = 0; i < 8; i++) {
+  it('armour and a shield: fewer of the wearers die, and they win more of the fights', () => {
+    // in a fight to the death a man beaten down is killed (arena.lethal), so the measure is who dies and who wins,
+    // not the blood lost (a dead man counts the same in either kit)
+    let armouredDead = 0, bareDead = 0, armouredWon = 0, bareWon = 0;
+    for (let i = 0; i < 20; i++) {
       // the same four men fight twice, once with each pair armoured, so who they are cancels out
       for (const swap of [false, true]) {
         const r = combatRig({ seed: `armour${i}` });
@@ -51,14 +53,17 @@ describe('melee fights', () => {
         const bare = swap ? men.slice(0, 2) : men.slice(2);
         for (const p of armoured) r.combat.arena.setKitOverride(p.id, { weapon: 'sword', shield: 'shield_heater', armour: ['mail_hauberk', 'kettle_hat'] });
         for (const p of bare) r.combat.arena.setKitOverride(p.id, { weapon: 'sword', armour: [] });
-        // what each side had lost when the fight was over (before the wounds are left to bleed)
-        const loss = (ps: typeof men): number => ps.reduce((s, p) => s + (p.death ? 1 : 1 - p.health.hp), 0);
-        r.combat.onFightEnded(() => { armouredLoss += loss(armoured); bareLoss += loss(bare); });
+        r.combat.onFightEnded((res: FightResult) => {
+          armouredDead += armoured.filter((p) => p.death).length;
+          bareDead += bare.filter((p) => p.death).length;
+          if (res.winner === 'armoured') armouredWon++; else if (res.winner === 'bare') bareWon++;
+        });
         r.combat.engage([{ faction: 'armoured', people: armoured.map((p) => p.id) }, { faction: 'bare', people: bare.map((p) => p.id) }], { at: { x: 500, z: 500 } });
         stepFor(r.sim, 70);
       }
     }
-    expect(armouredLoss).toBeLessThan(bareLoss * 0.8);
+    expect(armouredDead).toBeLessThan(bareDead * 0.85);
+    expect(armouredWon).toBeGreaterThan(bareWon);
   });
 
   it('a long weapon keeps a man with a knife at bay', () => {
@@ -130,4 +135,26 @@ describe('melee fights', () => {
     expect(fa.hitsLanded + (b.death ? 1 : 0) + r.combat.wounds(b.id).length).toBeGreaterThan(0);
     expect(S.Dead).toBeGreaterThan(0);
   });
+});
+
+describe('the dead stay dead', () => {
+  it('in a fight to the death the beaten are killed, not left to get up again', () => {
+    let fallenAlive = 0, dead = 0;
+    for (let i = 0; i < 6; i++) {
+      const r = combatRig({ seed: `deathfight${i}` });
+      const men = adultMen(r.sim, 6);
+      for (const p of men) { setStats(p, { str: 11, agi: 11, end: 11 }); p.rankTier = 2; p.traits = []; }
+      r.combat.onFightEnded((res: FightResult) => {
+        dead += res.dead.length;
+        // the beaten side: every man of it is dead, fled or yielded, none lying hurt to rise later
+        const losers = res.winner === 'red' ? men.slice(3) : res.winner === 'blue' ? men.slice(0, 3) : [];
+        for (const p of losers) if (!p.death && r.combat.arena.fighters.some((f) => f.personId === p.id && f.st === S.Down)) fallenAlive++;
+      });
+      r.combat.engage([{ faction: 'red', people: men.slice(0, 3).map((p) => p.id) }, { faction: 'blue', people: men.slice(3).map((p) => p.id) }], { at: { x: 500, z: 500 } });
+      stepFor(r.sim, 90);
+    }
+    expect(dead).toBeGreaterThan(6);
+    expect(fallenAlive).toBe(0);
+  });
+  // a patrol taking a man alive (intent 'subdue') still leaves him alive: tests/combat/subdue.test.ts
 });

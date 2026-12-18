@@ -43,6 +43,8 @@ interface CharState {
   lod: 0 | 1;
   /** Last equipment seen (change detection). */
   eqMain: string; eqOff: string; eqBack: string; eqCarry: string; eqLook: number; eqMount: number;
+  /** The hero's gear on the body: the slung shield's shape, the sheathed weapon, how fine (change detection). */
+  eqShield: string; eqSheath: string; eqTier: number;
   anim: HumanAnimState | null;
   horse: HorseRig | null;
   seen: number;
@@ -86,7 +88,7 @@ function buildBodyChunk(look: CharacterLook, lod: 0 | 1): GeometryData {
 }
 const PROP_MAP = remap(HB.prop);
 const PROP2_MAP = remap(HB.prop2);
-function remap(item: number, str = HB.string, flag = HB.flag, arrow = HB.arrow): Uint8Array {
+function remap(item: number, str: number = HB.string, flag: number = HB.flag, arrow: number = HB.arrow): Uint8Array {
   const m = new Uint8Array(4);
   m[IB.item] = item; m[IB.string] = str; m[IB.flag] = flag; m[IB.arrow] = arrow;
   return m;
@@ -94,6 +96,8 @@ function remap(item: number, str = HB.string, flag = HB.flag, arrow = HB.arrow):
 const MAP_R = remap(HB.itemR);
 const MAP_L = remap(HB.itemL);
 const MAP_BACK = remap(HB.back);
+/** The back chunk's second local bone is the hips (a weapon at the belt, items.ts hipWeapon). */
+const MAP_BACK_HIP = remap(HB.back, HB.root);
 const MAP_CARRY = remap(HB.carry);
 const MAP_ARROW = remap(HB.arrow);
 
@@ -186,18 +190,21 @@ export function createCharacterLayer(palette: Palette): CharacterLayer {
   function syncEquipment(st: CharState, item: CharacterDrawItem): void {
     // cheap change detection first (no per-frame string building)
     const m = item.mount;
+    const shieldS = item.backShield ?? '', sheathS = item.sheathed ?? '', tier = item.gearTier ?? 0;
     if (st.eqMain === item.mainHand && st.eqOff === item.offHand && st.eqBack === item.back && st.eqCarry === item.carry
-      && st.eqLook === item.lookVersion && st.eqMount === (m ? m.coat * 4096 + (m.barding ?? -1) : -2)) return;
+      && st.eqLook === item.lookVersion && st.eqMount === (m ? m.coat * 4096 + (m.barding ?? -1) : -2)
+      && st.eqShield === shieldS && st.eqSheath === sheathS && st.eqTier === tier) return;
     st.eqMain = item.mainHand; st.eqOff = item.offHand; st.eqBack = item.back; st.eqCarry = item.carry;
     st.eqLook = item.lookVersion; st.eqMount = m ? m.coat * 4096 + (m.barding ?? -1) : -2;
+    st.eqShield = shieldS; st.eqSheath = sheathS; st.eqTier = tier;
     const h = item.look.heraldry;
     const hk = h ? `${h.field}:${h.charge}:${h.pattern}` : '';
-    const mk = `${item.mainHand}:${hk}`;
+    const mk = `${item.mainHand}:${hk}:${tier}`;
     if (mk !== st.mainKey) {
       crowd.removeChunk(st.main); st.main = null;
       if (item.mainHand !== 'none') {
         const def = ITEMS[item.mainHand];
-        const g = itemGeometry(item.mainHand, item.look);
+        const g = itemGeometry(item.mainHand, item.look, tier);
         const map = def.hand === 'R' ? MAP_R : MAP_L;
         if (isBow(item.mainHand)) {
           const b = new MeshBuilder();
@@ -208,19 +215,22 @@ export function createCharacterLayer(palette: Palette): CharacterLayer {
       }
       st.mainKey = mk;
     }
-    const ok = `${item.offHand}:${hk}`;
+    const ok = `${item.offHand}:${hk}:${tier}`;
     if (ok !== st.offKey) {
       crowd.removeChunk(st.off); st.off = null;
       const mainLeft = item.mainHand !== 'none' && ITEMS[item.mainHand].hand !== 'R';
-      if (item.offHand !== 'none' && !mainLeft) st.off = crowd.addChunk(itemGeometry(item.offHand, item.look), st.slot, MAP_L);
+      if (item.offHand !== 'none' && !mainLeft) st.off = crowd.addChunk(itemGeometry(item.offHand, item.look, tier), st.slot, MAP_L);
       st.offKey = ok;
     }
-    const bk = `${item.back}:${hk}`;
+    // the back chunk also carries the hero's sheathed weapon (at the hips: its own bone) and the slung shield's shape
+    const worn = sheathS !== '' && sheathS !== 'none';
+    const bk = `${item.back}:${hk}${worn || shieldS ? `:${shieldS}:${sheathS}:${tier}:${item.look.height.toFixed(2)}:${item.look.build.toFixed(2)}` : ''}`;
     if (bk !== st.backKey) {
       crowd.removeChunk(st.back); st.back = null;
-      if (item.back !== 'none') {
+      if (item.back !== 'none' || worn) {
         const back = item.back;
-        st.back = crowd.addChunk(cacheGet(`back:${bk}`, () => backGeometry(back, item.look)), st.slot, MAP_BACK);
+        const extra = { shield: item.backShield, sheathed: item.sheathed, tier };
+        st.back = crowd.addChunk(cacheGet(`back:${bk}`, () => backGeometry(back, item.look, extra)), st.slot, worn ? MAP_BACK_HIP : MAP_BACK);
       }
       st.backKey = bk;
     }
@@ -269,7 +279,7 @@ export function createCharacterLayer(palette: Palette): CharacterLayer {
     return {
       id: item.id, seed: hash3(item.id >= 0x40000000 ? item.id - 0x40000000 : item.id, 7919) & 0x7fffffff, slot: -1, lookVersion: -1, lookRef: null,
       body: null, main: null, mainKey: '#', off: null, offKey: '#', back: null, backKey: '#', carry: null, carryKey: '#',
-      lod: 0, eqMain: '', eqOff: '', eqBack: '', eqCarry: '', eqLook: -1, eqMount: -3, anim: null, horse: null, seen: frame, ready: false, hidden: true, lastFull: -999,
+      lod: 0, eqMain: '', eqOff: '', eqBack: '', eqCarry: '', eqLook: -1, eqMount: -3, eqShield: '', eqSheath: '', eqTier: 0, anim: null, horse: null, seen: frame, ready: false, hidden: true, lastFull: -999,
       lastX: 0, lastY: 0, lastZ: 0, fullX: 0, fullY: 0, fullZ: 0, px: 0, py: 0, pz: 0, top: 1.7, mounted: false, yaw: 0, radius: 0.3,
     };
   }

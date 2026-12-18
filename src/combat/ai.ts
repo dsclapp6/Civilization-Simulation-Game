@@ -11,11 +11,15 @@ import { COUCH_MIN_SPEED, couchable, type AttackKey } from './weapons';
 
 const THINK_PERIOD = 0.11;
 const FLEE_SPEED = 1.0;
+/** How many men press one foe at a time (the rest wait their chance round him): fewer on the player, so a fight reads. */
+export const PRESS_ON_PLAYER = 2;
+export const PRESS_ON_MAN = 3;
 
 export function think(a: Arena, f: Fighter, dt: number): void {
   const fight = a.fights.get(f.fight);
   if (!fight) return;
   f.think -= dt;
+  if (f.turnRest > 0) f.turnRest -= dt;
   switch (f.st) {
     case S.Dead: case S.Gone: case S.Down: case S.Hit: case S.Stagger: case S.Yield: case S.Shoot:
       f.wantSpeed = 0;
@@ -57,6 +61,7 @@ export function think(a: Arena, f: Fighter, dt: number): void {
 
   // ---- who ----
   f.retarget -= THINK_PERIOD;
+  if (f.target && f.target.hiddenT > 0 && Math.hypot(f.target.x - f.x, f.target.z - f.z) > 1.6) { f.target = null; f.retarget = 0; }
   if (!f.target || !f.target.active || f.retarget <= 0) {
     f.target = pickTarget(a, f, fight);
     f.retarget = 0.7 + (f.key % 5) * 0.15;
@@ -144,6 +149,8 @@ function pickTarget(a: Arena, f: Fighter, fight: Fight): Fighter | null {
     if (si === f.side) continue;
     for (const e of fight.sides[si].members) {
       if (e.gone || e.fled || e.st === S.Dead || e.st === S.Yield) continue;
+      // unseen (hero pass): a thief in the shadows or the smoke is not there to be struck at, unless he is close enough to touch
+      if (e.hiddenT > 0 && Math.hypot(e.x - f.x, e.z - f.z) > 1.6) continue;
       // a man on the ground cannot strike a man on the wall-walk (or the other way); bows reach everywhere
       if (e.onWall !== f.onWall && !(f.preferRanged && f.shotsLeft > 0 && f.gear.ranged)) continue;
       const downed = e.st === S.Down;
@@ -172,6 +179,7 @@ const LANCE_GALLOP = 9.5;
 function lanceThink(a: Arena, f: Fighter, t: Fighter, g: number): boolean {
   if (f.wheel > 0) {
     f.wheel -= THINK_PERIOD;
+    if (f.wheel <= 0) f.shockDealt = false;
     if (f.st === S.Charge) a.toIdle(f);
     const away = yawTo(t.x, t.z, f.x, f.z) + (f.key % 2 === 0 ? 0.7 : -0.7);
     f.wantX = Math.sin(away); f.wantZ = Math.cos(away); f.wantSpeed = 6.5; f.wantYaw = away; f.anim = 'ride_gallop';
@@ -191,14 +199,59 @@ function lanceThink(a: Arena, f: Fighter, t: Fighter, g: number): boolean {
   return true;
 }
 
-function meleeThink(a: Arena, f: Fighter, t: Fighter, g: number, _fight: Fight): void {
+/**
+ * A rider under a charge order with a sword (or any weapon that is not couched): canter in on the man, cut in passing, ride on
+ * through and wheel out, then come round again. Before this, horse that had charged stood in the press at a walk among the foot and
+ * were pulled down one by one (owner's report, Dec 2026: six riders in, none out); horse fight by their pace.
+ */
+function passThink(a: Arena, f: Fighter, t: Fighter, g: number): boolean {
+  if (f.wheel > 0) {
+    f.wheel -= THINK_PERIOD;
+    const away = yawTo(t.x, t.z, f.x, f.z) + (f.key % 2 === 0 ? 0.7 : -0.7);
+    f.wantX = Math.sin(away); f.wantZ = Math.cos(away); f.wantSpeed = 6.5; f.wantYaw = away; f.anim = 'ride_gallop';
+    if (f.wheel <= 0) f.shockDealt = false;
+    return true;
+  }
+  if (f.passing) {
+    // the cut is on its way: keep the pace through the man, then wheel once the arm is back
+    if (f.st === S.Windup) { f.wantX = Math.sin(f.wantYaw); f.wantZ = Math.cos(f.wantYaw); f.wantSpeed = 4.5; return true; }
+    f.passing = false;
+    f.wheel = 1.6 + a.rng.next() * 0.7;
+    return true;
+  }
+  const reach = f.gear.weapon.reach + 0.5;
+  if (g <= reach && f.cooldown <= 0 && (f.st === S.Idle || f.st === S.Charge || f.st === S.Recover)) {
+    if (f.st !== S.Idle) a.toIdle(f);
+    if (a.startAttack(f, 'slash')) { f.passing = true; f.cooldown = 0.9; return true; }
+  }
+  if (f.st === S.Idle && g > 8) f.set(S.Charge, 'ride_charge', 99);
+  f.wantX = Math.sin(f.wantYaw); f.wantZ = Math.cos(f.wantYaw);
+  f.wantSpeed = g > 10 ? 8 : 6;
+  f.anim = 'ride_gallop';
+  return true;
+}
+
+function meleeThink(a: Arena, f: Fighter, t: Fighter, g: number, fight: Fight): void {
   if (f.mounted && !f.isPlayer && couchable(f.gear.weapon) && lanceThink(a, f, t, g)) return;
+  if (f.mounted && !f.isPlayer && f.dMode === D.Charge && passThink(a, f, t, g)) return;
   const w = f.gear.weapon;
   const reach = w.reach;
   // a man with a bow and a foe on top of him fights with what is at his belt
   const bearing = f.wantYaw;
   const incoming = t.st === S.Windup && t.target === f && g <= t.gear.weapon.reach + 0.6;
   if (incoming && answer(a, f, t, g)) return;
+
+  // ---- taking turns: only a few press one foe at once; the rest wait their chance round him (hero pass, second round) ----
+  if (!f.mounted && !f.isPlayer && !t.mounted && f.dMode === D.Free) {
+    f.pressing = mayPress(f, t, g, fight);
+    if (!f.pressing) {
+      // ...but a man busy striking at someone else leaves his flank open
+      const busy = (t.st === S.Windup && t.target !== f) || t.st === S.Recover || t.st === S.Stagger;
+      if (!(busy && !t.isPlayer && g <= reach + 0.2 && f.cooldown <= 0)) { waitTurn(a, f, t, g); return; }
+    }
+  }
+  // ---- an opening is taken at once: his guard drawn wide by a parry or a feint ----
+  if (g <= reach + 0.25 && t.openT > 0 && t.st !== S.Block && f.stamina > f.staminaMax * 0.3) f.cooldown = Math.min(f.cooldown, 0.04);
 
   if (g > reach + 0.2) {
     // close in, taking a place round the target rather than all queueing in one line
@@ -218,6 +271,15 @@ function meleeThink(a: Arena, f: Fighter, t: Fighter, g: number, _fight: Fight):
   }
   // a parry is answered at once
   if (f.riposteT > 0) f.cooldown = 0;
+  // a raised shield facing him: work round it (now and then a cut at the legs or a blow over it instead)
+  if (f.cooldown <= 0 && t.st === S.Block && t.gear.shield && !f.isAnimal && f.melee >= 3) {
+    const facing = Math.abs(normAngle(yawTo(t.x, t.z, f.x, f.z) - t.yaw)) < 0.9;
+    if (facing && hash01(f.personId, t.serial + Math.floor(t.t * 4), 23) < 0.6) {
+      const side = bearing + (Math.PI / 2) * f.strafe * 1.1;
+      f.wantX = Math.sin(side); f.wantZ = Math.cos(side); f.wantSpeed = 1.9; f.anim = 'walk';
+      return;
+    }
+  }
   if (f.cooldown <= 0 && f.stamina > 6 && canStrike(f, t)) {
     const key = chooseAttack(a, f, t, g);
     // the line: a cut at the legs when the foe guards high (or now and then to keep him honest)
@@ -225,6 +287,8 @@ function meleeThink(a: Arena, f: Fighter, t: Fighter, g: number, _fight: Fight):
     if (a.startAttack(f, key, false, low ? 'low' : undefined)) {
       f.cooldown = (0.25 + a.rng.next() * 0.9) / f.aggression;
       f.wantSpeed = 0;
+      // others are waiting for their chance at him: after this blow, give way to the next
+      if (waiting(f, t, fight) > 0) f.turnRest = 0.9 + a.rng.next() * 0.9;
       return;
     }
   }
@@ -238,6 +302,72 @@ function meleeThink(a: Arena, f: Fighter, t: Fighter, g: number, _fight: Fight):
   f.wantX = dx / l; f.wantZ = dz / l;
   f.wantSpeed = 1.15;
   f.anim = 'walk';
+}
+
+/** How hurt a fighter is: 1 whole, 0 dead. */
+function whole(f: Fighter): number {
+  if (f.person) return clamp(f.person.health.hp, 0, 1);
+  return f.beastMax > 0 ? clamp(f.beastHp / f.beastMax, 0, 1) : 1;
+}
+
+/**
+ * True if this man is among the few who press `t` now: those nearest him, the man who has just struck counting as
+ * further off (he gives way), a badly hurt man further still (he lets the fresh ones fight). Hysteresis keeps a man who
+ * is pressing at it, so the ring does not flicker.
+ */
+function mayPress(f: Fighter, t: Fighter, g: number, fight: Fight): boolean {
+  const cap = t.isPlayer ? PRESS_ON_PLAYER : PRESS_ON_MAN;
+  const score = (m: Fighter, gm: number): number => gm + (m.turnRest > 0 ? 1.6 : 0) - (m.pressing ? 0.6 : 0) + (whole(m) < 0.3 ? 2.5 : 0);
+  const mine = score(f, g);
+  let ahead = 0;
+  for (const m of fight.sides[f.side].members) {
+    if (m === f || m.target !== t || !m.alive || m.fled || m.mounted || m.st === S.Flee || m.st === S.Down || m.st === S.Yield) continue;
+    if (m.gear.ranged && m.preferRanged && m.shotsLeft > 0) continue; // archers stand off: they do not take a turn
+    if (score(m, gap(m, t)) < mine && ++ahead >= cap) return false;
+  }
+  return true;
+}
+
+/** Men of the same side after `t` who are waiting their turn. */
+function waiting(f: Fighter, t: Fighter, fight: Fight): number {
+  let n = 0;
+  for (const m of fight.sides[f.side].members) if (m !== f && m.target === t && m.alive && !m.pressing && !m.fled && !m.mounted) n++;
+  return n;
+}
+
+/**
+ * Waiting a turn: a step outside the foe's reach, spread round him and drawn to his flanks and back (a man fighting
+ * two in front has a third behind him), facing him, ready.
+ */
+function waitTurn(a: Arena, f: Fighter, t: Fighter, g: number): void {
+  const ring = t.gear.weapon.reach + 1.3 + (whole(f) < 0.3 ? 1.2 : 0);
+  const spread = ((f.key % 5) - 2) * 0.75;
+  const ang = t.yaw + Math.PI + spread; // round his back
+  const px = t.x + Math.sin(ang) * (ring + 0.8), pz = t.z + Math.cos(ang) * (ring + 0.8);
+  const dx = px - f.x, dz = pz - f.z;
+  const d = Math.hypot(dx, dz);
+  f.wantYaw = yawTo(f.x, f.z, t.x, t.z);
+  if (g < ring - 0.3) {
+    // too close for one who is waiting: a step back
+    const away = f.wantYaw + Math.PI + f.strafe * 0.5;
+    f.wantX = Math.sin(away); f.wantZ = Math.cos(away); f.wantSpeed = 1.6; f.anim = 'walk';
+    return;
+  }
+  if (d > 0.8) {
+    // round to his flank: along the ring rather than through him
+    const toSpot = Math.atan2(dx, dz);
+    const tangent = f.wantYaw + (Math.PI / 2) * (normAngle(toSpot - f.wantYaw) > 0 ? 1 : -1);
+    const mix = g > ring + 2 ? 0 : 0.65;
+    const vx = Math.sin(toSpot) * (1 - mix) + Math.sin(tangent) * mix, vz = Math.cos(toSpot) * (1 - mix) + Math.cos(tangent) * mix;
+    const l = Math.hypot(vx, vz) || 1;
+    f.wantX = vx / l; f.wantZ = vz / l;
+    f.wantSpeed = d > 4 ? 2.8 : 1.5;
+    f.anim = f.wantSpeed > 2.4 ? 'run' : 'walk';
+    return;
+  }
+  f.wantSpeed = 0;
+  f.anim = 'idle';
+  void a;
 }
 
 /** A feint: the blow is checked before it lands; the foe who guarded against it is drawn wide for a moment. */
@@ -267,7 +397,8 @@ function answer(a: Arena, f: Fighter, t: Fighter, g: number): boolean {
   f.answered = t; f.answeredSerial = t.serial;
   const rng = a.rng;
   const skill = f.melee;
-  const react = clamp(0.42 + 0.035 * skill + 0.022 * (f.agi - 10) + (f.gear.shield ? 0.12 : 0) + (f.person?.traits.includes('brave') ? 0.04 : 0) - (1 - f.breath) * 0.2, 0.1, 0.9);
+  const react = clamp(0.42 + 0.035 * skill + 0.022 * (f.agi - 10) + (f.gear.shield ? 0.12 : 0) + (f.person?.traits.includes('brave') ? 0.04 : 0) - (1 - f.breath) * 0.2
+    + (whole(f) < 0.35 ? 0.1 : 0), 0.1, 0.9); // a badly hurt man thinks of his guard first
   if (rng.next() > react) return false;
   // a guard drawn wide (by a parry or a feint) cannot come back in time
   const canGuard = f.stamina > 8 && (f.gear.weapon.guard > 0.15 || f.gear.shield !== null) && !f.isAnimal && f.openT <= 0;
@@ -407,6 +538,11 @@ function beastThink(a: Arena, f: Fighter, t: Fighter, g: number, fight: Fight): 
   const run = f.beastRun();
   const incoming = t.st === S.Windup && t.target === f && g <= t.gear.weapon.reach + 0.6;
   if (incoming && f.person === null && answer(a, f, t, g)) return;
+  // a pack takes turns too: two go in, the others circle and wait for the man to turn his back
+  if (!t.mounted && g < 6) {
+    f.pressing = mayPress(f, t, g, fight);
+    if (!f.pressing && !(t.st === S.Windup && t.target !== f && g <= reach + 0.2)) { waitTurn(a, f, t, g); f.wantSpeed *= 1.4; return; }
+  }
   if (g > reach + 0.1) {
     // wolves come in from the flank, hunting as a pack
     const flank = f.animalKind === 'wolf' ? ((f.key % 3) - 1) * 0.9 : 0;
@@ -418,6 +554,7 @@ function beastThink(a: Arena, f: Fighter, t: Fighter, g: number, fight: Fight): 
   if (f.cooldown <= 0 && f.stamina > 3) {
     if (a.startAttack(f, 'slash')) {
       f.cooldown = 1.3 + a.rng.next() * 1.8;
+      if (waiting(f, t, fight) > 0) f.turnRest = 0.8 + a.rng.next() * 0.8;
       return;
     }
   }
@@ -430,7 +567,6 @@ function beastThink(a: Arena, f: Fighter, t: Fighter, g: number, fight: Fight): 
   const l = Math.hypot(dx, dz) || 1;
   f.wantX = dx / l; f.wantZ = dz / l;
   f.wantSpeed = 2.9;
-  void fight;
 }
 
 // ---------------------------------------------------------------------------------------------

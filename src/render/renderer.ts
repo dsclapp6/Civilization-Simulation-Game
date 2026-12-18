@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { clamp, smoothstep } from '../core/math';
 import { DAYS_PER_SEASON } from '../core/time';
-import type { CharacterDrawItem, AnimalDrawItem, BuildingView, FortView, SiegeWorkDrawItem, SimView, StripView, ViewMode, WorldMarker, WorldPropView } from '../core/view';
+import type { CharacterDrawItem, AnimalDrawItem, BuildingView, FortView, SiegeWorkDrawItem, PortraitSpec, SimView, StripView, ViewMode, WorldMarker, WorldPropView } from '../core/view';
 import type { AssetLibrary } from '../assets/types';
 import type { WorldModel } from '../world/types';
 import { QUALITY, type QualitySettings } from './quality';
@@ -27,6 +27,9 @@ import { Precipitation } from './weather/precipitation';
 import { buildMapBase, buildMapOverlay } from './map/mapOverlay';
 import { MapLabels } from './map/mapLabels';
 import { PostFx } from './post/postFx';
+import { createPortrait, type Portrait } from './portrait';
+import { SkyEnvironment } from './sky/skyEnvironment';
+import { loadSurfaceTextures, surfaceSizeFor } from '../assets/core/surfaceTextures';
 import { WorldPropsLayer } from './feedback/worldProps';
 import { BeaconLayer } from './feedback/beacons';
 import { FloaterLayer } from './feedback/floaters';
@@ -72,6 +75,8 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
   renderer.setClearColor(0x000000, 1);
   renderer.domElement.style.display = 'block';
   container.appendChild(renderer.domElement);
+  // photo surface detail (assets/core/surfaceTextures.ts): streams in, the world shows plain colours until then
+  void loadSurfaceTextures(renderer, surfaceSizeFor(quality.level));
 
   const labelRenderer = new CSS2DRenderer();
   labelRenderer.domElement.style.position = 'absolute';
@@ -155,6 +160,9 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
   const sky = new Sky(38000);
   const lighting = new Lighting(scene);
   lighting.configure(quality.shadows, quality.shadowMapSize, quality.shadowRadius);
+  // sky reflections for the physically based materials (sky/skyEnvironment.ts); off on the low preset
+  const skyEnv = new SkyEnvironment(renderer, scene);
+  skyEnv.setEnabled(quality.level !== 'low');
 
   scene.add(sky.stars, sky.dome, terrain.root, water.root, roads.root, vegetation.root, buildings.root, fields.root, dynamic.root,
     worldProps.root, hover.root, beacons.root, precip.rain, precip.snow, marks.root, ghost.root, orders.root, deposits.root, siege.root, interiors.root);
@@ -213,15 +221,18 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
 
   function setQuality(q: QualityLevel): void {
     quality = QUALITY[q];
+    void loadSurfaceTextures(renderer, surfaceSizeFor(quality.level));
+    assets.setDetail?.(quality.level);
     applyPixelRatio();
     lighting.configure(quality.shadows, quality.shadowMapSize, quality.shadowRadius);
+    skyEnv.setEnabled(quality.level !== 'low');
     terrain.configure(terrainSettings(quality));
     vegetation.configure(vegSettings(quality));
     buildings.configure({ detailDistance: quality.buildingDetail, drawBudget: quality.buildingDrawBudget });
     fields.configure({ stripDistance: quality.stripDistance, cropRadius: quality.cropRadius, cropMax: quality.cropMax, cropTris: quality.cropTris });
     roads.radius = quality.roadRadius;
     if (quality.postFx && !post) {
-      post = new PostFx(renderer, scene, camera, width, height);
+      post = new PostFx(renderer, scene, camera, width, height, quality.sharpen);
       post.setSize(width, height, renderer.getPixelRatio());
     } else if (!quality.postFx && post) {
       post.dispose();
@@ -301,6 +312,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     // lights
     const shadowsOn = quality.shadows && above < 600;
     lighting.update(atmo, shadowsOn);
+    skyEnv.update(atmo, dt);
     // first person: a tighter shadow slice (J2) so your own shadow has a readable head
     if (quality.shadows) lighting.fitShadow(camera, atmo.lightDir, rig.inFirstPerson ? Math.min(quality.shadowDistance, 45) : quality.shadowDistance);
     renderer.toneMappingExposure = atmo.exposure;
@@ -459,8 +471,23 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
   const onResize = () => resize();
   window.addEventListener('resize', onResize);
 
+  let portraitRig: Portrait | null = null;
   const api: GameRenderer = {
     domElement: renderer.domElement,
+    portrait(canvas: HTMLCanvasElement, spec: PortraitSpec): boolean {
+      if (disposed) return false;
+      const src = lastChars.find((c) => c.id === spec.person);
+      if (!src) return false;
+      portraitRig ??= createPortrait(renderer, assets);
+      const look = { ...src.look, clothing: { ...src.look.clothing, ...(spec.clothing ?? {}) }, armour: spec.armour ?? src.look.armour, helmet: spec.helmet ?? src.look.helmet };
+      if (look.helmet !== 'none' && look.clothing.headwear !== 'crown' && look.clothing.headwear !== 'circlet') look.clothing.headwear = 'none';
+      const item: CharacterDrawItem = {
+        id: -77, x: 0, y: 0, z: 0, yaw: spec.yaw, look, lookVersion: 0, mainHand: spec.mainHand, offHand: spec.offHand, back: spec.back,
+        backShield: spec.backShield, sheathed: spec.sheathed, gearTier: spec.gearTier, carry: 'none', anim: spec.anim, animTime: spec.animTime ?? 0.4,
+        moveSpeed: 0, highlight: 0, aimPitch: spec.aimPitch, animVariant: spec.animVariant, fightStance: spec.fightStance,
+      };
+      return portraitRig.draw(canvas, item, spec, scene.environment, renderer.toneMappingExposure);
+    },
     render(view: SimView, dt: number): void {
       if (disposed) return;
       frame(view, dt, 1);
@@ -569,6 +596,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
       for (let i = 0; i < 30; i++) frame(view, 0.1, 1, false);
     },
     dispose(): void {
+      portraitRig?.dispose();
       if (disposed) return;
       disposed = true;
       window.removeEventListener('resize', onResize);
@@ -598,6 +626,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
       mapBaseTex.dispose();
       sky.dispose();
       lighting.dispose();
+      skyEnv.dispose();
       scene.clear();
       renderer.dispose();
       renderer.domElement.remove();

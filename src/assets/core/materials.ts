@@ -2,6 +2,7 @@
 // (snow, seasonal grass tint, wind, night glow). One instance of each material is shared
 // by every asset; per-frame state lives in SharedUniforms, pushed by AssetLibrary.setEnvironment.
 import { GLSL_SEE, GLSL_SEE_PARS, seeUniforms } from './seeThrough';
+import { GLSL_SURF_PARS, SURF, SURFACE_TEX } from './surfaceTextures';
 import * as THREE from 'three';
 
 export interface SharedUniforms {
@@ -100,6 +101,58 @@ vec3 mlIndoor(vec3 diffuse, vec3 nView, vec3 posView) {
   return acc;
 }`;
 
+/**
+ * Photo detail on built faces (assets/core/surfaceTextures.ts): each flat face is mapped in its own plane, along the
+ * horizontal and up its slope (so straw and tiles run down a roof and boards stand on a wall), in the model's own metres.
+ */
+export const GLSL_SURF_VERT_PARS = /* glsl */ `
+varying float vTex;
+varying vec2 vTexUV;
+varying vec3 vTexT;
+varying vec3 vTexB;`;
+/** Sets vTex to `tex` (layer + 1, 0 = none) and maps the face; `rot` turns object space into view space. */
+export function glslSurfVert(tex: string, rot = 'mat3(modelViewMatrix)'): string {
+  return /* glsl */ `
+vTex = ${tex};
+if (vTex > 0.5) {
+  vec3 tn = normalize(normal);
+  vec3 tt = abs(tn.y) > 0.985 ? vec3(1.0, 0.0, 0.0) : normalize(cross(vec3(0.0, 1.0, 0.0), tn));
+  vec3 tb = cross(tn, tt);
+  vTexUV = vec2(dot(position, tt), dot(position, tb));
+  mat3 tR = ${rot};
+  #ifdef USE_INSTANCING
+  tR = tR * mat3(instanceMatrix);
+  #endif
+  vTexT = tR * tt;
+  vTexB = tR * tb;
+} else {
+  vTexUV = vec2(0.0); vTexT = vec3(1.0, 0.0, 0.0); vTexB = vec3(0.0, 1.0, 0.0);
+}`;
+}
+const GLSL_SURF_VERT = glslSurfVert('aTex');
+export const GLSL_SURF_FRAG_PARS = /* glsl */ `
+varying float vTex;
+varying vec2 vTexUV;
+varying vec3 vTexT;
+varying vec3 vTexB;`;
+export const GLSL_SURF_FRAG = /* glsl */ `
+if (vTex > 0.5) {
+  float sf = surfFadeAt(length(vViewPosition));
+  if (sf > 0.0) {
+    int sl = int(vTex - 0.5);
+    vec2 suv = surfUV(sl, vTexUV);
+    diffuseColor.rgb *= mix(vec3(1.0), surfColor(sl, suv), sf);
+    vec3 sn = surfRelief(sl, suv);
+    vec3 sT = normalize(vTexT), sB = normalize(vTexB);
+    normal = normalize(mix(normal, normalize(sT * sn.x + sB * sn.y + normal * sn.z), sf));
+    #ifdef STANDARD
+    // smoother slate, glazed tiles, worn leather and steel catch the sky (render/sky/skyEnvironment.ts)
+    float sr = sl == ${SURF.slate} ? 0.55 : sl == ${SURF.tiles} ? 0.62 : sl == ${SURF.metal} ? 0.38 : sl == ${SURF.leather} ? 0.6 : sl == ${SURF.timber} ? 0.78 : roughnessFactor;
+    roughnessFactor = mix(roughnessFactor, sr, sf);
+    #endif
+  }
+}`;
+
 function patchBuildingShader(shader: THREE.WebGLProgramParametersWithUniforms, u: SharedUniforms): void {
   shader.uniforms.uSnow = u.uSnow;
   shader.uniforms.uBFade = BUILDING_FADE;
@@ -116,13 +169,17 @@ function patchBuildingShader(shader: THREE.WebGLProgramParametersWithUniforms, u
   shader.uniforms.uILightCol = INDOOR_LIGHTS.col;
   shader.uniforms.uGrassTint = u.uGrassTint;
   shader.uniforms.uSnowColor = u.uSnowColor;
+  Object.assign(shader.uniforms, SURFACE_TEX);
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>
 attribute vec2 aSurf;
+attribute float aTex;
 varying vec2 vSurf;
-varying vec3 vWPos;`)
+varying vec3 vWPos;
+${GLSL_SURF_VERT_PARS}`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
 vSurf = aSurf;
+${GLSL_SURF_VERT}
 {
   vec4 mlW = vec4(transformed, 1.0);
   #ifdef USE_INSTANCING
@@ -142,7 +199,9 @@ ${GLSL_CUT_PARS}
 ${GLSL_SEE_PARS}
 ${GLSL_INDOOR}
 ${GLSL_NOISE}
-${GLSL_SNOW}`)
+${GLSL_SNOW}
+${GLSL_SURF_PARS}
+${GLSL_SURF_FRAG_PARS}`)
     .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 ${GLSL_CUT}
 ${GLSL_SEE}
@@ -154,6 +213,7 @@ if (uBFade.y > 0.5) {
   if (uBFade.y < 1.5 ? bth > uBFade.x : bth <= uBFade.x) discard;
 }`)
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+${GLSL_SURF_FRAG}
 diffuseColor.rgb *= mix(vec3(1.0), uGrassTint, vSurf.y);
 diffuseColor.rgb = mix(diffuseColor.rgb, uSnowColor, mlSnowMask(normal, vWPos, uSnow, vSurf.x));
 // the inside of a cut wall reads as solid: its back faces dark
@@ -514,6 +574,9 @@ const GLSL_VEG_VERTEX = /* glsl */ `
 }
 `;
 
+/** Bark on trunks and branches, rock on stones (non-foliage faces, told apart by their colour); a leaf-litter grain on foliage. */
+const GLSL_VEG_SURF_VERT = glslSurfVert(`(aLeaf < 0.0 ? (color.r > color.b * 1.3 ? ${SURF.bark + 1}.0 : ${SURF.rock + 1}.0) : aLeaf < 2.0 ? ${SURF.forest + 1}.0 : 0.0)`);
+
 function bindVegUniforms(s: THREE.WebGLProgramParametersWithUniforms, u: SharedUniforms, f: FoliageUniforms): void {
   s.uniforms.uTime = u.uTime;
   s.uniforms.uNight = u.uNight;
@@ -546,6 +609,7 @@ export function createVegetationMaterial(u: SharedUniforms, f: FoliageUniforms, 
   m.onBeforeCompile = (s) => {
     bindVegUniforms(s, u, f);
     s.uniforms.uLodFade = lodFade;
+    Object.assign(s.uniforms, SURFACE_TEX);
     if (soft) {
       // Thin plants keep their up-bent normals on both sides so they light like the ground.
       s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
@@ -555,11 +619,15 @@ export function createVegetationMaterial(u: SharedUniforms, f: FoliageUniforms, 
     }
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>
-${GLSL_VEG_VERTEX_PARS}`)
+${GLSL_VEG_VERTEX_PARS}
+${GLSL_SURF_VERT_PARS}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-${GLSL_VEG_VERTEX}`);
+${GLSL_VEG_VERTEX}
+${soft ? 'vTex = 0.0; vTexUV = vec2(0.0); vTexT = vec3(1.0, 0.0, 0.0); vTexB = vec3(0.0, 1.0, 0.0);' : GLSL_VEG_SURF_VERT}`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
+${GLSL_SURF_PARS}
+${GLSL_SURF_FRAG_PARS}
 uniform float uSnow;
 uniform vec3 uSnowColor;
 uniform vec3 uTintA;
@@ -612,6 +680,7 @@ ${GLSL_SNOW}`)
   }
 }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+${GLSL_SURF_FRAG}
 diffuseColor.rgb = mix(diffuseColor.rgb, uSnowColor, mlSnowMask(normal, vWPos, uSnow, vLeaf >= 0.0 ? uSnowHold : 0.85));`);
   };
   m.customProgramCacheKey = () => (soft ? 'ml-vegetation-soft' : 'ml-vegetation');

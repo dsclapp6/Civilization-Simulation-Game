@@ -18,6 +18,7 @@ import type { AssetLibrary, InstancedKit } from '../assets/types';
 import type { WorldModel } from '../world/types';
 import { Ground } from '../world/types';
 import type { TerrainUniforms } from './terrain/terrainMaterial';
+import { GLSL_SURF_PARS, SURFACE_TEX } from '../assets/core/surfaceTextures';
 
 const TILE = 1024;
 /** Crops nearer than this to the camera cast shadows. */
@@ -241,7 +242,7 @@ export class FieldSystem {
       uRowCol: { value: new THREE.Color(WINDROW) },
     };
     this.material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, { uSnowCover: terrainU.uSnowCover, uWetness: terrainU.uWetness, uBuildMask: terrainU.uBuildMask, uBuildRect: terrainU.uBuildRect, uBuildOn: terrainU.uBuildOn }, uniforms);
+      Object.assign(shader.uniforms, { uSnowCover: terrainU.uSnowCover, uWetness: terrainU.uWetness, uBuildMask: terrainU.uBuildMask, uBuildRect: terrainU.uBuildRect, uBuildOn: terrainU.uBuildOn }, uniforms, SURFACE_TEX);
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
 attribute vec4 aField;
@@ -256,7 +257,8 @@ vFWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
 ${FIELD_GLSL}
-${BUILD_TINT_PARS}`)
+${BUILD_TINT_PARS}
+${GLSL_SURF_PARS}`)
         .replace('#include <color_fragment>', `#include <color_fragment>
 float mlBuildM = mlBuildIn(vFWorld.xz);
 float mlFur = 0.0;
@@ -281,6 +283,17 @@ float mlAA = 0.0;
   }
   float n = fNoise(vFWorld.xz * 0.35) * 0.6 + fNoise(vFWorld.xz * 1.3) * 0.4;
   col *= 0.93 + n * 0.14;
+  {
+    // photo detail (assets/core/surfaceTextures.ts) laid along the strip: crumbly soil, ploughed furrows, or grass
+    float fsf = surfFadeAt(distance(vFWorld, cameraPosition));
+    if (fsf > 0.0) {
+      vec2 fuv = vec2(vField.y, vField.x);
+      vec3 det;
+      if (col.g > col.r * 1.04 && col.g > col.b * 1.2) det = surfColor(0, surfUV(0, fuv));
+      else det = mix(surfColor(4, surfUV(4, fuv)), surfColor(9, surfUV(9, fuv)), clamp(mlFur * 1.2, 0.0, 1.0));
+      col *= mix(vec3(1.0), det, fsf);
+    }
+  }
   float furrow = sin(vField.x * 6.2831853 / 0.9);
   float snow = smoothstep(1.0 - uSnowCover, 1.0 - uSnowCover + 0.25, n * 0.5 + 0.5 - furrow * 0.12);
   col = mix(col, vec3(0.86, 0.9, 0.95), clamp(snow * smoothstep(0.0, 0.2, uSnowCover), 0.0, 1.0));

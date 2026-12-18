@@ -2,6 +2,12 @@
    Tokens, typography and the reusable pieces: paper, windows, buttons, bars, tabs, chips, forms.
    Everything is scoped by the `mu-` prefix; nothing here touches pages that do not mount the UI. */
 
+/* Type (docs/VISUALS-REPORT.md): EB Garamond for reading and Cinzel for titles, both SIL Open Font License
+   (public/fonts/OFL-*.txt), self-hosted so every machine sees the same page; the old system stack stays as the fallback. */
+@font-face { font-family: 'EB Garamond'; font-style: normal; font-weight: 400 700; font-display: swap; src: url('/fonts/ebgaramond-latin.woff2') format('woff2'); }
+@font-face { font-family: 'EB Garamond'; font-style: italic; font-weight: 400 600; font-display: swap; src: url('/fonts/ebgaramond-italic-latin.woff2') format('woff2'); }
+@font-face { font-family: 'Cinzel'; font-style: normal; font-weight: 400 900; font-display: swap; src: url('/fonts/cinzel-latin.woff2') format('woff2'); }
+
 .mu-root {
   --parch-hi: #f8eed3;
   --parch: #eedcb0;
@@ -28,7 +34,8 @@
   --night: #0f1426;
   --plate: rgba(26, 17, 9, 0.8);
   --cream: #f6ead0;
-  --font: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', 'URW Palladio L', P052, Georgia, Cambria, Caladea, 'Liberation Serif', serif;
+  --font: 'EB Garamond', 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', 'URW Palladio L', P052, Georgia, Cambria, Caladea, 'Liberation Serif', serif;
+  --font-display: 'Cinzel', 'Trajan Pro', 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
   --paper-noise: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' seed='7' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .38  0 0 0 0 .26  0 0 0 0 .1  0 0 0 .2 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
   --paper:
     radial-gradient(130% 100% at 50% -10%, rgba(255, 252, 236, 0.7), rgba(255, 252, 236, 0) 58%),
@@ -45,7 +52,7 @@
   overflow: hidden;
   pointer-events: none;
   color: var(--ink);
-  font: 15px/1.42 var(--font);
+  font: 16px/1.4 var(--font);
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   user-select: none;
@@ -143,11 +150,12 @@
   flex: none;
 }
 .mu-win-head h2 {
-  font-size: 22px;
+  font-family: var(--font-display);
+  font-size: 21px;
   line-height: 1.1;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  font-variant: small-caps;
+  letter-spacing: 0.05em;
+  font-variant: normal;
   color: #6f4f0b;
   background: var(--gold-ink);
   -webkit-background-clip: text;
@@ -224,10 +232,11 @@
 
 /* ---- headings and rules inside windows ---- */
 .mu-h3 {
-  font-size: 15px;
+  font-family: var(--font-display);
+  font-size: 13.5px;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  font-variant: small-caps;
+  letter-spacing: 0.07em;
+  font-variant: normal;
   color: var(--gold);
   display: flex;
   align-items: center;

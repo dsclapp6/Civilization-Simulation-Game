@@ -5,11 +5,11 @@ import type { IconName } from './icons';
 import type { DaySummary, Objective, ObjectiveSource, ObjectiveStep, Suggestion } from '../../sim/objectives/types';
 
 export const SOURCE_LABEL: Record<ObjectiveSource, string> = {
-  tutorial: 'First steps', chore: 'Chore', job: 'Work', request: 'Request', goal: 'Goal', career: 'Career', story: 'Story',
+  tutorial: 'First steps', chore: 'Chore', job: 'Work', request: 'Request', goal: 'Goal', career: 'Career', story: 'Story', charge: 'In your charge',
 };
 
 export const SOURCE_ICON: Record<ObjectiveSource, IconName> = {
-  tutorial: 'book', chore: 'home', job: 'hammer', request: 'hand', goal: 'star', career: 'signpost', story: 'scroll',
+  tutorial: 'book', chore: 'home', job: 'hammer', request: 'hand', goal: 'star', career: 'signpost', story: 'scroll', charge: 'key',
 };
 
 /** Index of the step to do now: the first that is not done (the last one when all are). */
@@ -56,7 +56,7 @@ export function dueLine(o: Pick<Objective, 'dueDay' | 'state'>, absDay: number):
 
 export interface Grouped { tracked: Objective | null; groups: Array<{ source: ObjectiveSource; label: string; items: Objective[] }>; done: Objective[] }
 
-const ORDER: ObjectiveSource[] = ['tutorial', 'story', 'request', 'chore', 'job', 'career', 'goal'];
+const ORDER: ObjectiveSource[] = ['tutorial', 'story', 'charge', 'request', 'chore', 'job', 'career', 'goal'];
 
 /** The journal's list: the tracked one first, the rest by kind, finished ones last. */
 export function groupObjectives(list: readonly Objective[]): Grouped {

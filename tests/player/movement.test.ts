@@ -35,12 +35,32 @@ describe('speeds and directions', () => {
     const a = createBody(0, 0, 0, 10, 10);
     walk(a, zone, 1, { forward: 1, cameraYaw: Math.PI / 2 });
     expect(a.x).toBeGreaterThan(2);
-    expect(Math.abs(a.z)).toBeLessThan(0.05);
+    // the body comes round on a short arc (not a snap), so a little of the old way shows
+    expect(Math.abs(a.z)).toBeLessThan(0.6);
     // facing +z, "right" is west (-x) in this handedness
     const c = createBody(0, 0, 0, 10, 10);
     walk(c, zone, 1, { right: 1, cameraYaw: 0 });
-    expect(c.x).toBeLessThan(-2);
-    expect(Math.abs(c.z)).toBeLessThan(0.05);
+    expect(c.x).toBeLessThan(-1.8);
+    expect(Math.abs(c.z)).toBeLessThan(0.6);
+  });
+
+  it('third person: a change of way is an arc, never a snap, and a reversal is a pivot at a slow pace', () => {
+    const zone = new FakeZone();
+    const b = createBody(0, 0, 0, 10, 10);
+    walk(b, zone, 2, { forward: 1 });
+    expect(b.speed).toBeCloseTo(RUN_SPEED, 1);
+    // reverse: no step turns the body by more than a few degrees, the pace drops while it comes round, then it runs the new way
+    let worst = 0, slowest = 99;
+    for (let i = 0; i < Math.round(1.2 / SIM_DT); i++) {
+      const before = b.yaw;
+      stepBody(b, { ...EMPTY_INPUT, forward: 1, cameraYaw: Math.PI }, { nav: zone.nav, traits: traits(), frozen: false, effort: 0, dodge: false }, SIM_DT);
+      worst = Math.max(worst, Math.abs(Math.atan2(Math.sin(b.yaw - before), Math.cos(b.yaw - before))));
+      slowest = Math.min(slowest, b.speed);
+    }
+    expect(worst).toBeLessThan(0.6);
+    expect(slowest).toBeLessThan(1.5);
+    expect(Math.abs(Math.atan2(Math.sin(b.yaw - Math.PI), Math.cos(b.yaw - Math.PI)))).toBeLessThan(0.05);
+    expect(b.speed).toBeGreaterThan(RUN_SPEED - 0.3);
   });
 
   it('first person: the body faces where the camera looks, however it strafes or backs up', () => {

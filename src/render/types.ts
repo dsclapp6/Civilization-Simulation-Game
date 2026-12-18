@@ -1,7 +1,7 @@
 import type { InteriorsView } from './interior';
 // Public types of the render module (re-exported from renderer.ts).
 import type * as THREE from 'three';
-import type { SimView } from '../core/view';
+import type { PortraitSpec, SimView } from '../core/view';
 import type { BuildingKind } from '../content/types';
 
 export type CameraMode = 'follow' | 'free' | 'map' | 'cinematic';
@@ -158,6 +158,8 @@ export interface GameRenderer {
   // ---- queries ----
   screenToGround(x: number, y: number): GroundPoint | null;
   pick(x: number, y: number): PickResult;
+  /** The hero's portrait for the Gear tab (render/portrait.ts): false when the person is not drawn this frame. */
+  portrait?(canvas: HTMLCanvasElement, spec: PortraitSpec): boolean;
 
   // ---- clarity pass (optional) ----
   /**

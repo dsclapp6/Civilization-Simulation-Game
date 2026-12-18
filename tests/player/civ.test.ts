@@ -6,7 +6,7 @@ import { RIDE_CANTER, RIDE_GALLOP, RIDE_TROT, RIDE_WALK, GALLOP_AFTER, pickRideG
 import { SIM_DT } from '../../src/core/time';
 import type { ActionOption, ActionProvider } from '../../src/sim/actions';
 import type { Person } from '../../src/sim/state';
-import { FakeZone, input, rig, run, workProvider, type Rig } from './fakes';
+import { FakeZone, input, mountUp, rig, run, workProvider, type Rig } from './fakes';
 
 const person = (r: Rig): Person => r.sim.state.persons.get(r.sim.state.run.playerId)!;
 function tap(r: Rig, key: 'interact' | 'mount' | 'dodge' | 'cancel', extra: Record<string, unknown> = {}): void {
@@ -97,7 +97,7 @@ describe('restraints', () => {
     const p = person(r);
     const b = r.player.body()!;
     r.zone.addAnimal(500, 'horse', b.x + 2, b.z, p.household);
-    tap(r, 'mount');
+    mountUp(r);
     run(r, 2, {});
     expect(r.player.mounted!()).toBe(true);
     r.player.restrain!({ kind: 'held', x: b.x, z: b.z, building: -1, reason: 'Held' });
@@ -128,7 +128,7 @@ describe('the gaits of a horse', () => {
     const p = person(r);
     const b = r.player.body()!;
     r.zone.addAnimal(500, 'horse', b.x + 2, b.z, p.household);
-    tap(r, 'mount');
+    mountUp(r);
     run(r, 2, {});
     run(r, 4, { forward: 1 });
     expect(r.player.hud()!.speed!).toBeGreaterThan(RIDE_TROT * 0.8);

@@ -67,6 +67,9 @@ export interface HumanAnimState {
   fpMeanOk: boolean;
   /** Which hands hold something this frame (bit 0 left, bit 1 right): the free arms are left out of the view when looking down. */
   fpHold: number;
+  /** How far a walking fighter's upper body holds the guard (0 the walk's swing … 1 the guard), eased. */
+  guardW: number;
+  guardT: number;
 }
 
 export function createAnimState(seed: number, dims: HumanDims): HumanAnimState {
@@ -77,6 +80,7 @@ export function createAnimState(seed: number, dims: HumanDims): HumanAnimState {
     world: new Float32Array(HUMAN_BONES * 12), cloakAng: 0, cloakVel: 0,
     blinkT: 0, nextBlink: 1 + (seed % 13) * 0.3, lookSm: 0, aimSm: 0, prevYaw: NaN, lean: 0, flash: 0,
     lastAnimTime: 0, ownTime: 0, itemFrame: new Float32Array(12), top: dims.H, cx: 0, cy: 0, cz: 0, fp: false, fpW: 0, fpDown: 0, fpYaw: 0, fpMean: new Float32Array(3), fpMeanOk: false, fpHold: 0,
+    guardW: 0, guardT: (seed % 23) * 0.17,
   };
 }
 
@@ -84,11 +88,21 @@ export function createAnimState(seed: number, dims: HumanDims): HumanAnimState {
 function resolveClip(item: CharacterDrawItem, seed: number): string {
   const a = item.anim;
   switch (a) {
-    case 'idle': case 'walk': case 'run': case 'sprint': case 'carry_walk': return a;
+    case 'walk': case 'run': case 'sprint': case 'carry_walk': return a;
     case 'sit': return ((item as CharacterDrawItem & SeatHint).seatHeight ?? 0) > 0.12 ? 'sit_seat' : 'sit_ground';
     case 'dead': return seed % 3 === 2 ? 'dead_front' : 'dead_back';
     case 'fall': return seed % 3 === 2 ? 'fall_front' : 'fall_back';
     case 'block': return isShield(item.offHand) ? 'block_shield' : 'block_weapon';
+    case 'attack_slash': case 'attack_overhead': case 'attack_thrust': {
+      // the chain of blows: the form of this blow (a backhand, a finisher, a low stab), if there is one
+      const v = item.animVariant ?? 0;
+      return v > 0 && CLIPS[`${a}_${v}`] ? `${a}_${v}` : a;
+    }
+    case 'idle': {
+      // a fighter between blows holds his guard: the knife low, a blade before the body
+      if (item.fightStance && GUARDED.has(item.mainHand)) return item.mainHand === 'dagger' ? 'guard_knife' : 'guard_stance';
+      return a;
+    }
     case 'ride_idle': case 'ride_walk': case 'ride_trot': case 'ride_gallop': case 'ride_charge': case 'mount': case 'dismount':
       return item.mount ? a : 'idle';
     default: return CLIPS[a] ? a : 'idle';
@@ -96,6 +110,10 @@ function resolveClip(item: CharacterDrawItem, seed: number): string {
 }
 
 const LOCO: Record<string, Gait> = { walk: 'walk', run: 'run', sprint: 'sprint', carry_walk: 'carry' };
+/** The bones a walking guard takes over (the legs and the hips keep the walk). */
+const GUARD_UPPER = [HB.spine, HB.chest, HB.neck, HB.head, HB.uaL, HB.faL, HB.handL, HB.uaR, HB.faR, HB.handR] as const;
+/** Weapons held in a guard between blows (the fight's stance). */
+const GUARDED = new Set<string>(['dagger', 'sword', 'longsword', 'mace', 'war_axe', 'axe', 'hammer', 'spear', 'bill', 'staff', 'pitchfork']);
 const LEG_BONES = [0, HB.thL, HB.shL, HB.ftL, HB.thR, HB.shR, HB.ftR] as const;
 
 // --------------------------------------------------------------------------- hold layers
@@ -255,6 +273,26 @@ export function evaluatePose(st: HumanAnimState, item: CharacterDrawItem, ctx: A
   }
   // carry while walking without a free arm pose
   if (item.anim === 'carry_walk' && item.carry === 'none' && !mainDef) carryPose(out, 'barrel');
+
+  // ---- a fighter on the move holds his guard: the legs walk, the body and arms keep the weapon up before him ----
+  const guardWalk = !!gait && gait !== 'sprint' && gait !== 'carry' && !!item.fightStance && GUARDED.has(item.mainHand) && !riding;
+  st.guardW += ((guardWalk ? 1 : 0) - st.guardW) * (dt > 0 ? 1 - Math.exp(-dt * 9) : 1);
+  if (st.guardW < 0.002) st.guardW = 0;
+  st.guardT += dt;
+  if (st.guardW > 0) {
+    const g = CLIPS[item.mainHand === 'dagger' ? 'guard_knife' : 'guard_stance'];
+    if (g) {
+      const w = st.tmp2;
+      sampleClip(g.clip, st.guardT, w);
+      const k = st.guardW;
+      for (const b of GUARD_UPPER) {
+        for (let i = 0; i < 3; i++) out[b * 3 + i] += (w[b * 3 + i] - out[b * 3 + i]) * k;
+      }
+      // the hips turn a little into the guard, the body a little lower
+      out[1] += (w[1] * 0.5 - out[1]) * k;
+      out[CH.rootY] += (w[CH.rootY] * 0.5) * k;
+    }
+  }
 
   // ---- first person: your own arms and hands at rest ----
   // With the arms hanging at the sides they are out of the view; brought up into a natural low carry (elbows bent, hands ahead
@@ -510,6 +548,7 @@ export function poseToBones(st: HumanAnimState, item: CharacterDrawItem, ctx: An
   // off-hand IK onto the main item's second grip
   let ikL = Math.max(0, Math.min(1, q[CH.ikL]));
   if (def?.ikLAuto) ikL = mainDef?.grip2 && item.offHand === 'none' && mainInR ? 1 : 0;
+  else if (st.guardW > 0.5) ikL = mainDef?.grip2 && item.offHand === 'none' && mainInR ? st.guardW : 0;
   if (!vm && ikL > 0.001 && mainDef?.grip2 && mainInR && !isShield(item.offHand)) {
     const g2 = mainDef.grip2;
     // closest point on the shaft to the left shoulder, within the slide range

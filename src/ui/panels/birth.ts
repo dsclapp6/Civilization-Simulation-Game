@@ -25,8 +25,11 @@ export function birthPanel(ctx: PanelCtx): UiPanel {
   const m: BirthModel | null = birthModel(ctx.sim);
   // a lord (the run began as one): a grown holder of titles, not a child of the village
   const held = m ? [...ctx.sim.state.titlesHeldBy(m.id)].sort((a, b) => b.kind.localeCompare(a.kind)) : [];
-  const lord = !!m && m.age >= 18 && held.length > 0;
-  const win = createWindow({ title: lord ? 'You are the lord…' : 'You are born…', subtitle: m ? dateText(ctx.sim.absDay) : '', icon: 'crown', size: 'xl' });
+  // hero pass (docs/HERO.md): one hero of a class, a grown soldier in a lord's service
+  const heroRun = ctx.sim.state.run.hero;
+  const hv = heroRun ? (ctx.sim.services.hero?.view() ?? null) : null;
+  const lord = !heroRun && !!m && m.age >= 18 && held.length > 0;
+  const win = createWindow({ title: heroRun ? 'You take up arms…' : lord ? 'You are the lord…' : 'You are born…', subtitle: m ? dateText(ctx.sim.absDay) : '', icon: 'crown', size: 'xl' });
   if (!m) {
     win.body.append(h('p.mu-empty', null, 'No one is born yet.'));
     win.showFoot(h('div.mu-grow'), button('Close', { onClick: () => ctx.close() }));
@@ -50,13 +53,17 @@ export function birthPanel(ctx: PanelCtx): UiPanel {
 
   const left = h('div.mu-birth-left', null,
     h('div.mu-reveal', { style: { '--i': 0 } }, h('div.mu-birth-name', null, m.name),
-      h('div.mu-birth-headline', null, lord
+      h('div.mu-birth-headline', null, heroRun
+        ? `A ${m.age}-year-old ${hv?.className.toLowerCase() ?? heroRun.cls}${hv?.liege ? `, sworn to ${hv.liege.name}` : ''}${hv?.home ? ` of ${hv.home}` : ''}`
+        : lord
         ? `A ${m.age}-year-old ${m.sex === 'm' ? 'man' : 'woman'}, ${m.sex === 'm' ? 'lord' : 'lady'} of ${held.map((t) => t.name).join(' and ')}`
         : `${m.age === 12 ? 'A twelve-year-old' : `A ${m.age}-year-old`} ${m.sex === 'm' ? 'boy' : 'girl'}, ${m.headline}`)),
     h('div.mu-row.mu-wrap.mu-gap-6.mu-reveal', { style: { '--i': 1 } },
       chip(m.rank.name, 'gold', 'shield'), chip(`Aged ${m.age}`, '', 'calendar'), m.rank.career !== 'Child' ? chip(m.rank.career, '', 'hammer') : null,
       chip(m.settlement.kind, '', 'pin'), m.settlement.lord ? chip(`Lord: ${m.settlement.lord}`, '', 'crown') : null),
-    h('p.mu-prose.mu-dropcap.mu-birth-life.mu-reveal', { style: { '--i': 2 } }, lord
+    h('p.mu-prose.mu-dropcap.mu-birth-life.mu-reveal', { style: { '--i': 2 } }, heroRun
+      ? `You serve your lord with ${heroRun.cls === 'knight' ? 'sword and shield' : heroRun.cls === 'archer' ? 'the bow, and a knife when they close' : 'knives and the dark'}. ${heroRun.story === false ? '' : 'Your tale, From Spear to Crown, begins at his muster. '}Ask him for a mission (E on him), lend a hand to villagers for coin and bread, ask at the abbeys for their tasks. Beat outlaws for their gear, find the chests on the summits and the relics under guard. Ask leave before you leave his lands, or you will be named a deserter. U opens the Hero page: ${heroRun.story === false ? '' : 'the story, '}your gear, skill tree and upgrades. Q and V use your class skills in a fight; F or G draws your weapon.`
+      : lord
       ? `The manor is yours: its fields, its purse and its men. Ruling means choosing what the fields will grow, how much of your people's week-work goes to building, what your scholars work out, whom you raise to arms and what your steward buys and sells. All of it is done from the seat of government (U), and the world goes on while you walk your lands as a man of flesh: you can drill, fight, trade and talk like anyone, and take up another life (V) whenever you wish.`
       : m.life),
     h('div.mu-birth-mult.mu-reveal', { style: { '--i': 3 } },
@@ -79,9 +86,9 @@ export function birthPanel(ctx: PanelCtx): UiPanel {
 
   win.body.append(h('div.mu-birth', null, left, right));
   win.showFoot(
-    h('span.mu-dim.mu-small.mu-ital', null, lord ? 'You begin as the master of your own lands; the seat of government opens first.' : 'You begin at twelve, with your family, your hands and your name.'),
+    h('span.mu-dim.mu-small.mu-ital', null, heroRun ? 'Level 1 of 40: everything you are still to win.' : lord ? 'You begin as the master of your own lands; the seat of government opens first.' : 'You begin at twelve, with your family, your hands and your name.'),
     h('div.mu-grow'),
-    button(lord ? 'Take your seat' : 'Begin your life', { variant: 'primary', size: 'big', icon: 'play', onClick: () => ctx.close() }),
+    button(heroRun ? 'Ride out' : lord ? 'Take your seat' : 'Begin your life', { variant: 'primary', size: 'big', icon: 'play', onClick: () => ctx.close() }),
   );
   return panelOf({ id: 'birth', group: 'screen', pauses: 'always', escape: 'ignore', mode: 'screen', hidesHud: true }, win.el, {
     key: (intent) => { if (intent.type === 'enter') { ctx.close(); return true; } return false; },

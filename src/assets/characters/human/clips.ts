@@ -29,6 +29,15 @@ const GUARD: PoseSpec = {
   uaL: [-36, -16, 20], faL: [-78, 0, 0], handL: [0, 0, -10],
 };
 const GUARD_STANCE = { w: 0.05, zL: 0.12, zR: -0.1 };
+/** The knife-fighter's guard (a thief's dagger): low and crouched, the point forward at the belly, the open hand out to check. */
+const GUARD_KNIFE: PoseSpec = {
+  ...NEUTRAL,
+  r: [0, -0.06, 0],
+  root: [8, -22, 0], spine: [10, 4, 0], chest: [6, 6, 0], neck: [-4, 4, 0], head: [-8, 8, 0],
+  uaR: [-22, 4, -22], faR: [-84, 0, 0], handR: [62, 0, 4],
+  uaL: [-52, -22, 16], faL: [-58, 0, 0], handL: [-10, 0, 0],
+};
+const KNIFE_STANCE = { w: 0.07, zL: 0.15, zR: -0.13 };
 
 const RIDE: PoseSpec = {
   ...NEUTRAL,
@@ -237,6 +246,83 @@ const SPECS: Record<string, ClipDef> = {
       { t: 0.4, p: { root: [6, -4, 0], spine: [10, 6, 0], chest: [6, 12, 0], uaR: [-86, 14, -8], faR: [-6, 0, 0], handR: [86, 0, 0], r: [0, -0.06, 0.07] } },
       { t: 0.55, p: { uaR: [-82, 12, -8], faR: [-10, 0, 0] } },
       { t: 0.9, p: { ...GUARD } },
+    ],
+  },
+  // ---- the chain of blows (hero pass, combos): each key has variants with the same length and the same moment of impact
+  // (slash 0.45, overhead 0.5, thrust 0.4 of the clip), so the fight's timing (arena.clipTime) holds for all of them.
+  // A backhand: from the left shoulder across and up to the right, the body unwinding the other way.
+  attack_slash_1: {
+    dur: 1.1, loop: true, stance: GUARD_STANCE, base: GUARD, ikLAuto: true,
+    keys: [
+      { t: 0, p: {} },
+      { t: 0.3, p: { root: [3, 22, 0], spine: [0, 10, 0], chest: [-2, 26, 0], uaR: [-60, 50, -4], faR: [-120, 0, 0], handR: [20, 60, 0], head: [-4, -14, 0], r: [0, -0.03, -0.01] } },
+      { t: 0.38, p: { root: [4, 14, 0], spine: [3, 6, 0], chest: [1, 12, 0], uaR: [-76, 30, -16], faR: [-70, 0, 0], handR: [62, 52, 0], r: [0, -0.035, 0.015] } },
+      { t: 0.44, p: { root: [5, 4, 0], spine: [6, 2, 0], chest: [4, -4, 0], uaR: [-84, 0, -30], faR: [-24, 0, 0], handR: [80, 30, 0], r: [0, -0.04, 0.03], head: [0, 0, 0] } },
+      { t: 0.53, p: { root: [5, -14, 0], spine: [8, -8, 0], chest: [6, -30, 0], uaR: [-64, -58, -34], faR: [-16, 0, 0], handR: [52, 0, -50], r: [0, -0.045, 0.04], head: [2, 12, 0] } },
+      { t: 0.7, p: { chest: [6, -32, 0], uaR: [-60, -62, -34], handR: [56, 0, -52] } },
+      { t: 1.1, p: { ...GUARD } },
+    ],
+  },
+  // The finisher: a full-bodied diagonal cut from high over the right shoulder down through the left hip, with a step in.
+  attack_slash_2: {
+    dur: 1.1, loop: true, stance: { w: 0.06, zL: 0.17, zR: -0.12 }, base: GUARD, ikLAuto: true,
+    keys: [
+      { t: 0, p: {} },
+      { t: 0.32, p: { root: [0, -38, 0], spine: [-6, -12, 0], chest: [-10, -24, 0], uaR: [-158, -28, -30], faR: [-72, 0, 0], handR: [-40, 0, -18], head: [-6, 20, 0], r: [0, -0.02, -0.03] } },
+      { t: 0.45, p: { root: [8, 0, 0], spine: [14, 6, 0], chest: [10, 12, 0], uaR: [-84, 28, -18], faR: [-12, 0, 0], handR: [40, 0, 30], r: [0, -0.07, 0.06], head: [0, 0, 0] } },
+      { t: 0.56, p: { root: [8, 18, 0], spine: [14, 14, 0], chest: [10, 26, 0], uaR: [-40, 54, -6], faR: [-8, 0, 0], handR: [62, 0, 44], r: [0, -0.065, 0.06], head: [4, -12, 0] } },
+      { t: 0.74, p: { spine: [12, 14, 0], uaR: [-38, 56, -6], handR: [64, 0, 46] } },
+      { t: 1.1, p: { ...GUARD } },
+    ],
+  },
+  // A cut from above on the other diagonal: up over the left shoulder, down to the right.
+  attack_overhead_1: {
+    dur: 1.1, loop: true, stance: GUARD_STANCE, base: GUARD, ikLAuto: true,
+    keys: [
+      { t: 0, p: {} },
+      { t: 0.36, p: { root: [0, 16, 0], spine: [-4, 8, 0], chest: [-8, 18, 0], uaR: [-152, 38, -8], faR: [-92, 0, 0], handR: [-30, 0, 48], head: [-8, -8, 0], r: [0, -0.02, -0.01] } },
+      { t: 0.5, p: { root: [4, -6, 0], spine: [18, -4, 0], chest: [12, -10, 0], uaR: [-62, -10, -20], faR: [-10, 0, 0], handR: [60, 0, -22], r: [0, -0.06, 0.04], head: [8, 4, 0] } },
+      { t: 0.66, p: { spine: [22, -8, 0], chest: [10, -18, 0], uaR: [-40, -30, -24], faR: [-8, 0, 0], handR: [70, 0, -34] } },
+      { t: 1.1, p: { ...GUARD } },
+    ],
+  },
+  // The cutthroat's stab under the ribs: a duck and a step in, the knife from the hip upward, the open hand pinning the foe.
+  attack_thrust_1: {
+    dur: 0.9, loop: true, stance: KNIFE_STANCE, base: GUARD, ikLAuto: true,
+    keys: [
+      { t: 0, p: {} },
+      { t: 0.22, p: { root: [6, -20, 0], spine: [10, -8, 0], chest: [4, -14, 0], uaR: [8, -10, -22], faR: [-104, 0, 0], handR: [34, 0, 0], uaL: [-62, -12, 12], faL: [-40, 0, 0], handL: [-10, 0, 0], head: [-6, 10, 0], r: [0, -0.07, -0.03] } },
+      { t: 0.4, p: { root: [10, 6, 0], spine: [13, 8, 0], chest: [6, 10, 0], uaR: [-62, 8, -10], faR: [-16, 0, 0], handR: [66, 0, 0], uaL: [-42, -20, 26], faL: [-92, 0, 0], r: [0, -0.085, 0.075], head: [-10, 0, 0] } },
+      { t: 0.54, p: { uaR: [-60, 8, -10], handR: [66, 34, 0], r: [0, -0.085, 0.08] } },
+      { t: 0.9, p: { ...GUARD } },
+    ],
+  },
+  // A rising stab at the throat from low: chambered by the hip, driven up past the foe's guard, the free arm swung back.
+  attack_thrust_2: {
+    dur: 0.9, loop: true, stance: GUARD_STANCE, base: GUARD, ikLAuto: true,
+    keys: [
+      { t: 0, p: {} },
+      { t: 0.24, p: { root: [2, -26, 0], spine: [6, -8, 0], chest: [2, -16, 0], uaR: [12, -18, -26], faR: [-78, 0, 0], handR: [-6, 0, 0], head: [-4, 14, 0], r: [0, -0.06, -0.02] } },
+      { t: 0.4, p: { root: [4, 8, 0], spine: [4, 8, 0], chest: [-6, 14, 0], uaR: [-114, 10, -10], faR: [-8, 0, 0], handR: [72, 0, 0], uaL: [-6, 0, 34], faL: [-30, 0, 0], r: [0, -0.02, 0.08], head: [-10, 0, 0] } },
+      { t: 0.55, p: { uaR: [-110, 10, -10], faR: [-10, 0, 0], r: [0, -0.02, 0.075] } },
+      { t: 0.9, p: { ...GUARD } },
+    ],
+  },
+  // ---- the guard held between blows (the fight's stance): the weapon before the body, weight low, a slow breath and shift
+  guard_stance: {
+    dur: 2.6, loop: true, stance: GUARD_STANCE, base: GUARD, ikLAuto: true,
+    keys: [
+      { t: 0, p: {} },
+      { t: 1.3, p: { chest: [5, 9, 0], uaR: [-43, 11, -16], handR: [44, 0, 8], r: [0, -0.036, 0.004] } },
+    ],
+  },
+  guard_knife: {
+    dur: 2.2, loop: true, stance: KNIFE_STANCE, base: GUARD_KNIFE,
+    keys: [
+      { t: 0, p: {} },
+      { t: 0.55, p: { root: [8, -26, 0], handR: [60, 8, 4], r: [0.006, -0.062, 0] } },
+      { t: 1.1, p: { root: [8, -20, 0], uaL: [-56, -24, 16], r: [0, -0.06, 0.004] } },
+      { t: 1.65, p: { root: [8, -18, 0], handR: [64, -6, 4], r: [-0.006, -0.058, 0] } },
     ],
   },
   block_shield: {

@@ -94,6 +94,8 @@ export function gearOf(env: GearEnv, p: Person): Gear {
       else weapon = WEAPONS[IMPROVISED[hash3(p.id, 29) % IMPROVISED.length]] ?? WEAPONS.staff;
     }
     if (!ranged && kit?.ranged) ranged = RANGED[kit.ranged] ?? null;
+    // a bow carried (an outlaw's, a hunter's) comes to hand as well
+    if (!ranged) for (const [key, n] of Object.entries(p.inventory)) { if (n > 0) { const r = rangedOfKey(key); if (r) { ranged = r.def; rangedQ = r.quality; break; } } }
     if (!shield && kit?.off && !hasSlots) shield = SHIELDS[kit.off] ?? null;
   }
   if (!hasSlots || (!eq.armour && !eq.helmet)) {

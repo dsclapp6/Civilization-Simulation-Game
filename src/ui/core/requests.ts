@@ -44,7 +44,7 @@ export type InternalRequest =
 export type PanelRequest = UiRequest | InternalRequest;
 
 /** Which module a dock button needs: it is hidden while the module is not installed in this run. */
-export type DockNeeds = 'politics' | 'military' | 'advancement' | 'happenings' | 'combat' | 'construction' | 'realm';
+export type DockNeeds = 'politics' | 'military' | 'advancement' | 'happenings' | 'combat' | 'construction' | 'realm' | 'imports' | 'hero';
 
 export interface DockEntry {
   id: string;
@@ -56,26 +56,33 @@ export interface DockEntry {
   needs?: DockNeeds;
   /** 'realm' entries sit after a divider. */
   group: 'core' | 'realm';
+  /** Owner's pass (Dec 2026): the few buttons the bar always shows (build, rule, army, people, map, journal); the rest fold behind *More*. */
+  primary?: boolean;
+  /** Hero pass (docs/HERO.md): hidden in a hero run (the knight builds, rules and lives as no one but himself). */
+  notHero?: boolean;
 }
 
 /** The hotkey-toggled panels, in the order of the HUD dock: the book of the self, then the realm. */
 export const DOCK_ENTRIES: readonly DockEntry[] = [
-  { id: 'journal', label: 'Journal: tasks, the day, people, places', key: 'O', panelId: 'journal', request: { panel: 'journal' }, group: 'core' },
+  // the core of play first: build on your land, set your people to work, rule, make war, find your way
+  { id: 'hero', label: 'Hero: level, gear, skills, upgrades and tasks', key: 'U', panelId: 'hero', request: { panel: 'ext', name: 'hero' }, needs: 'hero', group: 'core', primary: true },
+  { id: 'builder', label: 'Build: raise, upgrade or repair buildings and set the people of the place to work', key: 'B', panelId: 'builder', request: { panel: 'ext', name: 'builder' }, needs: 'construction', group: 'core', primary: true, notHero: true },
+  { id: 'people', label: 'People: live as anyone of your town', key: 'V', panelId: 'liveAs', request: { panel: 'ext', name: 'liveAs' }, group: 'core', primary: true, notHero: true },
+  { id: 'ruler', label: 'Rule: fields, labour, research, men and trade', key: 'U', panelId: 'ruler', request: { panel: 'ext', name: 'ruler' }, needs: 'realm', group: 'core', primary: true, notHero: true },
+  { id: 'army', label: 'War: your men, and an attack on a place', key: 'C', panelId: 'army', request: { panel: 'ext', name: 'army' }, needs: 'military', group: 'core', primary: true },
+  { id: 'map', label: 'Map', key: 'M', panelId: 'map', request: { panel: 'map' }, group: 'core', primary: true },
+  { id: 'journal', label: 'Journal: tasks, the day, people, places', key: 'O', panelId: 'journal', request: { panel: 'journal' }, group: 'core', primary: true },
   { id: 'character', label: 'Character', key: 'Tab', panelId: 'character', request: { panel: 'character' }, group: 'core' },
   { id: 'inventory', label: 'Inventory', key: 'I', panelId: 'inventory', request: { panel: 'inventory' }, group: 'core' },
   { id: 'family', label: 'Family & House', key: 'H', panelId: 'family', request: { panel: 'family' }, group: 'core' },
   { id: 'ledger', label: 'Ledger', key: 'J', panelId: 'ledger', request: { panel: 'ledger' }, group: 'core' },
-  { id: 'map', label: 'Map', key: 'M', panelId: 'map', request: { panel: 'map' }, group: 'core' },
   { id: 'chronicle', label: 'Chronicle', key: 'L', panelId: 'chronicle', request: { panel: 'chronicle' }, group: 'core' },
   { id: 'rest', label: 'Rest', key: 'Z', panelId: 'rest', request: { panel: 'rest' }, group: 'core' },
-  { id: 'goto', label: 'Go to…: skip the walk to a place of your lands', key: ';', panelId: 'goto', request: { panel: 'ext', name: 'goto' }, group: 'core' },
+  { id: 'goto', label: 'Go to…: skip the walk to a place of your lands', key: ';', panelId: 'goto', request: { panel: 'ext', name: 'goto' }, group: 'core', notHero: true },
+  { id: 'imports', label: 'Send for…: goods and folk from afar, and your people held by others', key: "'", panelId: 'imports', request: { panel: 'ext', name: 'imports' }, needs: 'imports', group: 'core', notHero: true },
   { id: 'requests', label: 'Requests and news', key: 'R', panelId: 'requests', request: { panel: 'ext', name: 'requests' }, needs: 'happenings', group: 'realm' },
-  // civilization pass: builder mode (B) and ruler mode (U) take the places of the wounds page (now a tab of the character sheet)
-  { id: 'builder', label: 'Builder mode: raise, upgrade, repair or pull down buildings', key: 'B', panelId: 'builder', request: { panel: 'ext', name: 'builder' }, needs: 'construction', group: 'realm' },
-  { id: 'ruler', label: 'Ruler mode: the seat of government', key: 'U', panelId: 'ruler', request: { panel: 'ext', name: 'ruler' }, needs: 'realm', group: 'realm' },
   { id: 'techs', label: 'House techniques', key: 'T', panelId: 'techs', request: { panel: 'ext', name: 'techs' }, needs: 'advancement', group: 'realm' },
   { id: 'politics', label: 'Realm and politics', key: 'K', panelId: 'politics', request: { panel: 'ext', name: 'politics' }, needs: 'politics', group: 'realm' },
-  { id: 'army', label: 'Command and army', key: 'C', panelId: 'army', request: { panel: 'ext', name: 'army' }, needs: 'military', group: 'realm' },
 ];
 
 /** The panel a hotkey toggles. `C` is the army when the military module is there, else the household page. */
@@ -97,6 +104,7 @@ export function panelForKey(key: string, has: (needs: DockNeeds) => boolean): { 
     case 'builder': return { request: { panel: 'ext', name: 'builder' }, panelId: 'builder' };
     case 'ruler': return { request: { panel: 'ext', name: 'ruler' }, panelId: 'ruler' };
     case 'goto': return { request: { panel: 'ext', name: 'goto' }, panelId: 'goto' };
+    case 'imports': return { request: { panel: 'ext', name: 'imports' }, panelId: 'imports' };
     case 'liveAs': return { request: { panel: 'ext', name: 'liveAs' }, panelId: 'liveAs' };
     default: return null;
   }

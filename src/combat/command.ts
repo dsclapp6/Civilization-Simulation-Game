@@ -117,6 +117,8 @@ export class FightCommand {
   span = 0;
   private rebuildT = 0;
   private clock = 0;
+  /** The men have been sorted at least once (an order given in the first instant of a battle found empty groups and was refused). */
+  private built = false;
 
   constructor(readonly fight: Fight, private readonly arena: Arena) {}
 
@@ -161,6 +163,7 @@ export class FightCommand {
 
   /** Sorts the standing men into their groups (a man who dismounts or loses his bow changes group). */
   rebuild(): void {
+    this.built = true;
     for (const g of this.groups) g.members.length = 0;
     const fight = this.fight;
     for (let s = 0; s < fight.sides.length; s++) {
@@ -454,6 +457,7 @@ export class FightCommand {
   /** Groups an order to `key` reaches in the player's layer. */
   commanded(key: GroupKey): Group[] {
     if (this.playerSide < 0) return [];
+    if (!this.built) this.rebuild();
     return this.groups.filter((g) => g.side === this.playerSide && g.layer === 1 && g.count > 0 && (key === 'all' || KEY_OF[g.gk] === key));
   }
 

@@ -19,7 +19,7 @@ export interface TestSimOptions {
   statUpgrades?: Parameters<typeof Simulation.newGame>[0]['statUpgrades'];
   autosave?: Parameters<typeof Simulation.newGame>[0]['autosave'];
   /** 'lord': a manor of one's own from the first morning (default 'birth'). */
-  start?: 'birth' | 'lord';
+  start?: 'birth' | 'lord' | 'hero';
 }
 
 export function newSim(opts: TestSimOptions = {}): Simulation {

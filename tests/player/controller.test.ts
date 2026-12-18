@@ -4,7 +4,7 @@ import type { ActionOption, ActionProvider } from '../../src/sim/actions';
 import { killPerson } from '../../src/sim/succession';
 import { doorPoint } from '../../src/sim/view-impl';
 import type { Person } from '../../src/sim/state';
-import { FakeZone, input, rig, run, workProvider, type Rig } from './fakes';
+import { FakeZone, input, mountUp, rig, run, workProvider, type Rig } from './fakes';
 
 const angleDiffTo = (a: number, b: number): number => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 const person = (r: Rig): Person => r.sim.state.persons.get(r.sim.state.run.playerId)!;
@@ -381,7 +381,7 @@ describe('riding', () => {
   it('F mounts the household\'s horse (not strangers\') and F again dismounts, leaving the horse where it stood', () => {
     const { r } = withHorse();
     const b0 = { ...r.player.body()! };
-    tap(r, 'mount');
+    expect(mountUp(r)).toBe(true);
     expect(r.player.mounted!()).toBe(true);
     expect(r.zone.claimed).toEqual([500]);
     const body = r.player.body()!;
@@ -425,9 +425,38 @@ describe('riding', () => {
     r.zone.supportsClaims = false;
     const notes: string[] = [];
     r.sim.events.on('notify', (n) => notes.push(n.text));
-    tap(r, 'mount');
+    mountUp(r);
     expect(r.player.mounted!()).toBe(false);
     expect(notes.join(' ')).toMatch(/will not be ridden/);
+  });
+
+  it('the swing up is played: F too soon or too late is a miss that costs breath; in the gold, you are up', () => {
+    const { r } = withHorse();
+    const notes: string[] = [];
+    r.sim.events.on('notify', (n) => notes.push(n.text));
+    const st0 = r.player.hud()!.stamina;
+    tap(r, 'mount');
+    expect(r.player.hud()!.mountTry).toBeTruthy();
+    expect(r.player.mounted!()).toBe(false);
+    // at once: too soon
+    tap(r, 'mount');
+    expect(r.player.hud()!.mountTry ?? null).toBeNull();
+    expect(r.player.mounted!()).toBe(false);
+    expect(r.player.hud()!.stamina).toBeLessThan(st0);
+    expect(notes.join(' ')).toMatch(/too soon/);
+    // let it run out: too late
+    tap(r, 'mount');
+    run(r, 2, {});
+    expect(r.player.mounted!()).toBe(false);
+    expect(notes.join(' ')).toMatch(/drop back/);
+    // walking off ends the swing without a miss
+    tap(r, 'mount');
+    run(r, 0.2, { forward: 1 });
+    expect(r.player.hud()!.mountTry ?? null).toBeNull();
+    // timed: up
+    run(r, 5, {});
+    expect(mountUp(r)).toBe(true);
+    expect(r.player.mounted!()).toBe(true);
   });
 
   it('does nothing without a horse close by', () => {

@@ -4,6 +4,7 @@
 // cached; cut where a road crosses a bridge (the bridge deck carries it).
 import { BUILD_TINT_PARS, createBuildAreaUniforms, type BuildAreaUniforms } from './feedback/buildArea';
 import * as THREE from 'three';
+import { GLSL_SURF_PARS, SURFACE_TEX } from '../assets/core/surfaceTextures';
 import { clamp, hash01 } from '../core/math';
 import { Ground, type Road, type WorldModel } from '../world/types';
 import type { Palette } from '../assets/types';
@@ -51,7 +52,7 @@ export class RoadSystem {
     });
     this.material.name = 'roads';
     this.material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, this.weather, this.build);
+      Object.assign(shader.uniforms, this.weather, this.build, SURFACE_TEX);
       shader.uniforms.uRoadDirt = { value: this.roadColor.clone() };
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec3 aRoad;\nvarying vec3 vRoad;\nvarying float vRoadFade;\nvarying vec3 vRdWorld;')
@@ -70,6 +71,7 @@ varying vec3 vRoad;
 varying float vRoadFade;
 varying vec3 vRdWorld;
 ${BUILD_TINT_PARS}
+${GLSL_SURF_PARS}
 float rdHash(vec2 p) { p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
 float rdNoise(vec2 p) {
   vec2 i = floor(p); vec2 f = fract(p); vec2 w = f * f * (3.0 - 2.0 * f);
@@ -83,6 +85,15 @@ float rdNoise(vec2 p) {
   float rut = smoothstep(0.13, 0.0, abs(a - 0.42)) * max(vRoad.z, 0.0);
   float aa = clamp(1.0 - fwidth(vRoad.x) * 6.0, 0.0, 1.0);
   diffuseColor.rgb *= 1.0 - rut * 0.22 * aa;
+  // photo detail (assets/core/surfaceTextures.ts): stony soil with muddy wheel ruts, or the cobbles of a town street
+  float rsf = surfFadeAt(distance(vRdWorld, cameraPosition));
+  vec2 ruv = vec2(vRdWorld.x, -vRdWorld.z);
+  if (rsf > 0.0) {
+    vec3 rc;
+    if (vRoad.z < 0.0) rc = surfColor(7, surfUV(7, ruv));
+    else rc = mix(surfColor(2, surfUV(2, ruv)), surfColor(8, surfUV(8, ruv)), clamp(rut * 1.6 + 0.15, 0.0, 1.0));
+    diffuseColor.rgb *= mix(vec3(1.0), rc, rsf);
+  }
   if (vRoad.z < 0.0) {
     // old setts in staggered courses, half buried in trodden dirt: per-stone shade, earthy
     // joints, muddy patches and a dirty gutter; the pattern fades out with distance
@@ -94,8 +105,10 @@ float rdNoise(vec2 p) {
     vec2 fw = fwidth(q);
     float joint = 1.0 - min(smoothstep(0.0, 0.14 + fw.x, f.x) * smoothstep(1.0, 0.86 - fw.x, f.x), smoothstep(0.0, 0.14 + fw.y, f.y) * smoothstep(1.0, 0.86 - fw.y, f.y));
     float far = clamp(1.0 - max(fw.x, fw.y) * 1.2, 0.0, 1.0);
-    vec3 setts = diffuseColor.rgb * (1.0 + (stone - 0.5) * 0.22 * far);
-    setts = mix(setts, uRoadDirt * 0.8, joint * 0.7 * far);
+    // with the photo cobbles on, the drawn setts give way to them
+    float drawn = far * (1.0 - rsf);
+    vec3 setts = diffuseColor.rgb * (1.0 + (stone - 0.5) * 0.22 * drawn);
+    setts = mix(setts, uRoadDirt * 0.8, joint * 0.7 * drawn);
     // trodden dirt over the stones: patches along the street, more at the edges and the gutter
     vec2 pp = vec2(vRoad.x * -vRoad.z, vRoad.y);
     float mud = rdNoise(pp * 0.35) * 0.65 + rdNoise(pp * 1.3 + 4.0) * 0.35;
@@ -108,9 +121,21 @@ float rdNoise(vec2 p) {
   diffuseColor.rgb *= 1.0 - uWetness * 0.28 * (1.0 - snowy);
   diffuseColor.rgb = mlBuildTint(diffuseColor.rgb, mlBuildIn(vRdWorld.xz));
   diffuseColor.a *= vRoadFade;
+}`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{
+  float rsf = surfFadeAt(distance(vRdWorld, cameraPosition));
+  if (rsf > 0.0) {
+    int rl = vRoad.z < 0.0 ? 7 : 2;
+    vec3 tn = surfRelief(rl, surfUV(rl, vec2(vRdWorld.x, -vRdWorld.z)));
+    vec3 wn = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+    vec3 T = normalize(vec3(1.0, 0.0, 0.0) - wn * wn.x), B = normalize(vec3(0.0, 0.0, -1.0) + wn * wn.z);
+    vec3 n = normalize(T * tn.x + B * tn.y + wn * tn.z);
+    normal = normalize(mix(normal, normalize((viewMatrix * vec4(n, 0.0)).xyz), rsf * vRoadFade));
+  }
 }`);
     };
-    this.material.customProgramCacheKey = () => 'millennia-roads-2';
+    this.material.customProgramCacheKey = () => 'millennia-roads-3';
     const roads = world.roads;
     for (let r = 0; r < roads.length; r++) {
       const pts = roads[r].points;

@@ -73,7 +73,7 @@ export function buildHead(b: MeshBuilder, look: CharacterLook, d: HumanDims, lod
   const cov = coverage(look);
   const mailCoif = look.armour === 'mail' && (look.helmet === 'none' || look.helmet === 'cap' || look.helmet === 'kettle' || look.helmet === 'nasal');
 
-  b.bind(HB.head).flag(MAT.cloth);
+  b.bind(HB.head).flag(MAT.skin);
   // ---- neck ----
   const neckTop = hf.chinY + 0.12 * hh;
   b.color(skin).loft([
@@ -103,49 +103,92 @@ export function buildHead(b: MeshBuilder, look: CharacterLook, d: HumanDims, lod
     const eye = hf.at(0.47);
     const eyeX = 0.108 * hh;
     const eyeZ = eye.z + eye.rz * Math.cos(Math.asin(eyeX / eye.rx)) - 0.012 * hh;
-    // eyes: dark beads on their own bone (blink = scale y)
-    b.bind(HB.eyes).color(0x23170f).flag(MAT.glossy);
-    for (const s of [1, -1]) b.sphere(s * eyeX, eye.y, eyeZ, 0.03 * hh, 0.043 * hh, 0.022 * hh, 6, 4);
-    // tiny catch-lights make the face read as alive in close-ups
-    b.color(0xf4efe4);
-    for (const s of [1, -1]) b.sphere(s * eyeX + s * 0.008 * hh, eye.y + 0.016 * hh, eyeZ + 0.02 * hh, 0.009 * hh, 0.009 * hh, 0.004 * hh, 4, 3);
-    b.bind(HB.head).flag(MAT.cloth);
-    // brows (hair-coloured, slim, slightly arched)
-    const brow = hf.at(0.6);
-    b.color(mix(shade(hair, 0.78), 0x3a2a1e, 0.25)).flag(MAT.hair);
+    // eyes (characters pass): whites, a coloured iris, the pupil and a catch-light on the eye bone (blink = scale y), set
+    // under a skin lid with a dark lash line, so a close look meets a real gaze
+    const iris = eyeColour(look);
+    const lidSkin = shade(skin, 0.97);
+    b.bind(HB.eyes);
     for (const s of [1, -1]) {
-      b.push().translate(s * 0.112 * hh, brow.y, brow.z + brow.rz * 0.935).rotate(0.15, s * 0.32, s * -0.1);
-      b.box(0, 0, 0, 0.1 * hh, 0.02 * hh, 0.026 * hh, 0.8, 1);
+      const ex = s * eyeX;
+      b.push().translate(ex, eye.y, eyeZ).rotate(0, s * 0.18, s * 0.07);
+      b.color(0xe6ddcf).flag(MAT.glossy).sphere(0, 0, 0.004 * hh, 0.058 * hh, 0.031 * hh, 0.026 * hh, 8, 5);
+      b.color(iris).sphere(0, -0.002 * hh, 0.022 * hh, 0.024 * hh, 0.024 * hh, 0.011 * hh, 8, 4);
+      b.color(0x0a0705).sphere(0, -0.002 * hh, 0.029 * hh, 0.0115 * hh, 0.0115 * hh, 0.006 * hh, 6, 3);
+      b.color(0xfaf6ee).sphere(-s * 0.008 * hh, 0.008 * hh, 0.034 * hh, 0.0055 * hh, 0.0055 * hh, 0.003 * hh, 4, 3);
+      // the lash line rides the top of the eye and closes with it
+      b.color(mix(shade(hair, 0.45), 0x140c08, 0.5)).flag(MAT.hair);
+      b.push().translate(0, 0.024 * hh, 0.02 * hh).rotate(0.35, 0, 0);
+      b.box(0, 0, 0, 0.122 * hh, 0.009 * hh, 0.016 * hh, 0.85, 1);
+      b.pop();
       b.pop();
     }
-    b.flag(MAT.cloth);
-    // nose: a small wedge, narrow at the bridge, wider at the tip
-    const nose = hf.at(0.36);
-    b.color(shade(skin, 0.94));
-    b.push().translate(0, nose.y, nose.z + nose.rz * 0.975).rotate(-0.2, 0, 0);
-    b.box(0, 0, 0.012 * hh, 0.068 * hh, 0.16 * hh, 0.064 * hh, 0.42, 0.3, -0.02 * hh);
-    b.pop();
-    // ears
-    const ear = hf.at(0.43);
-    b.color(shade(skin, 0.95));
-    for (const s of [1, -1]) b.sphere(s * ear.rx * 0.97, ear.y, ear.z - 0.03 * hh, 0.035 * hh, 0.09 * hh, 0.058 * hh, 5, 3);
-    // rosy cheeks for women and children (embedded: reads as colour, not as a bump)
-    if (d.female || d.child > 0.3) {
-      const cheek = hf.at(0.3);
-      b.color(mix(skin, 0xd8705e, 0.2 + d.child * 0.12));
-      for (const s of [1, -1]) {
-        const cx = s * 0.165 * hh;
-        const cz = cheek.z + cheek.rz * Math.cos(Math.asin(Math.min(0.95, 0.165 * hh / cheek.rx))) - 0.022 * hh;
-        b.sphere(cx, cheek.y, cz, 0.06 * hh, 0.04 * hh, 0.025 * hh, 5, 3);
-      }
+    b.bind(HB.head).flag(MAT.skin);
+    // lids: an upper lid over the top of the iris, a soft lower lid
+    for (const s of [1, -1]) {
+      const ex = s * eyeX;
+      b.color(lidSkin).push().translate(ex, eye.y + 0.037 * hh, eyeZ + 0.003 * hh).rotate(0.25, s * 0.18, s * 0.07);
+      b.sphere(0, 0, 0, 0.064 * hh, 0.019 * hh, 0.027 * hh, 8, 4);
+      b.pop();
+      b.color(shade(skin, 0.93)).push().translate(ex, eye.y - 0.031 * hh, eyeZ + 0.001 * hh).rotate(-0.2, s * 0.18, s * 0.05);
+      b.sphere(0, 0, 0, 0.058 * hh, 0.012 * hh, 0.024 * hh, 7, 3);
+      b.pop();
     }
-    // mouth on its own bone (talk/eat open it)
+    // brows (hair-coloured, slim, slightly arched) on a brow ridge
+    const brow = hf.at(0.6);
+    b.color(skin);
+    for (const s of [1, -1]) b.sphere(s * 0.105 * hh, brow.y - 0.01 * hh, brow.z + brow.rz * 0.88, 0.085 * hh, 0.022 * hh, 0.026 * hh, 7, 3);
+    b.color(mix(shade(hair, 0.78), 0x3a2a1e, 0.25)).flag(MAT.hair);
+    for (const s of [1, -1]) {
+      b.push().translate(s * 0.112 * hh, brow.y, brow.z + brow.rz * 0.95).rotate(0.15, s * 0.32, s * -0.1);
+      b.box(0, 0, 0, 0.105 * hh, 0.022 * hh, 0.026 * hh, 0.7, 1);
+      b.pop();
+    }
+    b.flag(MAT.skin);
+    // nose: the bridge, a rounded tip, the wings and the nostrils under them
+    const nose = hf.at(0.36);
+    const nz = nose.z + nose.rz * 0.975;
+    b.color(shade(skin, 0.95));
+    b.push().translate(0, nose.y, nz).rotate(-0.2, 0, 0);
+    b.box(0, 0, 0.012 * hh, 0.062 * hh, 0.16 * hh, 0.058 * hh, 0.45, 0.32, -0.02 * hh);
+    b.pop();
+    const tipY = hf.chinY + 0.295 * hh;
+    b.color(shade(skin, 0.97)).sphere(0, tipY, nz + 0.034 * hh, 0.031 * hh, 0.029 * hh, 0.028 * hh, 7, 4);
+    b.color(shade(skin, 0.92));
+    for (const s of [1, -1]) b.sphere(s * 0.036 * hh, tipY - 0.008 * hh, nz + 0.014 * hh, 0.024 * hh, 0.021 * hh, 0.022 * hh, 6, 3);
+    b.color(shade(skin, 0.42));
+    for (const s of [1, -1]) b.sphere(s * 0.017 * hh, tipY - 0.024 * hh, nz + 0.024 * hh, 0.011 * hh, 0.005 * hh, 0.009 * hh, 5, 3);
+    // ears, with the hollow of the bowl
+    const ear = hf.at(0.43);
+    for (const s of [1, -1]) {
+      b.color(shade(skin, 0.95)).sphere(s * ear.rx * 0.97, ear.y, ear.z - 0.03 * hh, 0.035 * hh, 0.09 * hh, 0.058 * hh, 6, 4);
+      b.color(shade(skin, 0.72)).sphere(s * (ear.rx * 0.97 + 0.02 * hh), ear.y, ear.z - 0.024 * hh, 0.014 * hh, 0.05 * hh, 0.03 * hh, 5, 3);
+    }
+    // rosy cheeks for women and children (embedded: reads as colour, not as a bump); a cheekbone for the men
+    const cheek = hf.at(0.3);
+    for (const s of [1, -1]) {
+      const cx = s * 0.165 * hh;
+      const cz = cheek.z + cheek.rz * Math.cos(Math.asin(Math.min(0.95, 0.165 * hh / cheek.rx))) - 0.022 * hh;
+      if (d.female || d.child > 0.3) b.color(mix(skin, 0xd8705e, 0.2 + d.child * 0.12)).sphere(cx, cheek.y, cz, 0.06 * hh, 0.04 * hh, 0.025 * hh, 5, 3);
+      else b.color(shade(skin, 0.97)).sphere(cx * 1.02, cheek.y + 0.04 * hh, cz - 0.004 * hh, 0.055 * hh, 0.03 * hh, 0.026 * hh, 5, 3);
+    }
+    // chin
+    const chin = hf.at(0.07);
+    b.color(shade(skin, 0.985)).sphere(0, chin.y, chin.z + chin.rz * 0.9, 0.07 * hh, 0.045 * hh, 0.04 * hh, 6, 3);
+    // lips on the head; the dark of the mouth on its own bone (talk/eat open it)
     const mouth = hf.at(0.2);
-    b.bind(HB.mouth).color(mix(0x6a2a24, skin, 0.25));
-    b.box(0, mouth.y, mouth.z + mouth.rz * 0.93, 0.1 * hh, 0.026 * hh, 0.03 * hh);
+    const mz = mouth.z + mouth.rz * 0.93;
+    const lip = mix(skin, d.female ? 0xa8433f : 0x8e4a42, d.female ? 0.46 : 0.34);
+    b.color(shade(lip, 0.9));
+    b.push().translate(0, mouth.y + 0.016 * hh, mz + 0.004 * hh).rotate(0.3, 0, 0);
+    b.sphere(0, 0, 0, 0.06 * hh, 0.011 * hh, 0.017 * hh, 8, 3);
+    b.pop();
+    b.color(lip).sphere(0, mouth.y - 0.018 * hh, mz + 0.003 * hh, 0.052 * hh, 0.015 * hh, 0.019 * hh, 8, 3);
+    b.bind(HB.mouth).color(0x3a1612);
+    b.box(0, mouth.y, mz + 0.008 * hh, 0.104 * hh, 0.01 * hh, 0.026 * hh);
     b.bind(HB.head);
   }
 
+  b.flag(MAT.cloth);
   // ---- beard ----
   if (look.beard > 0 && look.sex === 'm' && d.child < 0.3 && cov.face) buildBeard(b, look, hf, hair);
 
@@ -167,6 +210,21 @@ export function buildHead(b: MeshBuilder, look: CharacterLook, d: HumanDims, lod
     buildHeadwear(b, look, d, hf, hair);
   }
   b.bind(HB.head).flag(MAT.cloth);
+}
+
+/** Eye colour from the hair and skin (fixed per look): dark hair mostly brown, fair and red hair often blue, grey or green. */
+export function eyeColour(look: CharacterLook): number {
+  const r = (look.hair >> 16) & 255, g = (look.hair >> 8) & 255, bl = look.hair & 255;
+  const lum = (0.3 * r + 0.59 * g + 0.11 * bl) / 255;
+  const h = (Math.imul(look.hair ^ Math.imul(look.skin, 31), 2654435761) >>> 0) % 1000 / 1000;
+  const pick = (table: ReadonlyArray<readonly [number, number]>): number => {
+    let acc = 0;
+    for (const [w, c] of table) { acc += w; if (h < acc) return c; }
+    return table[table.length - 1][1];
+  };
+  if (lum < 0.2) return pick([[0.5, 0x3b2516], [0.4, 0x5a3a22], [0.1, 0x7a6033]]);
+  if (lum < 0.4) return pick([[0.35, 0x5a3a22], [0.25, 0x7a6033], [0.15, 0x5d7445], [0.15, 0x4f7396], [0.1, 0x77828c]]);
+  return pick([[0.35, 0x4f7396], [0.2, 0x77828c], [0.2, 0x5d7445], [0.15, 0x6f93b4], [0.1, 0x7a6033]]);
 }
 
 function buildBeard(b: MeshBuilder, look: CharacterLook, hf: HeadFrame, hair: number): void {

@@ -38,6 +38,13 @@ export function buildTrade(env: RulerEnv): HTMLElement {
     section('Your lands yield', 'wheat', prof.yields.length ? h('div.mu-row.mu-wrap.mu-gap-6', null, prof.yields.map((g) => h('span.mu-good-line.have', null, goodIcon(ctx.eco, yieldGoods(g)), h('span', null, YIELD_NAME[g] ?? g)))) : line('Your lands are not known to yield anything; the territory module is not installed.')),
     section('Your lands lack', 'warning', hints.length ? h('ul.mu-rul-lacks', null, hints.map((x) => h('li', null, goodIcon(ctx.eco, yieldGoods(x.good)), h('span', null, x.text)))) : h('p.mu-small.mu-good', null, 'Everything a land can yield, yours yield.'))));
 
+  // ---- one-off imports: a carter for goods, folk to settle (the "Send for…" screen)
+  if (ctx.sim.services.imports) {
+    wrap.append(h('div.mu-row.mu-gap-6', { style: { margin: '8px 0' } },
+      h('span.mu-small.mu-dim.mu-grow', null, 'For a load of goods now, or settlers and craftsmen for your places:'),
+      button('Send for goods or folk…', { size: 'small', icon: 'signpost', onClick: () => env.open({ panel: 'ext', name: 'imports', data: { tab: 'goods' } }) })));
+  }
+
   // ---- the standing orders
   const orders = realm.tradeOrders(me);
   wrap.append(heading(`Standing orders · ${orders.length}`, 'ledger'));

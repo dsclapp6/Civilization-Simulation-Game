@@ -17,6 +17,8 @@ function duel(seed: string, kit: { weapon: string; ranged?: string | null }, gap
   const r = combatRig({ seed, preset: 'small' });
   const [a, b] = adultMen(r.sim, 2, 20, 35);
   setStats(a, { str: 12, agi: 11, end: 12, per: 12 });
+  // a sturdy dummy: a blow to the heart or the throat (combat/parts.ts) must not end the count of swings early
+  setStats(b, { end: 40 });
   a.needs.hunger = 1; a.needs.rest = 1; b.needs.hunger = 1; b.needs.rest = 1;
   r.combat.arena.setKitOverride(a.id, { weapon: kit.weapon, ranged: kit.ranged ?? null, armour: [] });
   r.combat.arena.setKitOverride(b.id, { weapon: 'dagger', armour: [] });

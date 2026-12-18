@@ -25,6 +25,7 @@ import { createFxLayer } from './layers/fx';
 import { seasonalGrassTint } from './vegetation/phenology';
 import { createCharacterLayer } from './characters/layer';
 import { createAnimalLayer } from './animals/layer';
+import { CROWD_SMOOTH } from './characters/engine/crowd';
 
 /** BuildingAsset with the optional extras always present. */
 export type MillenniaBuildingAsset = BuildingAsset & Required<Pick<BuildingAsset, 'smokePoints' | 'emitters' | 'firePoints' | 'triangles'>>;
@@ -287,6 +288,10 @@ export function createAssetLibrary(): MillenniaAssetLibrary {
     palette,
     uniforms: u,
     get environment() { return env; },
+    setDetail(level: 'low' | 'medium' | 'high'): void {
+      CROWD_SMOOTH.value = level === 'low' ? 0 : 1;
+    },
+
     setEnvironment(e: AssetEnvironment): void {
       Object.assign(env, e);
       u.uTime.value = e.time;

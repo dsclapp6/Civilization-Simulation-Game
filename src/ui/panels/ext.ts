@@ -19,4 +19,9 @@ import './liveas';
 import './accolade';
 // H1: "Go to…" — the skip of the walk within your lands (`;`)
 import './goto';
+// overhaul: "Send for…" — goods and folk from afar, and your people held by others (ransom, smugglers)
+import './imports';
+// hero pass (docs/HERO.md): the Hero page (U in a hero run)
+import './hero';
+import '../hud/hero';
 export {};

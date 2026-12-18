@@ -419,8 +419,12 @@ export class BattleHud implements HudPart {
 // The duel's reading (steel out): the guard's line, the line of the blow coming, the riposte, breath (src/combat/playerport.ts)
 // ---------------------------------------------------------------------------------------------
 
-export function duelNote(c: { guardLine?: string | null; threat?: string | null; riposte?: number }): { kind: 'riposte' | 'ok' | 'warn' | 'dim'; text: string } {
+export function duelNote(c: { guardLine?: string | null; threat?: string | null; riposte?: number; combo?: number }): { kind: 'riposte' | 'ok' | 'warn' | 'dim'; text: string } {
   if ((c.riposte ?? 0) > 0) return { kind: 'riposte', text: 'Riposte! (J)' };
+  // the chain of blows: strike again as the last one ends to follow on; the third is the finisher
+  if ((c.combo ?? 0) >= 3) return { kind: 'riposte', text: 'Finisher!' };
+  if ((c.combo ?? 0) === 2) return { kind: 'ok', text: 'Chain 2 of 3: strike again for the finisher' };
+  if ((c.combo ?? 0) === 1 && !c.threat) return { kind: 'ok', text: 'Strike again as the blow ends to chain it' };
   if (c.threat) {
     if (c.guardLine === c.threat) return { kind: 'ok', text: `Guarded: ${c.threat}` };
     const what = c.threat === 'low' ? 'Low cut' : c.threat === 'high' ? 'Blow from above' : 'Blow at the body';
@@ -438,7 +442,7 @@ export class DuelHud implements HudPart {
     const hud = game?.player.hud();
     const c = hud?.combat;
     const on = !!c && c.engaged && !c.ranged && c.state !== 'down' && !!hud?.drawn;
-    const key = on ? `${c.guardLine ?? ''}|${c.threat ?? ''}|${(c.riposte ?? 0) > 0 ? 'r' : ''}|${Math.round((c.breath ?? 1) * 10)}` : '';
+    const key = on ? `${c.guardLine ?? ''}|${c.threat ?? ''}|${(c.riposte ?? 0) > 0 ? 'r' : ''}|${Math.round((c.breath ?? 1) * 10)}|${c.combo ?? 0}` : '';
     if (key === this.key) return;
     this.key = key;
     this.el.classList.toggle('mu-hide', !on);

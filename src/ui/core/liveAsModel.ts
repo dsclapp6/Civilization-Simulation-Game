@@ -327,3 +327,31 @@ export type SwitchKind = 'glide' | 'fade';
 export function switchKind(distance: number | null, canGlide: boolean): SwitchKind {
   return canGlide && distance !== null && Number.isFinite(distance) && distance <= GLIDE_MAX_DISTANCE ? 'glide' : 'fade';
 }
+
+/**
+ * Owner's pass (Dec 2026): the people of your own, for switching straight from one to the next ([ and ]): your household, the men and
+ * women of your House in the same place, and the knights and men in your service there, grown enough to play (MIN_PLAYABLE_AGE).
+ * In a fixed order (household first, then by rank, then by id) so the keys walk round the same ring each time.
+ */
+export function yourPeople(game: Pick<GameServices, 'sim'>, me: PersonId): PersonId[] {
+  const st = game.sim.state;
+  const p = st.persons.get(me);
+  if (!p) return [];
+  const day = game.sim.absDay;
+  const ring: Person[] = [];
+  for (const q of st.persons.values()) {
+    if (q.death || q.id === me || ageYears(q, day) < Math.max(MIN_PLAYABLE_AGE, 12)) continue;
+    const household = q.household === p.household;
+    const house = p.house !== 0 && q.house === p.house && q.settlement === p.settlement;
+    if (household || house) ring.push(q);
+  }
+  ring.sort((a, b) => Number(b.household === p.household) - Number(a.household === p.household) || b.rankTier - a.rankTier || a.id - b.id);
+  return [me, ...ring.map((q) => q.id)];
+}
+
+/** The next (or previous) of your people after `me` in the ring of `yourPeople`, or null when there is nobody else. */
+export function nextOfYourPeople(game: Pick<GameServices, 'sim'>, me: PersonId, dir: 1 | -1): PersonId | null {
+  const ring = yourPeople(game, me);
+  if (ring.length < 2) return null;
+  return ring[(ring.indexOf(me) + dir + ring.length) % ring.length] ?? null;
+}

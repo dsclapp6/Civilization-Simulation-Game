@@ -202,3 +202,27 @@ export function run(r: Rig, seconds: number, inp: Partial<InputState> = {}, fram
     r.player.frame?.(frameDt);
   }
 }
+
+/**
+ * Mounts the way a player does (player/mountTry.ts): F puts the foot in the stirrup, then F again as the swing crosses the gold.
+ * Returns false when no swing began (no horse of one's own at hand, bound…).
+ */
+export function mountUp(r: Rig): boolean {
+  r.player.setInput(input({ mount: true }));
+  r.sim.step(SIM_DT_FAKES);
+  r.player.frame?.(SIM_DT_FAKES);
+  for (let i = 0; i < 200; i++) {
+    const m = r.player.hud()?.mountTry;
+    if (!m) return false;
+    if (m.p >= (m.lo + m.hi) / 2) break;
+    r.player.setInput(input({}));
+    r.sim.step(SIM_DT_FAKES);
+    r.player.frame?.(SIM_DT_FAKES);
+  }
+  r.player.setInput(input({ mount: true }));
+  r.sim.step(SIM_DT_FAKES);
+  r.player.frame?.(SIM_DT_FAKES);
+  return true;
+}
+
+const SIM_DT_FAKES = 1 / 20;

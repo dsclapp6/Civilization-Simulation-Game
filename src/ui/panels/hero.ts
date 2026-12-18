@@ -1,0 +1,573 @@
+// The Hero page (docs/HERO.md), U in a hero run: the hero himself (level, experience, stats, skills in hand, his lord and his
+// leave), his gear and pack, the class tree, the upgrades money buys, and his tasks (with what a giver offers when opened from
+// "Ask your lord for a mission"). `{ panel: 'ext', name: 'hero', data?: { tab, giver } }`. Changes nothing in the sim but
+// through `sim.services.hero`.
+import type { HeroRuntime, HeroView, ItemRow } from '../../sim/hero';
+import { RARITY_LABEL } from '../../sim/hero/catalog';
+import { BEAST_DROPS, FOE_DROPS } from '../../sim/hero/loot';
+import { UPGRADES, abilityDef, upgradeCost } from '../../sim/hero/progress';
+import { cannotTake, pathsOf, skillNodes } from '../../sim/hero/skills';
+import { heroClothing, heroVisual, sheathOf, type HeroVisual } from '../../sim/hero/visual';
+import type { HeldItem, PortraitSpec } from '../../core/view';
+import type { GearSlot, HeroTask, Rarity, Stats, StatKey } from '../../sim/hero/types';
+import { formatMoney } from '../../sim/money';
+import { bar, button, chip, empty, heading, iconButton, tabs } from '../components/widgets';
+import { createWindow } from '../components/window';
+import { h } from '../core/dom';
+import { icon, type IconName } from '../core/icons';
+import type { PanelCtx, UiPanel } from '../app/panel';
+import { panelOf } from './base';
+import { registerPanel } from './extRegistry';
+
+export const HERO_PANEL = 'hero';
+export type HeroTab = 'story' | 'hero' | 'gear' | 'skills' | 'upgrades' | 'tasks' | 'war' | 'bazaar';
+
+export const STAT_LABEL: Record<StatKey, string> = {
+  attack: 'Attack', armour: 'Armour', hp: 'Health', stamina: 'Stamina', crit: 'Critical chance', critDmg: 'Critical damage',
+  dodge: 'Dodge', accuracy: 'Accuracy', stealth: 'Stealth', backstab: 'Backstab', speed: 'Speed', block: 'Block', thrift: 'Lean living',
+  regen: 'Regeneration', multishot: 'Extra arrows', lifesteal: 'Life drain', holy: 'Holy wrath', dread: 'Dread', haggle: 'Haggling',
+  learning: 'Learning', carry: 'Pack places',
+};
+const WHOLE: ReadonlySet<StatKey> = new Set(['attack', 'armour', 'multishot', 'carry']);
+const SLOT_LABEL: Record<GearSlot, string> = { main: 'Weapon', off: 'Off hand', head: 'Head', body: 'Body', hands: 'Hands', feet: 'Feet', cloak: 'Cloak', ring: 'Ring', amulet: 'Amulet' };
+const SLOT_ICON: Record<GearSlot, IconName> = { main: 'swords', off: 'shield', head: 'helm', body: 'armour', hands: 'hand', feet: 'boot', cloak: 'tunic', ring: 'ring', amulet: 'star' };
+const TASK_ICON: Record<HeroTask['what'], IconName> = { clear: 'swords', reach: 'compass', deliver: 'letters', work: 'hammer', fetch: 'bag', conquer: 'castle', scenario: 'flag' };
+
+/** "+12 Attack", "+4% Dodge". */
+export function statText(k: StatKey, v: number): string {
+  const n = WHOLE.has(k) ? Math.round(v) : Math.round(v * 10) / 10;
+  return `${n >= 0 ? '+' : ''}${n}${WHOLE.has(k) ? '' : '%'} ${STAT_LABEL[k]}`;
+}
+export function statsLine(s: Stats, max = 6): string {
+  return (Object.entries(s) as Array<[StatKey, number]>).filter(([, v]) => Math.abs(v) >= 0.05).slice(0, max).map(([k, v]) => statText(k, v)).join(' · ');
+}
+
+/**
+ * A flat figure of the hero in his gear, for when the 3D portrait cannot be drawn (the hero indoors, no renderer): the harness's
+ * colour, the helm's outline, the shield in its own shape (round, heater, kite) on the arm or slung behind, the weapon.
+ */
+export function paperDoll(v: HeroVisual, drawn: boolean): string {
+  const gold = '#cda64a', steel = '#9aa3ad', dark = '#2a2622';
+  const body = { padded: '#8a7a5a', mail: '#7d858d', coat_of_plates: '#6a3a32', plate: '#b9c1ca', none: '#6a5a46' }[v.armour as string] ?? '#6a5a46';
+  const coat = v.surcoat ? '#8a2a26' : body;
+  const parts: string[] = [];
+  // a cloak behind
+  if (v.cloak !== undefined) parts.push(`<path d="M38 52 L26 150 L94 150 L82 52 Z" fill="#${v.cloak.toString(16).padStart(6, '0')}" opacity="0.92"/>`);
+  // the shield slung behind (sheathed)
+  const shieldPath = (cx: number, cy: number, sc: number): string => {
+    const k = v.shield;
+    if (k === 'shield_round') return `<circle cx="${cx}" cy="${cy}" r="${17 * sc}"/>`;
+    if (k === 'shield_kite') return `<path d="M${cx - 13 * sc} ${cy - 20 * sc} Q${cx} ${cy - 25 * sc} ${cx + 13 * sc} ${cy - 20 * sc} L${cx + 11 * sc} ${cy + 2 * sc} L${cx} ${cy + 34 * sc} L${cx - 11 * sc} ${cy + 2 * sc} Z"/>`;
+    return `<path d="M${cx - 15 * sc} ${cy - 17 * sc} L${cx + 15 * sc} ${cy - 17 * sc} L${cx + 15 * sc} ${cy} Q${cx + 13 * sc} ${cy + 16 * sc} ${cx} ${cy + 24 * sc} Q${cx - 13 * sc} ${cy + 16 * sc} ${cx - 15 * sc} ${cy} Z"/>`;
+  };
+  const rim = v.shieldTier >= 3 ? gold : v.shield === 'shield_round' ? steel : dark;
+  const shieldSvg = (cx: number, cy: number, sc: number) => `<g fill="#7a2a26" stroke="${rim}" stroke-width="${v.shieldTier >= 3 ? 3 : 2}">${shieldPath(cx, cy, sc)}</g>`;
+  if (!drawn && v.shield !== 'none') parts.push(shieldSvg(60, 78, 1.05));
+  if (v.back === 'quiver') parts.push(`<rect x="66" y="40" width="9" height="40" rx="3" transform="rotate(18 70 60)" fill="#5a3a22"/><g stroke="#d8d0c0" stroke-width="2"><line x1="70" y1="36" x2="72" y2="28"/><line x1="74" y1="37" x2="77" y2="30"/></g>`);
+  // legs and boots
+  parts.push(`<rect x="47" y="112" width="11" height="40" rx="4" fill="${v.armour === 'plate' ? steel : '#4a4238'}"/><rect x="62" y="112" width="11" height="40" rx="4" fill="${v.armour === 'plate' ? steel : '#4a4238'}"/>`);
+  parts.push(`<rect x="45" y="${v.boots ? 140 : 148}" width="14" height="${v.boots ? 14 : 6}" rx="3" fill="${dark}"/><rect x="61" y="${v.boots ? 140 : 148}" width="14" height="${v.boots ? 14 : 6}" rx="3" fill="${dark}"/>`);
+  // the body, the arms
+  parts.push(`<path d="M42 50 Q60 44 78 50 L80 118 L40 118 Z" fill="${coat}"/>`);
+  if (v.surcoat) parts.push(`<path d="M52 58 L68 58 L68 64 L64 64 L64 84 L56 84 L56 64 L52 64 Z" fill="${gold}" opacity="0.8"/>`);
+  parts.push(`<rect x="31" y="52" width="10" height="44" rx="5" fill="${body}"/><rect x="79" y="52" width="10" height="44" rx="5" fill="${body}"/>`);
+  // the head and the helm or hood
+  parts.push(`<circle cx="60" cy="34" r="11" fill="#d9b38c"/>`);
+  const helm = v.helmet as string;
+  if (helm === 'great_helm') parts.push(`<rect x="48" y="21" width="24" height="27" rx="4" fill="${steel}"/><rect x="51" y="31" width="18" height="2.5" fill="${dark}"/>`);
+  else if (helm === 'bascinet') parts.push(`<path d="M48 40 Q48 14 60 18 Q72 14 72 40 Z" fill="${steel}"/>`);
+  else if (helm === 'kettle') parts.push(`<path d="M44 32 L76 32 L70 28 Q60 16 50 28 Z" fill="${steel}"/>`);
+  else if (helm === 'cap' || helm === 'nasal') parts.push(`<path d="M49 32 Q49 19 60 19 Q71 19 71 32 Z" fill="${steel}"/>${helm === 'nasal' ? `<rect x="58.8" y="30" width="2.4" height="10" fill="${steel}"/>` : ''}`);
+  else if (v.hood) parts.push(`<path d="M46 40 Q46 16 60 18 Q74 16 74 40 L70 46 L50 46 Z" fill="#${(v.cloak ?? 0x41602c).toString(16).padStart(6, '0')}"/>`);
+  // the weapon: in the right hand (screen left) when drawn, else at the hip or on the back
+  const wc = v.weaponTier >= 4 ? '#e2e9f2' : '#c8ced6', hilt = v.weaponTier >= 3 ? gold : steel;
+  const m = v.main as string;
+  if (m !== 'none') {
+    if (drawn) {
+      if (m === 'longbow' || m === 'shortbow') parts.push(`<path d="M30 ${m === 'longbow' ? 30 : 48} Q14 74 30 ${m === 'longbow' ? 128 : 108}" fill="none" stroke="#a47a44" stroke-width="3"/><line x1="30" y1="${m === 'longbow' ? 30 : 48}" x2="30" y2="${m === 'longbow' ? 128 : 108}" stroke="#e8e0c8"/>`);
+      else if (m === 'spear' || m === 'bill' || m === 'lance') parts.push(`<line x1="34" y1="150" x2="34" y2="10" stroke="#7a5a3a" stroke-width="3"/><path d="M31 14 L34 0 L37 14 Z" fill="${wc}"/>`);
+      else if (m === 'mace' || m === 'hammer' || m === 'war_axe') parts.push(`<line x1="34" y1="98" x2="34" y2="58" stroke="#5a3a22" stroke-width="3"/><circle cx="34" cy="56" r="6" fill="${wc}"/>`);
+      else if (m === 'crossbow') parts.push(`<rect x="24" y="70" width="6" height="34" fill="#6a4a2a"/><line x1="14" y1="72" x2="40" y2="72" stroke="${steel}" stroke-width="3"/>`);
+      else { const len = m === 'longsword' ? 62 : m === 'dagger' ? 22 : 48; parts.push(`<line x1="36" y1="96" x2="36" y2="${96 - len}" stroke="${wc}" stroke-width="3.5"/><line x1="30" y1="96" x2="42" y2="96" stroke="${hilt}" stroke-width="3"/><line x1="36" y1="96" x2="36" y2="104" stroke="#3a2a1c" stroke-width="3"/>`); }
+    } else {
+      const place = sheathOf(v.main);
+      if (place === 'hip') parts.push(m === 'dagger' ? `<line x1="45" y1="104" x2="41" y2="122" stroke="#3e2a1c" stroke-width="4"/>` : `<line x1="76" y1="104" x2="92" y2="146" stroke="#3e2a1c" stroke-width="4.5"/><line x1="73" y1="98" x2="76" y2="104" stroke="${hilt}" stroke-width="4"/>`);
+      else if (place === 'back') parts.push(`<line x1="34" y1="128" x2="88" y2="28" stroke="#7a5a3a" stroke-width="3" opacity="0.9"/>`);
+    }
+  }
+  // the shield on the left arm (screen right) when drawn
+  if (drawn && v.shield !== 'none') parts.push(shieldSvg(88, 80, 0.95));
+  return `<svg viewBox="0 0 120 160" width="100%" height="100%" role="img" aria-label="Your hero in his gear">${parts.join('')}</svg>`;
+}
+
+const rarityChip = (r: Rarity): HTMLElement => h('span.mu-hero-rar', { class: r }, RARITY_LABEL[r]);
+
+export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
+  const sim = ctx.sim;
+  const hero = sim.services.hero as HeroRuntime | undefined;
+  const want = (req.data as { tab?: HeroTab; giver?: number } | undefined) ?? {};
+  let tab: HeroTab = want.tab ?? (hero?.view()?.story?.scene ? 'story' : 'hero');
+  let giver = want.giver ?? 0;
+  let bagFilter: 'all' | GearSlot = 'all';
+  const win = createWindow({ title: 'Hero', subtitle: 'The story, level, gear, skills and tasks', icon: 'swords', size: 'lg', onClose: () => ctx.close() });
+  const content = h('div.mu-scroll.mu-hero', { style: { maxHeight: '64vh' } });
+  const note = h('p.mu-small', { style: { minHeight: '1.2em', margin: '6px 0 0' } });
+  const head = h('div.mu-hero-head');
+
+  const say = (r: { ok: boolean; reason?: string; message?: string }): void => {
+    note.textContent = r.ok ? (r.message ?? 'Done.') : (r.reason ?? 'Not now.');
+    note.style.color = r.ok ? 'var(--green)' : 'var(--vermilion)';
+    render();
+  };
+
+  const headRow = (v: HeroView): HTMLElement[] => {
+    const xp = bar('gold', v.next ? v.xp / v.next : 1, { thin: true });
+    return [
+      h('div.mu-row.mu-gap-6', null,
+        h('span.mu-hero-lvl', null, String(v.level)),
+        h('div.mu-grow', null,
+          h('div', null, h('b', null, `${v.className}, level ${v.level}`), v.peak ? h('span.mu-dim.mu-small', null, ` · ${pathsOf(v.cls).find((p) => p.id === v.peak)?.name ?? ''}`) : null),
+          xp.el,
+          h('div.mu-small.mu-dim', null, v.level >= 40 ? 'The highest level' : `${v.xp} of ${v.next} experience to level ${v.level + 1}`)),
+        chip(formatMoney(Math.floor(v.money)), 'gold', 'coin', 'Your purse'),
+        chip(`Renown ${v.renown}`, 'lapis', 'star', 'Lords hear of you: others take you into service at 10 + 2 × your level'),
+        v.points ? chip(`${v.points} skill point${v.points === 1 ? '' : 's'}`, 'green', 'sparkle') : null),
+    ];
+  };
+
+  // ---- the hero ----
+
+  const heroTab = (v: HeroView): HTMLElement[] => {
+    const m = v.might;
+    const out: HTMLElement[] = [];
+    const lord = v.liege
+      ? h('div', null, 'Sworn to ', h('b', null, v.liege.name), v.liege.place ? ` of ${v.liege.place}` : '', '.')
+      : h('div.mu-bad', null, 'You serve no lord. Swear fealty to one (E on a lord) to have missions, leave and a home.');
+    const leave = v.deserter
+      ? h('div.mu-bad.mu-bold', null, 'Deserter: your lord\'s men will take up arms against you at home.')
+      : v.liege ? h('div.mu-small', null, v.permitTo > sim.absDay ? `You have leave to travel until day ${Math.floor(v.permitTo)}.` : 'No leave to travel: ask your lord before you leave his lands, or be named a deserter.') : null;
+    const f = v.fall;
+    const fallLine = h('div.mu-small.mu-hero-fall', null,
+      h('b', null, 'The price of a fall: '), `a fifth of your purse and a rank of your skills, the blows (damage) first.`,
+      f && f.lostRanks ? ` Ranks lost so far: ${f.lostRanks}.` : '',
+      f && f.debt ? ` The next ${f.debt === 1 ? 'skill point goes' : `${f.debt} skill points go`} to pay for it.` : '',
+      f?.last ? ` Last time (day ${Math.floor(f.last.day)}): ${f.last.pence ? `${formatMoney(f.last.pence)} and ` : ''}${f.last.rank}.` : '');
+    out.push(heading('Your service', 'crown'), h('div.mu-card', { style: { padding: '8px 12px' } }, lord, leave, h('div.mu-small.mu-dim', null, `Home: ${v.home || '—'} · ${v.kills} slain · ${v.deaths} fallen`), fallLine));
+    if (v.liege && !v.deserter) out.push(h('div.mu-row.mu-gap-6', { style: { margin: '6px 0' } },
+      button('Ask leave to travel', { size: 'small', icon: 'signpost', tip: 'Only in your lord\'s presence: E on him. 8 days.', onClick: () => say({ ok: false, reason: 'Ask him to his face: walk to your lord and press E on him.' }) })));
+    const rows: Array<[string, string]> = [
+      ['Health', `×${(m.hp).toFixed(2)}`], ['Damage', `×${m.dmg.toFixed(2)}`], ['Damage taken', `×${m.ward.toFixed(2)}`], ['Stamina', `×${m.stamina.toFixed(2)}`],
+      ['Critical', `${Math.round(m.crit * 100)}% for +${Math.round(m.critDmg * 100)}%`], ['Dodge', `${Math.round(m.dodge * 100)}%`], ['Block', `×${m.block.toFixed(2)}`],
+      ['Aim', `scatter ×${m.scatter.toFixed(2)}`], ['Stealth', `${Math.round(m.stealth * 100)}%`], ['From behind', `×${m.backstab.toFixed(2)}`],
+      ['Hunger and thirst', `×${m.thrift.toFixed(2)}`], ['Learning', `×${m.learning.toFixed(2)}`],
+    ];
+    if (m.multishot) rows.push(['Extra arrows', String(m.multishot)]);
+    if (m.lifesteal) rows.push(['Life drain', `${Math.round(m.lifesteal * 100)}%`]);
+    if (m.holy) rows.push(['Holy wrath', `+${Math.round(m.holy * 100)}%`]);
+    if (m.dread) rows.push(['Dread', `${Math.round(m.dread * 100)}%`]);
+    out.push(heading('What you can do', 'swords'), h('dl.mu-kv.mu-hero-kv', null, rows.flatMap(([a, b]) => [h('dt', null, a), h('dd', null, b)])));
+    out.push(heading('Skills in a fight', 'bolt'));
+    if (!v.abilities.length) out.push(empty('No skills yet: spend points in the tree (the Skills tab). The first tier of the trunk gives your Q skill.', { icon: 'sparkle' }));
+    for (const a of v.abilities) out.push(h('div.mu-prow', null,
+      h('span.mu-prow-ico', null, h('b', null, a.key)),
+      h('div.mu-prow-main', null, h('div.mu-prow-name', null, h('b', null, a.name), a.ready > 0 ? h('span.mu-dim.mu-small', null, ` · ready in ${Math.ceil(a.ready)} s`) : null), h('div.mu-prow-sub', null, a.desc))));
+    // what foes carry (loot.ts FOE_DROPS): the odds of gear, how rare, the purse
+    const pct = (x: number): string => `${x < 0.1 && x > 0 ? (x * 100).toFixed(1) : Math.round(x * 100)}%`;
+    out.push(heading('What foes carry', 'bag', h('span.mu-small.mu-dim', null, 'Odds of gear on a body, and of a rare piece or better')));
+    out.push(h('table.mu-table.mu-small', null,
+      h('thead', null, h('tr', null, h('th', null, 'Foe'), h('th', null, 'Gear'), h('th', null, 'Rare+'), h('th', null, 'Legendary'), h('th', null, 'Purse'))),
+      h('tbody', null, Object.values(FOE_DROPS).map((f) => {
+        const tot = f.rarity.reduce((a, b) => a + b, 0);
+        const rare = (f.rarity[2] + f.rarity[3] + f.rarity[4]) / tot;
+        return h('tr', null, h('td', null, f.label), h('td', null, pct(f.item)), h('td', null, pct(f.item * rare)), h('td', null, pct(f.item * f.rarity[3] / tot)),
+          h('td', null, `${pct(f.purse)} · ${f.coin[0]}–${f.coin[1]}d+`));
+      }))));
+    out.push(h('div.mu-small.mu-dim', null, `Beasts: ${Object.values(BEAST_DROPS).map((b) => `${b.label.toLowerCase()} — ${b.goods.map((g) => `${g.good === 'hide' ? 'a hide' : 'meat'} ${pct(g.chance)}`).join(', ')}`).join(' · ')}. Chests, armouries and your lord's rewards give more and better. Mythic relics lie only in the hidden caches.`));
+    return out;
+  };
+
+  // ---- gear ----
+
+  const itemLine = (it: ItemRow, buttons: HTMLElement[]): HTMLElement => h('div.mu-prow.mu-hero-item', { class: it.rarity },
+    h('span.mu-prow-ico', null, icon(SLOT_ICON[it.slot], 18)),
+    h('div.mu-prow-main', null,
+      h('div.mu-prow-name', null, h('b', null, it.name), ' ', rarityChip(it.rarity), h('span.mu-dim.mu-small', null, ` · level ${it.level} · ${SLOT_LABEL[it.slot]}`)),
+      h('div.mu-prow-sub', null, statsLine(it.stats)),
+      it.lore ? h('div.mu-prow-sub.mu-ital', null, it.lore) : null,
+      it.cannot ? h('div.mu-prow-sub.mu-bad', null, it.cannot) : null),
+    ...buttons);
+
+  // ---- the portrait: the hero in what he wears (docs/HERO.md §Gear on the body) ----
+  let pose: 'drawn' | 'sheathed' = 'drawn';
+  let turn = 0.55; // a three-quarter view: the shield arm and the sword both show
+  let dollSig = '';
+  let dollView: HeroView | null = null;
+  const dollCanvas = h<HTMLCanvasElement>('canvas.mu-hero-doll-cv', { 'aria-label': 'Your hero in his gear (drag to turn)' });
+  const dollSvg = h('div.mu-hero-doll-svg');
+  const dollCap = h('div.mu-hero-doll-cap');
+  const poseBtn = button('Sheathe', { size: 'small', variant: 'ghost', icon: 'swords', tip: 'Show the weapon at the belt and the shield on the back', onClick: () => {
+    pose = pose === 'drawn' ? 'sheathed' : 'drawn';
+    poseBtn.lastChild && (poseBtn.lastChild.textContent = pose === 'drawn' ? 'Sheathe' : 'Draw');
+    drawDoll(true);
+  } });
+  const turnBy = (d: number): void => { turn += d; drawDoll(); };
+  const dollCard = h('div.mu-hero-doll', null,
+    h('div.mu-hero-doll-stage', null, dollCanvas, dollSvg),
+    h('div.mu-row.mu-gap-4.mu-hero-doll-bar', null,
+      iconButton('chev_left', 'Turn left', () => turnBy(-0.5), { small: true, variant: 'ghost' }),
+      poseBtn,
+      iconButton('chev_right', 'Turn right', () => turnBy(0.5), { small: true, variant: 'ghost' })),
+    dollCap);
+  let dragX: number | null = null;
+  let dollRaf = 0;
+  dollCanvas.addEventListener('pointerdown', (e) => { dragX = e.clientX; dollCanvas.setPointerCapture(e.pointerId); });
+  dollCanvas.addEventListener('pointerup', () => { dragX = null; });
+  dollCanvas.addEventListener('pointercancel', () => { dragX = null; });
+  dollCanvas.addEventListener('pointermove', (e) => {
+    if (dragX === null) return;
+    turn += (e.clientX - dragX) * 0.012;
+    dragX = e.clientX;
+    if (!dollRaf) dollRaf = requestAnimationFrame(() => { dollRaf = 0; drawDoll(); });
+  });
+
+  // the card's size follows the window: draw again at the new size
+  const dollRo = typeof ResizeObserver !== 'undefined'
+    ? new ResizeObserver(() => { if (!dollRaf) dollRaf = requestAnimationFrame(() => { dollRaf = 0; drawDoll(); }); })
+    : null;
+  dollRo?.observe(dollCanvas);
+
+  const SHIELD_NAME: Partial<Record<HeldItem, string>> = { shield_round: 'a round shield', shield_heater: 'a pointed heater shield', shield_kite: 'a long kite shield' };
+  const HELD_NAME: Partial<Record<HeldItem, string>> = {
+    dagger: 'a dagger', sword: 'an arming sword', longsword: 'a longsword', mace: 'a mace', war_axe: 'an axe', hammer: 'a war hammer', spear: 'a spear',
+    bill: 'a bill', longbow: 'a longbow', shortbow: 'a short bow', crossbow: 'a crossbow', lance: 'a lance',
+  };
+  const TIER_WORD = ['', '', 'studded', 'gilt', 'gilt and bright'];
+
+  /** What the portrait shows, in words (also the fallback's caption). */
+  const dollCaption = (vis: HeroVisual): string => {
+    const parts: string[] = [];
+    if (vis.main !== 'none') {
+      const where = pose === 'drawn' ? 'in hand' : sheathOf(vis.main) === 'hip' ? (vis.main === 'dagger' ? 'at the right hip' : 'at the left hip') : 'across the back';
+      parts.push(`${HELD_NAME[vis.main] ?? 'a weapon'}${vis.weaponTier >= 3 ? ` (${TIER_WORD[vis.weaponTier]})` : ''} ${where}`);
+    }
+    if (vis.shield !== 'none') parts.push(`${SHIELD_NAME[vis.shield] ?? 'a shield'}${vis.shieldTier >= 2 ? ` (${TIER_WORD[vis.shieldTier]})` : ''} ${pose === 'drawn' ? 'on the arm' : 'slung on the back'}`);
+    if (vis.back === 'quiver') parts.push('a quiver on the back');
+    const harness = { padded: 'a padded jack', mail: 'mail', coat_of_plates: 'a coat of plates', plate: 'full plate', none: '' }[vis.armour as string] ?? '';
+    if (harness) parts.push(harness);
+    const helm = { cap: 'a cap helm', nasal: 'a nasal helm', kettle: 'a kettle hat', bascinet: 'a bascinet', great_helm: 'a great helm', none: '' }[vis.helmet as string] ?? '';
+    if (helm) parts.push(helm); else if (vis.hood) parts.push('a hood');
+    if (vis.surcoat) parts.push('a surcoat');
+    if (vis.cloak !== undefined) parts.push(vis.trim !== undefined ? 'a trimmed cloak' : 'a cloak');
+    if (vis.boots) parts.push('boots');
+    return parts.length ? `Worn: ${parts.join(' · ')}.` : 'Nothing worn but your own clothes.';
+  };
+
+  function dollVisual(v: HeroView): HeroVisual {
+    const worn: Partial<Record<GearSlot, string>> = {};
+    for (const e of v.equip) if (e.item) worn[e.slot] = e.item.id;
+    return heroVisual(v.cls, worn);
+  }
+
+  /** Draws the portrait if the gear, the pose or the turn changed (or when forced). */
+  function drawDoll(force = false): void {
+    const v = dollView;
+    if (!v || !dollCard.isConnected) return;
+    const vis = dollVisual(v);
+    const sig = `${JSON.stringify(vis)}|${pose}|${turn.toFixed(3)}|${dollCanvas.clientWidth}x${dollCanvas.clientHeight}`;
+    if (!force && sig === dollSig) return;
+    dollSig = sig;
+    dollCap.textContent = dollCaption(vis);
+    const drawn = pose === 'drawn';
+    const helmed = vis.helmet !== 'none';
+    const me = ctx.playerId();
+    const spec: PortraitSpec = {
+      person: me,
+      armour: vis.armour, helmet: vis.helmet, clothing: heroClothing(vis, helmed),
+      mainHand: drawn ? vis.main : 'none',
+      offHand: drawn ? vis.shield : 'none',
+      back: drawn ? (vis.back === 'quiver' ? 'quiver' : 'none') : vis.back,
+      backShield: !drawn && vis.back === 'shield' ? vis.shield : undefined,
+      sheathed: !drawn && vis.main !== 'none' ? vis.main : undefined,
+      gearTier: Math.max(vis.weaponTier, vis.shield !== 'none' ? vis.shieldTier : 0),
+      anim: 'idle', animTime: 0.3, yaw: turn,
+    };
+    const ok = ctx.host.renderer()?.portrait?.(dollCanvas, spec) ?? false;
+    dollCanvas.style.display = ok ? '' : 'none';
+    dollSvg.style.display = ok ? 'none' : '';
+    if (!ok) dollSvg.innerHTML = paperDoll(vis, drawn);
+  }
+
+  const gearTab = (v: HeroView): HTMLElement[] => {
+    const worn: HTMLElement[] = [];
+    for (const e of v.equip) {
+      if (!e.item) { worn.push(h('div.mu-prow.mu-hero-empty', null, h('span.mu-prow-ico', null, icon(SLOT_ICON[e.slot], 18)), h('div.mu-prow-main.mu-dim', null, `${SLOT_LABEL[e.slot]}: nothing`))); continue; }
+      worn.push(itemLine(e.item, [button('Take off', { size: 'small', variant: 'ghost', onClick: () => say(hero!.unequip(e.slot)) })]));
+    }
+    dollView = v;
+    const out: HTMLElement[] = [
+      heading('Worn', 'armour', h('span.mu-small.mu-dim', null, `${v.here.name}${v.here.smith ? ' · a smithy' : ''}${v.here.market ? ' · a market' : ''}`)),
+      h('div.mu-hero-wornwrap', null, h('div.mu-hero-wornlist', null, ...worn), dollCard),
+    ];
+    const filters: Array<'all' | GearSlot> = ['all', 'main', 'off', 'head', 'body', 'hands', 'feet', 'cloak', 'ring', 'amulet'];
+    const sel = h<HTMLSelectElement>('select.mu-input', { 'aria-label': 'Show' }, filters.map((f) => h('option', { value: f, selected: f === bagFilter }, f === 'all' ? 'Everything' : SLOT_LABEL[f])));
+    sel.addEventListener('change', () => { bagFilter = sel.value as typeof bagFilter; render(); });
+    out.push(heading(`Pack (${v.bag.length} of ${v.bagCap})`, 'bag', sel));
+    const bag = v.bag.filter((i) => !i.equipped && (bagFilter === 'all' || i.slot === bagFilter)).sort((a, b) => b.score - a.score);
+    if (!bag.length) out.push(empty('Nothing else in your pack. Men you beat, chests on the summits, armouries of places taken and your lord\'s rewards fill it.', { icon: 'bag' }));
+    for (const it of bag) {
+      const worn = v.equip.find((e) => e.slot === it.slot)?.item;
+      const better = worn ? it.score - worn.score : it.score;
+      out.push(itemLine(it, [
+        better > 0 && !it.cannot ? chip('better', 'green', 'arrow_up') : null,
+        button('Wear', { size: 'small', icon: 'check', disabled: !!it.cannot, tip: it.cannot ?? 'Take it up', onClick: () => say(hero!.equip(it.uid)) }),
+        button(`Sell ${formatMoney(Math.round(it.value * (v.might.sell ?? 1)))}`, { size: 'small', icon: 'coin', disabled: v.here.settlement < 0 || it.rarity === 'mythic', tip: v.here.settlement < 0 ? 'In a village or a town' : 'To the market here', onClick: () => say(hero!.sell(it.uid)) }),
+        button('Reforge', { size: 'small', icon: 'anvil', disabled: !v.here.smith, tip: v.here.smith ? 'One level up, for silver' : 'At a smithy', onClick: () => say(hero!.reforge(it.uid)) }),
+        button('', { size: 'small', icon: 'cross', class: 'icon', variant: 'ghost', disabled: it.rarity === 'mythic' || it.rarity === 'legendary', tip: 'Strip it for a third of its worth', onClick: () => say(hero!.salvage(it.uid)) }),
+      ].filter((x): x is HTMLElement => !!x)));
+    }
+    // reforge the worn ones too
+    if (v.here.smith) {
+      out.push(heading('At the forge', 'anvil'));
+      for (const e of v.equip) if (e.item) out.push(h('div.mu-row.mu-gap-6.mu-small', null, h('span.mu-grow', null, `${e.item.name} (level ${e.item.level})`),
+        button('Reforge', { size: 'small', icon: 'anvil', onClick: () => say(hero!.reforge(e.item!.uid)) })));
+    }
+    return out;
+  };
+
+  // ---- skills ----
+
+  const skillsTab = (v: HeroView): HTMLElement[] => {
+    const nodes = skillNodes(v.cls);
+    const holder = { cls: v.cls, level: v.level, points: v.points, skills: v.skills, peak: v.peak };
+    const nodeEl = (id: string): HTMLElement => {
+      const n = nodes.find((x) => x.id === id)!;
+      const r = v.skills[id] ?? 0;
+      const why = cannotTake(holder, id);
+      const full = r >= n.ranks;
+      const el = h('div.mu-hero-node', { class: `${full ? 'full' : r > 0 ? 'some' : ''}${why && !full ? ' locked' : ''}${n.ability ? ' ability' : ''}`, tip: `${n.desc}${why && !full ? `\n${why}` : ''}` },
+        h('div.mu-hero-node-name', null, n.ability ? icon('bolt', 13) : null, n.name),
+        h('div.mu-hero-node-ranks', null, `${r}/${n.ranks}`),
+        h('div.mu-hero-node-desc', null, n.ability ? `${abilityDef(n.ability)?.name}: ${abilityDef(n.ability)?.desc ?? ''}` : statsLine(n.per, 3)));
+      if (!why && !full) { el.classList.add('can'); el.addEventListener('click', () => say(hero!.learn(id))); }
+      return el;
+    };
+    const out: HTMLElement[] = [
+      h('p.mu-small.mu-ink2', null, `A point a level. The trunk is shared; the first two tiers of each path are open to all; the third and fourth — the peak — to one path only, chosen by the first point you spend there; above the peak, Mastery at level 28 and the Crown at 35. Skill books from the bazaars give points of their own. ${v.points ? `${v.points} to spend.` : 'No points to spend.'}`),
+      heading('Trunk', 'tree'),
+      h('div.mu-hero-tier', null, nodes.filter((n) => !n.path).map((n) => nodeEl(n.id))),
+    ];
+    const cols = pathsOf(v.cls).map((p) => {
+      const closed = !!v.peak && v.peak !== p.id;
+      return h('div.mu-hero-path', { class: closed ? 'closed' : v.peak === p.id ? 'peak' : '' },
+        h('h4', null, p.name), h('div.mu-small.mu-dim.mu-ital', null, p.blurb),
+        ...[1, 2, 3, 4, 5, 6].map((t) => h('div.mu-hero-tier.col', null, h('span.mu-hero-tierno', null, t === 6 ? 'Crown (35)' : t === 5 ? 'Mastery (28)' : t >= 3 ? `Peak ${t}` : `Tier ${t}`), nodes.filter((n) => n.path === p.id && n.tier === t).map((n) => nodeEl(n.id)))));
+    });
+    out.push(heading('Paths', 'sparkle'), h('div.mu-hero-paths', null, cols));
+    out.push(h('div.mu-row.mu-gap-6', { style: { marginTop: '8px' } }, h('span.mu-grow.mu-small.mu-dim', null, 'Unlearn everything at a church or an abbey, for 20d a level.'),
+      button('Unlearn', { size: 'small', icon: 'refresh', disabled: !v.here.abbey, tip: v.here.abbey ? 'A night\'s vigil' : 'At a church or an abbey', onClick: () => say(hero!.respec()) })));
+    return out;
+  };
+
+  // ---- upgrades ----
+
+  const upgradesTab = (v: HeroView): HTMLElement[] => {
+    const out: HTMLElement[] = [h('p.mu-small.mu-ink2', null, `Money spent on yourself: a master at arms, a physician, a better saddle. Bought in any village or town${v.here.settlement < 0 ? ' — you are in the wild now' : ` (you are at ${v.here.name})`}.`)];
+    for (const u of UPGRADES) {
+      const r = v.upgrades[u.id] ?? 0;
+      const cost = Math.round(upgradeCost(u, r) * (v.might.buy ?? 1));
+      const maxed = r >= u.max;
+      out.push(h('div.mu-prow', null,
+        h('span.mu-prow-ico', null, icon('trend_up', 18)),
+        h('div.mu-prow-main', null,
+          h('div.mu-prow-name', null, h('b', null, u.name), h('span.mu-dim.mu-small', null, ` · ${r} of ${u.max}`)),
+          h('div.mu-prow-sub', null, `${u.desc} Each rank: ${statsLine(u.per)}.`)),
+        button(maxed ? 'Mastered' : `Buy ${formatMoney(cost)}`, { size: 'small', icon: 'coin', variant: 'primary', disabled: maxed || v.money < cost || v.here.settlement < 0,
+          tip: maxed ? 'Nothing more to learn' : v.money < cost ? 'Not enough money' : v.here.settlement < 0 ? 'In a village or a town' : `Rank ${r + 1}`, onClick: () => say(hero!.buyUpgrade(u.id)) })));
+    }
+    return out;
+  };
+
+  // ---- tasks ----
+
+  const taskLine = (t: HeroTask, extra: HTMLElement[]): HTMLElement => {
+    const g = sim.state.persons.get(t.giver);
+    const due = t.dueDay - sim.absDay;
+    return h('div.mu-prow', null,
+      h('span.mu-prow-ico', null, icon(TASK_ICON[t.what], 18)),
+      h('div.mu-prow-main', null,
+        h('div.mu-prow-name', null, h('b', null, t.title), ' ', chip(t.kind === 'great' ? 'great task' : t.kind, t.kind === 'great' ? 'vermilion' : t.kind === 'mission' ? 'lapis' : '')),
+        h('div.mu-prow-sub', null, `${g ? `For ${g.first}` : ''}${t.need > 1 ? ` · ${t.what === 'fetch' ? '' : `${t.have} of ${t.need}`}` : ''} · ${formatMoney(t.pence)}${t.food ? ` + ${t.food} ${t.good ?? 'bread'}` : ''} · ${t.xp} experience${t.loot ? ` · ${t.loot === 'great-quest' ? 'a rich reward' : 'gear'}` : ''}`),
+        h('div.mu-prow-sub', null, t.state === 'active' ? (due < 0 ? 'Overdue' : due < 1 ? 'Due today' : `${Math.ceil(due)} days left`) : '')),
+      ...extra);
+  };
+
+  const tasksTab = (v: HeroView): HTMLElement[] => {
+    const out: HTMLElement[] = [];
+    if (giver) {
+      const g = sim.state.persons.get(giver);
+      const offers = hero!.offers(giver);
+      out.push(heading(g ? `${g.first} asks…` : 'Asked of you', 'scroll'));
+      if (!offers.length) out.push(empty('Nothing more is asked of you today.', { icon: 'scroll' }));
+      offers.forEach((t, i) => out.push(taskLine(t, [button('Take it', { size: 'small', icon: 'check', variant: 'primary', onClick: () => { say(hero!.accept(giver, i)); } })])));
+    }
+    out.push(heading(`In hand (${v.tasks.length})`, 'compass'));
+    if (!v.tasks.length) out.push(empty('No tasks. Ask your lord for a mission (E on him), lend a hand to villagers at their work, or ask at an abbey.', { icon: 'compass' }));
+    for (const t of v.tasks) out.push(taskLine(t, [button('Give up', { size: 'small', variant: 'ghost', onClick: () => say(hero!.abandon(t.id)) })]));
+    out.push(heading('Scholars', 'book'));
+    out.push(h('p.mu-small.mu-ink2', null, 'Philosophers and masters push knowledge forward. Your silver speeds your lord\'s scholars; without them it buys you lessons.'));
+    out.push(h('div.mu-row.mu-gap-6', null, ...[24, 120, 480].map((d) => button(`Give ${formatMoney(d)}`, { size: 'small', icon: 'quill', disabled: v.money < d, onClick: () => say(hero!.donate(d)) }))));
+    return out;
+  };
+
+  // ---- the bazaar (bazaar.ts) ----
+
+  const bazaarTab = (v: HeroView): HTMLElement[] => {
+    const bz = v.bazaar;
+    if (!bz) return [empty('No bazaar here. Every town and city keeps one, and villages with a market: arms and armour for your kind, new every week, and in towns the books of arms that teach.', { icon: 'coin' })];
+    const out: HTMLElement[] = [heading(`The bazaar of ${bz.name}`, 'coin', h('span.mu-small.mu-dim', null, `${bz.tier === 'city' ? 'A city market: the rarest pieces' : bz.tier === 'town' ? 'A town market' : 'A village market'} · new stock each week · you have ${formatMoney(v.money)}`))];
+    const books = bz.wares.filter((w) => w.kind === 'book');
+    if (books.length) {
+      out.push(heading('Books of arms', 'book', h('span.mu-small.mu-dim', null, `${bz.books} read · a skill point each`)));
+      for (const b of books) out.push(h('div.mu-prow', null, h('span.mu-prow-ico', null, icon('book', 18)),
+        h('div.mu-prow-main', null, h('div.mu-prow-name', null, h('b', null, b.name)), h('div.mu-prow-sub', null, b.sold ? 'Sold, or you have read all a scholar could teach you.' : 'Read it and gain a skill point to spend.')),
+        button(b.sold ? 'Sold' : `Buy ${formatMoney(b.price)}`, { size: 'small', icon: 'coin', variant: 'primary', disabled: b.sold || v.money < b.price, onClick: () => say(hero!.buy(b.index)) })));
+    }
+    out.push(heading('Arms and armour', 'armour'));
+    const items = bz.wares.filter((w) => w.kind === 'item' && w.item).sort((a, b) => (b.item!.score - a.item!.score));
+    if (!items.length) out.push(empty('The stalls are bare this week.', { icon: 'bag' }));
+    for (const w of items) {
+      const it = w.item!;
+      const worn = v.equip.find((e) => e.slot === it.slot)?.item;
+      const better = worn ? it.score - worn.score : it.score;
+      out.push(itemLine(it, [
+        better > 0 && !it.cannot && !w.sold ? chip('better', 'green', 'arrow_up') : null,
+        button(w.sold ? 'Sold' : `Buy ${formatMoney(w.price)}`, { size: 'small', icon: 'coin', disabled: w.sold || v.money < w.price, tip: it.cannot ? `${it.cannot}: you can buy it and grow into it` : 'Into your pack', onClick: () => say(hero!.buy(w.index)) }),
+      ].filter((x): x is HTMLElement => !!x)));
+    }
+    return out;
+  };
+
+  // ---- the story (story.ts, script.ts) ----
+
+  const storyTab = (v: HeroView): HTMLElement[] => {
+    const st = v.story;
+    if (!st) return [empty('This run was begun without the story. The open world, its missions and troubles are all still yours.', { icon: 'book' })];
+    const out: HTMLElement[] = [];
+    out.push(h('div', null, h('div.mu-story-act', null, st.actTitle), h('div.mu-small.mu-dim.mu-ital', null, st.actBlurb)));
+    // a scene to read
+    if (st.scene) {
+      const sc = st.scene;
+      const ack = sc.key.startsWith('ack:');
+      out.push(h('div.mu-story-scene', null,
+        h('h3', null, sc.title),
+        ...sc.lines.map((l) => h(`p.mu-story-line${l.who ? '' : '.narrator'}`, null, l.who ? h('span.mu-story-who', null, `${l.who}: `) : null, l.text)),
+        h('div.mu-story-choices', null,
+          ...(ack ? [button('Continue', { size: 'small', icon: 'chev_right', variant: 'primary', onClick: () => { hero!.story.ack(); render(); } })]
+            : sc.choices.map((c) => button(c.text, { size: 'small', icon: 'quill', onClick: () => say(hero!.story.choose(sc.key, c.id)) }))))));
+    }
+    if (st.done) out.push(h('div.mu-card', { style: { padding: '8px 12px' } }, h('b', null, `${st.title} is told.`), ' The world goes on: there are always more wars, and more wolves.'));
+    if (st.chapter) {
+      const c = st.chapter;
+      out.push(heading(`Chapter ${c.index} of ${c.of}: ${c.title}`, 'book'), h('p.mu-small.mu-ink2', { style: { margin: '0 0 4px' } }, c.blurb));
+      for (const o of st.objectives) out.push(h(`div.mu-story-obj.${o.state}`, null, icon(o.state === 'done' ? 'check' : o.state === 'now' ? 'chev_right' : 'dot', 16), h('span', null, o.text)));
+      if (st.buttons.length) out.push(h('div.mu-row.mu-gap-6', { style: { margin: '6px 0' } },
+        ...st.buttons.map((b) => button(b.label, { size: 'small', variant: 'primary', icon: b.id === 'found' ? 'flag' : b.id === 'own' ? 'crown' : 'swords', disabled: !b.enabled, tip: b.why,
+          onClick: () => say(b.id === 'march' ? hero!.story.march() : b.id === 'found' ? hero!.story.found() : hero!.story.own()) }))));
+      out.push(h('p.mu-small.mu-dim.mu-ital', null, 'The marker on the map shows where to go. People of the tale have a "Story" choice when you press E on them.'));
+    }
+    // side quests
+    const active = st.side.filter((q) => q.state === 'active');
+    const open = st.side.filter((q) => q.state === 'open');
+    const rest = st.side.filter((q) => q.state === 'later' || q.state === 'done');
+    out.push(heading(`Side quests (${st.side.filter((q) => q.state === 'done').length} of ${st.side.length} done)`, 'scroll'));
+    const line = (q: (typeof st.side)[number]): HTMLElement => h(`div.mu-prow.mu-story-side.${q.state}`, null,
+      h('span.mu-prow-ico', null, icon(q.state === 'done' ? 'check' : q.state === 'active' ? 'compass' : q.state === 'open' ? 'exclaim' : 'lock', 18)),
+      h('div.mu-prow-main', null,
+        h('div.mu-prow-name', null, h('b', null, q.title), q.state === 'open' ? chip('to hear', 'gold') : null),
+        h('div.mu-prow-sub', null, q.now ? `Now: ${q.now}` : q.state === 'open' ? `${q.blurb} Ask ${q.giver ?? 'around'} (E on them).` : q.gate ?? q.blurb),
+        h('div.mu-small.mu-dim.mu-ital', null, q.source)));
+    for (const q of [...active, ...open, ...rest]) out.push(line(q));
+    // the road so far
+    out.push(heading('The tale', 'crown'), h('div.mu-story-chapters', null, ...st.chapters.map((c) => h(`span.mu-story-ch.${c.state}`, { tip: `Act ${c.act}` }, c.title))));
+    if (st.log.length) {
+      out.push(heading('Chronicle', 'quill'));
+      for (const l of st.log) out.push(h('div.mu-small', null, h('span.mu-dim', null, `Day ${l.day}. `), l.text));
+    }
+    return out;
+  };
+
+  // ---- war and lands (campaign.ts) ----
+
+  const warTab = (v: HeroView): HTMLElement[] => {
+    const w = v.war;
+    const out: HTMLElement[] = [];
+    const toOwn = Math.max(0, w.ownFrom - w.conquests);
+    out.push(heading('Conquests', 'castle'), h('div.mu-card', { style: { padding: '8px 12px' } },
+      h('div', null, h('b', null, `${w.conquests} place${w.conquests === 1 ? '' : 's'} taken`), ` with your lord's host.`),
+      h('div.mu-small.mu-ink2', null, toOwn > 1
+        ? `Help take ${toOwn - 1} more place${toOwn - 1 === 1 ? '' : 's'}, and the ${w.ownFrom === 3 ? 'third' : `${w.ownFrom}th`} one taken is given to you to hold: its rents and its men are yours. The first ones he sends you against are villages.`
+        : toOwn === 1 ? 'The next place you help take is given to you to hold: its rents and its men are yours.'
+          : 'Every place you help take from now on is given to you to hold.'),
+      h('div.mu-small.mu-dim', null, `Your lord's garrison at ${v.home || 'his seat'}: ${w.garrison} ${w.garrison === 1 ? 'man' : 'men'}. The lads of the place drill and join it every few days.`)));
+    out.push(heading(`Your places (${w.held.length})`, 'crown'));
+    if (!w.held.length) out.push(empty('Nothing of your own yet.', { icon: 'crown' }));
+    for (const p of w.held) out.push(h('div.mu-prow', null, h('span.mu-prow-ico', null, icon('home', 18)),
+      h('div.mu-prow-main', null, h('div.mu-prow-name', null, h('b', null, p.name)), h('div.mu-prow-sub', null, `${p.people} people · about ${formatMoney(Math.round(p.people * 0.025 * 7 * 100) / 100)} a week in rents`))));
+    if (w.rentTotal > 0) out.push(h('div.mu-small.mu-dim', null, `Rents so far: ${formatMoney(Math.round(w.rentTotal))}.`));
+    out.push(heading('Counsel your lord', 'flag'));
+    out.push(h('p.mu-small.mu-ink2', null, `A man who has served well is heard. Urging a war costs ${8} renown (you need ${w.urgeCost}; you have ${v.renown}). The host marches at once and you ride with it.`));
+    if (w.urgeWhy) out.push(h('p.mu-small.mu-dim.mu-ital', null, w.urgeWhy));
+    if (!w.targets.length) out.push(empty('No place outside your lord\'s realm within a week\'s ride.', { icon: 'flag' }));
+    for (const t of w.targets) out.push(h('div.mu-prow', null, h('span.mu-prow-ico', null, icon(t.kind === 'city' || t.kind === 'castle' ? 'castle' : 'home', 18)),
+      h('div.mu-prow-main', null, h('div.mu-prow-name', null, h('b', null, t.name), ' ', chip(t.kind, t.kind === 'village' || t.kind === 'hamlet' ? '' : 'vermilion')),
+        h('div.mu-prow-sub', null, `${(t.dist / 1000).toFixed(1)} km from his seat · danger level ${t.level}`)),
+      button('Urge an attack', { size: 'small', icon: 'swords', variant: 'primary', disabled: !!w.urgeWhy, tip: w.urgeWhy ?? `March on ${t.name}`, onClick: () => say(hero!.urge(t.sid)) })));
+    out.push(heading(`Your men (${w.retinue} of ${w.cap})`, 'users'));
+    out.push(h('p.mu-small.mu-ink2', null, `Sellswords drink in the taverns and alehouses: hire spearmen, archers and men-at-arms there (E on the building). They follow you, fight beside you and want their wage every week${w.wage ? `: ${formatMoney(w.wage)} now` : ''}. More men with levels and with places of your own.`));
+    if (w.retinue) out.push(button(`Pay off all ${w.retinue}`, { size: 'small', variant: 'ghost', onClick: () => say(hero!.payOff()) }));
+    out.push(heading('Your lord\'s host', 'castle'));
+    out.push(h('p.mu-small.mu-ink2', null, 'A besieging host lives on what it carries: the town starves, and so can you. Send a cart of bread and salt meat to keep it before the walls.'));
+    out.push(h('div.mu-row.mu-gap-6', null,
+      ...[60, 240, 960].map((d) => button(`Send ${formatMoney(d)}`, { size: 'small', icon: 'box', disabled: v.money < d, onClick: () => say(hero!.resupply(d)) }))));
+    return out;
+  };
+
+  const tabBar = tabs([
+    { id: 'story', label: 'Story', icon: 'book', tip: 'The tale: chapters, side quests, the chronicle' },
+    { id: 'hero', label: 'Hero', icon: 'user', tip: 'Level, stats, your lord' },
+    { id: 'gear', label: 'Gear', icon: 'armour', tip: 'What you wear and carry' },
+    { id: 'skills', label: 'Skills', icon: 'sparkle', tip: 'The class tree' },
+    { id: 'upgrades', label: 'Upgrades', icon: 'trend_up', tip: 'Money spent on yourself' },
+    { id: 'tasks', label: 'Tasks', icon: 'scroll', tip: 'Missions, jobs, abbey tasks' },
+    { id: 'war', label: 'War', icon: 'castle', tip: 'Conquests, your places, your men' },
+    { id: 'bazaar', label: 'Bazaar', icon: 'coin', tip: 'Buy arms, armour and books of arms in a town' },
+  ], tab, (id) => { tab = id as HeroTab; note.textContent = ''; if (id !== 'tasks') giver = 0; render(); });
+
+  function render(): void {
+    const v = hero?.view();
+    if (!v) { content.replaceChildren(empty('This run has no hero. Start a new run and choose "Live as a hero".', { icon: 'swords' })); head.replaceChildren(); return; }
+    head.replaceChildren(...headRow(v));
+    tabBar.set(tab);
+    tabBar.badge('skills', v.points || null);
+    tabBar.badge('story', v.story?.scene ? '!' : null);
+    const rows = tab === 'story' ? storyTab(v) : tab === 'hero' ? heroTab(v) : tab === 'gear' ? gearTab(v) : tab === 'skills' ? skillsTab(v) : tab === 'upgrades' ? upgradesTab(v) : tab === 'war' ? warTab(v) : tab === 'bazaar' ? bazaarTab(v) : tasksTab(v);
+    const keep = content.scrollTop;
+    content.replaceChildren(...rows);
+    content.scrollTop = keep;
+    if (tab === 'gear') drawDoll();
+  }
+
+  win.body.append(head, tabBar.el, content, note);
+  win.showFoot(h('span.mu-dim.mu-small.mu-ital', null, 'Q and V use your skills in a fight.'), h('div.mu-grow'), button('Close', { onClick: () => ctx.close() }));
+  render();
+  let sig = '';
+  ctx.interval(500, () => {
+    const s = `${hero?.version() ?? 0}|${Math.floor(sim.absDay * 24)}`;
+    if (s !== sig) { sig = s; render(); }
+  });
+  return panelOf({ id: HERO_PANEL, pauses: 'menu', backdropCloses: ctx }, win.el, {
+    dispose: () => { dollRo?.disconnect(); if (dollRaf) cancelAnimationFrame(dollRaf); },
+  });
+}
+
+registerPanel(HERO_PANEL, (ctx, req) => heroPanel(ctx, req));

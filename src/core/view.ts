@@ -87,6 +87,32 @@ export interface MountLook {
   animTime: number;
 }
 
+/**
+ * The hero's portrait (the Gear tab): a person's body and face as the world draws them, in the gear given here, posed and turned.
+ * The renderer draws it into a 2D canvas the UI owns (UiRendererControls.portrait).
+ */
+export interface PortraitSpec {
+  /** Whose body and face (a person drawn this frame: the player). */
+  person: number;
+  armour?: ArmourLook;
+  helmet?: HelmetLook;
+  /** Cloth over the person's own (a cloak, a hood, a surcoat, boots). */
+  clothing?: Partial<ClothingLook>;
+  mainHand: HeldItem;
+  offHand: HeldItem;
+  back: BackLook;
+  backShield?: HeldItem;
+  sheathed?: HeldItem;
+  gearTier?: number;
+  anim: AnimState;
+  animTime?: number;
+  animVariant?: number;
+  fightStance?: boolean;
+  aimPitch?: number;
+  /** The turn of the figure (radians): 0 faces the viewer. */
+  yaw: number;
+}
+
 /** One visible person this frame. Objects are reused between frames by the sim (mutate, don't reallocate). */
 export interface CharacterDrawItem {
   id: number;
@@ -102,6 +128,19 @@ export interface CharacterDrawItem {
   offHand: HeldItem;
   back: BackLook;
   carry: CarryLook;
+  /** Hero pass, gear on the body (optional): the shape of the shield slung on the back when `back` is 'shield'. */
+  backShield?: HeldItem;
+  /** A weapon worn but not in hand: at the belt (blades, maces, axes) or across the back (bows, crossbows, spears). */
+  sheathed?: HeldItem;
+  /** How fine the gear is, 0 common .. 4 mythic: gilt hilts, guards and rims from 3, bright steel at 4. */
+  gearTier?: number;
+  /**
+   * Hero pass, the chain of blows (optional): which form of an attack to play (0 the plain one; 1, 2 the next blows of a combo:
+   * a backhand, a finisher, a low stab). Renderers without the form play the plain one.
+   */
+  animVariant?: number;
+  /** In a fight with a blade out: idle and walking hold a guard (the weapon before the body) instead of a rest pose. */
+  fightStance?: boolean;
   anim: AnimState;
   /** Seconds since the current anim started (cycles derive phase from it and moveSpeed). */
   animTime: number;
