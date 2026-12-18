@@ -10,6 +10,8 @@ export type QualityLevel = 'low' | 'medium' | 'high';
 export interface RendererOptions {
   /** Initial quality preset (default 'medium'). */
   quality?: QualityLevel;
+  adaptive?: boolean;
+  profile?: boolean;
   /** Override the preset's device-pixel-ratio cap. */
   pixelRatio?: number;
   /** Keep the drawing buffer (screenshots); slightly slower. */
@@ -32,6 +34,9 @@ export interface RenderStats {
   fps: number;
   /** Smoothed CPU time of render() in ms. */
   frameMs: number;
+  gpuMs?: number;
+  pixels?: [number, number];
+  renderScale?: number;
   drawCalls: number;
   triangles: number;
   /** Terrain quadtree nodes currently drawn / cached / waiting to be generated. */
@@ -125,6 +130,8 @@ export interface HoverTarget {
 export interface GameRenderer {
   readonly domElement: HTMLCanvasElement;
   /** Draw one frame of the given view. Call once per animation frame after sim.step. */
+  setLabels?(enabled: boolean): void;
+  observeFrame?(ms: number, adaptive: boolean): void;
   render(view: SimView, dt: number): void;
 
   // ---- camera API (driven by the input layer) ----

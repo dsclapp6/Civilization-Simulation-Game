@@ -3,11 +3,11 @@
 import type { Difficulty } from '../../core/domain';
 import { STATS } from '../../core/domain';
 import { levelProfile } from '../../sim/legacy';
-import { h } from '../core/dom';
+import { h, svgEl } from '../core/dom';
 import { thousands, trim } from '../core/format';
 import { icon, type IconName } from '../core/icons';
 import { STAT_ICON } from '../core/iconMap';
-import { corners, divider } from '../core/ornament';
+import { corners } from '../core/ornament';
 import { DIFFICULTIES, DIFFICULTY_NOTE, STAT_INFO } from '../core/text';
 import { button, chip, heading, pips } from '../components/widgets';
 import type { StatUpgrades } from '../../sim/legacy';
@@ -29,8 +29,6 @@ export interface MenuDeps {
 }
 
 const TIER_ICON: Record<Difficulty, IconName> = { squire: 'shield', knight: 'helm', lord: 'castle', king: 'crown' };
-export const VERSION_LINE = 'Millennia · a medieval life in three dimensions';
-
 export class MenuLayer {
   readonly el = h('div.mu-menu.mu-hide');
   private readonly stage = h('div.mu-menu-stage');
@@ -48,16 +46,15 @@ export class MenuLayer {
 
   constructor(private readonly deps: MenuDeps) {
     this.shop = new StatShop(this.gold());
-    const embers = h('div.mu-embers');
-    for (let i = 0; i < 18; i++) {
-      const e = h('i');
-      e.style.left = `${(i * 53 + 7) % 100}%`;
-      e.style.animationDelay = `${-((i * 37) % 17)}s`;
-      e.style.animationDuration = `${11 + ((i * 7) % 9)}s`;
-      e.style.setProperty('--s', String(0.5 + ((i * 13) % 10) / 10));
-      embers.appendChild(e);
-    }
-    this.el.append(h('div.mu-menu-bg'), embers, h('div.mu-menu-frame', null, corners()), this.stage);
+    this.el.append(h('div.mu-menu-bg'), this.stage);
+    this.stage.addEventListener('keydown', e => {
+      if (this.view !== 'main' || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+      const buttons = [...this.stage.querySelectorAll<HTMLButtonElement>('.mu-menu-card button')];
+      const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      const next = current < 0 ? 0 : (current + (e.key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length;
+      buttons[next]?.focus();
+      e.preventDefault();
+    });
   }
 
   private gold(): number { return levelProfile(this.deps.host.profile()).legacyGold; }
@@ -72,7 +69,7 @@ export class MenuLayer {
     if (this.starting) return true;
     switch (this.view) {
       case 'main': return false;
-      case 'shop': case 'class': this.go('difficulty'); return true;
+      case 'shop': this.go('difficulty'); return true;
       default: this.go('main'); return true;
     }
   }
@@ -90,9 +87,17 @@ export class MenuLayer {
   }
 
   go(view: MenuView): void {
+    const element = document.activeElement;
+    const same = view === this.view && element instanceof HTMLElement && this.stage.contains(element);
+    const key = same ? element.dataset.choice : undefined;
+    const scroll = same ? this.stage.querySelector('.mu-win-body')?.scrollTop : 0;
     this.view = view;
+    this.el.dataset.view = view;
     this.stage.classList.toggle('wide', view === 'difficulty' || view === 'shop' || view === 'class');
     this.stage.replaceChildren(this.build(view));
+    const body = this.stage.querySelector('.mu-win-body');
+    if (body && scroll) body.scrollTop = scroll;
+    if (key) this.stage.querySelector<HTMLElement>(`[data-choice="${key}"]`)?.focus({ preventScroll: true });
   }
 
   setError(text: string): void { this.error = text; this.starting = false; if (this.view === 'shop' || this.view === 'difficulty' || this.view === 'class') this.go(this.view); }
@@ -111,23 +116,38 @@ export class MenuLayer {
   // ---- title ----
 
   private mainView(): HTMLElement {
-    const crest = h('div.mu-crest', null, icon('crown', 30));
-    const card = h('section.mu-win.sm.mu-menu-card', null, corners(), h('div.mu-menu-card-body', null,
-      this.saved ? button('Continue', { variant: 'primary', size: 'big', icon: 'play', class: 'mu-wide', onClick: () => this.deps.continueRun() }) : null,
-      // hero pass (docs/HERO.md): one kind of run, a hero in a lord's service; the scenario and the records page are gone
-      button('New run', { variant: this.saved ? '' : 'primary', size: 'big', icon: 'sparkle', class: 'mu-wide', onClick: () => { this.startKind = 'hero'; this.go('class'); } }),
-      button('Settings', { size: 'big', icon: 'cog', class: 'mu-wide', onClick: () => this.go('settings') }),
-    ));
+    const host = this.deps.host;
+    let lastVolume = host.settings().volume || 0.7;
+    const sound = h('button', { type: 'button' });
+    const syncSound = () => {
+      const muted = !host.settings().volume;
+      sound.setAttribute('aria-label', muted ? 'Enable sound' : 'Mute sound');
+      sound.replaceChildren(icon(muted ? 'sound_off' : 'sound', 25));
+    };
+    sound.onclick = () => {
+      if (host.settings().volume) lastVolume = host.settings().volume;
+      host.setSettings({ volume: host.settings().volume ? 0 : lastVolume });
+      this.deps.onSettingsChanged();
+      syncSound();
+    };
+    syncSound();
+    const expand = h('button', { type: 'button', 'aria-label': 'Toggle fullscreen' },
+      svgEl('svg', { width: 21, height: 21, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8' },
+        svgEl('path', { d: 'M3 9V3h6m6 0h6v6m0 6v6h-6M9 21H3v-6' })));
+    expand.onclick = () => {
+      const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+      void change.catch(() => { expand.hidden = true; });
+    };
     return h('div.mu-menu-main', null,
       h('div.mu-title-block', null,
-        crest,
+        h('div.mu-regalia', { 'aria-hidden': 'true' }),
         h('h1.mu-title', null, 'Millennia'),
-        h('div.mu-tagline', null, 'One sword in a lord\'s service. Win lands of your own.'),
-        divider(),
-      ),
-      card,
-      h('div.mu-menu-foot', null, VERSION_LINE),
-    );
+        h('div.mu-filigree', { 'aria-hidden': 'true' }, h('i'))),
+      h('nav.mu-menu-card', { 'aria-label': 'Main menu' },
+        this.saved ? button('Continue', { variant: 'primary', icon: 'play', onClick: () => this.deps.continueRun() }) : null,
+        button('New Game', { variant: this.saved ? '' : 'primary', icon: 'swords', onClick: () => { this.startKind = 'hero'; this.go('class'); } }),
+        button('Settings', { icon: 'cog', onClick: () => this.go('settings') })),
+      h('div.mu-utilities', null, sound, document.fullscreenEnabled ? expand : null));
   }
 
   // ---- records ----
@@ -314,45 +334,43 @@ export class MenuLayer {
   // ---- run start: the hero's class ----
 
   private classView(): HTMLElement {
-    const cards = CLASSES.map((c) => {
-      const sel = c.id === this.heroClass;
-      const card = h('div.mu-card.click.mu-tier.mu-class', { class: sel ? 'sel' : '', role: 'radio', 'aria-checked': String(sel), tabindex: '0', 'data-class': c.id },
-        h('div.mu-tier-top', null,
-          h('span.mu-tier-ico', null, icon(c.id === 'knight' ? 'shield' : c.id === 'archer' ? 'target' : 'dagger', 24)),
-          h('div', null, h('h4', null, c.name), h('div.mu-dim.mu-ital.mu-small', null, c.blurb))),
-        h('div.mu-small.mu-ink2', null, h('b', null, 'Peaks of the tree: '), pathsOf(c.id).map((p) => p.name).join(' · ')),
-        h('ul.mu-bullets', null, pathsOf(c.id).map((p) => h('li', null, h('b', null, `${p.name}: `), p.blurb))),
-        sel ? h('span.mu-tier-check', null, icon('check', 16)) : null);
-      const pick = (): void => { this.heroClass = c.id; this.go('class'); };
-      card.addEventListener('click', pick);
-      card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+    const choose = (label: string, selected: boolean, action: () => void, tip: string, ico?: IconName) => {
+      const btn = button(label, { variant: selected ? 'primary' : '', icon: ico, tip, onClick: () => {
+        action();
+        this.go('class');
+      } });
+      btn.setAttribute('aria-pressed', String(selected));
+      btn.dataset.choice = label;
+      return btn;
+    };
+    const cards = CLASSES.map(c => {
+      const moves = pathsOf(c.id).map(p => `${p.name} · ${p.blurb}`).join('\n');
+      const card = choose(c.name, c.id === this.heroClass, () => { this.heroClass = c.id; }, c.blurb + '\n' + moves);
+      card.classList.add('mu-class');
+      card.dataset.class = c.id;
+      card.dataset.choice = 'class-' + c.id;
+      if (c.id === this.heroClass) card.append(icon('check', 19));
       return card;
     });
-    const name = CLASSES.find((c) => c.id === this.heroClass)?.name ?? 'Knight';
-    const win = h('section.mu-win.xl', null, corners(),
-      h('header.mu-win-head', null, h('span.mu-win-ico', null, icon('swords', 22)), h('h2', null, 'Your Class'), h('span.mu-win-sub', null, 'Who rides out from your lord\'s gate')),
+    const name = CLASSES.find(c => c.id === this.heroClass)?.name ?? 'Knight';
+    const win = h('section.mu-win.xl.mu-creation', null,
+      h('header.mu-win-head', null, h('h2', null, 'Choose your hero')),
       h('div.mu-win-body', null,
-        heading('Choose how you fight', 'swords'),
-        h('div.mu-grid.c3.mu-tiers', { role: 'radiogroup' }, cards),
-        heading('How hard a world', 'shield'),
-        h('div.mu-row.mu-wrap', { style: { gap: '8px' } }, DIFFICULTIES.map((d) => button(d.name, {
-          variant: d.id === this.difficulty ? 'primary' : '', icon: TIER_ICON[d.id], tip: d.changes.join(' · '),
-          onClick: () => { this.difficulty = d.id; this.go('class'); },
-        }))),
-        heading('Story', 'book'),
-        h('div.mu-row.mu-wrap', { style: { gap: '8px', alignItems: 'center' } },
-          button('With the story', { variant: this.story ? 'primary' : '', icon: 'book', tip: 'From Spear to Crown: twenty-seven chapters in five acts, from spearman to knight of the Round Table to a lord who conquers under his own banner, and twenty side quests of myth and history', onClick: () => { this.story = true; this.go('class'); } }),
-          button('Open world only', { variant: this.story ? '' : 'primary', icon: 'map', tip: 'No story: missions, troubles and wars as you find them', onClick: () => { this.story = false; this.go('class'); } }),
-          h('span.mu-dim.mu-small', null, this.story ? 'From Spear to Crown: the main tale and its side quests, in the open world.' : 'The open world, without the tale.')),
-        h('p.mu-dim.mu-small.mu-ital', { style: { marginTop: '12px' } }, 'Levels 1 to 40. Each level gives health, stamina and a skill point; money buys upgrades at any village or town. The first two tiers of every path are open to all; the third and fourth (the peak) to one path only. Q and V use your class skills in a fight; U opens the Hero page.'),
-        this.error ? h('p.mu-bad.mu-bold', { style: { marginTop: '10px' } }, this.error) : null,
-      ),
+        h('div.mu-portraits', { role: 'group', 'aria-label': 'Class' }, cards),
+        h('div.mu-choice', null, h('h3', null, 'Difficulty'),
+          h('div', { role: 'group', 'aria-label': 'Difficulty' }, DIFFICULTIES.map(d =>
+            choose(d.name, d.id === this.difficulty, () => { this.difficulty = d.id; }, d.changes.join(' · '), TIER_ICON[d.id])))),
+        h('div.mu-choice', null, h('h3', null, 'Campaign'),
+          h('div', { role: 'group', 'aria-label': 'Campaign' },
+            choose('Story', this.story, () => { this.story = true; }, 'From Spear to Crown · 27 chapters and 20 side quests in the open world', 'book'),
+            choose('Open World', !this.story, () => { this.story = false; }, 'Missions, troubles and wars without the main story', 'map'))),
+        this.error ? h('p.mu-bad.mu-bold', { role: 'alert' }, this.error) : null),
       h('footer.mu-win-foot', null,
         button('Back', { icon: 'chev_left', onClick: () => this.go('main') }),
         h('div.mu-grow'),
-        button(this.starting ? 'Making the world…' : `Begin as ${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name.toLowerCase()}`, { variant: 'primary', size: 'big', icon: 'play', disabled: this.starting, onClick: () => this.begin() }),
-      ),
-    );
+        button(this.starting ? 'Making the world…' : `Begin as ${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name.toLowerCase()}`, {
+          variant: 'primary', size: 'big', icon: 'play', disabled: this.starting, onClick: () => this.begin(),
+        })));
     return h('div.mu-menu-single', null, win);
   }
 

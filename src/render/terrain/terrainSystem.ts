@@ -10,7 +10,7 @@ import { makeGroundStyle, type GroundStyle } from './groundStyle';
 import { TerrainNodeJob } from './nodeBuilder';
 import { HeightPyramid, QuadtreeSelector, keyI, keyJ, keyLevel, type QuadBoundsSource } from './quadtree';
 import { createTerrainMaterial, createTerrainUniforms, type TerrainUniforms } from './terrainMaterial';
-import { buildFarTerrainGeometry } from './farTerrain';
+import { buildFarTerrainGeometry, Horizon } from './farTerrain';
 
 const NODE_RES = 32;
 const MASK_RES = 512;
@@ -44,6 +44,7 @@ export class TerrainSystem implements QuadBoundsSource {
   readonly uniforms: TerrainUniforms;
   readonly material: THREE.MeshLambertMaterial;
   readonly farMaterial: THREE.MeshLambertMaterial;
+  private readonly horizon: Horizon;
   readonly far: THREE.Mesh;
   readonly mask: THREE.DataTexture;
   private readonly maskData: Uint8Array;
@@ -66,6 +67,7 @@ export class TerrainSystem implements QuadBoundsSource {
   private starved = 0;
   private buildTotal = 0;
   private buildMax = 0;
+  private readonly lastSelection = new THREE.Vector3(Infinity, Infinity, Infinity);
   drawn = 0;
 
   constructor(private readonly world: WorldModel, palette: Palette, public seaMaterial: THREE.Material, private settings: TerrainSettings) {
@@ -85,6 +87,7 @@ export class TerrainSystem implements QuadBoundsSource {
     this.selector = new QuadtreeSelector(world.size);
     this.pyramid = new HeightPyramid(world.macro.height, world.macro.res, world.size);
     const farGeo = buildFarTerrainGeometry(world, this.style, this.noise);
+    this.horizon = new Horizon(farGeo);
     this.far = new THREE.Mesh(farGeo, this.farMaterial);
     this.far.name = 'terrain-far';
     this.far.receiveShadow = true;
@@ -95,6 +98,7 @@ export class TerrainSystem implements QuadBoundsSource {
 
   configure(settings: TerrainSettings): void {
     this.settings = settings;
+    this.lastSelection.setScalar(Infinity);
   }
 
   // ---- QuadBoundsSource ----
@@ -113,6 +117,12 @@ export class TerrainSystem implements QuadBoundsSource {
     this.frame++;
     const s = this.settings;
     const cp = camera.position;
+    // Selection depends on world position alone. Rotation is culled at draw time.
+    if (this.pending === 0 && this.lastSelection.distanceToSquared(cp) < 0.16) {
+      this.horizon.cull(frustum);
+      return 0;
+    }
+    this.lastSelection.copy(cp);
     this.selector.select({
       camX: cp.x, camY: cp.y, camZ: cp.z,
       splitFactor: s.splitFactor, drawDistance: s.drawDistance, maxLevel: s.maxLevel,
@@ -140,6 +150,8 @@ export class TerrainSystem implements QuadBoundsSource {
       this.renderSig = sig;
       this.rebuildMask();
     }
+
+    this.horizon.cull(frustum);
 
     // generation within budget: work units start only when they are expected to fit; after a
     // few frames without progress one unit is forced so streaming never starves
@@ -297,6 +309,7 @@ export class TerrainSystem implements QuadBoundsSource {
       const i0 = keyI(key) * k, j0 = keyJ(key) * k;
       for (let j = j0; j < j0 + k; j++) m.fill(255, j * MASK_RES + i0, j * MASK_RES + i0 + k);
     }
+    this.horizon.updateCoverage(m, MASK_RES);
     this.mask.needsUpdate = true;
   }
 

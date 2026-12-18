@@ -209,13 +209,13 @@ export function computeAtmosphere(input: AtmosphereInput, palette: Palette, out:
   out.sunFogExponent = lerp(4, 10, smoothstep(0.0, 0.6, sh));
 
   // density: clear air, a little thicker at dusk/night, much thicker in rain/snow/fog
-  out.fogDensity = (1 / 16000) * (1 + dusk * 0.3 + night * 0.4) + input.rain / 2600 + input.snow / 1900 + input.fog / 420 + input.cloud / 30000;
+  out.fogDensity = (1 / 9900) * (1 + dusk * 0.3 + night * 0.4) + input.rain / 2600 + input.snow / 1900 + input.fog / 420 + input.cloud / 30000;
   // morning mist pools near the ground just after sunrise; weather fog adds to it
   const { sunrise } = daylight(input.season);
   const f = input.dayFraction;
   const morning = smoothstep(sunrise - 0.07, sunrise + 0.01, f) * (1 - smoothstep(sunrise + 0.05, sunrise + 0.16, f));
-  out.mistDensity = morning * 0.0022 * (1 - input.rain) + input.fog * 0.006;
-  out.mistFalloff = 26 + input.fog * 40;
+  out.mistDensity = morning * 0.0021 * (1 - input.rain) + input.fog * 0.006;
+  out.mistFalloff = 21 + input.fog * 40;
 
   // ---- sun disc / halo ----
   const sunCol = _a.setHex(palette.sun.dusk).lerp(_b.setHex(palette.sun.day), smoothstep(0.0, 0.35, sh));
@@ -257,7 +257,7 @@ export function computeAtmosphere(input: AtmosphereInput, palette: Palette, out:
   }
 
   // ---- hemisphere: cool sky fill, warmed at golden hour, deep blue at night ----
-  out.hemiSky.setHex(0xbfd9ef).lerp(_a.setHex(0xf2b98a), golden * dayAmt * 0.85).lerp(_b.setHex(palette.ambient.night), artNight);
+  out.hemiSky.setHex(0xbfd9ef).lerp(_a.setHex(0xf8c498), golden * dayAmt * 0.58).lerp(_b.setHex(palette.ambient.night), artNight);
   out.hemiGround.setHex(HEMI_GROUND).lerp(_c.setHex(0xb98048), golden * dayAmt * 0.7).lerp(_a.setHex(0x1e2433), artNight);
   // overcast skies are one big soft light: the fill rises as the sun goes
   out.hemiIntensity = (HEMI_DAY * (0.3 + 0.7 * dayAmt) * (1 + overcast * 0.3 + golden * dayAmt * 0.16)) * (1 - artNight) + 1.02 * artNight;

@@ -7,7 +7,7 @@ import type { WorldModel } from '../../world/types';
 import type { Palette } from '../../assets/types';
 import { HEMI_DAY, type AtmosphereState } from '../sky/atmosphere';
 import { buildRiverRibbons, ribbonGeometry } from './rivers';
-import { buildBridgesGeometry } from './bridges';
+import { bridgeTiles } from './bridges';
 import { createWaterMaterial, createWaterShared, type WaterShared } from './waterMaterial';
 
 export class WaterSystem {
@@ -20,7 +20,7 @@ export class WaterSystem {
   readonly bridgeMaterial: THREE.MeshLambertMaterial;
   private readonly depthTex: THREE.DataTexture;
   private readonly geometries: THREE.BufferGeometry[] = [];
-  readonly bridges: THREE.Mesh | null = null;
+  readonly bridges: THREE.Mesh[] = [];
   /** River tiles (hidden at map altitude, where the overlay draws bold rivers instead). */
   readonly riverMeshes: THREE.Mesh[] = [];
   private readonly tmpC = new THREE.Color();
@@ -89,15 +89,14 @@ export class WaterSystem {
       this.root.add(mesh);
       this.riverMeshes.push(mesh);
     }
-    const bg = buildBridgesGeometry(world, palette);
-    if (bg) {
+    for (const bg of bridgeTiles(world, palette)) {
       this.geometries.push(bg);
       const mesh = new THREE.Mesh(bg, this.bridgeMaterial);
       mesh.name = 'bridges';
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       this.root.add(mesh);
-      this.bridges = mesh;
+      this.bridges.push(mesh);
     }
     for (const c of this.root.children) { c.updateMatrixWorld(); c.matrixAutoUpdate = false; }
   }
@@ -141,8 +140,14 @@ export class WaterSystem {
   }
 
   /** Per-frame uniforms. `linearOutput` selects the colour space used for display-space colours. */
-  update(atmo: AtmosphereState, time: number, rain: number, mapBlend = 0, pixelAngle = 0.0013): void {
-    for (const m of this.riverMeshes) m.visible = mapBlend < 0.9;
+  update(atmo: AtmosphereState, time: number, rain: number, mapBlend = 0, pixelAngle = 0.0013, eye?: THREE.Vector3): void {
+    // At continental scale crossings and river ribbons are smaller than a pixel.
+    const visible = (m: THREE.Mesh, range: number) => {
+      const bounds = m.geometry.boundingSphere!;
+      return mapBlend < 0.9 && (!eye || bounds.center.distanceToSquared(eye) < (range + bounds.radius) ** 2);
+    };
+    for (const m of this.bridges) m.visible = visible(m, 2100);
+    for (const m of this.riverMeshes) m.visible = visible(m, 3700);
     this.riverMaterial.uniforms.uPixelAngle.value = pixelAngle;
     const s = this.shared;
     s.uTime.value = time;

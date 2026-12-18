@@ -100,3 +100,72 @@ export function buildFarTerrainGeometry(world: WorldModel, style: GroundStyle, n
   geo.boundingBox = new THREE.Box3(new THREE.Vector3(0, -100, 0), new THREE.Vector3(size, 2000, size));
   return geo;
 }
+
+/** Keep a single draw for the horizon. Only replace its index buffer when a block
+ * crosses the frustum or the detailed ground completely covers it. The fragment
+ * mask still handles block edges and partial coverage during streaming. */
+export class Horizon {
+  private readonly blocks: { bounds: THREE.Box3; covered: boolean; visible: boolean }[] = [];
+  private readonly indices: THREE.BufferAttribute;
+  private readonly all: Uint32Array;
+  private readonly blockLength: number;
+
+  constructor(private readonly geometry: THREE.BufferGeometry, private readonly divisions = 8) {
+    const positions = geometry.getAttribute('position');
+    const side = Math.sqrt(positions.count / 6);
+    const cells = side / divisions;
+    if (!Number.isInteger(cells)) throw new Error('Uneven horizon blocks');
+    this.all = new Uint32Array(positions.count);
+    this.blockLength = cells * cells * 6;
+    const point = new THREE.Vector3();
+    let k = 0;
+    for (let z = 0; z < side; z += cells) for (let x = 0; x < side; x += cells) {
+      const bounds = new THREE.Box3();
+      for (let row = z; row < z + cells; row++) {
+        const start = (row * side + x) * 6;
+        for (let i = start; i < start + cells * 6; i++) {
+          this.all[k++] = i;
+          bounds.expandByPoint(point.fromBufferAttribute(positions, i));
+        }
+      }
+      this.blocks.push({ bounds: bounds.expandByScalar(1), covered: false, visible: true });
+    }
+    this.indices = new THREE.BufferAttribute(this.all.slice(), 1).setUsage(THREE.DynamicDrawUsage);
+    geometry.setIndex(this.indices);
+  }
+
+  updateCoverage(mask: Uint8Array, stride: number): void {
+    const width = stride / this.divisions;
+    for (let i = 0; i < this.blocks.length; i++) {
+      const x = (i % this.divisions) * width, z = Math.floor(i / this.divisions) * width;
+      let covered = true;
+      for (let row = z; covered && row < z + width; row++) {
+        const start = row * stride + x;
+        for (let j = start; j < start + width; j++) if (!mask[j]) { covered = false; break; }
+      }
+      this.blocks[i].covered = covered;
+    }
+  }
+
+  cull(frustum: THREE.Frustum): void {
+    let changed = false;
+    for (const block of this.blocks) {
+      const visible = !block.covered && frustum.intersectsBox(block.bounds);
+      if (visible !== block.visible) { changed = true; block.visible = visible; }
+    }
+    if (!changed) return;
+    let count = 0;
+    for (let i = 0; i < this.blocks.length; i++) {
+      if (!this.blocks[i].visible) continue;
+      const start = i * this.blockLength;
+      this.indices.array.set(this.all.subarray(start, start + this.blockLength), count);
+      count += this.blockLength;
+    }
+    this.geometry.setDrawRange(0, count);
+    this.indices.clearUpdateRanges();
+    if (count) {
+      this.indices.addUpdateRange(0, count);
+      this.indices.needsUpdate = true;
+    }
+  }
+}

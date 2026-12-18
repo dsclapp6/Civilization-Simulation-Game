@@ -175,12 +175,16 @@ export function locomotionPose(out: Float32Array, st: LocoState, d: HumanDims, g
   out[HB.spine * 3] = lean * 0.6 * D + d.elder * 10 * D;
   out[HB.chest * 3] = lean * 0.4 * D + d.elder * 7 * D + (running ? 2 * D * Math.cos(TAU * 2 * ph) : 0);
   out[HB.spine * 3 + 1] = yawAmp * 0.6 * cyc;
-  out[HB.chest * 3 + 1] = (twist + yawAmp * 0.4) * cyc;
+  // The shoulder girdle trails the hips, with the neck absorbing the
+  // counter-rotation so the gaze stays steady between footfalls.
+  const shoulders = Math.cos(TAU * (ph - (running ? 0.035 : 0.025)));
+  out[HB.chest * 3 + 1] = twist * shoulders + yawAmp * 0.4 * cyc;
   out[HB.chest * 3 + 2] = -rollAmp * 0.5 * Math.cos(TAU * (ph - duty / 2));
   out[HB.neck * 3] = -lean * 0.3 * D - d.elder * 6 * D;
   out[HB.head * 3] = -lean * 0.5 * D - d.elder * 9 * D + (running ? 0 : 1.5 * D * Math.cos(TAU * 2 * ph));
-  out[HB.neck * 3 + 1] = -twist * 0.5 * cyc;
-  out[HB.head * 3 + 1] = -twist * 0.45 * cyc;
+  out[HB.neck * 3 + 1] = -twist * 0.5 * shoulders;
+  out[HB.neck * 3 + 2] = -0.36 * out[2];
+  out[HB.head * 3 + 1] = -twist * 0.45 * shoulders;
 
   // ---- arms (free swing; hold layers may override) ----
   const swingA = (gait === 'sprint' ? 60 : gait === 'run' ? 46 : gait === 'carry' ? 6 : 21 + Math.max(0, speed - 1) * 9) * D * amp * kVar * (1 - d.elder * 0.4);

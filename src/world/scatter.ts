@@ -37,6 +37,12 @@ export class Scatter {
   private stamp = 0;
   private readonly nHedge: number;
 
+  static restore(s: Scatter): void {
+    Object.setPrototypeOf(s, Scatter.prototype);
+    Object.setPrototypeOf(s.hedgeCsr, Csr.prototype);
+    Object.setPrototypeOf(s.parcelCsr, Csr.prototype);
+  }
+
   constructor(private w: World) {
     const parcels = w.parcels;
     this.parcelCsr = new Csr(parcels.length, (i, out) => {

@@ -16,3 +16,17 @@ export function effectiveScale(userScale: number, width: number, height: number)
   const user = Math.max(0.8, Math.min(1.4, Number.isFinite(userScale) && userScale > 0 ? userScale : 1));
   return Math.max(MIN_SCALE, Math.min(MAX_SCALE, user * autoScale(width, height)));
 }
+
+export function scaleRoot(root: HTMLElement, s: number): void {
+  const r = root.style;
+  if (Math.abs(s - 1) < 0.001) {
+    r.transform = '';
+    r.width = '';
+    r.height = '';
+  } else {
+    r.transformOrigin = '0 0';
+    r.transform = `scale(${s})`;
+    r.width = `${100 / s}%`;
+    r.height = `${100 / s}%`;
+  }
+}

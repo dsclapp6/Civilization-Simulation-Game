@@ -10,10 +10,8 @@ import type { AppRoot } from '../main';
 import type { Difficulty } from '../core/domain';
 import type { Speed } from '../core/time';
 import { EMPTY_INPUT, type InputState } from '../player/types';
-import { MemorySaveStore } from '../sim/save-memory';
-import { IdbSaveStore } from '../sim/save-idb';
-import { loadProfile, type SaveStore } from '../sim/save';
-import { createUI } from '../ui';
+import { createUiApp } from '../ui/app/ui';
+import type { MenuDeps } from '../ui/screens/menu';
 import { cursorCss } from '../ui/core/cursors';
 import type { GameUI } from '../ui/types';
 import { castleScenario } from './scenarios';
@@ -29,6 +27,8 @@ const DIFFICULTIES: readonly Difficulty[] = ['squire', 'knight', 'lord', 'king']
 export interface GameHooks {
   host: AppHost;
   readonly session: Session | null;
+  /** Last unfiltered CPU phase durations (milliseconds). Only populated with ?profile. */
+  readonly phases: readonly number[] | null;
   /** Resolves when a run is on screen. */
   ready(): Promise<Session>;
   /** Steps the simulation by `seconds` of real time in 1/20 s frames, holding `input`, without waiting for the browser. */
@@ -51,23 +51,8 @@ declare global {
   interface Window { __game?: GameHooks; __ui?: GameUI }
 }
 
-async function openStore(): Promise<SaveStore> {
-  try {
-    if (typeof indexedDB === 'undefined') throw new Error('no IndexedDB');
-    const store = new IdbSaveStore();
-    await store.loadProfile(); // opens the database; fails in some private windows
-    return store;
-  } catch (err) {
-    console.warn('IndexedDB is not available: this run will not be saved', err);
-    return new MemorySaveStore();
-  }
-}
-
-export async function start(root: AppRoot): Promise<void> {
+export async function start(root: AppRoot, host: AppHost, request?: 'continue' | Parameters<MenuDeps['startRun']>[0]): Promise<void> {
   const params = root.params;
-  const store = await openStore();
-  const profile = await loadProfile(store);
-  const host = new AppHost({ store, profile, params, viewport: root.viewport });
   // scenarios from the main menu (and `?scenario=castle`): a practice run set up in the ordinary game
   host.startScenario = async (id: string) => {
     await host.startNewRun({ difficulty: 'knight', statUpgrades: {}, practice: true });
@@ -77,7 +62,7 @@ export async function start(root: AppRoot): Promise<void> {
     const r = id === 'castle' ? castleScenario(s) : { ok: false, reason: 'No such scenario' };
     if (!r.ok) s.sim.events.emit('notify', { kind: 'warn', text: `The scenario could not be set up: ${r.reason}` });
   };
-  const ui = createUI(root.ui, host);
+  const ui = createUiApp(root.ui, host);
   host.ui = ui;
   root.ready();
 
@@ -181,9 +166,23 @@ export async function start(root: AppRoot): Promise<void> {
   let last = 0;
   let worstWindow = 0;
   let worstClock = 0;
+  const adaptive = !params.has('shots') && !params.has('autostart');
+  const phases = params.has('profile') ? [0, 0, 0, 0, 0] : null;
+  let queued = false;
+  const wake = () => {
+    if (!queued) { queued = true; requestAnimationFrame(loop); }
+  };
+  host.wake = wake;
   const loop = (ts: number): void => {
-    requestAnimationFrame(loop);
-    const dt = last === 0 ? 1 / 60 : Math.min(0.1, Math.max(0, (ts - last) / 1000));
+    queued = false;
+    if (host.screen === 'menu' && !host.session) { last = 0; return; }
+    wake();
+    const elapsed = last === 0 ? 1000 / 60 : Math.max(0, ts - last);
+    const dt = Math.min(0.1, elapsed / 1000);
+    if (!flags.frozen && host.screen === 'game') {
+      host.session?.renderer.observeFrame?.(elapsed, adaptive && host.settings().adaptiveResolution !== false);
+      if (elapsed > 0) timings.fps += (1000 / elapsed - timings.fps) * 0.08;
+    }
     last = ts;
     try {
       frame(dt, ts, !flags.frozen, !flags.frozen);
@@ -226,6 +225,13 @@ export async function start(root: AppRoot): Promise<void> {
       ui.update(dt);
       const t5 = performance.now();
       if (step && render) {
+        if (phases) {
+          phases[0] = t1 - t0;
+          phases[1] = t2 - t1;
+          phases[2] = t3 - t2;
+          phases[3] = t4 - t3;
+          phases[4] = t5 - t4;
+        }
         timings.input += (t1 - t0 - timings.input) * 0.1;
         timings.sim += (t2 - t1 - timings.sim) * 0.1;
         timings.player += (t3 - t2 - timings.player) * 0.1;
@@ -238,7 +244,6 @@ export async function start(root: AppRoot): Promise<void> {
     }
     const total = performance.now() - t0;
     timings.frame += (total - timings.frame) * 0.1;
-    timings.fps += (1 / Math.max(dt, 1e-3) - timings.fps) * 0.08;
     worstWindow = Math.max(worstWindow, total);
     if (ts - worstClock > 1000) { timings.worst = worstWindow; worstWindow = 0; worstClock = ts; }
     if (overlay) {
@@ -248,15 +253,18 @@ export async function start(root: AppRoot): Promise<void> {
   };
 
   // ---- saving: the world pauses while the page is closed ----
-  document.addEventListener('visibilitychange', () => { if (document.hidden) void host.flush(); });
+  document.addEventListener('visibilitychange', () => { last = 0; if (document.hidden) void host.flush(); });
   window.addEventListener('pagehide', () => { void host.flush(); });
 
-  if (params.has('debug') || params.has('autostart') || params.has('shots') || params.has('hud')) installHooks(host, ui, flags, (dt) => frame(dt, performance.now(), true, false));
-  requestAnimationFrame(loop);
+  if (phases || params.has('debug') || params.has('autostart') || params.has('shots') || params.has('hud')) installHooks(host, ui, flags, phases, (dt) => frame(dt, performance.now(), true, false));
+  wake();
 
   // `?scenario=castle`: straight into a scenario (a practice run)
   const scenario = params.get('scenario');
   if (scenario && host.startScenario) { await host.startScenario(scenario); return; }
+
+  if (request === 'continue') return host.continueRun();
+  if (request) return ui.startRun(request);
 
   // ---- developer shortcut past the menus ----
   const auto = params.get('autostart');
@@ -269,9 +277,10 @@ export async function start(root: AppRoot): Promise<void> {
   }
 }
 
-function installHooks(host: AppHost, ui: GameUI, flags: { frozen: boolean }, headlessFrame: (dt: number) => void): void {
+function installHooks(host: AppHost, ui: GameUI, flags: { frozen: boolean }, phases: number[] | null, headlessFrame: (dt: number) => void): void {
   const hooks: GameHooks = {
     host,
+    phases,
     get session() { return host.session; },
     ready() {
       return new Promise((resolve) => {

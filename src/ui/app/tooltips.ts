@@ -16,8 +16,13 @@ export class Tooltips {
       root.addEventListener(type, fn as EventListener, true);
       this.offs.push(() => root.removeEventListener(type, fn as EventListener, true));
     };
-    add('pointerover', (e) => this.over(e));
-    add('pointermove', (e) => { if (this.current) this.place(e.clientX, e.clientY); });
+    // A new panel can appear beneath a stationary cursor. Wait for deliberate movement.
+    add('pointermove', (e) => {
+      if (e.pointerType === 'touch') return;
+      this.over(e);
+      if (this.current && this.tip.style.display !== 'none') this.place(e.clientX, e.clientY);
+    });
+    add('pointerleave', (e) => { if (e.target === root) this.hide(); });
     add('pointerdown', () => this.hide());
     add('wheel', () => this.hide());
     add('keydown', () => this.hide());
@@ -30,9 +35,10 @@ export class Tooltips {
     if (el === this.current) return;
     window.clearTimeout(this.timer);
     this.current = el;
-    if (!el) { this.tip.style.display = 'none'; return; }
+    this.tip.style.display = 'none';
+    if (!el) return;
     const text = el.getAttribute('data-tip') ?? '';
-    if (!text) { this.tip.style.display = 'none'; return; }
+    if (!text) return;
     // a short delay so tips do not flicker while the mouse crosses a toolbar
     this.timer = window.setTimeout(() => {
       this.tip.textContent = text;
