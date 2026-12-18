@@ -1,6 +1,0 @@
-{
-  // The two connected Workers Builds projects supply their own names.
-  // For local dry runs pass --name explicitly. Serve only Vite's static build.
-  "compatibility_date": "2026-01-01",
-  "assets": { "directory": "./dist" }
-}

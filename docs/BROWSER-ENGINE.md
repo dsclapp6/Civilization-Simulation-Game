@@ -60,3 +60,28 @@ SOFTWARE=1 SCENE=static QUALITY=medium FRAMES=16 npm run bench:browser
 ```
 
 Orbit, walk and map use regular input or camera controls after the hero introduction. Each samples 600 frames after 30 warmup frames by default. Static uses the paused opening scene, six warmup draws, fixed scale and renderer-only CPU timing for comparison with the old game. The interval includes browser scheduling and GPU backpressure. GPU numbers are sparse, asynchronous estimates and may be absent. The JS heap excludes GPU memory and other processes. For driver sign-off, repeat live traces with the same OS power mode, resolution, seed and browser. Also inspect combat, rain, indoor transitions, a busy market and fast-forward on a saved campaign with `?debug=1`.
+
+## Verification record
+
+The reference is the production build of 047586d, the merge of #1. The comparison build is 901bea6. Chromium used SwiftShader here. The same fresh profile, seed `millennia`, Knight, Story, Medium preset and 1280 × 720 canvas were used for the paused opening view. After six warmup draws the sample contains 16 intervals. The short run is useful for comparing submitted work. It cannot establish sustained frame rates or memory on Intel hardware.
+
+| Measurement | Reference | New build |
+|---|---:|---:|
+| Decoded JavaScript requested by the title | 4,484,191 B | 151,305 B |
+| Last settled draw calls | 317 | 298 |
+| Last settled triangles including shadow draws | 1,782,358 | 825,947 |
+| Median renderer submission time | 9.05 ms | 7.90 ms |
+| 95th percentile submission time | 22.2 ms | 14.0 ms |
+| Median interval in software rendering | 3,908 ms | 2,687 ms |
+| 95th percentile interval in software rendering | 4,083 ms | 3,361 ms |
+| Frames exceeding 50 ms in software | 16 / 16 | 16 / 16 |
+| JS heap reported after the sample | 319 MB | 304 MB |
+| Single cold campaign start after choosing class | 6.4 s | 6.7 s |
+
+The title requests 96.6% less JS. The image and font bytes are separate. Low and Medium download 1.09 MB and 4.55 MB of surface JPGs respectively, down from the original 15.74 MB. The High tier retains the originals. The reference and new build still have 9,946 buildings in this world. Culling and different detail budgets contribute to the reduction in geometry. The test does not isolate a speedup for any individual language or algorithm.
+
+Startup duration varied across runs. The final single cold start took 0.3 s longer. Worker generation keeps the menu responsive, but transfer, population creation, asset construction and settlement still take time. The measured CPU time also exceeds the 6 ms target in this software environment. Total process memory, 600-frame device traces and the three hardware FPS goals remain unverified.
+
+Both ordinary and compiled test runs passed 2,200 tests with four skipped. The isolated performance suite with Wasm passed 96 tests. Cargo's native search test passed. A same-origin browser upgrade restored the previous Archer save with matching player ID, class, level, seed, 176 settlements and 6,925 strips. Gear, Skills and movement were exercised after restoration. The browser harness also entered live play as a Knight. The suite does not play through every chapter.
+
+Under a relative base path, disabling Workers and returning invalid Wasm exercised the reference engine and canvas texture decoder. The browser entered Open World as a Thief and opened the realm map without page errors. A repeat build matched all 199 files from the tested bundle byte for byte. The two Cloudflare projects use the existing repository integration. Both PR preview checks also failed on the previous Hero branch, whose production builds succeeded. Verify the production checks on the merge commit separately from branch previews.
