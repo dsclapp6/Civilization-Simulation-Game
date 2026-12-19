@@ -102,9 +102,9 @@ export class Hud {
   private lastWoundKey = '';
 
   // clock plate
-  private readonly clockPlate = h('div.mu-hud-clock.mu-plate');
+  private readonly clockPlate = h('div.mu-hud-clock');
   private readonly dial = new Dial(54);
-  private readonly dateEl = h('div.mu-hud-date');
+  private readonly dateEl = h('span.mu-hud-date');
   private readonly timeEl = h('span.mu-hud-time');
   private readonly partEl = h('span.mu-hud-part');
   private readonly flagsEl = h('div.mu-hud-flags');
@@ -112,6 +112,8 @@ export class Hud {
   private readonly speedBtns: HTMLButtonElement[] = [];
   private readonly pauseBtn = h<HTMLButtonElement>('button.mu-hud-speed.pause', { type: 'button', tip: 'Pause (P)', 'aria-label': 'Pause' }, icon('pause', 14));
   private readonly badgesEl = h('div.mu-hud-badges');
+  /** The speed the world runs at, when it is not 1× (the minimal clock line). */
+  private readonly speedTag = h('span.mu-hud-speedtag');
   private readonly dangerChip = h('div.mu-hud-danger-chip.mu-hide', { tip: 'A hostile is near: fast speeds and sleeping are refused.' }, icon('swords', 15), 'Danger nearby');
 
   // centre-bottom
@@ -246,7 +248,7 @@ export class Hud {
       game: () => deps.game(), nav: this.nav, show: (spot) => { showPlace(deps.game(), deps.pins, spot); }, say: (text) => deps.say('info', text),
       openJournal: () => deps.open({ panel: 'journal' }),
     });
-    this.minimap = new Minimap({ game: () => deps.game(), nav: this.nav, openMap: () => deps.open({ panel: 'map' }) });
+    this.minimap = new Minimap({ game: () => deps.game(), nav: this.nav, openMap: () => deps.open({ panel: 'atlas' }) });
     this.arrival = new ArrivalCard({ game: () => deps.game(), openJournal: () => deps.open({ panel: 'journal' }) });
     // civilization pass: HUD parts registered by module UI files (src/ui/core/extHud.ts)
     for (const [name, make] of hudPartFactories()) {
@@ -315,22 +317,13 @@ export class Hud {
     this.pauseBtn.addEventListener('click', () => this.togglePause());
     this.clockPlate.addEventListener('click', (e) => { if (!(e.target as Element).closest('button')) this.deps.open({ panel: 'journal', tab: 'today' }); });
     this.clockPlate.classList.add('mu-click');
-    // folded (the default), the card keeps the dial and the time; the day, the place and the speed buttons fold away
-    this.clockPlate.classList.toggle('folded', isCollapsed('clock'));
+    // owner's pass (Dec 2026): the clock is one small line of plain text over the world, no card: the time, the part of the day and the
+    // date, a speed tag when the world runs fast, and the badges (paused, action time, danger) only while they hold. The speeds are on
+    // 1 / 2 / 3 and P; the day, the place and the speed buttons are kept for the journal's Today page (a click on the line opens it).
+    void mkSpeed;
     this.clockPlate.append(
-      h('div.mu-hud-clockrow', null,
-        this.dial.el,
-        h('div.mu-hud-when', { tip: 'A day lasts thirty minutes at normal speed. Four days make a season, sixteen a year. Click for today in the journal.' },
-          this.dateEl,
-          h('div.mu-hud-timerow', null, this.timeEl, this.partEl),
-        ),
-        h('span.mu-grow'),
-        foldButton('clock', 'the day and speeds', (c) => this.clockPlate.classList.toggle('folded', c)),
-      ),
-      this.flagsEl,
-      this.dayTypeEl,
-      this.placeEl,
-      h('div.mu-hud-speeds', null, this.pauseBtn, mkSpeed('1×', 'Normal speed (1)', 1), mkSpeed('3×', 'Fast (2)', 3), mkSpeed('8×', 'Fastest (3)', 8)),
+      h('div.mu-hud-clockline', { tip: 'A day lasts thirty minutes at normal speed. Four days make a season, sixteen a year. Speeds: 1, 2, 3; P pauses. Click for today in the journal.' },
+        this.timeEl, this.partEl, h('span.mu-hud-clocksep', null, '·'), this.dateEl, this.speedTag),
       this.badgesEl,
       this.dangerChip,
     );
@@ -588,6 +581,7 @@ export class Hud {
       this.lastSpeedKey = speedKey;
       const effective = clock.paused ? 0 : clock.speed;
       this.speedBtns.forEach((b, i) => b.classList.toggle('on', effective === SPEEDS[i] && !skipping));
+      this.speedTag.textContent = !clock.paused && !skipping && clock.speed > 1 ? `${clock.speed}×` : '';
       this.pauseBtn.classList.toggle('on', clock.paused);
       this.badgesEl.replaceChildren();
       if (clock.paused) this.badgesEl.append(chip('Paused', 'lapis', 'pause'));

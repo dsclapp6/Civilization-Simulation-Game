@@ -30,6 +30,8 @@ export function settingsBody(host: UiHost, onChange: () => void): HTMLElement {
       field('Invert vertical look', toggle(s.invertY, (v) => set({ invertY: v }), 'Invert vertical look')),
       field('Head bob', toggle(s.headBob ?? true, (v) => set({ headBob: v }), 'Head bob'), undefined,
         'First person: the view rises and falls a little with your stride. The mouse turns the view; Alt (Option) frees the cursor to point and click; the wheel moves between first person, over the shoulder, farther out and the map'),
+      field('A and D turn the view', toggle(s.keysTurn ?? true, (v) => set({ keysTurn: v }), 'A and D turn the view'), undefined,
+        'While the mouse is not looking (before the click that takes it, or with the cursor freed), A and D turn you instead of stepping aside. The arrow keys ← and → always turn'),
       field('Sound volume', slider(0, 1, 0.05, s.volume, (v) => { vol.textContent = `${Math.round(v * 100)}%`; set({ volume: v }); }), vol),
       h('h4.mu-field-head', null, 'Interface'),
       field('Names and labels', toggle(s.labels, (v) => set({ labels: v }), 'Names and labels'), undefined, 'Names over people and place names on the map'),

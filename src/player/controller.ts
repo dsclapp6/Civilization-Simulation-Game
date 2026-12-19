@@ -56,6 +56,9 @@ const TRAIT_INTERVAL = 1;
 const PERSIST_INTERVAL = 1;
 const CONVERSATION_RANGE = 4.5;
 const MOUNT_RANGE = 6;
+/** A livery horse (a public stable's, owner's pass Dec 2026): what a hire costs (pence) and how many days it runs. */
+const LIVERY_PRICE = 8;
+const LIVERY_DAYS = 2;
 /** The camera rises to the map, slides to the new character and descends (seconds in the map view / in all). */
 const SWITCH_MAP = 1.5;
 const SWITCH_TOTAL = 1.9;
@@ -389,6 +392,8 @@ export class PlayerController implements PlayerApi {
       },
       ownsHorse: (id) => this.ownsHorse(id),
       mountAnimal: (id) => this.mountAnimal(id),
+      liveryHire: (id) => this.liveryHire(id),
+      hireHorse: (id) => this.hireHorse(id),
       dismount: () => this.dismountNow(),
       sit: (on) => this.sitNow(on),
       follow: (id) => this.followNow(id),
@@ -947,6 +952,11 @@ export class PlayerController implements PlayerApi {
     const a = this.zone.animals().find((x) => x.id === animalId);
     const p = this.person();
     if (!a || a.kind !== 'horse') return { owned: false, reason: 'That is not a horse.' };
+    // a livery horse is yours while the hire runs (the one you sit on stays yours until you get down)
+    if (a.livery) {
+      if (this.hired && this.hired.animal === a.id && (this.sim.absDay < this.hired.until || this.avatar.mounted?.animal === a.id)) return { owned: true };
+      return { owned: false, reason: this.hired && this.hired.animal === a.id ? 'Your hire of her has run out: hire her again.' : 'A livery horse: hire her first.' };
+    }
     if (a.wild || a.owner === 0) return { owned: false, reason: 'That horse belongs to no one you know.' };
     if (!p) return { owned: false, reason: 'That horse is not your household\'s.' };
     if (a.owner === p.household) return { owned: true };
@@ -955,6 +965,31 @@ export class PlayerController implements PlayerApi {
       return { owned: true };
     }
     return { owned: false, reason: hh && hh.kind !== 'family' ? 'That is the lord\'s horse, and you are not in his service.' : 'That horse is not your household\'s.' };
+  }
+
+  /** The horse hired from a livery stable (owner's pass, Dec 2026): which, and until which day. Kept for the session. */
+  private hired: { animal: number; until: number } | null = null;
+
+  private liveryHire(animalId: number): { price: number; hired: boolean; canPay: boolean } | null {
+    const a = this.zone.animals().find((x) => x.id === animalId);
+    if (!a || a.kind !== 'horse' || !a.livery) return null;
+    const p = this.person();
+    const hired = this.ownsHorse(animalId).owned;
+    return { price: LIVERY_PRICE, hired, canPay: !!p && p.money >= LIVERY_PRICE };
+  }
+
+  /** Pays the stable for a horse: she is yours to ride for LIVERY_DAYS (one hire at a time: a new one gives the last back). */
+  private hireHorse(animalId: number): ActionOutcome {
+    const a = this.zone.animals().find((x) => x.id === animalId);
+    const p = this.person();
+    if (!a || !a.livery || !p) return { ok: false, message: 'There is no horse to hire here.' };
+    if (this.avatar.mounted) return { ok: false, message: 'Get down first.' };
+    if (p.money < LIVERY_PRICE) return { ok: false, message: `Hire costs ${LIVERY_PRICE}d, and your purse is short.` };
+    p.money = Math.round((p.money - LIVERY_PRICE) * 100) / 100;
+    this.sim.state.touch(p);
+    this.hired = { animal: a.id, until: this.sim.absDay + LIVERY_DAYS };
+    this.interaction.invalidate();
+    return { ok: true, message: `You pay the ostler ${LIVERY_PRICE}d: the horse is yours for two days. Press F beside her to mount.` };
   }
 
   private nearestOwnedHorse(): number | null {
@@ -1813,7 +1848,10 @@ export class PlayerController implements PlayerApi {
     this.acc -= this.stepsSinceFrame * SIM_DT;
     if (this.stepsSinceFrame >= 48 || this.acc < 0) this.acc = 0;
     this.stepsSinceFrame = 0;
-    const alpha = clamp(this.acc / SIM_DT, 0, 1);
+    // the sim's own carry-over into its next sub-step when it has one (exact, even while queued calendar work holds the
+    // sub-steps back for a frame); the replica above for a stand-in sim (tests)
+    const frac = (this.sim as { stepFraction?: number }).stepFraction;
+    const alpha = clamp(frac ?? this.acc / SIM_DT, 0, 1);
     if (clock.paused) { this.edgeInteract = this.edgeMount = this.edgeDodge = this.edgeCancel = false; }
 
     if (this.dead) this.deadFor += dt;

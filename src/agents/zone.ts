@@ -725,7 +725,9 @@ export class Zone {
   private frame(): { alpha: number; live: boolean } {
     const since = (performance.now() - this.lastStepWall) * 0.001;
     const live = since < 0.25 && !this.sim.clock.paused;
-    this.frameAlpha = live ? clamp(since * this.clockSpeed / SIM_DT, 0, 1) : 0;
+    // the sim's own carry-over into the next sub-step (a fake sim without it: the wall clock since the last step, as before)
+    const frac = (this.sim as { stepFraction?: number }).stepFraction;
+    this.frameAlpha = live ? clamp(frac ?? since * this.clockSpeed / SIM_DT, 0, 1) : 0;
     this.frameLive = live;
     return { alpha: this.frameAlpha, live };
   }

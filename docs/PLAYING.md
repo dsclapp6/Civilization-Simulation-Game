@@ -25,7 +25,9 @@ eligible is left the run ends and your Legacy gold stays.
 
 | Key / mouse | Action |
 |---|---|
-| **W A S D** (or arrows) | Move, relative to the camera. The default gait is a jog (3.2 m/s) |
+| **W S** (or ↑ ↓) | Move forward and back, relative to the camera. The default gait is a jog (3.2 m/s) |
+| **A D** | Step aside while the mouse looks; while it does not (the cursor is free, or the browser did not give the game the mouse), they **turn the view** left and right instead, so the keyboard alone can always look about (Settings: *A and D turn the view*). With the weapon drawn they always step aside |
+| **← →** | Turn the view left and right (slowly at first, faster when held), in first and third person |
 | **Shift** | Sprint (5.5 m/s, drains stamina; out of breath = walk; the wind comes back in a few seconds at a stand or a walk — slowly while you jog — by Endurance and age, slower when hungry, hurt or heavily laden). On a horse (a trot, 3.5 m/s, by default): canter (6 m/s); held 1.2 s, gallop (10 m/s) |
 | **X** | Toggle slow walk (1.4 m/s; riding: a walk, 1.7 m/s) |
 | **Space** | Dodge roll (costs stamina) |
@@ -40,7 +42,7 @@ eligible is left the run ends and your Legacy gold stays.
 | **;** | **Go to…**: the places of your lands (see *Go to…*); the dock's boot button |
 | **Y** | The "What now?" card: the tracked task's next step first, then what the hour and the day suggest; choose a line to be shown the way |
 | **O** | The journal: tasks, today, the people you know, places (each with **Find**) |
-| **N** | Show or hide the minimap |
+| **N** | The big map (a click on the minimap opens it too): from your street out to the whole continent. The wheel or **+ −** zoom at the cursor, drag or the arrows move it; *Your town*, *The kingdom* and *All the lands* jump there; a double click closes in on a place. Far out it is a sketch (the land, woods, sea and lakes, rivers, roads, places by kind, the kingdoms' borders and names); close in every place shows its buildings, and the town you are in is **live**: people (kin gold, household amber, others grey), the main buildings named, your home, the marks and you |
 | **Wheel** | Steps between **first person**, **over the shoulder** (third person), **farther out** and the **strategic map** (one step at a time out of first person). The choice is remembered. In third person buildings never shove the camera: it eases in smoothly when something comes between and lets go slowly |
 | **1 / 2 / 3** | Game speed 1× / 3× / 8× (refused with a message while an enemy is within 150 m) |
 | **P** | Pause |
@@ -73,12 +75,12 @@ the mouse always looks unless you free it with **Alt**.)
 - **Top centre**: the **compass ribbon**: which way you face, and the tracked objective, a pinned place, home, work, the
   church and the market with their distances (a mark past the edge sits at the edge with a chevron). When you enter a
   village or town its **banner** appears for a few seconds: name, kind, county and lord.
-- **Top right**: the date, time of day and a dial, what kind of day it is in words (a working day, market day at Dromore, a
-  holy day) with a tip that a day lasts thirty minutes, the place and realm you stand in, and the speed buttons (click the
-  card for *Today* in the journal). Badges say *Paused*, *Action time* (the calendar crawls while you fight, talk or
-  trade) and *Danger nearby*. Under it the **minimap** (**N**): north-up chart of roads, rivers, the buildings of the
-  place (your home in gold), the family's strips (gold), people (kin gold, household amber, others grey), markers and
-  where the camera looks; **+** and **−** zoom, a click opens the map.
+- **Top right**: one small line, no card: the time, the part of the day and the date (with the speed when it is above 1×);
+  badges under it say *Paused*, *Action time* (the calendar crawls while you fight, talk or trade) and *Danger nearby*.
+  Under it the round-cornered **minimap**: north-up chart of roads, rivers, the buildings of the place (your home in
+  gold), the family's strips (gold), people (kin gold, household amber, others grey), markers and where the camera looks,
+  the place's name at its foot; **+** and **−** zoom, a click (or **N**) opens the big map. The speed buttons are on keys
+  **1 2 3** and **P**.
 - **On the screen edge**: an arrow for the tracked objective (or a pinned place) when it is out of sight, with its
   distance. **Under the cursor**: the tooltip (name, who or what, what a click does, how far) and, while you walk to a
   click, a ring on the destination.
@@ -191,7 +193,8 @@ strokes of the rhythmic ones while the step lasts. The
   yarn, a blade on the anvil, a dish steaming on a trestle, pots, leather on a rail, planks, bricks, salt, ore, clay,
   trunks, flour at the mill, wool, milk, manure, joints of meat.
 - **Riding.** Stand near a horse your household owns and press **F**: walk 1.7, trot 4 (default), gallop
-  11 m/s. A horse cannot strafe and turns on a wide circle. Crossing the continent takes about 25 minutes
+  11 m/s. A hero's home town keeps a **livery stable** (raised on the first morning if it has none): three horses stand
+  tied at its rail; **E** on one hires her for 8d for two days, then **F** mounts her. A horse cannot strafe and turns on a wide circle. Crossing the continent takes about 25 minutes
   at 1× gallop.
 - **Following.** The wheel offers *Follow* on a person: you walk after them until you move yourself.
 - **Sleep.** At your home door the wheel offers *Sleep until dawn*; **Z** opens the sleep/wait menu anywhere.

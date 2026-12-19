@@ -22,12 +22,19 @@ export interface FrameIntent {
   togglePause: boolean;
   /** The mount key (F) has been held long enough: call your horse (once per press; never for someone riding). Civilization pass, CIV §9. */
   callHorse: boolean;
+  /** Turn the view by keys this frame: −1 left … +1 right (← / →, and A / D while they turn rather than step aside). */
+  turn: number;
+  /** The sideways keys as they are held (A / D and ← / →, −1..1), whatever they do in the street: the map pans with them. */
+  side: number;
 }
 
 const MOVE_FORWARD = [KEYMAP.input.forward, 'ArrowUp'];
 const MOVE_BACK = [KEYMAP.input.back, 'ArrowDown'];
-const MOVE_LEFT = [KEYMAP.input.left, 'ArrowLeft'];
-const MOVE_RIGHT = [KEYMAP.input.right, 'ArrowRight'];
+// ← and → turn the view (never step aside); A and D step aside while the mouse looks, and turn while it does not
+const MOVE_LEFT = [KEYMAP.input.left];
+const MOVE_RIGHT = [KEYMAP.input.right];
+const TURN_LEFT = 'ArrowLeft';
+const TURN_RIGHT = 'ArrowRight';
 const SPRINT = [KEYMAP.input.sprint, 'ShiftRight'];
 
 function any(set: ReadonlySet<string>, codes: readonly string[]): boolean {
@@ -65,18 +72,26 @@ export class InputMapper {
   walkToggle = false;
   private readonly tracker = new InteractTracker();
   private readonly tap = { tap: false, openWheel: false, held: 0 };
-  private readonly intent: FrameIntent = { input: { ...EMPTY_INPUT }, openWheel: false, speed: null, togglePause: false, callHorse: false };
+  private readonly intent: FrameIntent = { input: { ...EMPTY_INPUT }, openWheel: false, speed: null, togglePause: false, callHorse: false, turn: 0, side: 0 };
   /** F: how long it has been held, whether the call went out, and whether the press found the player riding (then a hold is a slow dismount). */
   private mountHeld = 0;
   private mountFired = false;
   private ridingAtPress = false;
   private mountActive = false;
 
-  map(raw: RawKeys, ctx: { cameraYaw: number; attack: boolean; block: boolean; aim?: InputState['aim']; riding?: boolean; faceCamera?: boolean }, dt: number): FrameIntent {
+  /**
+   * `keysTurn`: A and D turn the view instead of stepping aside (the mouse is not looking, so the keys are the only way to turn;
+   * the input layer decides). ← and → always turn.
+   */
+  map(raw: RawKeys, ctx: { cameraYaw: number; attack: boolean; block: boolean; aim?: InputState['aim']; riding?: boolean; faceCamera?: boolean; keysTurn?: boolean }, dt: number): FrameIntent {
     const { down, pressed, released } = raw;
     const i = this.intent.input;
     i.forward = (any(down, MOVE_FORWARD) ? 1 : 0) - (any(down, MOVE_BACK) ? 1 : 0);
-    i.right = (any(down, MOVE_RIGHT) ? 1 : 0) - (any(down, MOVE_LEFT) ? 1 : 0);
+    const ad = (any(down, MOVE_RIGHT) ? 1 : 0) - (any(down, MOVE_LEFT) ? 1 : 0);
+    const arrows = (down.has(TURN_RIGHT) ? 1 : 0) - (down.has(TURN_LEFT) ? 1 : 0);
+    i.right = ctx.keysTurn ? 0 : ad;
+    this.intent.turn = Math.max(-1, Math.min(1, arrows + (ctx.keysTurn ? ad : 0)));
+    this.intent.side = Math.max(-1, Math.min(1, ad + arrows));
     i.cameraYaw = ctx.cameraYaw;
     i.sprint = any(down, SPRINT);
     if (pressed.has(KEYMAP.input.walk)) this.walkToggle = !this.walkToggle;
@@ -119,6 +134,8 @@ export class InputMapper {
     this.intent.speed = null;
     this.intent.togglePause = false;
     this.intent.callHorse = false;
+    this.intent.turn = 0;
+    this.intent.side = 0;
     this.mountActive = false;
     this.mountHeld = 0;
   }

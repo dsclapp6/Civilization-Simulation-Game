@@ -39,7 +39,9 @@ export type InternalRequest =
   | { panel: 'intro' }
   /** The camera tour; `stop` shows only that stop (0 = home, 1 = strip, 2 = church) and holds it (tools and tests). */
   | { panel: 'tour'; stop?: number }
-  | { panel: 'confirm'; options: ConfirmOptions };
+  | { panel: 'confirm'; options: ConfirmOptions }
+  /** Owner's pass (Dec 2026): the big map (N, or a click on the minimap): your town live, the whole kingdom as a sketch. */
+  | { panel: 'atlas' };
 
 export type PanelRequest = UiRequest | InternalRequest;
 

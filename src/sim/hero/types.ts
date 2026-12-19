@@ -203,6 +203,8 @@ export interface ScenarioState {
 export interface HeroSave {
   v: 1;
   person: PersonId;
+  /** Owner's pass (Dec 2026): the livery stable raised in the town the hero starts in (its building id; −1 = no spot could be found). */
+  stable?: number;
   cls: HeroClass;
   level: number;
   /** Experience into the current level. */

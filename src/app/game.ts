@@ -264,7 +264,11 @@ export async function start(root: AppRoot): Promise<void> {
     if (auto === 'continue') await host.continueRun();
     else {
       const d = params.get('difficulty') as Difficulty | null;
-      await host.startNewRun({ difficulty: d && DIFFICULTIES.includes(d) ? d : 'knight', statUpgrades: {}, start: params.get('start') === 'lord' ? 'lord' : 'birth' });
+      // `hero=knight|archer|thief` starts a hero run (`story=1` with the story)
+      const hero = params.get('hero');
+      const heroClass = hero === 'knight' || hero === 'archer' || hero === 'thief' ? hero : undefined;
+      const start = heroClass ? 'hero' : params.get('start') === 'lord' ? 'lord' : 'birth';
+      await host.startNewRun({ difficulty: d && DIFFICULTIES.includes(d) ? d : 'knight', statUpgrades: {}, start, heroClass, story: heroClass ? params.get('story') === '1' : undefined });
     }
   }
 }

@@ -15,6 +15,8 @@ import { Biome, CHUNK_SIZE } from '../world/types';
 import { ENTER_RADIUS, LEAVE_RADIUS } from './config';
 import { HORSE_TROT } from './pace';
 import { frontPoint } from './geometry';
+import { BUILDINGS } from '../content/types';
+import { NONE } from '../sim/state';
 import { polyPoint } from './schedule';
 import { St } from './agent';
 import type { MoveResult, ZoneAnimal } from './types';
@@ -91,6 +93,10 @@ export function animalSignature(hh: Household): number {
 export const LEADABLE: ReadonlySet<AnimalKind> = new Set<AnimalKind>(['horse', 'ox', 'cow', 'sheep', 'goat', 'pig']);
 /** How many animals one person leads at a time. */
 export const MAX_LED = 4;
+/** The horses a livery stable keeps at its rail, and where their ids start (clear of the households', the commons' and the wild). */
+const LIVERY_HORSES = 3;
+const LIVERY_ID = 7_000_000;
+
 /** A called horse: heard up to this far (m), and it appears at the edge of sight this far from the caller. */
 export const CALL_REACH = 900;
 export const CALL_EDGE = 170;
@@ -142,6 +148,10 @@ export class Animal implements ZoneAnimal {
   summoned = false;
   /** The player rides it: not drawn, not simulated. */
   claimed = false;
+  /** A livery horse: the stable's building id (0 = none). */
+  livery = 0;
+  /** Tied at a rail: stays out at night and does not step aside for people. */
+  tethered = false;
   /** The person leading it on a halter (0 = nobody): it follows them at their pace, `leadSlot` places behind. */
   leader: PersonId = 0;
   leadSlot = 0;
@@ -178,6 +188,10 @@ interface Spec {
   wild: boolean;
   hostile: boolean;
   pack: number;
+  /** A horse of a public livery stable: the stable's building id. */
+  livery?: number;
+  /** Tied at a rail outside: drawn day and night, never steps aside. */
+  tethered?: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -206,6 +220,7 @@ export class AnimalSystem {
   labelOf(an: ZoneAnimal): string {
     const a = an as Animal;
     const base = LABELS[a.kind];
+    if (a.livery) return 'Livery horse';
     if (a.wild || !a.owner) return base;
     const hh = this.zone.state.households.get(a.owner);
     const head = hh ? this.zone.state.persons.get(hh.head) : undefined;
@@ -364,7 +379,7 @@ export class AnimalSystem {
     else if (a.hostile && (a.kind === 'wolf' || a.summoned)) this.wolf(a, dt);
     else {
       // people near? shy animals move off; others carry on
-      if (a.counter % 3 === 0) this.threat(a);
+      if (a.counter % 3 === 0 && !a.tethered) this.threat(a);
       if (a.flee > 0) this.fleeing(a, dt);
       else if (a.st === A.Home) this.goHome(a, dt);
       else this.routine(a, dt, night);
@@ -850,6 +865,7 @@ export class AnimalSystem {
         for (const spec of this.livestockOf(hh, s.id)) this.offer(spec, night, found);
       }
       for (const spec of this.commonsOf(s.id)) this.offer(spec, night, found);
+      for (const spec of this.liveryOf(s.id)) this.offer(spec, night, found);
     }
     this.wildSpecs(night, found);
     // nearest first, within the cap
@@ -867,7 +883,7 @@ export class AnimalSystem {
     if (this.byId.has(spec.id) || this.gone.has(spec.id)) return;
     const z = this.zone;
     const info = KINDS[spec.kind];
-    if (!spec.wild && night && info.nightHidden) return;
+    if (!spec.wild && night && info.nightHidden && !spec.tethered) return;
     // macro position: in the day's area, scattered by id and day
     const day = Math.floor(z.now);
     const useGraze = spec.hasGraze && !night;
@@ -902,7 +918,9 @@ export class AnimalSystem {
     a.area = spec.hasGraze && !this.isNight() ? spec.grazeR : spec.yardR;
     a.followPerson = spec.kind === 'dog' ? spec.head : 0;
     a.shepherd = spec.shepherd;
-    a.nightHidden = !spec.wild && info.nightHidden;
+    a.nightHidden = !spec.wild && info.nightHidden && !spec.tethered;
+    a.livery = spec.livery ?? 0;
+    a.tethered = !!spec.tethered;
     a.pack = spec.pack;
     a.circle = h(7) * 6.28;
     a.fleeFromX = x; a.fleeFromZ = zz;
@@ -1004,6 +1022,33 @@ export class AnimalSystem {
       }
     }
     this.specCache.set(key, { day, sig: 0, specs: out });
+    return out;
+  }
+
+  // ---- livery horses ----
+
+  /**
+   * The horses of a settlement's public stables (a stable that no household keeps: the livery the hero's first town has, owner's pass
+   * Dec 2026): three tied at a rail before its door, day and night, for anyone to hire. Ids 7 000 000 + stable × 4 + i.
+   */
+  private liveryOf(settlement: number): Spec[] {
+    const z = this.zone;
+    const out: Spec[] = [];
+    const list = z.state.buildingsAt.get(settlement);
+    if (!list) return out;
+    const o = { x: 0, z: 0, yaw: 0 };
+    for (const b of list) {
+      if (b.kind !== 'stable' || b.household !== NONE || b.owner !== NONE || b.construction < 1) continue;
+      const front = BUILDINGS.stable.d / 2 + 2.6;
+      for (let i = 0; i < LIVERY_HORSES; i++) {
+        frontPoint(b, (i - (LIVERY_HORSES - 1) / 2) * 2.4, front, o, 0);
+        out.push({
+          id: LIVERY_ID + b.id * 4 + i, kind: 'horse', household: 0, owner: 0, settlement, head: 0, shepherd: 0,
+          homeX: o.x, homeZ: o.z, yardR: 0.8, grazeX: 0, grazeZ: 0, grazeR: 0, hasGraze: false, wild: false, hostile: false, pack: -1,
+          livery: b.id, tethered: true,
+        });
+      }
+    }
     return out;
   }
 

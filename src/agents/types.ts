@@ -63,6 +63,8 @@ export interface ZoneAnimal {
   readonly draw: AnimalDrawItem;
   /** Civilization pass: the person leading it on a halter (0 / absent = nobody). It follows them at their pace. */
   readonly leader?: PersonId;
+  /** A horse of a public livery stable (the stable's building id; 0 / absent = none): anyone may hire it (owner's pass, Dec 2026). */
+  readonly livery?: number;
 }
 
 /**

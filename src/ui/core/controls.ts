@@ -26,7 +26,8 @@ export const CONTROL_GROUPS: readonly ControlGroup[] = [
   {
     title: 'Moving',
     rows: [
-      { keys: [k(K.input.forward), k(K.input.left), k(K.input.back), k(K.input.right)], what: 'Walk, relative to where you look (the arrow keys work too). The default gait is a jog.' },
+      { keys: [k(K.input.forward), k(K.input.left), k(K.input.back), k(K.input.right)], what: 'Walk, relative to where you look (↑ and ↓ work too). The default gait is a jog. While the mouse is not looking, A and D turn you instead of stepping aside.' },
+      { keys: ['←', '→'], what: 'Turn the view left or right (always; hold to sweep round).' },
       { keys: [k(K.input.sprint)], what: 'Sprint; it costs stamina. On a horse: gallop.' },
       { keys: [k(K.input.walk)], what: 'Toggle a slow walk.' },
       { keys: [k(K.input.dodge)], what: 'Dodge roll (costs stamina).' },
@@ -51,7 +52,7 @@ export const CONTROL_GROUPS: readonly ControlGroup[] = [
       { keys: [k(K.ui.imports)], what: 'Send for…: a carter for goods, settlers and craftsmen for the places you hold, a hired hand for your household; and your people held by others (pay the ransom, send smugglers, or see where they are kept).' },
       { keys: [k(K.ui.whatNow)], what: 'What now? The next step of your task and what else is worth doing; choose one to be shown the way.' },
       { keys: [k(K.ui.journal)], what: 'The journal: your tasks, who wants something of you (a gold ! over their head), what kind of day it is, the people you know (with Live as) and the places (each with Find).' },
-      { keys: [k(K.ui.minimap)], what: 'Show or hide the minimap in the corner.' },
+      { keys: [k(K.ui.minimap)], what: 'The big map: your town live (people, buildings, where things are), the whole kingdom farther out. Wheel or + and − zoom, drag to move. A click on the corner minimap opens it too (Settings → Interface hides the minimap).' },
     ],
   },
   {

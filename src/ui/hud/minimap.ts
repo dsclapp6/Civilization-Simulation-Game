@@ -1,8 +1,9 @@
-// The minimap (N toggles it): a small north-up chart of the ground around you, drawn from the world and the
+// The minimap: a small north-up chart of the ground around you in the top right corner, drawn from the world and the
 // game state — roads, rivers and lakes, the buildings of the places near (your home in gold), the family's strips
 // (gold) among the others, the people about (kin gold, household amber, the rest grey) and the places the HUD
-// points at. A click opens the big map. Cheap: ~8 redraws a second of a few hundred shapes.
-import { foldButton, isCollapsed } from '../core/collapse';
+// points at. A click (or N) opens the big map (panels/atlas.ts). Cheap: ~8 redraws a second of a few hundred shapes.
+// Owner's pass (Dec 2026): a square chart with no card round it — the place's name on its foot, the zoom buttons and the
+// way to the big map on its corners — always open (Settings → Minimap hides it).
 import { BUILDINGS, type BuildingCategory } from '../../content/types';
 import type { ZoneAgent } from '../../agents/types';
 import { familyOf } from '../../sim/kin';
@@ -16,8 +17,8 @@ import { MARK_COLOR, MARK_GLYPH } from '../core/questMarks';
 import type { GameServices } from '../types';
 import { COLOR, type NavMarker, type NavState } from './navstate';
 
-const W = 266;
-const H = 150;
+const W = 196;
+const H = 196;
 /** Metres per pixel at each zoom step. */
 const ZOOMS = [0.5, 0.75, 1.1, 1.7, 2.6];
 const STORE = 'millennia.minimap.zoom';
@@ -31,7 +32,7 @@ function readZoom(): number {
 }
 
 export class Minimap {
-  readonly el = h('div.mu-minimap.mu-plate');
+  readonly el = h('div.mu-minimap');
   private readonly canvas = h<HTMLCanvasElement>('canvas.mu-minimap-canvas');
   private readonly place = h('span.mu-minimap-place');
   private readonly caption = h('div.mu-minimap-caption');
@@ -60,18 +61,18 @@ export class Minimap {
       return b;
     };
     this.canvas.addEventListener('click', () => this.deps.openMap());
-    this.canvas.setAttribute('data-tip', 'Click to open the map (M)');
+    this.canvas.setAttribute('data-tip', 'Click for the big map (N): your town live, the whole kingdom farther out');
+    const open = h<HTMLButtonElement>('button.mu-minimap-btn.mu-minimap-open', { type: 'button', tip: 'The big map (N)', 'aria-label': 'Open the big map' }, icon('map', 12));
+    open.addEventListener('click', (e) => { e.stopPropagation(); this.deps.openMap(); });
     this.el.append(
-      h('div.mu-minimap-head', null, icon('pin', 13), this.place, h('span.mu-grow'), zoomBtn('minus', 'Zoom out', 1), zoomBtn('plus', 'Zoom in', -1),
-        foldButton('minimap', 'the minimap', (c) => this.el.classList.toggle('folded', c))),
-      h('div.mu-minimap-frame', null, this.canvas, h('div.mu-minimap-shade')),
-      this.caption,
+      h('div.mu-minimap-frame', null, this.canvas, h('div.mu-minimap-shade'),
+        h('div.mu-minimap-zoom', null, zoomBtn('plus', 'Zoom in', -1), zoomBtn('minus', 'Zoom out', 1)), open,
+        h('div.mu-minimap-foot', null, this.place)),
     );
   }
 
   setVisible(v: boolean): void {
     this.el.classList.toggle('mu-hide', !v);
-    this.el.classList.toggle('folded', isCollapsed('minimap'));
   }
 
   private setZoom(i: number): void {

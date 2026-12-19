@@ -134,6 +134,10 @@ What you wear shows on your man, in the world and on the Gear tab (`src/sim/hero
   House did not, the House now has, so its buildings' upgrades and bonuses open at once. (`src/sim/military/spoils.ts`)
 - **Busier places.** Towns and cities trade every day, not only on market day: half the sellers keep their stalls, and some
   folk shop. Evenings: soldiers dice by the barracks, townsfolk stroll the square, neighbours gather on the green.
+- **The livery stable.** Your home town keeps a public stable (built on your first steps if the town has none, on a spot the
+  builders choose for your lord). Three horses stand tied at its rail day and night: **E** on one hires her for 8d for two
+  days; **F** mounts her and rides off. When the hire runs out she is the stable's again (you may finish the ride you are on).
+  (`src/sim/hero/index.ts` `ensureLivery`, `src/agents/animals.ts` `liveryOf`, `src/player/controller.ts` `hireHorse`)
 
 ## Fighting
 
@@ -181,8 +185,9 @@ What you wear shows on your man, in the world and on the Gear tab (`src/sim/hero
 
 ## The screen
 
-The clock (top right), your plate and the task card (top left), the button bar (bottom right) and the fight cards are drawn
-smaller: about three quarters of their old size. **Settings → HUD size** sets them from 60% to 120% (the
+The clock (top right) is one small line (time, part of the day, date) over a round-cornered minimap; a click on the minimap or
+**N** opens the big map (see PLAYING.md). Your plate and the task card (top left), the button bar (bottom right) and the fight
+cards are drawn smaller: about three quarters of their old size. **Settings → HUD size** sets them from 60% to 120% (the
 `hudScale` setting); the rest of the interface keeps its own **Interface size**.
 
 ## Graphics

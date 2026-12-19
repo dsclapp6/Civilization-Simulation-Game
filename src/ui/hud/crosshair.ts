@@ -50,8 +50,9 @@ export class Crosshair {
     if (hk !== this.hintKey) {
       this.hintKey = hk;
       this.hint.classList.toggle('mu-hide', !hk);
-      if (hk === 'wait') this.hint.replaceChildren('Click to look around');
-      else if (hk === 'free') this.hint.replaceChildren('Cursor free · ', keycap('Alt', true), ' or click here to look around');
+      // the keys turn too (A / D while the mouse is not looking, ← / → always): say so, for a browser that will not hand the mouse over
+      if (hk === 'wait') this.hint.replaceChildren('Click to look with the mouse · ', keycap('A', true), keycap('D', true), ' or ', keycap('←', true), keycap('→', true), ' turn');
+      else if (hk === 'free') this.hint.replaceChildren('Cursor free · ', keycap('Alt', true), ' or click here to look around · ', keycap('←', true), keycap('→', true), ' turn');
     }
   }
 }

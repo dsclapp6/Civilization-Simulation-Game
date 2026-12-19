@@ -625,6 +625,31 @@ class Hero implements C.HeroCore {
     return id;
   }
 
+  /**
+   * Owner's pass (Dec 2026): the town the hero starts in keeps a livery stable, horses tied at its rail for anyone to hire
+   * (agents/animals.ts draws them, the player's provider hires them out). Raised once, on a spot the builders would choose for the
+   * lord (his land, clear of roads and houses), as near the hero as one is found. A public stable the town has already is used as it is.
+   */
+  private liveryTries = 0;
+  private ensureLivery(d: HeroSave, x: number, z: number): void {
+    const s = this.sim.world.settlements[d.home];
+    if (!s) return;
+    const have = (this.state.buildingsAt.get(s.id) ?? []).find((b) => b.kind === 'stable' && b.household === NONE && b.owner === NONE);
+    if (have) { d.stable = have.id; this.touch(); return; }
+    const inside = Math.hypot(x - s.x, z - s.z) < s.radius + 60;
+    const lord = d.liege ? this.state.persons.get(d.liege) : undefined;
+    const who = lord && !lord.death ? lord.id : d.person;
+    const spot = this.sim.services.construction?.suggestSpot(who, 'stable', s.id, inside ? { x, z } : undefined) ?? null;
+    if (!spot || !spot.ok) {
+      // the builders found nowhere yet (the land not read in): try again for a while, then give up for good
+      if (++this.liveryTries >= 12) { d.stable = -1; this.touch(); }
+      return;
+    }
+    d.stable = this.addBuilding('stable', spot.x, spot.z, spot.rot, s);
+    this.touch();
+    this.notify('info', `${s.name} keeps a livery stable: hire a horse at its rail (E) and ride her (F).`);
+  }
+
   private ensureProps(site: HeroSite): void {
     if (site.props || site.kind === 'armoury') return;
     const near = this.sim.world.nearestSettlement(site.x, site.z);
@@ -1372,6 +1397,7 @@ class Hero implements C.HeroCore {
     this.tickT = TICK;
     const b = this.deps.player?.body();
     if (!b || !this.active()) return;
+    if (d.stable === undefined) this.ensureLivery(d, b.x, b.z);
     this.siteTick(b.x, b.z, !!b.walk);
     this.taskTick(b.x, b.z);
     const sp = this.storyPorts();

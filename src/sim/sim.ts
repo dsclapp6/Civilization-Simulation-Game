@@ -285,6 +285,13 @@ export class Simulation implements SimContext {
     this.clock.fireDue(this.hooks, MAX_HOURS_PER_CALL);
   }
 
+  /**
+   * How far the world is into its next fixed sub-step (0..1): the sub-step time carried over after this frame's steps. The view
+   * extrapolates the people and beasts of the detail zone by it (agents/zone.ts), so they move as smoothly as the frames come,
+   * whatever the frame rate (owner's pass, Dec 2026: it was measured from the wall clock, which wobbled by up to a frame).
+   */
+  get stepFraction(): number { return Math.max(0, Math.min(1, this.subAcc / SIM_DT)); }
+
   private stepNormal(dt: number): void {
     const days = this.clock.advance(dt);
     if (days > 0) this.state.dirty.meta = true;

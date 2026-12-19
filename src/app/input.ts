@@ -19,7 +19,7 @@ export interface InputHost {
   /** The game is on screen (not a menu or loading screen). */
   inGame(): boolean;
   renderer(): GameRenderer | null;
-  settings(): { mouseSensitivity: number; invertY: boolean };
+  settings(): { mouseSensitivity: number; invertY: boolean; keysTurn?: boolean };
   /** The wheel settled on a view (0 = first person, else the third-person distance): remember it. */
   rememberView?(distance: number): void;
   /** The journey is under way: the camera follows the party, the player cannot walk. */
@@ -46,6 +46,10 @@ export interface InputHost {
 
 const TYPING = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 const GAME_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab']);
+/** Turning by keys (radians a second): a tap nudges the view, a hold sweeps it round. */
+const TURN_SLOW = 1.1;
+const TURN_FAST = 2.4;
+const TURN_RAMP = 0.45;
 
 export class InputLayer {
   private readonly down = new Set<string>();
@@ -65,6 +69,8 @@ export class InputLayer {
   private lockLostAt = -1e9;
   private lastLockTry = -1e9;
   private lastCursor = '';
+  /** How long a turn key has been held (s): the turn speeds up from TURN_SLOW to TURN_FAST over TURN_RAMP. */
+  private turnFor = 0;
   /** Where the cursor last was (client pixels) and whether that is the 3D view rather than an interface plate. */
   private readonly ptr = { x: 0, y: 0, onView: false, seen: false };
 
@@ -160,9 +166,20 @@ export class InputLayer {
         aim: r && mode === 'follow' ? this.cameraRay(r) : null,
         riding: !!this.host.mounted?.(),
         faceCamera: !!r && mode === 'follow' && r.inFirstPerson(),
+        // A and D turn the view while the mouse is not looking (the pointer not ours: a browser or window that will not hand
+        // it over, the cursor freed with Alt). With steel out they step aside, to circle a foe (the view turns to the foe
+        // by itself); ← and → always turn. Settings → "A and D turn the view" switches it off.
+        keysTurn: this.host.settings().keysTurn !== false && !this.locked && !this.host.drawn(),
       },
       dt,
     );
+    // turning by keys, in the street view
+    if (intent.turn && r && mode === 'follow' && !mapView) {
+      this.turnFor += dt;
+      const rate = TURN_SLOW + (TURN_FAST - TURN_SLOW) * Math.min(1, this.turnFor / TURN_RAMP);
+      r.orbit(-intent.turn * rate * dt, 0);
+      intent.input.cameraYaw = r.getCameraYaw();
+    } else this.turnFor = 0;
     if (intent.speed !== null) this.host.setSpeed(intent.speed);
     if (intent.togglePause) this.host.togglePause();
     if (intent.openWheel) this.host.openWheel();
@@ -183,7 +200,7 @@ export class InputLayer {
     // on the map the movement keys pan it instead of walking
     if (mapView && r) {
       if (!this.host.travelling()) {
-        const f = intent.input.forward, s = intent.input.right;
+        const f = intent.input.forward, s = intent.side;
         if (f || s) r.pan(-s * dt * 600, f * dt * 600);
       }
       this.pressed.clear(); this.released.clear();

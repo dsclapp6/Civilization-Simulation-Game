@@ -87,6 +87,8 @@ export interface Settings {
   compactHud?: boolean;
   /** The size of the HUD's corner plates, bars and fight cards against the rest of the interface (0.6..1.2). Default 0.78. */
   hudScale?: number;
+  /** A and D turn the view (instead of stepping aside) while the mouse is not looking; ← and → always turn. Default true. */
+  keysTurn?: boolean;
 }
 
 /** The default camera: over the shoulder, close enough to read the character, far enough to see round them (m). */

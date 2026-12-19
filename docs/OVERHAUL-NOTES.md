@@ -135,6 +135,26 @@ Anyone who heads a household or holds land gets these. Each one is a task with a
   slider in Settings.
 - **Shading.** People are shaded smooth on Medium and High (crisp edges kept), and the ground shades their legs.
 
+### Looking about, a stable, the big map, smoother motion (owner's pass, Dec 18 2026)
+
+- **The keyboard turns the view.** ← → turn it (easing from slow to fast when held). A and D turn it too whenever the mouse is
+  not looking (cursor free, or a browser that will not lend the game the mouse, as the Claude browser pane will not), and
+  step aside while it is; Settings → *A and D turn the view* switches that off. (`src/app/inputLogic.ts`, `src/app/input.ts`)
+- **A livery stable in the hero's home town**, built on the first steps if the town has none; three horses tied at its rail,
+  hired with **E** (8d, two days) and ridden with **F**. (`src/sim/hero/index.ts`, `src/agents/animals.ts`,
+  `src/player/providers.ts`, `src/player/controller.ts`; test `tests/sim/hero/livery.test.ts`)
+- **The top-right corner** is one small line of time and date over a frameless minimap with the place's name at its foot.
+  (`src/ui/hud/hud.ts`, `src/ui/hud/minimap.ts`, `src/ui/style/owner.css`)
+- **The big map** (**N**, or a click on the minimap): a zoomable chart from the street to the continent. Far out, a sketch drawn
+  once from the world grid (land by biome with hill shading, woods, sea, lakes, rivers, roads, places, kingdom borders and
+  names); close in, each place's buildings; the town you are in is live (people, named buildings, home, marks, you).
+  (`src/ui/panels/atlas.ts`; the old *Realm* map with travel stays on **M**)
+- **Smoother motion.** The people, beasts and your own body are now placed between the world's 20-a-second steps by the sim's
+  own carry-over (`Simulation.stepFraction`), not by a wall-clock guess that wobbled by up to a frame.
+- **Rust: assessed, not done.** Rewriting in Rust (compiled to WebAssembly for the browser) would not cure the jitter: the
+  picture is drawn by the GPU through WebGL either way, and the jitter came from timing, not from slow code. It would mean
+  rewriting some 600 source files and 2,200 tests and adding a new toolchain. Not started; see the report in the chat.
+
 ## Flagged: hard, partly done, or needs a decision from you
 
 1. **Art.** The look is procedural low-poly, built in code with no models. The sharpening pass and render scale help edges. Crisp, detailed characters, buildings and horses would need either authored 3D assets (a big asset pipeline) or a much more detailed procedural kit. This is the single biggest gap from "sharper graphics", and code alone won't close it.
@@ -159,6 +179,10 @@ Anyone who heads a household or holds land gets these. Each one is a task with a
    enough now that early clicks are kept, and whether the finisher's +20% is right.
 
 ## Tests
+
+- After the owner's pass (keys, stable, big map, smoothing): 2,238 passed, 4 skipped, none failed (tests in two runs plus the
+  new `tests/sim/hero/livery.test.ts`). Not yet checked by eye in the game: the browser pane only builds the world while it is
+  on screen.
 
 - After the fall, gear, combos, HUD and shading pass: 2,193 passed, 4 skipped, 3 failed. All three failures were 30-second
   timeouts in long world simulations run beside the whole suite (`prices.test.ts` "prices over a hundred years",

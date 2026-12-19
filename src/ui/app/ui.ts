@@ -843,8 +843,13 @@ export class UiApp implements GameUIExt {
       // screens (pause, death, birth…) and conversations own the keyboard
       if (top && (top.group === 'screen' || top.group === 'dialogue' || top.group === 'trade' || top.escape === 'ignore')) return false;
       if (this.bound?.game.sim.state.run.phase !== 'alive') return false;
-      // the minimap and the "What now?" card are parts of the HUD, not pages
-      if (intent.panel === 'minimap') { this.host.setSettings({ minimap: this.host.settings().minimap === false }); return true; }
+      // the "What now?" card is a part of the HUD, not a page. N (owner's pass, Dec 2026) opens and closes the big map; the corner
+      // minimap is shown or hidden in Settings → Interface
+      if (intent.panel === 'minimap') {
+        if (this.stack.has('atlas')) this.stack.close('atlas');
+        else if (!top || top.group !== 'screen') this.openPanel({ panel: 'atlas' });
+        return true;
+      }
       if (intent.panel === 'whatNow') {
         if (top) return false;
         this.hud.whatNow.toggle();

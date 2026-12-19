@@ -17,11 +17,27 @@ describe('movement keys', () => {
     expect([i.forward, i.right, i.sprint]).toEqual([1, 0, false]);
     i = m.map(keys(['KeyS', 'KeyD', 'ShiftLeft']), ctx, 0.016).input;
     expect([i.forward, i.right, i.sprint]).toEqual([-1, 1, true]);
-    i = m.map(keys(['ArrowUp', 'ArrowLeft']), ctx, 0.016).input;
-    expect([i.forward, i.right]).toEqual([1, -1]);
+    // ← and → turn the view, they never step aside
+    const arrow = m.map(keys(['ArrowUp', 'ArrowLeft']), ctx, 0.016);
+    expect([arrow.input.forward, arrow.input.right, arrow.turn, arrow.side]).toEqual([1, 0, -1, -1]);
+    i = arrow.input;
     i = m.map(keys(['KeyW', 'KeyS']), ctx, 0.016).input;
     expect(i.forward).toBe(0);
     expect(i.cameraYaw).toBe(0.5);
+  });
+
+  it('A and D step aside while the mouse looks, and turn the view while it does not', () => {
+    const m = new InputMapper();
+    const step = m.map(keys(['KeyW', 'KeyA']), ctx, 0.016);
+    expect([step.input.forward, step.input.right, step.turn]).toEqual([1, -1, 0]);
+    const turn = m.map(keys(['KeyW', 'KeyA']), { ...ctx, keysTurn: true }, 0.016);
+    expect([turn.input.forward, turn.input.right, turn.turn, turn.side]).toEqual([1, 0, -1, -1]);
+    // D and → together are one turn to the right, not a faster one
+    expect(m.map(keys(['KeyD', 'ArrowRight']), { ...ctx, keysTurn: true }, 0.016).turn).toBe(1);
+    // the map pans with the sideways keys whatever they do in the street
+    expect(m.map(keys(['KeyD']), ctx, 0.016).side).toBe(1);
+    m.clear();
+    expect(m.map(keys([]), ctx, 0.016).turn).toBe(0);
   });
 
   it('toggles the slow walk with X and keeps it until toggled again', () => {

@@ -24,6 +24,9 @@ export interface ProviderHost {
   /** A horse the player's household owns. */
   ownsHorse(animalId: number): { owned: boolean; reason?: string };
   mountAnimal(animalId: number): ActionOutcome;
+  /** A livery horse (a public stable's): what hiring it costs, whether it is the player's hire now and whether the purse runs to it. */
+  liveryHire?(animalId: number): { price: number; hired: boolean; canPay: boolean } | null;
+  hireHorse?(animalId: number): ActionOutcome;
   dismount(): ActionOutcome;
   sit(on: boolean): ActionOutcome;
   follow(person: PersonId | null): ActionOutcome;
@@ -71,6 +74,15 @@ export function createPlayerProvider(host: ProviderHost): ActionProvider {
         case 'animal': {
           const a = host.zone.animals().find((x) => x.id === target.id);
           if (a && a.kind === 'horse' && !host.isMounted()) {
+            // a horse of the livery stable: hired first, then ridden like your own
+            const hire = a.livery ? host.liveryHire?.(a.id) ?? null : null;
+            if (hire && !hire.hired) {
+              out.push(opt({
+                id: 'hire', label: `Hire this horse · ${hire.price}d`, category: 'trade', target, priority: 9, range: 3.5,
+                enabled: hire.canPay, reason: hire.canPay ? undefined : `Hire costs ${hire.price}d, and your purse is short.`,
+                preview: 'Yours to ride for two days; then she goes back to the stable',
+              }));
+            }
             const own = host.ownsHorse(a.id);
             out.push(opt({
               id: 'mount', label: 'Mount', category: 'use', target, priority: own.owned ? 8 : 1, range: 3.2,
@@ -105,6 +117,7 @@ export function createPlayerProvider(host: ProviderHost): ActionProvider {
       if (option.id.startsWith('encounter.')) return host.resolveEncounter(String(option.data ?? option.id.slice('encounter.'.length)));
       switch (option.id) {
         case 'mount': return option.target.kind === 'animal' ? host.mountAnimal(option.target.id) : { ok: false };
+        case 'hire': return option.target.kind === 'animal' && host.hireHorse ? host.hireHorse(option.target.id) : { ok: false };
         case 'dismount': return host.dismount();
         case 'sit': return host.sit(true);
         case 'stand': return host.sit(false);
