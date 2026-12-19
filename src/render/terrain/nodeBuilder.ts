@@ -4,6 +4,7 @@
 // ground weights sampled at the grid points (dirt and grass meet in a soft edge instead of a
 // sawtooth) and normals mostly smoothed (a hint of facet is kept), so the ground at the player's
 // feet is not a field of big flat facets. The job is resumable so generation can be time-sliced.
+import { meshTile } from '../../engine/kernels';
 import { hash3, smoothstep } from '../../core/math';
 import type { Simplex2 } from '../../core/noise';
 import { Ground, type WorldModel } from '../../world/types';
@@ -132,6 +133,15 @@ export class TerrainNodeJob {
         this.shadeVertexRow(this.row);
         if (++this.row > n) { this.phase = 2; this.row = 0; }
       } else if (this.phase === 2) {
+        if (this.row === 0 && this.smooth && n === 32 && this.minY >= 0.6 &&
+            meshTile(this.step_, this.p.seed, [this.heights, this.vNor!, this.vCol!, this.vMat!, this.vMat2!],
+              [this.position, this.normal, this.color, this.mat, this.mat2])) {
+          for (let i = 0; i < this.quadTri.length; i++) this.quadTri[i] = i * 6;
+          this.vert = n * n * 6;
+          this.phase = 3;
+          this.progressed = true;
+          continue;
+        }
         this.buildQuadRow(this.row);
         if (++this.row >= n) { this.phase = 3; this.row = 0; }
         this.quadRowMs = this.quadRowMs * 0.8 + (performance.now() - now) * 0.2;

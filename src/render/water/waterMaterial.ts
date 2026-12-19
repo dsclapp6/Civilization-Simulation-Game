@@ -143,9 +143,11 @@ void main() {
   float camDist = distance(cameraPosition, vWorld);
   // fine ripples (rain makes them busier), faded out before they alias into sparkle
   float near = 1.0 - smoothstep(25.0, 220.0, camDist);
+  if (near > 0.001) {
   vec2 rp = vWorld.xz * (0.35 + uRain * 0.6) + vec2(uTime * 0.21, -uTime * 0.17);
   vec2 rg = vec2(wNoise(rp) - wNoise(rp + vec2(0.37, 0.0)), wNoise(rp) - wNoise(rp + vec2(0.0, 0.37)));
   n = normalize(n + vec3(rg.x, 0.0, rg.y) * (0.3 + uRain * 0.8) * near);
+  }
   // broad swells keep distant water from looking like a mirror
   vec2 bp = vWorld.xz / 160.0 + vec2(uTime * 0.01, uTime * 0.008);
   vec2 bg = vec2(wNoise(bp) - wNoise(bp + vec2(0.5, 0.0)), wNoise(bp) - wNoise(bp + vec2(0.0, 0.5)));
@@ -158,19 +160,21 @@ void main() {
   vec3 R = reflect(-V, n);
   vec3 sky = mix(uSkyHorizon, uSkyTop, pow(clamp(R.y, 0.0, 1.0), 0.35));
   float fres = 0.03 + 0.97 * pow(1.0 - clamp(dot(n, V), 0.0, 1.0), 5.0);
-  col = mix(col, sky, clamp(fres, 0.0, 1.0) * 0.62);
+  col = mix(col, sky, clamp(fres, 0.0, 1.0) * 0.74);
   vec3 H = normalize(uSunDir + V);
   float spec = pow(max(dot(n, H), 0.0), 220.0) * (0.4 + 0.6 * near);
   col += uSunColor * spec * 2.6 * uGlint;
   float foam = 0.0;
 #ifndef FAR_WATER
   // shoreline foam: bands that roll towards the shore and break into noisy edges
+  if (depth < max(0.75 * uFoamScale, 0.3)) {
   float fn = wNoise(vWorld.xz * 0.45 + uTime * 0.15) * 0.6 + wNoise(vWorld.xz * 1.7 - uTime * 0.2) * 0.4;
   float shore = 1.0 - smoothstep(0.0, 0.75 * uFoamScale, depth + fn * 0.2);
   // thin bands rolling in towards the beach, breaking up with noise
   float bands = sin(depth * 9.0 / uFoamScale - uTime * 1.8 + fn * 4.0);
   foam = shore * smoothstep(0.55, 0.95, bands * 0.5 + 0.5) * smoothstep(0.25, 0.6, fn + shore * 0.3) * 0.9;
-  foam = max(foam, smoothstep(0.18, 0.0, depth + (fn - 0.5) * 0.12) * 0.85);
+  foam = max(foam, (1.0 - smoothstep(0.0, 0.18, depth + (fn - 0.5) * 0.12)) * 0.85);
+  }
 #endif
 #ifdef RIVER
   // flowing streaks along the current and foam at the banks

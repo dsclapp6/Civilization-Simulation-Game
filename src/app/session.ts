@@ -54,6 +54,8 @@ export interface Session {
 export interface SessionOptions {
   container: HTMLElement;
   quality: QualitySetting;
+  adaptive?: boolean;
+  profile?: boolean;
   labels: boolean;
   /** Keep the drawing buffer so screenshots of the canvas work. */
   preserveDrawingBuffer: boolean;
@@ -73,7 +75,7 @@ export async function buildSession(sim: Simulation, o: SessionOptions): Promise<
   const assets = createAssetLibrary();
   const t1 = performance.now();
   const renderer = createRenderer(o.container, sim.world, assets, {
-    quality: o.quality, labels: o.labels, preserveDrawingBuffer: o.preserveDrawingBuffer,
+    quality: o.quality, adaptive: o.adaptive, profile: o.profile, labels: o.labels, preserveDrawingBuffer: o.preserveDrawingBuffer,
   });
   const t2 = performance.now();
 
@@ -85,7 +87,7 @@ export async function buildSession(sim: Simulation, o: SessionOptions): Promise<
   if (o.devZone) zone = wrapWithDevZone(sim, zone);
   const player = installPlayer(sim, { zone, economy, social, cameraMode: () => renderer.getCameraMode(), pick: makePickPort(renderer) });
   // spread each game hour's calendar work over frames so an hour boundary never stalls one frame
-  sim.hookBudgetMs = 4;
+  sim.hookBudgetMs = 2;
   // wave 3: they find each other through sim.services (sim/wave3.ts)
   const w3 = { economy, social, zone, player };
   installPolitics(sim, w3);

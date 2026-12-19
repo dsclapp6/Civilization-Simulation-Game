@@ -18,7 +18,7 @@ import { GOOD_ICON } from '../core/iconMap';
 import { keyIntent, type KeyIntent, type PanelKey } from '../core/keys';
 import { goldDefs } from '../core/ornament';
 import { PauseController } from '../core/pause';
-import { effectiveScale } from '../core/scale';
+import { effectiveScale, scaleRoot } from '../core/scale';
 import { panelForKey, type PanelRequest } from '../core/requests';
 import { PanelStack } from '../core/stack';
 import { PinStore } from '../core/pins';
@@ -347,7 +347,7 @@ export class UiApp implements GameUIExt {
     this.lastChronicle = g.sim.state.chronicle[g.sim.state.chronicle.length - 1] ?? null;
   }
 
-  private async startRun(opts: { difficulty: Difficulty; statUpgrades: StatUpgrades; start?: 'birth' | 'lord' | 'hero'; heroClass?: 'knight' | 'archer' | 'thief'; story?: boolean }): Promise<void> {
+  async startRun(opts: { difficulty: Difficulty; statUpgrades: StatUpgrades; start?: 'birth' | 'lord' | 'hero'; heroClass?: 'knight' | 'archer' | 'thief'; story?: boolean }): Promise<void> {
     this.pendingBirth = true;
     this.seatPending = opts.start === 'lord';
     try {
@@ -777,17 +777,7 @@ export class UiApp implements GameUIExt {
   private applySettings(): void {
     const s = this.effectiveScale();
     this.scale = s;
-    const r = this.root.style;
-    if (Math.abs(s - 1) < 0.001) {
-      r.transform = '';
-      r.width = '';
-      r.height = '';
-    } else {
-      r.transformOrigin = '0 0';
-      r.transform = `scale(${s})`;
-      r.width = `${100 / s}%`;
-      r.height = `${100 / s}%`;
-    }
+    scaleRoot(this.root, s);
     this.tooltips.setScale(s);
     this.hud.resized();
   }

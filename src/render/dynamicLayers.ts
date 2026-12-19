@@ -6,6 +6,7 @@ import type { AnimalLayer, AssetLibrary, CharacterLayer, FxLayer, ProjectileLaye
 import { adoptObject } from './sky/atmospherePatch';
 
 const MAX_RINGS = 64;
+const MAX_CONTACTS = 128;
 /** Halter ropes (led animals) and wrist bindings (captives) drawn at once, and points along each. */
 const MAX_ROPES = 40, ROPE_PTS = 10;
 /** A rope is never drawn thinner than about a pixel (m per m of distance at 720p, 55° fov), so a lead reads from afar. */
@@ -20,6 +21,22 @@ export class DynamicLayers {
   readonly animals: AnimalLayer;
   readonly projectiles: ProjectileLayer;
   readonly fx: FxLayer;
+  // Local ambient occlusion at the feet, including on devices without shadow maps.
+  private readonly contacts = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
+    new THREE.ShaderMaterial({
+      depthWrite: false, transparent: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
+      vertexShader: `varying vec2 vOffset;
+        void main() {
+          vOffset = uv * 2.0 - 1.0;
+          gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: `varying vec2 vOffset;
+        void main() {
+          float a = max(0.0, 1.0 - dot(vOffset, vOffset));
+          gl_FragColor = vec4(0.034, 0.022, 0.018, 0.38 * a * a);
+        }`,
+    }), MAX_CONTACTS);
   private readonly rings: THREE.InstancedMesh;
   private readonly ringGeo: THREE.BufferGeometry;
   private readonly ringMat: THREE.MeshBasicMaterial;
@@ -60,7 +77,12 @@ export class DynamicLayers {
     this.rings.frustumCulled = false;
     this.rings.renderOrder = 5;
     this.rings.name = 'selection-rings';
-    this.root.add(this.rings);
+    this.contacts.name = 'contact-shadows';
+    this.contacts.frustumCulled = false;
+    this.contacts.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.contacts.count = 0;
+    this.contacts.renderOrder = 4;
+    this.root.add(this.rings, this.contacts);
     const idx: number[] = [];
     for (let r = 0; r < MAX_ROPES; r++) for (let i = 0; i < ROPE_PTS - 1; i++) { const a = (r * ROPE_PTS + i) * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
     this.ropeGeo.setIndex(idx);
@@ -144,6 +166,15 @@ export class DynamicLayers {
     }
   }
 
+  private contact(it: CharacterDrawItem | AnimalDrawItem, cp: THREE.Vector3, radius: number): void {
+    if (this.contacts.count === MAX_CONTACTS) return;
+    const d2 = (it.x - cp.x) ** 2 + (it.z - cp.z) ** 2 + (it.y - cp.y) ** 2;
+    if (d2 >= 42 * 42) return;
+    const r = radius * Math.min(1, (42 * 42 - d2) / 800);
+    this.m.makeRotationY(it.yaw).scale(this.va.set(r, 1, r * 1.23)).setPosition(it.x, it.y + 0.028, it.z);
+    this.contacts.setMatrixAt(this.contacts.count++, this.m);
+  }
+
   /** Loading screens: let the layers build every body now (they build a few per frame otherwise). */
   warm(chars: readonly CharacterDrawItem[], animals: readonly AnimalDrawItem[], camera: THREE.Camera, rounds: number): void {
     for (let i = 0; i < rounds; i++) {
@@ -163,10 +194,12 @@ export class DynamicLayers {
     this.fx.update(dt, camera);
     this.updateRopes(chars, animals, camera);
 
+    this.contacts.count = 0;
     // selection rings
     let n = 0;
     const cp = camera.position;
     for (const it of chars) {
+      if (it.highlight !== 3 || !this.hideOwnRing) this.contact(it, cp, it.mount ? 0.86 : 0.49);
       const hl = it.highlight || (it.id === this.hoverPerson ? 1 : 0);
       if (!hl || n >= MAX_RINGS) continue;
       if (hl === 3 && this.hideOwnRing) continue;
@@ -179,6 +212,7 @@ export class DynamicLayers {
       n++;
     }
     for (const it of animals) {
+      this.contact(it, cp, it.scale * 0.64);
       const hl = it.highlight || (it.id === this.hoverAnimal ? 1 : 0);
       if (!hl || n >= MAX_RINGS) continue;
       const y = Math.max(it.y, this.heightAt(it.x, it.z)) + 0.04;
@@ -186,6 +220,13 @@ export class DynamicLayers {
       this.rings.setMatrixAt(n, this.m);
       this.rings.setColorAt(n, this.c.setHex(hl === 2 ? 0xf2c14e : 0xf6ecd2));
       n++;
+    }
+    this.contacts.visible = this.contacts.count > 0;
+    if (this.contacts.visible) {
+      const a = this.contacts.instanceMatrix;
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, this.contacts.count * 16);
+      a.needsUpdate = true;
     }
     this.rings.count = n;
     this.rings.instanceMatrix.needsUpdate = true;
@@ -197,6 +238,9 @@ export class DynamicLayers {
     this.animals.dispose();
     this.projectiles.dispose();
     this.fx.dispose();
+    this.contacts.geometry.dispose();
+    this.contacts.material.dispose();
+    this.contacts.dispose();
     this.rings.dispose();
     this.ringGeo.dispose();
     this.ringMat.dispose();

@@ -95,7 +95,9 @@ const FRAGMENT = /* glsl */`
 	if ( atmoParams.x > 0.0 ) {
 		float hb = atmoParams.y;
 		float y0 = max( cameraPosition.y - atmoParams.z, -20.0 );
-		float k = hb * fogRay.y;
+		// Integrate from the lower end so long downward rays never overflow exp().
+		float k = hb * abs( fogRay.y );
+		y0 = max( min( y0, cameraPosition.y + fogRay.y - atmoParams.z ), -20.0 );
 		float integ = abs( k ) > 1e-4 ? ( 1.0 - exp( - k ) ) / k : 1.0;
 		float mist = atmoParams.x * exp( - y0 * hb ) * integ * fogDist;
 		fogFactor = 1.0 - ( 1.0 - fogFactor ) * exp( - min( mist, 30.0 ) );

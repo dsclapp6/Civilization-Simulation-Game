@@ -65,7 +65,7 @@ export class MapLabels {
       const st = STYLE[s.kind] ?? STYLE.village;
       const kd = world.kingdoms[s.kingdom];
       const el = document.createElement('div');
-      el.style.cssText = `font: ${st.font} Georgia, 'Times New Roman', serif; color: #f6ecd2; white-space: nowrap; pointer-events: none;
+      el.style.cssText = `font: ${st.font} "EB Garamond", Georgia, 'Times New Roman', serif; color: #f6ecd2; white-space: nowrap; pointer-events: none;
         text-shadow: 0 1px 2px #1a120a, 0 0 4px #1a120a, 0 0 8px rgba(26,18,10,0.6); letter-spacing: ${s.kind === 'city' || s.kind === 'town' ? '0.08em' : '0.03em'};
         ${s.kind === 'city' ? 'font-variant: small-caps; font-size: 19px;' : ''} transition: opacity 0.2s;`;
       el.innerHTML = `${badgeHtml(st.badge, kd ? hex(kd.color) : '#888')}${s.name}`;
@@ -98,7 +98,7 @@ export class MapLabels {
       }
       if (!n) continue;
       const el = document.createElement('div');
-      el.style.cssText = `font: 600 26px Georgia, 'Times New Roman', serif; font-variant: small-caps; letter-spacing: 0.35em; color: rgba(60, 22, 18, 0.78);
+      el.style.cssText = `font: 600 25px Cinzel, Georgia, 'Times New Roman', serif; font-variant: small-caps; letter-spacing: 0.24em; color: rgba(17, 38, 45, 0.92);
         text-shadow: 0 0 6px rgba(246,236,210,0.85), 0 0 2px rgba(246,236,210,0.9); white-space: nowrap; pointer-events: none;`;
       el.textContent = kd.name;
       const obj = new CSS2DObject(el);
