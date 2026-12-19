@@ -309,7 +309,7 @@ export interface MilitaryRuntime extends MilitaryApi {
   /** The soldiers of an army with their kinds (copy). */
   roster(id: number): Array<{ person: PersonId; kind: UnitKind }>;
   /** Raise and muster an army, returning its id (0 = nobody to raise). `raise()` returns the headcount. */
-  raiseArmy(house: HouseId, reason: string, opts?: { at?: number; war?: number; vassals?: boolean; fraction?: number; retinueOnly?: boolean; commander?: PersonId }): number;
+  raiseArmy(house: HouseId, reason: string, opts?: { at?: number; war?: number; vassals?: boolean; fraction?: number; retinueOnly?: boolean; commander?: PersonId; join?: PersonId }): number;
   order(army: number, order: ArmyOrder): Result;
   disband(army: number): Result;
   /** A raiding party goes against `settlement` (the harsh AI's favourite tool). Returns the army id. */
@@ -369,6 +369,8 @@ export interface MilitaryRuntime extends MilitaryApi {
   /** Answer the lord's call to the levy (accept = join the army; refuse = fine and shame). */
   answerCall(accept: boolean): Result;
   leaveService(): Result;
+  /** Let the player go from the host he is in, with no blame (a hero after the storm). */
+  discharge?(): void;
   /** Orders in battle by rank: applies to the squad/company/army the player commands. */
   command(order: BattleOrder): Result;
   commandLevel(person?: PersonId): CommandLevel;

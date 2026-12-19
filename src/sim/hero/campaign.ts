@@ -76,13 +76,42 @@ export function defenceOf(kind: string): number {
   return kind === 'hamlet' ? 6 : kind === 'village' ? 10 : kind === 'town' ? 18 : kind === 'city' ? 28 : 12;
 }
 
+/** The soldiers of a place who are there (those away with a host cannot hold its walls, nor be called to another). */
+function atHome(sim: Simulation, sid: number): number {
+  const mil = sim.services.military as { armyOf?(person: number): number } | undefined;
+  return soldiersAt(sim, sid).filter((p) => !mil?.armyOf?.(p.id)).length;
+}
+
 /** Before an attack the place's lord sends for men: its garrison is made up to `defenceOf`, a mix of arms. */
 export function stiffen(sim: Simulation, sid: number): number {
   const s = sim.world.settlements[sid];
   if (!s) return 0;
-  const need = defenceOf(s.kind) - soldiersAt(sim, sid).length;
+  const need = defenceOf(s.kind) - atHome(sim, sid);
   const mil = sim.services.military as { garrison?(sid: number, counts: Record<string, number>): number } | undefined;
   return need > 0 && mil?.garrison ? mil.garrison(sid, garrisonMix(need)) : 0;
+}
+
+/** A lord about to march calls his men in: his seat's soldiers are made up to n. */
+export function callIn(sim: Simulation, sid: number, n: number): number {
+  const need = sid >= 0 ? n - atHome(sim, sid) : 0;
+  const mil = sim.services.military as { garrison?(sid: number, counts: Record<string, number>): number } | undefined;
+  return need > 0 && mil?.garrison ? mil.garrison(sid, garrisonMix(need)) : 0;
+}
+
+/** The men of a hero's own host have marched with him: each is brought up to a good half of his level (a man-at-arms or a knight a
+ *  little above it), and nobody is made worse than he was. Without it a hero of the fifth act led recruits of the first. */
+export function seasoned(sim: Simulation, men: readonly number[]): void {
+  const hero = sim.state.persons.get(sim.state.run.playerId)?.might?.level ?? 0;
+  if (!hero) return;
+  const hs = sim.services.hero as { levelFor?(id: number): number } | undefined;
+  for (const id of men) {
+    const p = sim.state.persons.get(id);
+    if (!p || p.death || p.might) continue;
+    const trained = p.career === 'knight' ? 4 : p.career === 'man_at_arms' || p.career === 'sergeant' ? 2 : SOLDIERING.has(p.career) ? 0 : -2;
+    const want = Math.max(1, Math.min(MAX_LEVEL, Math.round(hero * 0.6) + trained));
+    const now = p.lvl ?? hs?.levelFor?.(id) ?? 1;
+    if (want > now) { p.lvl = want; sim.state.touch(p); }
+  }
 }
 
 /** Every few days a lad of the seat (16 to 21, no trade of his own or a labourer's) finishes his drill and takes up the spear. */

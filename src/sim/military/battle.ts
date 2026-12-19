@@ -371,6 +371,15 @@ function conclude(
   if (detail?.result) {
     for (const id of [...detail.result.dead, ...detail.result.wounded, ...detail.result.fled]) { gone.add(id); goneD.add(id); }
     for (const c of detail.result.captured) { gone.add(c.captive); goneD.add(c.captive); }
+    // the host that has carried the walls holds them, with the wounded who can stand if it comes to that: a place is not
+    // given back because the men who took it are hurt
+    if (rec.siege >= 0 && res.attWon) {
+      let fit = a.men.filter((id) => !gone.has(id)).length;
+      for (const id of [...detail.result.wounded, ...detail.result.fled]) {
+        if (fit >= CFG.armyMin * 2) break;
+        if (gone.has(id) && a.men.includes(id) && M.alive(id)) { gone.delete(id); fit++; }
+      }
+    }
   }
   removeMen(M, a, gone);
   removeMen(M, d, goneD);

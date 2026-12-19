@@ -15,8 +15,7 @@ import { daySummaryPanel } from './daysummary';
 import { introPanel, tourPanel } from './intro';
 import { inventoryPanel } from './inventory';
 import { ledgerPanel } from './ledger';
-import { mapPanel } from './map';
-import { atlasPanel } from './atlas';
+import { mapPanel } from './atlas';
 import { perkPanel } from './perk';
 import { restPanel } from './rest';
 import { tradePanel } from './trade';
@@ -57,7 +56,6 @@ export function createPanel(ctx: PanelCtx, req: PanelRequest, hooks: UiHooks): U
     case 'ledger': return ledgerPanel(ctx, req.tab, req.settlement);
     case 'property': return ledgerPanel(ctx, 'property', req.settlement);
     case 'map': return mapPanel(ctx);
-    case 'atlas': return atlasPanel(ctx);
     case 'encounter': return encounterPanel(ctx);
     case 'chronicle': return chroniclePanel(ctx);
     case 'building': return buildingPanel(ctx, req.id);

@@ -145,6 +145,8 @@ export function findInteractables(zone: Zone, x: number, z: number, yaw: number,
     if (d2 > r2) continue;
     push({ kind: 'animal', id: an.id }, an.x, an.z, Math.sqrt(d2), zone.fauna.labelOf(an), -0.2);
   }
+  // what lies and grows in the open country, and the wagons on the road (sim/wilds)
+  for (const w of zone.wildThings(x, z, range)) push({ kind: 'item', id: w.id }, w.x, w.z, Math.hypot(w.x - x, w.z - z), w.label, w.first ? -2.2 : w.kind === 'carcass' ? -0.6 : -0.1);
   // building doors
   const ix = indexFor(zone);
   const door = zone.door;

@@ -28,8 +28,14 @@ interface Case {
   tries: number;
 }
 
+/** A hero's story is not broken in upon: no patrol rides at him this close (m) to the place his tale has sent him. */
+const STORY_PEACE = 220;
+/** In a hero's run one patrol is enough for a while (s): crossing a hostile shire is a ride with a fight in it, not a halt at every field. */
+const HERO_RIDES = 300;
+
 export class Watch {
   private t = 0;
+  private nextRide = 0;
   private clockS = 0;
   private cas: Case | null = null;
 
@@ -38,7 +44,15 @@ export class Watch {
   /** The case in progress (for tests and the HUD). */
   current(): Readonly<Case> | null { return this.cas; }
 
-  reset(): void { this.cas = null; this.t = 0; }
+  reset(): void { this.cas = null; this.t = 0; this.nextRide = 0; }
+
+  /** The hero stands where his tale is about to go on, or is in the middle of it. */
+  private atStory(x: number, z: number): boolean {
+    const sim = this.L.sim;
+    if (!sim.state.run.hero) return false;
+    const st = sim.services.hero?.tale?.()?.steps.find((s) => !s.done);
+    return !!st?.target && dist(st.target.x, st.target.z, x, z) < STORY_PEACE;
+  }
 
   /** Can the watch look at the player now? A body in the street, alive, free, not asleep or on the map. */
   private active(): boolean {
@@ -87,6 +101,7 @@ export class Watch {
       return;
     }
     if (this.clockS < c.dueAt) return;
+    if (this.atStory(body.x, body.z) || (this.clockS < this.nextRide && L.state.run.hero)) { c.dueAt = this.clockS + 10; return; }
     this.dispatch(me, c, body.x, body.z);
   }
 
@@ -98,6 +113,7 @@ export class Watch {
     });
     if (!p) { c.dueAt = this.clockS + 40; return; }
     c.dueAt = Infinity;
+    this.nextRide = this.clockS + HERO_RIDES;
     // the pace of the world is theirs now: no hurrying while the lord's men ride
     if (L.sim.clock.speed > 1) L.sim.dispatch({ type: 'setSpeed', speed: 1 });
     L.notify('warn', c.level === 'hostile' ? 'Armed men are riding at you across the hostile land.' : 'Riders come: the lord\'s men are after you.');

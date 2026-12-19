@@ -367,6 +367,8 @@ export class WoundBook {
     // death is for good (civilization pass): only on the gentlest difficulty (squire) is the character you play spared a blow or a
     // fever, falling gravely hurt to recuperate; otherwise they die, and the House goes on with an heir, or the run ends
     if (p.flags.player && cause !== 'old_age' && this.state.difficulty === 'squire') { this.spare(p); return; }
+    // the story's own people (sim/hero/story.ts) are brought down, not killed: they get up again when it is over
+    if (p.flags.tale || p.flags.needed) { this.hold(p); return; }
     // the hero (sim/hero) is never killed by a blow or a fever: he falls, and wakes where he can mend, poorer
     if (p.flags.player && p.might && cause !== 'old_age') { this.spare(p); this.ctx.events.emit('heroFell', { person: p.id }); return; }
     delete this.ext().hurt[p.id];
@@ -387,6 +389,28 @@ export class WoundBook {
     this.state.touch(p);
     this.touch();
     this.ctx.events.emit('notify', { kind: 'danger', text: 'You fall, gravely wounded, but you live. Recuperate (hold E, or sleep) to mend.', person: p.id });
+  }
+
+  /** Brought down but not dying: the bleeding stops, and a breath of life stays in him. */
+  private hold(p: Person): void {
+    const rec = this.recFor(p.id);
+    rec.blood = Math.max(rec.blood, BLOOD_DEAD + 0.15);
+    delete rec.dying;
+    for (const w of rec.wounds) { w.bleeding = false; w.rate = 0; }
+    p.health.hp = round3(Math.max(p.health.hp, 0.06));
+    this.state.touch(p);
+    this.touch();
+  }
+
+  /** Whole again at once: every wound closed (after a bout between friends; the tale's people after a fight). */
+  mend(p: Person): void {
+    const e = this.ext();
+    delete e.hurt[p.id];
+    if (e.notes?.[p.id]?.recovering) delete e.notes[p.id].recovering;
+    p.health.hp = 1;
+    p.health.conditions = p.health.conditions.filter((c) => c.id !== 'injury');
+    this.state.touch(p);
+    this.touch();
   }
 
   /** Is this person recovering from being struck down (heals faster at rest)? */

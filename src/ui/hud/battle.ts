@@ -51,6 +51,15 @@ export function readBattle(ctx: Pick<HudPartCtx, 'game'>): BattleView {
   return { own, enemy, storm: own.length + enemy.length > 0 ? combat?.siegeStatus?.() ?? null : null };
 }
 
+/** Does the player command the host he is with? A hero in his lord's host fights in it and orders nobody about. */
+export function leadsHost(game: GameServices | null | undefined): boolean {
+  if (!game?.sim.state.run.hero) return true;
+  const camp = game.campaign;
+  if (!camp?.phase()) return true;
+  const a = (game.sim.services.military as MilitaryRuntime | undefined)?.armyDetail?.(camp.army());
+  return !a || a.commander === game.sim.state.run.playerId;
+}
+
 /** The point on the ground the player's sight falls on (the middle of the screen), or null. */
 export function lookPoint(ctx: HudPartCtx): { x: number; z: number } | null {
   const r = ctx.host.renderer();
@@ -328,13 +337,16 @@ export class BattleHud implements HudPart {
   dispose(): void { if (current === this) current = null; }
 
   /** Is there a battle in which the player commands men? */
-  inBattle(): boolean { return this.view.own.length > 0; }
+  inBattle(): boolean { return this.leads && this.view.own.length > 0; }
+  private leads = true;
   get groups(): BattleView { return this.view; }
 
   update(now: number): void {
     if (now >= this.nextRead) {
       this.nextRead = now + 0.12;
       this.view = readBattle(this.ctx);
+      const leads = leadsHost(this.ctx.game());
+      if (leads !== this.leads) { this.leads = leads; for (const el of [this.bar.el, this.hint]) el.classList.toggle('mu-hide', !leads); if (!leads) this.closeWheel(); }
       const sig = groupsSignature(this.view.own, this.view.enemy) + `|${battleBus.selected}|${battleBus.tactical}|${this.wheelOpen}`;
       if (sig !== this.sig) { this.sig = sig; this.paint(); }
       this.paintStorm();
@@ -501,13 +513,14 @@ export class CompanyCard {
     const army = camp.army();
     const info = mil?.assaultPlan?.(army);
     if (!mil || !info) { this.el.classList.add('mu-hide'); return; }
-    const sig = JSON.stringify([phase, cardOpen, this.armed, this.message, info.defenders, info.note, info.plan.companies.map((c) => [c.id, c.task, c.captain, c.men])]);
+    const leads = leadsHost(game);
+    const sig = JSON.stringify([phase, cardOpen, leads, this.armed, this.message, info.defenders, info.note, info.plan.companies.map((c) => [c.id, c.task, c.captain, c.men])]);
     if (sig === this.sig) return;
     // a select the player is using is not rebuilt under his hand
     if (this.el.contains(document.activeElement) && document.activeElement instanceof HTMLSelectElement) return;
     this.sig = sig;
     this.el.classList.remove('mu-hide');
-    this.paint(game, camp, mil, army, info, phase);
+    this.paint(game, camp, mil, army, info, phase, leads);
   }
 
   private act(r: { ok: boolean; reason?: string }, ok: string): void {
@@ -517,16 +530,16 @@ export class CompanyCard {
     this.next = 0;
   }
 
-  private paint(game: GameServices, camp: NonNullable<GameServices['campaign']>, mil: MilitaryRuntime, army: number, info: AssaultInfo, phase: string): void {
+  private paint(game: GameServices, camp: NonNullable<GameServices['campaign']>, mil: MilitaryRuntime, army: number, info: AssaultInfo, phase: string, leads: boolean): void {
     const st = game.sim.state;
     const nameOf = (id: number): string => { const p = st.persons.get(id); return p ? fullName(p) : 'nobody'; };
     const target = game.sim.world.settlements[info.target];
     const A = mil.armyDetail(army);
     const head = h('button.mu-cc-head', { type: 'button', title: cardOpen ? 'Fold the card away' : 'Open the host’s companies' },
-      icon('flag', 14), h('b', null, PHASE_WORD[phase] ?? 'The host'), h('span', null, `${A?.size ?? 0} men · ${target ? target.name : ''} (${info.defenders} within)`), h('i', null, cardOpen ? '–' : '+'));
-    head.addEventListener('click', () => { cardOpen = !cardOpen; this.sig = ''; this.next = 0; });
+      icon('flag', 14), h('b', null, PHASE_WORD[phase] ?? 'The host'), h('span', null, `${A?.size ?? 0} men · ${target ? target.name : ''} (${info.defenders} within)`), leads ? h('i', null, cardOpen ? '–' : '+') : null);
+    if (leads) head.addEventListener('click', () => { cardOpen = !cardOpen; this.sig = ''; this.next = 0; });
     const kids: HTMLElement[] = [head];
-    if (cardOpen) {
+    if (cardOpen && leads) {
       const roster = mil.roster(army);
       const captains = roster.filter((r) => r.kind === 'knight' || r.kind === 'sergeant').map((r) => r.person);
       if (A && !captains.includes(A.commander)) captains.unshift(A.commander);

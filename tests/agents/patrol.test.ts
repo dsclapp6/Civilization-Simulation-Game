@@ -50,12 +50,12 @@ beforeEach(() => {
 });
 
 describe('the gaits of a horse', () => {
-  it('are the design\'s: walk 1.7, trot 3.5, canter 6, gallop 10 m/s, with a clip for each', () => {
-    expect([HORSE_WALK, HORSE_TROT, HORSE_CANTER, HORSE_GALLOP]).toEqual([1.7, 3.5, 6, 10]);
-    expect(horseSpeed('walk')).toBe(1.7);
-    expect(horseSpeed('trot')).toBe(3.5);
-    expect(horseSpeed('canter')).toBe(6);
-    expect(horseSpeed('gallop')).toBe(10);
+  it('are the design\'s: walk 1.9, trot 4.2, canter 8, gallop 14 m/s, with a clip for each', () => {
+    expect([HORSE_WALK, HORSE_TROT, HORSE_CANTER, HORSE_GALLOP]).toEqual([1.9, 4.2, 8, 14]);
+    expect(horseSpeed('walk')).toBe(1.9);
+    expect(horseSpeed('trot')).toBe(4.2);
+    expect(horseSpeed('canter')).toBe(8);
+    expect(horseSpeed('gallop')).toBe(14);
     expect(rideClips(0)).toEqual({ rider: 'ride_idle', horse: 'idle' });
     expect(rideClips(1.7)).toEqual({ rider: 'ride_walk', horse: 'walk' });
     expect(rideClips(3.5)).toEqual({ rider: 'ride_trot', horse: 'trot' });
@@ -95,7 +95,7 @@ describe('riders', () => {
     }
     expect(maxA).toBeLessThanOrEqual(HORSE_GALLOP * 1.12 + 0.4);
     expect(maxA).toBeGreaterThan(HORSE_CANTER);
-    expect(jump).toBeLessThan(0.6);
+    expect(jump).toBeLessThan(0.8); // a twentieth of a second at a gallop
     expect(tA).toBeGreaterThan(0);
     expect(tA).toBeLessThan(40);
     // the man afoot jogs (2.8–3.6), the rider is up long before

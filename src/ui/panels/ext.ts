@@ -23,5 +23,8 @@ import './goto';
 import './imports';
 // hero pass (docs/HERO.md): the Hero page (U in a hero run)
 import './hero';
+// owner's pass (Dec 2026): highwaymen on the road, the warden at the gate (docs/ROADS.md)
+import './meet';
+import './scene';
 import '../hud/hero';
 export {};

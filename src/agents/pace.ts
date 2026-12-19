@@ -85,17 +85,17 @@ export function gaitSpeed(wanted: number): number {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Riding (civilization pass, docs/CIV.md §3): a horse walks 1.7, trots 3.5, canters 6 and gallops 10 m/s. The patrol and the lord's
-// riders move at these; the player's horse (src/player/movement.ts) uses the same numbers.
+// Riding (docs/CIV.md §3; quicker since the owner's pass of Dec 2026): a horse walks 1.9, trots 4.2, canters 8 and gallops 14 m/s. The
+// patrol, the lord's riders and the travellers of the road move at these; the player's own horse (src/player/movement.ts) is faster.
 // ---------------------------------------------------------------------------------------------
 
-export const HORSE_WALK = 1.7;
-export const HORSE_TROT = 3.5;
-export const HORSE_CANTER = 6;
-export const HORSE_GALLOP = 10;
+export const HORSE_WALK = 1.9;
+export const HORSE_TROT = 4.2;
+export const HORSE_CANTER = 8;
+export const HORSE_GALLOP = 14;
 /** Speed changes of a horse (m/s per second): it gathers itself up more slowly than it slows. */
-export const HORSE_ACCEL = 4.2;
-export const HORSE_DECEL = 7;
+export const HORSE_ACCEL = 5.5;
+export const HORSE_DECEL = 9;
 
 /** The speed of a gait on a horse. */
 export function horseSpeed(g: AgentGait): number {
@@ -111,6 +111,6 @@ export function horseSpeed(g: AgentGait): number {
 export function rideClips(speed: number): { rider: AnimState; horse: HorseAnim } {
   if (speed < 0.15) return { rider: 'ride_idle', horse: 'idle' };
   if (speed <= 2.6) return { rider: 'ride_walk', horse: 'walk' };
-  if (speed <= 4.8) return { rider: 'ride_trot', horse: 'trot' };
+  if (speed <= 5.2) return { rider: 'ride_trot', horse: 'trot' };
   return { rider: 'ride_gallop', horse: 'gallop' };
 }

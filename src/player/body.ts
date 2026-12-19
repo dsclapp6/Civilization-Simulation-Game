@@ -6,13 +6,13 @@ import { angleDiff, clamp } from '../core/math';
 import type { InputState } from './types';
 import {
   FOOT_RADIUS, RIDE_RADIUS, RUN_SPEED, WADE_FACTOR, DODGE_COST, ageFactor, agilityFactor, approach, footSpeed, loadFactor, maxStamina, pickFootGait,
-  pickRideGait, rideSpeed, ridingFactor, slopeFactor, stepStamina, turnToward, type Gait, type StaminaState,
+  pickRideGait, rideSpeed, RIDE_WALK, ridingFactor, slopeFactor, stepStamina, turnToward, type Gait, type StaminaState,
 } from './movement';
 
 export const MOUNT_SECONDS = 1.7;
 export const DISMOUNT_SECONDS = 1.6;
 const DODGE_SECONDS = 0.42;
-const DODGE_SPEED = 6.5;
+const DODGE_SPEED = 8.5;
 const DODGE_COOLDOWN = 0.8;
 
 export interface MountState {
@@ -57,6 +57,8 @@ export interface BodyState {
   /** The way the feet are going on foot (unit vector), eased toward what the keys ask so a change of way is never a snap. */
   hx: number;
   hz: number;
+  /** Turning on the spot (the turn keys, nothing else): the feet shuffle round. */
+  turning: boolean;
 }
 
 /** Third person on foot: how quickly the body comes round to a new way (1/s, exponential), at a walk or run and at a sprint. */
@@ -104,7 +106,7 @@ export function createBody(x: number, z: number, yaw: number, y: number, enduran
     x, y, z, yaw, px: x, py: y, pz: z, pyaw: yaw, vx: 0, vz: 0, speed: 0, baseSpeed: 0, gait: 'idle',
     stamina: { value: max, max, exhausted: false }, sitting: false, mounted: null, lock: null,
     dodgeT: 0, dodgeCd: 0, dodgeDx: 0, dodgeDz: 0, wading: false, blocked: false, odometer: 0, rideHeld: 0, onWalk: false, fell: 0,
-    hx: Math.sin(yaw), hz: Math.cos(yaw),
+    hx: Math.sin(yaw), hz: Math.cos(yaw), turning: false,
   };
 }
 
@@ -134,6 +136,13 @@ const wm = { x: 0, z: 0, y: 0, blocked: false, fell: false };
 /** How fast a body climbs the stairs of a tower from the wall-walk (m/s). */
 const STAIR_SPEED = 3;
 
+/** The turn keys alone: the body comes round on its own axis with the view. */
+function turnOnSpot(b: BodyState, yaw: number, rate: number, dt: number): void {
+  const off = Math.abs(angleDiff(b.yaw, yaw));
+  b.yaw = turnToward(b.yaw, yaw, clamp(off * 9, 0.4, rate), dt);
+  b.turning = true;
+}
+
 /** Advances the body by one fixed sub-step. */
 export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv, dt: number): void {
   b.px = b.x; b.py = b.y; b.pz = b.z; b.pyaw = b.yaw;
@@ -161,6 +170,7 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
     dirX = dx / len; dirZ = dz / len;
   }
   if (b.sitting && mag > 0.05) b.sitting = false;
+  b.turning = false;
 
   // ---- dodge: a short roll along the input (or facing) direction ----
   if (!mounted && !env.frozen && b.dodgeT <= 0 && env.dodge && b.dodgeCd <= 0 && b.stamina.value >= DODGE_COST && !b.sitting) {
@@ -216,16 +226,19 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
     }
 
     if (mounted) {
-      // a horse turns on a wide circle and cannot strafe: speed follows the heading
-      if (mag > 0.05) {
+      // a horse turns on a wide circle and cannot strafe: speed follows the heading. S alone reins him in (A and D turn him)
+      const rein = f < -0.05 && Math.abs(r) < 0.05;
+      if (rein) { target = 0; galloping = cantering = false; b.rideHeld = 0; b.gait = 'idle'; }
+      if (mag > 0.05 && !rein) {
         const want = Math.atan2(dirX, dirZ);
-        const rate = clamp(4.2 - b.speed * 0.28, 1.1, 4.2);
-        const before = b.yaw;
+        // nimble at a walk, wide at a gallop; a small correction is eased in, so the neck never jerks from side to side
+        const off = Math.abs(angleDiff(b.yaw, want));
+        const rate = Math.min(clamp(3.8 - b.speed * 0.15, 1.35, 3.8), Math.max(0.5, off * 7));
         b.yaw = turnToward(b.yaw, want, rate, dt);
-        const off = Math.abs(Math.atan2(Math.sin(want - before), Math.cos(want - before)));
-        if (off > 0.9) target = Math.min(target, 1.9);
-      }
-      b.speed = approach(b.speed, target, (target > b.speed ? 5 : 9) * dt);
+        if (off > 1.5) target = Math.min(target, RIDE_WALK);
+        else if (off > 0.7) target *= 1 - 0.5 * (off - 0.7) / 0.8;
+      } else if (input.turn) turnOnSpot(b, input.cameraYaw, 3, dt);
+      b.speed = approach(b.speed, target, (target > b.speed ? 7.5 : 11) * dt);
       moveX = Math.sin(b.yaw) * b.speed; moveZ = Math.cos(b.yaw) * b.speed;
     } else {
       if (input.faceCamera) b.yaw = turnToward(b.yaw, input.cameraYaw, 18, dt); // first person: the body looks where the camera does
@@ -239,8 +252,8 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
         // eased: fast while far off, gentle over the last degrees, never more than TURN_MAX_RATE
         const ease = b.speed > RUN_SPEED ? TURN_EASE_FAST : TURN_EASE;
         b.yaw = turnToward(b.yaw, want, clamp(off * ease, TURN_MIN_RATE, TURN_MAX_RATE), dt);
-      }
-      b.speed = approach(b.speed, target, (target > b.speed ? 15 : 24) * dt);
+      } else if (input.turn && mag <= 0.05) turnOnSpot(b, input.cameraYaw, TURN_MAX_RATE, dt);
+      b.speed = approach(b.speed, target, (target > b.speed ? 14 : 22) * dt);
       if (mag > 0.05 && input.faceCamera) {
         // first person: the feet go where the keys say (strafing), the way of going blends over a few hundredths of a second
         const k = 1 - Math.exp(-dt * STRAFE_EASE);

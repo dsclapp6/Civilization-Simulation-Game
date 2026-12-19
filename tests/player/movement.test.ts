@@ -20,7 +20,7 @@ function walk(b: BodyState, zone: FakeZone, seconds: number, inp: Partial<InputS
 }
 
 describe('speeds and directions', () => {
-  it('runs forward at about 3.2 m/s along the camera heading (+z at yaw 0)', () => {
+  it('jogs forward at its default pace along the camera heading (+z at yaw 0)', () => {
     const zone = new FakeZone();
     const b = createBody(100, 100, 0, 10, 10);
     walk(b, zone, 3, { forward: 1 });
@@ -80,6 +80,29 @@ describe('speeds and directions', () => {
     const e = createBody(0, 0, 0, 10, 10);
     walk(e, zone, 1.5, { forward: -1, cameraYaw: 0 });
     expect(Math.abs(e.yaw)).toBeGreaterThan(3);
+  });
+
+  it('the turn keys alone turn the body on its own axis; with forward held it runs a curve', () => {
+    const zone = new FakeZone();
+    const b = createBody(0, 0, 0, 10, 10);
+    let yaw = 0;
+    const turn = (seconds: number, inp: Partial<InputState>): void => {
+      for (let i = 0; i < Math.round(seconds / SIM_DT); i++) {
+        yaw -= 2.2 * SIM_DT; // the view comes round to the right
+        stepBody(b, { ...EMPTY_INPUT, ...inp, turn: 1, cameraYaw: yaw }, { nav: zone.nav, traits: traits(), frozen: false, effort: 0, dodge: false }, SIM_DT);
+      }
+    };
+    turn(1, {});
+    expect(Math.hypot(b.x, b.z)).toBeLessThan(0.01); // it has not left the spot
+    expect(b.yaw).toBeLessThan(-1.6);
+    expect(b.turning).toBe(true);
+    // with W: it goes on round while it runs, never slowing to turn
+    const x0 = b.x, z0 = b.z;
+    turn(1.4, { forward: 1 });
+    expect(b.turning).toBe(false);
+    expect(b.speed).toBeGreaterThan(RUN_SPEED * 0.9);
+    expect(Math.hypot(b.x - x0, b.z - z0)).toBeGreaterThan(2);
+    expect(Math.abs(Math.atan2(Math.sin(b.yaw - yaw), Math.cos(b.yaw - yaw)))).toBeLessThan(0.35);
   });
 
   it('does not move faster diagonally', () => {
@@ -185,17 +208,19 @@ describe('stamina', () => {
     expect(maxStamina(18)).toBeGreaterThan(maxStamina(8));
   });
 
-  it('drains while sprinting, forces a walk when exhausted, and recovers at rest', () => {
+  it('a long run drains it slowly; out of breath you jog on (never a crawl), and it comes back at rest', () => {
     const zone = new FakeZone();
     const b = createBody(0, 0, 0, 10, 10);
-    walk(b, zone, 4, { forward: 1, sprint: true });
-    expect(b.stamina.value).toBeLessThan(100 - 12 * 3.5);
+    walk(b, zone, 10, { forward: 1, sprint: true });
+    expect(b.stamina.value).toBeLessThan(75);
+    expect(b.stamina.value).toBeGreaterThan(50);
     expect(b.stamina.exhausted).toBe(false);
-    walk(b, zone, 6, { forward: 1, sprint: true });
+    expect(b.z).toBeGreaterThan(70); // seventy metres in ten seconds: running is fast
+    walk(b, zone, 21, { forward: 1, sprint: true });
     expect(b.stamina.exhausted).toBe(true);
     expect(b.stamina.value).toBeLessThan(25);
-    expect(b.gait).toBe('walk');
-    expect(b.speed).toBeLessThan(WALK_SPEED + 0.05);
+    expect(b.gait).toBe('run');
+    expect(b.speed).toBeCloseTo(RUN_SPEED, 1);
     // stand still: out of breath until a quarter of the pool is back
     walk(b, zone, 2, {});
     expect(b.stamina.value).toBeGreaterThan(10);
@@ -274,7 +299,8 @@ describe('dodge and animation choice', () => {
     expect(footAnim(1.4, false)).toBe('walk');
     expect(footAnim(1.4, true)).toBe('carry_walk');
     expect(footAnim(3.2, false)).toBe('run');
-    expect(footAnim(5.5, false)).toBe('sprint');
+    expect(footAnim(RUN_SPEED, false)).toBe('run');
+    expect(footAnim(SPRINT_SPEED, false)).toBe('sprint');
     expect(rideAnim(0).horse).toBe('idle');
     expect(rideAnim(1.7).horse).toBe('walk');
     expect(rideAnim(4).horse).toBe('trot');
@@ -294,7 +320,7 @@ describe('breath after a sprint (H1)', () => {
     expect(secondsTo(0.25, {})).toBeLessThan(2.5);
     expect(secondsTo(0.25, { moving: true, speed: 1.4 })).toBeLessThan(3);
     expect(secondsTo(0.9, { moving: true, speed: 1.4 })).toBeLessThan(9);
-    expect(secondsTo(0.25, { moving: true, speed: 3.2 })).toBeGreaterThan(5);
+    expect(secondsTo(0.25, { moving: true, speed: RUN_SPEED })).toBeGreaterThan(3.5);
   });
   it('is slower when hungry, hurt, old, weak or heavily laden', () => {
     const base = breathRate({ ...rest, endurance: 10, age: 30, load: 0.2, hp: 1 });

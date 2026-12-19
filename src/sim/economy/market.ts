@@ -554,6 +554,8 @@ function edgeOf(E: Econ, actor: Person, v: Venue, side: 'buy' | 'sell', goodId: 
   const opinion = v.seller ? E.social.opinion(v.seller, actor.id) : 0;
   let e = 0.006 * tr + 0.004 * (actor.trained.cha - 10) + opinion / 1500;
   e += perkSum(actor, 'trade', side) + perkSum(actor, 'persuasion', side);
+  // owner's pass (Dec 2026): a place that thinks well of the player deals kindly with them, and dearly where it does not (sim/standing)
+  if (actor.flags.player) e += (E.sim.services.standing?.of(v.settlement) ?? 0) / 900;
   if (side === 'sell') e += perkSum(actor, skillOfGood(goodId), 'sell');
   // the town's trading techniques: letters of credit, accounts, the wool trade and the fulling mill
   e += E.techBonus(v.settlement, 'trade.margin');

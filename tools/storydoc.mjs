@@ -7,6 +7,7 @@ const p = (s = '') => out.push(s);
 const ROLE = {
   lord: '{lord}', captain: '{captain}', priest: '{priest}', hermit: '{hermit}', rival: '{rival}', king: '{king}', smith: 'the smith', shepherd: 'the shepherd',
   tavern: 'the tavern keeper', merchant: 'the merchant', herald: 'the herald', lady: 'the old woman', you: '{Hero}',
+  perrin: 'Perrin', maud: 'Maud', cuddy: 'Old Cuddy',
 };
 const sceneIds = (ref) => (!ref ? [] : typeof ref === 'string' ? [ref] : ref.map((r) => (r.flag ? `${r.scene} (if ${r.flag})` : r.scene)));
 const scene = (id) => {
@@ -31,11 +32,21 @@ const reward = (r) => {
   if (r.items) bits.push(Object.entries(r.items).map(([k, v]) => `${v} (${k})`).join(', '));
   if (r.loot) bits.push(`a ${r.loot} drop`);
   if (r.sharpen) bits.push(`the weapon in hand +${r.sharpen} levels`);
+  if (r.horse) bits.push('a horse of your own');
+  if (r.crown) bits.push('the crown of the realm');
+  if (r.standing) bits.push(`${r.standing.by > 0 ? '+' : '−'}${Math.abs(r.standing.by)} standing at {${r.standing.at}} (${r.standing.why})`);
   if (r.flag) bits.push(`flag \`${r.flag}\``);
   return bits.join(' · ');
 };
 const steps = (list) => {
-  list.forEach((s, i) => p(`${i + 1}. ${s.text}${s.when ? ` _(only if ${s.when.flag})_` : ''} \`${s.k}\``));
+  list.forEach((s, i) => {
+    const more = [
+      s.when ? `only if ${s.when.flag}` : '', s.band?.length ? `with ${s.band.map((b) => ROLE[b] ?? b).join(', ')}` : '',
+      s.hours ? `between ${s.hours[0]}:00 and ${s.hours[1]}:00` : '',
+    ].filter(Boolean);
+    p(`${i + 1}. ${s.text}${more.length ? ` _(${more.join('; ')})_` : ''} \`${s.k}\``);
+    if (s.hint) p(`   - Hint: ${s.hint}`);
+  });
   p();
   for (const s of list) {
     if (s.k === 'choice') scene(s.scene);
@@ -47,7 +58,7 @@ p(`# ${STORY_TITLE}: the script`);
 p();
 p('Generated from `src/sim/hero/script.ts` by `node tools/storydoc.mjs`. Do not edit by hand: see docs/STORY.md for how the story plays.');
 p();
-p('Names in braces are filled from the world when the tale begins: {lord} your liege, {seat} his seat, {captain} the captain of its garrison, {priest} its priest, {hermit} a monk of the nearest abbey ({abbey}), {rival} the lord of the nearest foreign town ({rivalSeat}), {king} the lord of the greatest city ({court}), {dest} and {town} the nearest places, {held} your first place, {city} the city you take, {Hero} you ("Sir" once knighted).');
+p('Names in braces are filled from the world when the tale begins: {lord} your liege, {seat} his seat, {captain} the captain of its garrison, {priest} its priest, {hermit} a monk of the nearest abbey ({abbey}), {rival} the lord of the nearest foreign town ({rivalSeat}), {king} the lord of the greatest city ({court}), {dest} and {town} the nearest places, {held} your first place, {Hero} you ("Sir" once knighted). The captain, Perrin, Maud and Old Cuddy are the tale\'s own people, made for it.');
 p();
 let act = 0;
 for (const c of CHAPTERS) {
@@ -67,7 +78,7 @@ p();
 for (const q of SIDE_QUESTS) {
   p(`### ${q.title}`);
   p();
-  p(`${q.blurb} Told by ${ROLE[q.giver] ?? q.giver}, from level ${q.gate.level}${q.gate.flag ? ` (${q.gate.flag})` : ''}${q.gate.act ? `, in act ${q.gate.act}` : ''}. _Source: ${q.source}._`);
+  p(`${q.blurb} Told by ${ROLE[q.giver] ?? q.giver}, from level ${q.gate.level}${q.gate.flag ? ` (${q.gate.flag})` : ''}${q.gate.act ? `, from act ${q.gate.act}` : ''}${q.gate.after ? `, after "${q.gate.after}"` : ''}${q.gate.until ? `, until ${q.gate.until}` : ''}. _Source: ${q.source}._`);
   p();
   scene(q.offer);
   steps(q.steps);

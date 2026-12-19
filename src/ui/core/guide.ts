@@ -32,6 +32,8 @@ export interface GuideFacts {
   travelling: boolean;
   /** Money in pence. */
   money: number;
+  /** A hero run: its own few keys and pages, and no household's hints. */
+  hero?: boolean;
 }
 
 export interface HintDef {
@@ -48,6 +50,8 @@ export interface HintDef {
   done(f: GuideFacts): boolean;
   /** Shown at most this many seconds, then counted as seen. */
   maxSeconds?: number;
+  /** Only in a hero run, or never in one. */
+  hero?: 'only' | 'never';
 }
 
 const k = keyLabel;
@@ -55,7 +59,7 @@ const k = keyLabel;
 export const HINTS: readonly HintDef[] = [
   {
     id: 'move', icon: 'boot', title: 'Walk and look', keys: [k(KEYMAP.input.forward), k(KEYMAP.input.left), k(KEYMAP.input.back), k(KEYMAP.input.right), 'Alt'],
-    text: 'Walk about with W A S D (Shift sprints) and look with the mouse; click the view once to take it. Alt (Option) frees the cursor to click things and buttons. The wheel steps out to a view over your shoulder, and on to the map.',
+    text: 'Walk about with W A S D (Shift sprints) and look with the mouse; click the view once to take it. Alt (Option) frees the cursor to click things and buttons. The wheel steps out to a view over your shoulder. M is the map.',
     when: (f) => f.seconds > 2 && f.moved < 8, done: (f) => f.moved >= 8,
   },
   {
@@ -64,7 +68,17 @@ export const HINTS: readonly HintDef[] = [
     when: (f) => f.moved >= 8 && f.interacted === 0, done: (f) => f.interacted > 0,
   },
   {
-    id: 'tasks', icon: 'flag', title: 'What to do', keys: [k(KEYMAP.ui.whatNow), k(KEYMAP.ui.journal)],
+    id: 'run', icon: 'boot', title: 'Run and gallop', keys: [k(KEYMAP.input.sprint), k(KEYMAP.input.mount)], hero: 'only',
+    text: 'Hold Shift to run. In the saddle the same key gallops. F mounts and leaves your horse.',
+    when: (f) => f.moved >= 30, done: () => false, maxSeconds: 14,
+  },
+  {
+    id: 'heroPages', icon: 'flag', title: 'Four pages', keys: [k(KEYMAP.ui.ruler), k(KEYMAP.ui.inventory), k(KEYMAP.ui.map), k(KEYMAP.ui.journal)], hero: 'only',
+    text: 'What to do next is always in the top left corner, with a gold marker where it is. O is the story so far, U your hero, I your bag. M is the map: click anywhere on it to set a marker and walk there.',
+    when: (f) => f.seconds > 25 && f.interacted > 0 && !f.engaged, done: (f) => f.opened.has('map'), maxSeconds: 24,
+  },
+  {
+    id: 'tasks', icon: 'flag', hero: 'never', title: 'What to do', keys: [k(KEYMAP.ui.whatNow), k(KEYMAP.ui.journal)],
     text: 'Your task is written in the top left corner and a gold marker shows where it is. When you do not know what to do, press Y; O opens the journal with everything you could do.',
     link: { label: 'Open the journal', request: { panel: 'journal' } },
     when: (f) => f.seconds > 20 && f.interacted > 0 && !f.opened.has('journal'), done: (f) => f.opened.has('journal'), maxSeconds: 22,
@@ -75,7 +89,7 @@ export const HINTS: readonly HintDef[] = [
     when: (f) => f.seconds > 150 && f.worked >= 1 && !f.speedChanged, done: (f) => f.speedChanged, maxSeconds: 20,
   },
   {
-    id: 'liveAs', icon: 'user', title: 'Live as anyone', keys: [k(KEYMAP.ui.liveAs)],
+    id: 'liveAs', icon: 'user', hero: 'never', title: 'Live as anyone', keys: [k(KEYMAP.ui.liveAs)],
     text: 'You may take up the life of anyone alive, at any time. Look at a person and press V (or hold E and choose Live as…): the camera glides to them and you carry on as them; the one you leave goes on with their own life.',
     link: { label: 'How to choose someone', request: { panel: 'ext', name: 'liveAs' } },
     when: (f) => f.seconds > 240 && f.interacted >= 3 && !f.engaged, done: (f) => f.opened.has('liveAs'), maxSeconds: 24,
@@ -93,13 +107,13 @@ export const HINTS: readonly HintDef[] = [
   },
   {
     id: 'wounds', icon: 'heart', title: 'You are wounded', keys: [k(KEYMAP.ui.character)],
-    text: 'Bleeding wounds must be bound or the blood runs out. Open the character sheet (Tab or the red mark under your name), go to its Wounds page and bind them; rest and food do the rest, and a healer helps.',
+    text: 'Bleeding wounds must be bound or the blood runs out. Click the red mark under your name and bind them on the Wounds page; rest and food do the rest, and a healer helps.',
     link: { label: 'Open Wounds', request: { panel: 'character', tab: 'wounds' } },
     when: (f) => f.wounded && !f.engaged, done: (f) => f.opened.has('wounds'), maxSeconds: 30,
   },
   {
     id: 'help', icon: 'help', title: 'Everything is written down', keys: [k(KEYMAP.ui.help)],
-    text: 'F1 opens the help pages (all the keys, how to fight, lords and wars) at any time. You can turn these hints off in the settings.',
+    text: 'F1 opens the help pages (the keys, how to fight) at any time. You can turn these hints off in the settings.',
     when: (f) => f.seconds > 330 && f.worked >= 3, done: (f) => f.opened.has('help'), maxSeconds: 20,
   },
 ];
@@ -107,7 +121,7 @@ export const HINTS: readonly HintDef[] = [
 /** The hint to show now: the first applicable one that is not already answered or seen. */
 export function pickHint(f: GuideFacts, seen: ReadonlySet<string>): HintDef | null {
   for (const h of HINTS) {
-    if (seen.has(h.id)) continue;
+    if (seen.has(h.id) || (f.hero ? h.hero === 'never' : h.hero === 'only')) continue;
     // in a fight only the fighting hints speak
     if (f.engaged && h.id !== 'fight' && h.id !== 'bow') continue;
     if (h.when(f)) return h;

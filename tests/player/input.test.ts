@@ -26,7 +26,7 @@ describe('movement keys', () => {
     expect(i.cameraYaw).toBe(0.5);
   });
 
-  it('A and D step aside while the mouse looks, and turn the view while it does not', () => {
+  it('A and D turn the view when they steer, and step aside when they do not (weapon drawn on foot)', () => {
     const m = new InputMapper();
     const step = m.map(keys(['KeyW', 'KeyA']), ctx, 0.016);
     expect([step.input.forward, step.input.right, step.turn]).toEqual([1, -1, 0]);
@@ -40,12 +40,18 @@ describe('movement keys', () => {
     expect(m.map(keys([]), ctx, 0.016).turn).toBe(0);
   });
 
-  it('toggles the slow walk with X and keeps it until toggled again', () => {
+  it('runs only while Shift is held; R and X do nothing', () => {
     const m = new InputMapper();
-    expect(m.map(keys([]), ctx, 0.016).input.walk).toBe(false);
-    expect(m.map(keys([], [KEYMAP.input.walk]), ctx, 0.016).input.walk).toBe(true);
-    expect(m.map(keys(['KeyW']), ctx, 0.016).input.walk).toBe(true);
-    expect(m.map(keys([], [KEYMAP.input.walk]), ctx, 0.016).input.walk).toBe(false);
+    const idle = { ...m.map(keys(['KeyW']), ctx, 0.016).input };
+    for (const code of ['KeyR', 'KeyX']) {
+      expect(m.map(keys(['KeyW', code], [code]), ctx, 0.016).input).toEqual(idle);
+      expect(m.map(keys(['KeyW'], [], [code]), ctx, 0.016).input).toEqual(idle);
+    }
+    expect(m.map(keys(['KeyW', 'ShiftLeft'], ['ShiftLeft']), ctx, 0.016).input.sprint).toBe(true);
+    expect(m.map(keys(['KeyW'], [], ['ShiftLeft']), ctx, 0.016).input.sprint).toBe(false);
+    const bound = [...Object.values(KEYMAP.input), ...Object.values(KEYMAP.hero), ...Object.values(KEYMAP.ui), ...Object.values(KEYMAP.battle)] as string[];
+    expect(bound).not.toContain('KeyR');
+    expect(bound).not.toContain('KeyX');
   });
 
   it('passes mouse buttons through as attack and block', () => {

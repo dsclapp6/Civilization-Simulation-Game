@@ -314,9 +314,8 @@ export class Simulation implements SimContext {
     let budget = dt * SKIP_DAYS_PER_SECOND;
     while (this.clock.skip && budget > 1e-9) {
       const d = this.clock.advanceDays(Math.min(budget, 1 / 24));
-      if (d <= 0) break;
       budget -= d;
-      this.state.dirty.meta = true;
+      if (d > 0) this.state.dirty.meta = true;
       this.fireHooks();
       if (this.saver?.holdingHooks) break;
       const kind = this.clock.skip?.kind;
@@ -327,6 +326,8 @@ export class Simulation implements SimContext {
         this.events.emit('skip', { phase: res === 'done' ? 'end' : 'timeout', kind: kind ?? 'wait', label });
         break;
       }
+      // already at its end (a save held the last hour's work back): it was looked at above, and ends there
+      if (d <= 0) break;
     }
   }
 

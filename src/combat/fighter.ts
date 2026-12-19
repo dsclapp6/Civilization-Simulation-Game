@@ -93,6 +93,10 @@ export class Fighter {
   attack: AttackDef | null = null;
   heavy = false;
   impacted = false;
+  /** The way the player's blow goes when it is not the way his body faces (from the saddle he strikes where he looks), or null. */
+  strikeYaw: number | null = null;
+  /** Seconds the blade of a blow that met nothing still sweeps on (the player's, riding or running past). */
+  sweep = 0;
   /** Charge multiplier of a mounted blow (1 = on foot). */
   charge = 1;
   /** Forward speed of a lunge during the windup (m/s). */
@@ -127,6 +131,8 @@ export class Fighter {
   riseAt = 0;
   /** Seconds to wait before the next blow. */
   cooldown = 0;
+  /** The pace he has worked up to (m/s): a horse gathers itself into a gallop, a man into a run. */
+  pace = 0;
   /** Ranged: arrow nocked and drawn. */
   nocked = false;
   loaded = true;

@@ -103,3 +103,7 @@
 .mu-hero-doll-bar { justify-content: center; }
 .mu-hero-doll-cap { font-size: 11px; line-height: 1.35; color: var(--ink-2, #5a4a3a); text-align: center; }
 @media (max-width: 760px) { .mu-hero-wornwrap { grid-template-columns: 1fr; } .mu-hero-doll { position: static; } }
+.mu-win-body.mu-hero-page { display: flex; flex-direction: column; overflow: hidden; }
+.mu-hero-page > * { flex: none; }
+.mu-hero-page > .mu-hero { flex: 1 1 auto; min-height: 0; padding-top: 10px; }
+.mu-story-side .mu-prow-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

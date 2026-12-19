@@ -98,6 +98,8 @@ export class SiegeScene {
   readonly works: Work[] = [];
   private readonly walls: SceneWall[] = [];
   private gate: SceneWall | null = null;
+  /** A walled town without a gatehouse has gaps in its walls where its roads go in: the one the besiegers meet stands open. */
+  private gap: { x: number; z: number; ox: number; oz: number; hd: number } | null = null;
   private gateOpened = false;
   private readonly cx: number;
   private readonly cz: number;
@@ -150,6 +152,15 @@ export class SiegeScene {
       if (w.kind !== 'gatehouse') continue;
       const d = dist(w.x, w.z, this.campX, this.campZ);
       if (d < best) { best = d; this.gate = w; }
+    }
+    if (!this.gate && this.walls.length) {
+      for (const q of a.env.ctx.world.settlements.find((x) => x.id === this.sid)?.gates ?? []) {
+        const d = dist(q.x, q.z, this.campX, this.campZ);
+        if (d >= best) continue;
+        best = d;
+        const vx = q.x - this.cx, vz = q.z - this.cz, l = Math.hypot(vx, vz) || 1;
+        this.gap = { x: q.x, z: q.z, ox: vx / l, oz: vz / l, hd: 1 };
+      }
     }
     // stations: the zone's, else along the wall buildings
     const zs = a.env.zone?.wallStations?.(this.sid) ?? [];
@@ -216,7 +227,7 @@ export class SiegeScene {
 
   /** A point out in front of the gate, `d` m beyond its front step (the attackers' staging ground). */
   stage(d: number): P2 {
-    const g = this.gate;
+    const g = this.gate ?? this.gap;
     if (!g) {
       const dx = this.campX - this.cx, dz = this.campZ - this.cz, l = Math.hypot(dx, dz) || 1;
       const r = Math.min(l, 90);
@@ -228,7 +239,7 @@ export class SiegeScene {
 
   /** A point inside the gate, `d` m behind it (where its defenders stand). */
   gateBack(d: number): P2 {
-    const g = this.gate;
+    const g = this.gate ?? this.gap;
     if (!g) return { x: this.cx, z: this.cz };
     const k = g.hd + d;
     return { x: g.x - g.ox * k, z: g.z - g.oz * k };
@@ -255,7 +266,8 @@ export class SiegeScene {
     let ax = stage.x, az = stage.z;
     if (player && player.side === this.attackerSide && dist(player.x, player.z, stage.x, stage.z) < 260) { ax = player.x; az = player.z; }
     this.campX = ax; this.campZ = az;
-    const face = Math.atan2((this.gate?.x ?? this.cx) - ax, (this.gate?.z ?? this.cz) - az);
+    const mouth = this.gate ?? this.gap;
+    const face = Math.atan2((mouth?.x ?? this.cx) - ax, (mouth?.z ?? this.cz) - az);
     const right = { x: Math.cos(face), z: -Math.sin(face) }, fwd = { x: Math.sin(face), z: Math.cos(face) };
     const set = (f: Fighter, x: number, z: number, yaw: number): void => {
       if (f.isPlayer) return;
@@ -273,7 +285,7 @@ export class SiegeScene {
       set(f, ax + right.x * (k - (per - 1) / 2) * sp - fwd.x * r * sp * 1.2, az + right.z * (k - (per - 1) / 2) * sp - fwd.z * r * sp * 1.2, face);
     });
     // the defenders: archers on the stations nearest the besiegers, the rest behind the gate
-    const gyaw = this.gate ? Math.atan2(this.gate.ox, this.gate.oz) : face + Math.PI;
+    const gyaw = mouth ? Math.atan2(mouth.ox, mouth.oz) : face + Math.PI;
     const archers = def.filter((f) => !f.isPlayer && f.gear.ranged !== null && f.preferRanged).sort((p, q) => p.key - q.key);
     const others = def.filter((f) => !f.isPlayer && !archers.includes(f)).sort((p, q) => rank(q) - rank(p) || p.key - q.key);
     const free = this.stations.slice().sort((p, q) => this.stationScore(p) - this.stationScore(q));
@@ -284,7 +296,7 @@ export class SiegeScene {
       if (!st) break;
       this.man(f, st);
     }
-    const bw = this.gate ? { x: Math.cos(gyaw), z: -Math.sin(gyaw) } : right;
+    const bw = mouth ? { x: Math.cos(gyaw), z: -Math.sin(gyaw) } : right;
     const rest = [...others, ...archers.filter((f) => !f.station)];
     rest.forEach((f, i) => {
       const per = 8, r = Math.floor(i / per), k = i % per;
@@ -344,7 +356,7 @@ export class SiegeScene {
 
   private makeWorks(att: readonly Fighter[]): void {
     const g = this.gate;
-    const toward = Math.atan2((g?.x ?? this.cx) - this.campX, (g?.z ?? this.cz) - this.campZ);
+    const toward = this.faceYaw();
     const right = { x: Math.cos(toward), z: -Math.sin(toward) };
     const foot = att.filter((f) => f.person && !f.mounted && !(f.gear.ranged && f.preferRanged));
     // the assault plan: the ram's crew are the men of the ram company, the ladders' the ladder company; the reserve and the
@@ -448,7 +460,7 @@ export class SiegeScene {
     return true;
   }
 
-  private faceYaw(): number { return Math.atan2((this.gate?.x ?? this.cx) - this.campX, (this.gate?.z ?? this.cz) - this.campZ); }
+  private faceYaw(): number { const g = this.gate ?? this.gap; return Math.atan2((g?.x ?? this.cx) - this.campX, (g?.z ?? this.cz) - this.campZ); }
 
   /** A captain who falls takes the heart out of his company. */
   private captainsFall(): void {
@@ -516,6 +528,7 @@ export class SiegeScene {
     const fight = this.fight;
     const att = fight.sides[this.attackerSide].members;
     const def = fight.sides[this.defenderSide].members;
+    const open = this.gateOpen() || this.breached();
     for (const w of this.works) {
       w.crew = w.crew.filter((m) => m.active && m.work === w);
       w.queue = w.queue.filter((m) => m.active);
@@ -527,6 +540,8 @@ export class SiegeScene {
           if (f.isPlayer || !f.active || f.role !== R.None || f.mounted || f.onWall || (f.gear.ranged && f.preferRanged)) continue;
           if (f.task === T.Reserve || f.task === T.Loose) continue;
           if (dist(f.x, f.z, w.x, w.z) > 30) continue;
+          // the way is open and he has gone in by it: there is no going back through the wall to carry a ladder
+          if (open && !this.clearLine(f.x, f.z, w.x, w.z)) continue;
           f.role = w.kind === 'ram' ? R.Ram : R.Ladder; f.work = w; w.crew.push(f);
         }
       }
@@ -553,7 +568,24 @@ export class SiegeScene {
     // a dead man's station is free for the next
     for (const st of this.stations) if (st.holder && !st.holder.active) st.holder = null;
     // the way is open: attackers inside the walls go up the stairs after the men still shooting from the wall-walk
-    if (this.gateOpen() || this.breached()) this.sendUpTheStairs(att);
+    if (this.gateOpen() || this.breached()) { this.sendUpTheStairs(att); this.lastOnTheWall(att, def); }
+  }
+
+  /** Seconds the place has been lost but for the last of them on the wall. */
+  private lastT = 0;
+
+  /**
+   * The place is lost, the besiegers stand inside three to one, and all that is left of the garrison is a man or two up on the
+   * wall-walk: after a few moments they throw down their arms, and the storm does not hang on an archer nobody can come at.
+   */
+  private lastOnTheWall(att: readonly Fighter[], def: readonly Fighter[]): void {
+    const left = def.filter((f) => f.active), host = att.filter((f) => f.active);
+    const lost = left.length > 0 && left.length <= Math.max(2, def.length * 0.2) && left.every((f) => f.onWall && !f.isPlayer)
+      && host.length >= left.length * 3 && host.some((f) => !f.onWall && this.inside(f));
+    this.lastT = lost ? this.lastT + ROLE_PERIOD : 0;
+    if (this.lastT < 6) return;
+    for (const f of left) { f.yielded = true; f.target = null; f.wantSpeed = 0; f.set(S.Yield, 'kneel'); }
+    if (host.some((f) => f.isPlayer)) this.arena.env.notify('gain', 'The last men on the walls throw down their arms.');
   }
 
   /** Radius of the ring of walls about the settlement's centre, for "inside the walls". */
@@ -722,7 +754,8 @@ export class SiegeScene {
   private land(f: Fighter, st: Station, w: Work): void {
     const out = { x: Math.sin(st.yaw), z: Math.cos(st.yaw) };
     const tx = out.z, tz = -out.x;
-    const n = w.landed;
+    // the first lands at the holder's side and the next ones to his left and right; a walk-space is not endless, so they begin again
+    const n = w.landed % 5;
     const off = ((n % 2 === 0 ? 1 : -1) * Math.ceil(n / 2)) * 1.05;
     f.onWall = true;
     f.yFixed = true;
@@ -907,7 +940,7 @@ export class SiegeScene {
 
   private bearerStep(a: Arena, f: Fighter, fight: Fight): boolean {
     const w = f.work;
-    if (!w || w.state === 'broken') { f.role = R.None; f.work = null; return false; }
+    if (!w || w.state === 'broken' || ((this.gateOpen() || this.breached()) && !this.clearLine(f.x, f.z, w.x, w.z))) { f.role = R.None; f.work = null; return false; }
     const e = a.nearestEnemy(f, fight);
     if (e && !e.onWall && gap(f, e) < 1.9) { f.target = e; return false; }
     if (w.phase === 'carry' || w.phase === 'down') {
@@ -1066,7 +1099,7 @@ export class SiegeScene {
     for (const st of this.stations) if (st.holder && st.holder.active) stationed++;
     for (const f of this.fight.sides[this.attackerSide].members) if (f.active && f.onWall) onWalls++;
     for (const w of this.walls) if ((w.kind === 'wall' || w.kind === 'palisade') && breachOf(w.b.damage) >= 0.5) breaches++;
-    const gate: SiegeStatus['gate'] = !this.gate ? 'none' : this.gateBroken() ? 'broken' : this.gateOpened ? 'open' : 'shut';
+    const gate: SiegeStatus['gate'] = !this.gate ? (this.gap ? 'open' : 'none') : this.gateBroken() ? 'broken' : this.gateOpened ? 'open' : 'shut';
     return { settlement: this.sid, gate, gateIntegrity: this.gateIntegrity(), rams, ladders, onWalls, breaches, stationed, engines: engines };
   }
 

@@ -68,7 +68,7 @@ function holderOf(M: Mil, captor: PersonId): HouseId {
 
 /** Takes a prisoner: flag, record, event, chronicle. Returns null when he cannot be taken. */
 export function takeCaptive(M: Mil, captive: Person, captor: PersonId, cause: string, place: number, ransom?: number): CaptiveRec | null {
-  if (captive.death || captive.flags.captive) return null;
+  if (captive.death || captive.flags.captive || captive.flags.needed) return null;
   const id = captive.id;
   if (M.data.captives.some((c) => c.person === id)) return null;
   const value = ransom && ransom > 0 ? ransom : ransomValue(M, captive);
@@ -94,7 +94,7 @@ export function takeCaptive(M: Mil, captive: Person, captor: PersonId, cause: st
 /** Registers a capture made elsewhere (the combat module's yielded nobles) so it can be ransomed. */
 export function adoptCaptive(M: Mil, captive: PersonId, captor: PersonId, ransom: number): void {
   const p = M.alive(captive);
-  if (!p || M.data.captives.some((c) => c.person === captive)) return;
+  if (!p || p.flags.needed || M.data.captives.some((c) => c.person === captive)) return;
   const c = M.state.persons.get(captor);
   const place = c ? c.settlement : p.settlement;
   const value = ransom > 0 ? ransom : ransomValue(M, p);

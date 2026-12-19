@@ -110,7 +110,7 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
   let giver = want.giver ?? 0;
   let bagFilter: 'all' | GearSlot = 'all';
   const win = createWindow({ title: 'Hero', subtitle: 'The story, level, gear, skills and tasks', icon: 'swords', size: 'lg', onClose: () => ctx.close() });
-  const content = h('div.mu-scroll.mu-hero', { style: { maxHeight: '64vh' } });
+  const content = h('div.mu-scroll.mu-hero', null);
   const note = h('p.mu-small', { style: { minHeight: '1.2em', margin: '6px 0 0' } });
   const head = h('div.mu-hero-head');
 
@@ -473,7 +473,8 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
       if (st.buttons.length) out.push(h('div.mu-row.mu-gap-6', { style: { margin: '6px 0' } },
         ...st.buttons.map((b) => button(b.label, { size: 'small', variant: 'primary', icon: b.id === 'found' ? 'flag' : b.id === 'own' ? 'crown' : 'swords', disabled: !b.enabled, tip: b.why,
           onClick: () => say(b.id === 'march' ? hero!.story.march() : b.id === 'found' ? hero!.story.found() : hero!.story.own()) }))));
-      out.push(h('p.mu-small.mu-dim.mu-ital', null, 'The marker on the map shows where to go. People of the tale have a "Story" choice when you press E on them.'));
+      if (st.follow) out.push(h('p', null, button('Follow the main tale again', { size: 'small', icon: 'compass', onClick: () => { hero!.story.follow(null); render(); } })));
+      out.push(h('p.mu-small.mu-dim.mu-ital', null, 'The gold marker leads to the next step. Whoever the tale needs you to speak to has a "Story" choice when you press E on them; if they are indoors, press E at their door.'));
     }
     // side quests
     const active = st.side.filter((q) => q.state === 'active');
@@ -483,12 +484,14 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
     const line = (q: (typeof st.side)[number]): HTMLElement => h(`div.mu-prow.mu-story-side.${q.state}`, null,
       h('span.mu-prow-ico', null, icon(q.state === 'done' ? 'check' : q.state === 'active' ? 'compass' : q.state === 'open' ? 'exclaim' : 'lock', 18)),
       h('div.mu-prow-main', null,
-        h('div.mu-prow-name', null, h('b', null, q.title), q.state === 'open' ? chip('to hear', 'gold') : null),
+        h('div.mu-prow-name', null, h('b', null, q.title), q.state === 'open' ? chip('to hear', 'gold') : null,
+          q.state === 'active' ? (st.follow === q.id ? chip('followed', 'gold') : button('Follow', { size: 'small', icon: 'compass', tip: 'Put the gold marker on this one', onClick: () => { hero!.story.follow(q.id); render(); } })) : null),
         h('div.mu-prow-sub', null, q.now ? `Now: ${q.now}` : q.state === 'open' ? `${q.blurb} Ask ${q.giver ?? 'around'} (E on them).` : q.gate ?? q.blurb),
         h('div.mu-small.mu-dim.mu-ital', null, q.source)));
     for (const q of [...active, ...open, ...rest]) out.push(line(q));
     // the road so far
-    out.push(heading('The tale', 'crown'), h('div.mu-story-chapters', null, ...st.chapters.map((c) => h(`span.mu-story-ch.${c.state}`, { tip: `Act ${c.act}` }, c.title))));
+    out.push(heading('The tale', 'crown'), h('div.mu-story-chapters', null, ...st.chapters.filter((c) => c.title).map((c) => h(`span.mu-story-ch.${c.state}`, { tip: `Act ${c.act}` }, c.title)),
+      h('span.mu-small.mu-dim', null, `${st.chapters.filter((c) => c.state === 'later').length} more to come`)));
     if (st.log.length) {
       out.push(heading('Chronicle', 'quill'));
       for (const l of st.log) out.push(h('div.mu-small', null, h('span.mu-dim', null, `Day ${l.day}. `), l.text));
@@ -532,31 +535,34 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
     return out;
   };
 
+  // owner's pass: only the pages that have something on them; upgrades stand under the skills, the war and the market when there is one
+  const first = hero?.view();
+  const showWar = !!first && (tab === 'war' || first.war.conquests > 0 || first.war.held.length > 0 || first.war.retinue > 0 || !!first.story?.buttons.length);
   const tabBar = tabs([
     { id: 'story', label: 'Story', icon: 'book', tip: 'The tale: chapters, side quests, the chronicle' },
     { id: 'hero', label: 'Hero', icon: 'user', tip: 'Level, stats, your lord' },
     { id: 'gear', label: 'Gear', icon: 'armour', tip: 'What you wear and carry' },
-    { id: 'skills', label: 'Skills', icon: 'sparkle', tip: 'The class tree' },
-    { id: 'upgrades', label: 'Upgrades', icon: 'trend_up', tip: 'Money spent on yourself' },
+    { id: 'skills', label: 'Skills', icon: 'sparkle', tip: 'The class tree, and what money can teach you' },
     { id: 'tasks', label: 'Tasks', icon: 'scroll', tip: 'Missions, jobs, abbey tasks' },
-    { id: 'war', label: 'War', icon: 'castle', tip: 'Conquests, your places, your men' },
-    { id: 'bazaar', label: 'Bazaar', icon: 'coin', tip: 'Buy arms, armour and books of arms in a town' },
+    ...(showWar ? [{ id: 'war', label: 'War', icon: 'castle' as const, tip: 'Conquests, your places, your men' }] : []),
+    ...(first?.bazaar || tab === 'bazaar' ? [{ id: 'bazaar', label: 'Bazaar', icon: 'coin' as const, tip: 'Buy arms, armour and books of arms in a town' }] : []),
   ], tab, (id) => { tab = id as HeroTab; note.textContent = ''; if (id !== 'tasks') giver = 0; render(); });
 
   function render(): void {
     const v = hero?.view();
     if (!v) { content.replaceChildren(empty('This run has no hero. Start a new run and choose "Live as a hero".', { icon: 'swords' })); head.replaceChildren(); return; }
     head.replaceChildren(...headRow(v));
-    tabBar.set(tab);
+    tabBar.set(tab === 'upgrades' ? 'skills' : tab);
     tabBar.badge('skills', v.points || null);
     tabBar.badge('story', v.story?.scene ? '!' : null);
-    const rows = tab === 'story' ? storyTab(v) : tab === 'hero' ? heroTab(v) : tab === 'gear' ? gearTab(v) : tab === 'skills' ? skillsTab(v) : tab === 'upgrades' ? upgradesTab(v) : tab === 'war' ? warTab(v) : tab === 'bazaar' ? bazaarTab(v) : tasksTab(v);
+    const rows = tab === 'story' ? storyTab(v) : tab === 'hero' ? heroTab(v) : tab === 'gear' ? gearTab(v) : tab === 'skills' || tab === 'upgrades' ? [...skillsTab(v), ...upgradesTab(v)] : tab === 'war' ? warTab(v) : tab === 'bazaar' ? bazaarTab(v) : tasksTab(v);
     const keep = content.scrollTop;
     content.replaceChildren(...rows);
     content.scrollTop = keep;
     if (tab === 'gear') drawDoll();
   }
 
+  win.body.classList.add('mu-hero-page'); // only the page itself scrolls, under its head and tabs
   win.body.append(head, tabBar.el, content, note);
   win.showFoot(h('span.mu-dim.mu-small.mu-ital', null, 'Q and V use your skills in a fight.'), h('div.mu-grow'), button('Close', { onClick: () => ctx.close() }));
   render();

@@ -12,7 +12,7 @@ import { WORK_PILE_KINDS } from '../../assets/props/workProps'; // F1 work pass:
 const GROW_S = 0.5;
 const LEAVE_S = 0.4;
 /** Seed buckets per kind (model variety); others use one. */
-const VARIETY: Partial<Record<string, number>> = { stook: 4, sheaf: 3, hay_cock: 3, stump: 2, logs: 2, stone_pile: 2, carcass_hook: 2, carcass_hanging: 2, log_pile: 2, meat_joints: 2 };
+const VARIETY: Partial<Record<string, number>> = { stook: 4, sheaf: 3, hay_cock: 3, stump: 2, logs: 2, stone_pile: 2, carcass_hook: 2, carcass_hanging: 2, log_pile: 2, meat_joints: 2, berry_bush: 3 };
 /** Kinds whose `count` picks a pile size (civilization pass: bricks, clay, salt, trunks, squared timber, straw). */
 const PILES = new Set(['woodpile', 'sack_pile', 'stone_pile', 'logs', 'plank_pile', 'brick_stack', 'clay_heap', 'salt_heap', 'log_pile', 'timber_stack', 'straw_bundles']);
 // F1 work pass (docs/WORK.md): garden beds (count = their stage) and the fresh results of crafts grow with their count too

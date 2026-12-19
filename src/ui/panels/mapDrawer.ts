@@ -1,10 +1,7 @@
-// The map panel (M): puts the renderer in map mode, lists and searches settlements, lets you click the
-// map (or a list entry) to read about a place, travel there, follow the journey and answer encounters.
-// Civilization pass (docs/CIV.md §2, §4, §7): the lands' borders coloured by whose they are, the deposits (iron, stone, clay, salt,
-// silver, gold) and outposts drawn on the map with filters, *Rule this town* on a settlement's card, and **People here**: everyone
-// who lives there, searchable by role, with *Live as*.
+// The drawer of the map (panels/atlas.ts): the places of the land to search and read about, travel by the road, the people of a place,
+// and the layers of the map (lands, outposts, deposits). It starts shut; the tab at the map's left edge opens and shuts it (owner's
+// pass, Dec 2026: before, this was a map of its own with a window that could not be put away).
 import type { SettlementKind } from '../../core/domain';
-import type { P2 } from '../../core/math';
 import { settlementCard } from '../../sim/api';
 import { h, replace } from '../core/dom';
 import { distanceText, plural, thousands } from '../core/format';
@@ -12,43 +9,67 @@ import { icon, type IconName } from '../core/icons';
 import { SETTLEMENT_ICON } from '../core/iconMap';
 import {
   DEPOSIT_COLOR, DEPOSIT_KINDS, DEPOSIT_NAME, KIND_FILTERS, ROLE_GROUPS, buildRows, cssColor, defaultLayers, depositShown, depositTip, distanceFrom, groupCounts, houseColor, kindWord,
-  marketDayText, nearestPlace, onScreen, peopleOfSettlement, prosperityWords, richnessWords, rgba, searchPeople, searchRows, whoseLands, type DepositKind, type KindFilter, type MapLayers, type PeopleRow,
+  marketDayText, peopleOfSettlement, prosperityWords, richnessWords, searchPeople, searchRows, whoseLands, type DepositKind, type KindFilter, type MapLayers, type PeopleRow,
   type PlaceRow, type RoleGroup,
 } from '../core/mapModel';
 import { travelView } from '../core/hudModel';
 import { bar, button, chip, empty } from '../components/widgets';
-import { createWindow } from '../components/window';
-import type { PanelCtx, UiPanel } from '../app/panel';
+import type { PanelCtx } from '../app/panel';
+import { isHeroRun } from '../core/modules';
 import { ruleOffer } from '../ruler/ruleTown';
 import '../builder/lands.css';
-import { every, panelOf } from './base';
+import { every } from './base';
 
 const HEX = (c: number): string => `#${(c & 0xffffff).toString(16).padStart(6, '0')}`;
 
-/** Which layers of the map are on: kept while the game runs, so a reopened map looks as it was left. */
-let layerState: MapLayers = defaultLayers();
+/** Which layers of the map are on, and whether the drawer is out: kept while the game runs, so a reopened map looks as it was left. */
+let layerState: MapLayers = { ...defaultLayers(), borders: false, outposts: false, deposits: false };
+let drawerOut = false;
 
-const DEPOSIT_ICON: Record<DepositKind, IconName> = { iron: 'mining', stone: 'masonry', clay: 'cup', salt: 'drop', silver: 'sparkle', gold: 'star_f' };
+export const DEPOSIT_ICON: Record<DepositKind, IconName> = { iron: 'mining', stone: 'masonry', clay: 'cup', salt: 'drop', silver: 'sparkle', gold: 'star_f' };
 /** The working a deposit is dug with. */
 const DEPOSIT_WORKS: Record<DepositKind, string> = { iron: 'mine', silver: 'mine', gold: 'mine', stone: 'quarry', clay: 'clay_pit', salt: 'salt_pan' };
 
-export function mapPanel(ctx: PanelCtx): UiPanel {
+export interface MapDrawerPort {
+  /** Bring this spot to the middle of the map. */
+  focus(x: number, z: number): void;
+  /** Something the map draws has changed (the layers, the place chosen). */
+  redraw(): void;
+  /** The drawer was pulled out or pushed in. */
+  opened(on: boolean): void;
+  /** Set the marker on a place. */
+  mark(x: number, z: number, label: string): void;
+}
+
+export interface MapDrawer {
+  readonly el: HTMLElement;
+  readonly layers: () => MapLayers;
+  /** The place and the deposit chosen (−1: none). */
+  selected(): number;
+  deposit(): number;
+  isOpen(): boolean;
+  toggle(on?: boolean): void;
+  select(id: number, focus?: boolean): void;
+  selectDeposit(id: number): void;
+  travel(id: number): void;
+  /** The colour of the lands of a place (the House that holds them). */
+  colourOf(id: number): number;
+  tick(now: number): void;
+}
+
+export function mapDrawer(ctx: PanelCtx, port: MapDrawerPort): MapDrawer {
   const sim = ctx.sim;
   const world = sim.world;
   const terr = ctx.game.territory;
   const cons = ctx.game.construction;
-  const win = createWindow({ title: 'The Realm', subtitle: 'Choose where to go', icon: 'map', size: 'sm', tall: true, onClose: () => ctx.close() });
-  win.el.classList.add('mu-map-win');
-  win.body.classList.add('flush');
+  const hero = isHeroRun(sim);
 
   let query = '';
   let filter: KindFilter = 'all';
   let selected = -1;
   let selectedDeposit = -1;
   let view: 'places' | 'people' = 'places';
-  let travelling = false;
   let message = '';
-  const renderer = (): ReturnType<PanelCtx['host']['renderer']> => ctx.host.renderer();
 
   const me = sim.state.persons.get(ctx.playerId());
   const here = me?.settlement ?? -1;
@@ -71,17 +92,21 @@ export function mapPanel(ctx: PanelCtx): UiPanel {
   const layerRow = h('div.mu-row.mu-wrap.mu-gap-4.mu-map-layers');
   const list = h('div.mu-map-list.mu-scroll');
   const detail = h('div.mu-map-detail');
-  const markers = h('div.mu-map-markers');
-  const borders = h<HTMLCanvasElement>('canvas.mu-map-borders');
-  const depLayer = h('div.mu-map-deps');
-  const outLayer = h('div.mu-map-outs');
-  const selRing = h('div.mu-map-ring.sel.mu-hide');
-  const youRing = h('div.mu-map-ring.you.mu-hide', null, h('span', null, 'You'));
-  markers.append(borders, depLayer, outLayer, selRing, youRing);
-
   const topEl = h('div.mu-map-top', null, search, filters, layerRow);
   const peopleEl = h('div.mu-map-people.mu-hide');
-  win.body.append(topEl, list, peopleEl, detail);
+  const body = h('div.mu-mapdrawer-body', null, topEl, list, peopleEl, detail);
+  const tab = h<HTMLButtonElement>('button.mu-mapdrawer-tab', { type: 'button', tip: 'The places of the land: search, read about them, travel by the road' });
+  const el = h('div.mu-mapdrawer', null, body, tab);
+  tab.addEventListener('click', () => toggle());
+
+  function toggle(on = !drawerOut): void {
+    drawerOut = on;
+    el.classList.toggle('out', on);
+    tab.setAttribute('aria-expanded', String(on));
+    replace(tab, icon(on ? 'chev_left' : 'chev_right', 14), h('span', null, 'Places'));
+    if (on) applyView();
+    port.opened(on);
+  }
 
   const renderFilters = (): void => {
     replace(filters, KIND_FILTERS.map((f) => {
@@ -92,22 +117,21 @@ export function mapPanel(ctx: PanelCtx): UiPanel {
   };
 
   // ---- the layers: borders, outposts, deposits by kind
-  let layersVer = 1;
-  const touchLayers = (): void => { layersVer++; renderLayers(); };
+  const touchLayers = (): void => { renderLayers(); port.redraw(); };
   const renderLayers = (): void => {
     if (!terr && !cons && !(world.deposits ?? []).length) { layerRow.classList.add('mu-hide'); return; }
-    const toggle = (label: string, on: boolean, tip: string, flip: () => void, dot?: number): HTMLElement => {
+    const flip = (label: string, on: boolean, tip: string, change: () => void, dot?: number): HTMLElement => {
       const b = h<HTMLButtonElement>('button.mu-chip.mu-click.mu-map-layer', { type: 'button', class: on ? 'lapis' : '', tip, 'aria-pressed': String(on) },
         dot !== undefined ? h('i.mu-dot', { style: { background: cssColor(dot) } }) : null, label);
-      b.addEventListener('click', () => { flip(); touchLayers(); });
+      b.addEventListener('click', () => { change(); touchLayers(); });
       return b;
     };
     const chips: HTMLElement[] = [];
-    if (terr?.landsPolygon) chips.push(toggle('Borders', layerState.borders, 'The lands of each place, coloured by the House that holds them', () => { layerState = { ...layerState, borders: !layerState.borders }; }));
-    if (cons) chips.push(toggle('Outposts', layerState.outposts, 'Named camps founded in the wild', () => { layerState = { ...layerState, outposts: !layerState.outposts }; }));
+    if (terr?.landsPolygon) chips.push(flip('Lands', layerState.borders, 'The lands of each place, coloured by the House that holds them', () => { layerState = { ...layerState, borders: !layerState.borders }; }));
+    if (cons) chips.push(flip('Outposts', layerState.outposts, 'Named camps founded in the wild', () => { layerState = { ...layerState, outposts: !layerState.outposts }; }));
     if ((world.deposits ?? []).length) {
-      chips.push(toggle('Deposits', layerState.deposits, 'Where the ground holds iron, stone, clay, salt, silver and gold', () => { layerState = { ...layerState, deposits: !layerState.deposits }; }));
-      if (layerState.deposits) for (const k of DEPOSIT_KINDS) chips.push(toggle(DEPOSIT_NAME[k], layerState.kinds[k], `${DEPOSIT_NAME[k]} deposits`, () => { layerState = { ...layerState, kinds: { ...layerState.kinds, [k]: !layerState.kinds[k] } }; }, DEPOSIT_COLOR[k]));
+      chips.push(flip('Deposits', layerState.deposits, 'Where the ground holds iron, stone, clay, salt, silver and gold', () => { layerState = { ...layerState, deposits: !layerState.deposits }; }));
+      if (layerState.deposits) for (const k of DEPOSIT_KINDS) chips.push(flip(DEPOSIT_NAME[k], layerState.kinds[k], `${DEPOSIT_NAME[k]} deposits`, () => { layerState = { ...layerState, kinds: { ...layerState.kinds, [k]: !layerState.kinds[k] } }; }, DEPOSIT_COLOR[k]));
     }
     replace(layerRow, chips);
   };
@@ -151,7 +175,7 @@ export function mapPanel(ctx: PanelCtx): UiPanel {
       return;
     }
     if (selectedDeposit >= 0) { renderDeposit(); return; }
-    if (selected < 0) { replace(detail, h('p.mu-dim.mu-ital.mu-small', { style: { padding: '12px 16px' } }, 'Click a place on the map, or in the list.')); return; }
+    if (selected < 0) { replace(detail, h('p.mu-dim.mu-ital.mu-small', { style: { padding: '12px 16px' } }, 'Choose a place in the list, or click one on the map.')); return; }
     const c = settlementCard(sim, selected);
     const row = rows().find((r) => r.id === selected);
     if (!c || !row) return;
@@ -175,12 +199,13 @@ export function mapPanel(ctx: PanelCtx): UiPanel {
           h('dt', null, 'From you'), h('dd', null, row.here ? 'where you are' : `${distanceText(row.distance)} ${row.direction}`)),
         message ? h('div.mu-bad.mu-small.mu-bold', { style: { marginTop: '6px' } }, message) : null,
         h('div.mu-row.mu-gap-6.mu-wrap', { style: { marginTop: '10px' } },
-          button(row.here ? 'You are here' : 'Travel there', { variant: 'primary', size: 'big', icon: 'signpost', disabled: row.here, onClick: () => travel(c.id) }),
+          button(row.here ? 'You are here' : 'Travel there', { variant: 'primary', size: 'big', icon: 'signpost', disabled: row.here, tip: 'By the road, quickly: what happens on the way may stop you', onClick: () => travel(c.id) }),
+          row.here ? null : button('Mark it', { icon: 'flag', tip: 'Set your marker here and find your own way', onClick: () => { const s = world.settlements.find((p) => p.id === c.id); if (s) port.mark(s.x, s.z, s.name); } }),
           row.here ? button('Jobs here', { icon: 'hammer', onClick: () => ctx.open({ panel: 'jobs', settlement: c.id }) }) : null),
         h('div.mu-row.mu-gap-6.mu-wrap', { style: { marginTop: '6px' } },
-          button('People here', { icon: 'users', tip: 'Everyone who lives in this place, by calling: live as any of them', onClick: () => showPeople(c.id) }),
+          hero ? null : button('People here', { icon: 'users', tip: 'Everyone who lives in this place, by calling: live as any of them', onClick: () => showPeople(c.id) }),
           offer ? button(offer.label, { icon: 'crown', tip: offer.tip, onClick: () => { ctx.close(); ctx.open(offer.request); } }) : null,
-          attackButton(c.id, c.name, lands.house))));
+          hero ? null : attackButton(c.id, c.name, lands.house))));
   };
 
   /**
@@ -303,53 +328,24 @@ export function mapPanel(ctx: PanelCtx): UiPanel {
     renderDetail();
   };
 
-  function select(id: number, focus: boolean): void {
+  function select(id: number, focus = false): void {
     selected = id;
     selectedDeposit = -1;
     message = '';
     const c = world.settlements.find((s) => s.id === id);
-    if (c && focus) renderer()?.focusMap(c.x, c.z);
-    renderList();
-    renderDetail();
+    if (c && focus) port.focus(c.x, c.z);
+    if (drawerOut) { renderList(); renderDetail(); }
+    port.redraw();
   }
 
   function travel(id: number): void {
     const r = ctx.player.travelTo(id);
-    if (!r.ok) { message = r.reason ?? 'You cannot go there now.'; renderDetail(); return; }
-    travelling = true;
+    if (!r.ok) { message = r.reason ?? 'You cannot go there now.'; ctx.say('warn', message); renderDetail(); return; }
     ctx.say('info', `You set out for ${ctx.placeName(id)}.`);
     ctx.close();
   }
 
-  // clicks on the map itself (the canvas): pick the nearest settlement
-  let downAt: { x: number; y: number } | null = null;
-  const onDown = (e: PointerEvent): void => { downAt = e.button === 0 ? { x: e.clientX, y: e.clientY } : null; };
-  const onUp = (e: PointerEvent): void => {
-    const d = downAt;
-    downAt = null;
-    if (!d || e.button !== 0 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) return;
-    if ((e.target as Element | null)?.closest?.('.mu-root')) return;
-    const g = renderer()?.screenToGround(e.clientX, e.clientY);
-    if (!g) return;
-    if (view === 'people') return;
-    const p = nearestPlace(world.settlements, g.x, g.z, 650);
-    if (p) select(p.id, false);
-  };
-  window.addEventListener('pointerdown', onDown, true);
-  window.addEventListener('pointerup', onUp, true);
-
-  const place = (el: HTMLElement, p: { x: number; z: number } | null): void => {
-    const r = renderer();
-    const s = p && r ? r.project(p.x, 0, p.z) : null;
-    if (!s) { el.classList.add('mu-hide'); return; }
-    const l = ctx.toLocal(s);
-    el.classList.remove('mu-hide');
-    el.style.transform = `translate(${Math.round(l.x)}px, ${Math.round(l.y)}px)`;
-  };
-
-  // ---- the layers on the map: borders on a canvas, deposits and outposts as little DOM markers placed when the camera moves
-  const depEls = new Map<number, { el: HTMLElement; shown: boolean }>();
-  const outEls = new Map<number, { el: HTMLElement; shown: boolean }>();
+  // whose lands they are, for the map's colours
   let colours = new Map<number, number>();
   let coloursVer = -1;
   const colourOf = (id: number): number => {
@@ -366,164 +362,15 @@ export function mapPanel(ctx: PanelCtx): UiPanel {
     return c;
   };
 
-  const viewSize = (): { w: number; h: number } => {
-    const k = ctx.toLocal({ x: window.innerWidth, y: window.innerHeight });
-    return { w: k.x, h: k.y };
-  };
-
-  const drawBorders = (): void => {
-    const r = renderer();
-    const g2 = borders.getContext('2d');
-    if (!g2) return;
-    const { w, h: hh } = viewSize();
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const pw = Math.round(w * dpr), ph = Math.round(hh * dpr);
-    if (borders.width !== pw || borders.height !== ph) { borders.width = pw; borders.height = ph; }
-    g2.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g2.clearRect(0, 0, w, hh);
-    if (!r || !terr?.landsPolygon || !layerState.borders) return;
-    const seen = new Set<readonly P2[]>();
-    g2.lineJoin = 'round';
-    for (const s of world.settlements) {
-      const poly = terr.landsPolygon(s.id);
-      if (!poly || poly.length < 3 || seen.has(poly)) continue;
-      seen.add(poly);
-      const pts: Array<{ x: number; y: number }> = [];
-      let ok = true;
-      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      for (const v of poly) {
-        const p = r.project(v.x, 0, v.z);
-        if (!p) { ok = false; break; }
-        const l = ctx.toLocal(p);
-        pts.push(l);
-        if (l.x < minX) minX = l.x; if (l.x > maxX) maxX = l.x; if (l.y < minY) minY = l.y; if (l.y > maxY) maxY = l.y;
-      }
-      if (!ok || maxX < 0 || minX > w || maxY < 0 || minY > hh) continue;
-      const col = colourOf(s.id);
-      g2.beginPath();
-      pts.forEach((p, i) => (i ? g2.lineTo(p.x, p.y) : g2.moveTo(p.x, p.y)));
-      g2.closePath();
-      g2.fillStyle = rgba(col, s.id === selected ? 0.24 : 0.12);
-      g2.fill();
-      g2.lineWidth = s.id === selected ? 3 : 1.6;
-      g2.strokeStyle = rgba(col, 0.85);
-      g2.stroke();
-    }
-    // the land the outposts claim in the wild
-    if (layerState.outposts) {
-      for (const c of terr.outpostPolygons?.() ?? []) {
-        if (c.poly.length < 3) continue;
-        const pts: Array<{ x: number; y: number }> = [];
-        let ok = true;
-        for (const v of c.poly) { const p = r.project(v.x, 0, v.z); if (!p) { ok = false; break; } pts.push(ctx.toLocal(p)); }
-        if (!ok) continue;
-        g2.beginPath();
-        pts.forEach((p, i) => (i ? g2.lineTo(p.x, p.y) : g2.moveTo(p.x, p.y)));
-        g2.closePath();
-        g2.fillStyle = 'rgba(227, 154, 69, 0.18)';
-        g2.fill();
-        g2.setLineDash([6, 4]);
-        g2.lineWidth = 1.6;
-        g2.strokeStyle = 'rgba(227, 154, 69, 0.95)';
-        g2.stroke();
-        g2.setLineDash([]);
-      }
-    }
-  };
-
-  /** The HUD plates the markers would be drawn over (the panel layer is above the HUD): the clock, the dock and the prompt of what is at hand. */
-  const hudRects = (): DOMRect[] => {
-    const out: DOMRect[] = [];
-    for (const el of document.querySelectorAll('.mu-hud-right, .mu-dock, .mu-hud-prompt')) { const b = el.getBoundingClientRect(); if (b.width > 0) out.push(b); }
-    return out;
-  };
-  const covered = (s: { x: number; y: number } | null, rects: readonly DOMRect[]): boolean => !!s && rects.some((b) => s.x >= b.left - 6 && s.x <= b.right + 6 && s.y >= b.top - 6 && s.y <= b.bottom + 6);
-
-  const placeMarkers = (): void => {
-    const r = renderer();
-    const { w, h: hh } = viewSize();
-    const occluders = hudRects();
-    // deposits
-    for (const d of world.deposits ?? []) {
-      let rec = depEls.get(d.id);
-      const show = !!r && depositShown(layerState, d.kind as DepositKind);
-      if (!rec) {
-        if (!show) continue;
-        const kind = d.kind as DepositKind;
-        const owner = d.settlement >= 0 ? landsOf(d.settlement) : null;
-        const outpost = (cons?.outposts() ?? []).find((o) => o.deposit === d.id);
-        const el = h('div.mu-map-dep', { tip: depositTip({ kind, richness: d.richness }, owner ? owner.text : whoseLands(null, null), outpost?.name), style: { '--c': cssColor(DEPOSIT_COLOR[kind]) } }, icon(DEPOSIT_ICON[kind], 11));
-        el.addEventListener('click', () => { selectedDeposit = d.id; view = 'places'; applyView(); });
-        depLayer.appendChild(el);
-        rec = { el, shown: true }; // on the screen until the first look says it is not (it would sit at the corner otherwise)
-        depEls.set(d.id, rec);
-      }
-      const s = show && r ? r.project(d.x, 0, d.z) : null;
-      const l = s ? ctx.toLocal(s) : null;
-      const vis = onScreen(l, w, hh, 8) && !covered(s, occluders); // an icon is some 17 px across: its edge still shows when its middle is 8 px off
-      if (vis && l) { rec.el.style.transform = `translate(${Math.round(l.x)}px, ${Math.round(l.y)}px)`; }
-      if (vis !== rec.shown) { rec.shown = vis; rec.el.classList.toggle('mu-hide', !vis); }
-    }
-    // outposts
-    const list2 = layerState.outposts ? cons?.outposts() ?? [] : [];
-    const live = new Set<number>();
-    for (const o of list2) {
-      live.add(o.id);
-      let rec = outEls.get(o.id);
-      if (!rec) {
-        const el = h('div.mu-map-out', { tip: `${o.name}: an outpost of ${ctx.placeName(o.settlement)}` }, icon('flag', 13), h('span', null, o.name));
-        outLayer.appendChild(el);
-        rec = { el, shown: true };
-        outEls.set(o.id, rec);
-      }
-      const s = r ? r.project(o.x, 0, o.z) : null;
-      const l = s ? ctx.toLocal(s) : null;
-      const vis = onScreen(l, w, hh, 40) && !covered(s, occluders);
-      if (vis && l) rec.el.style.transform = `translate(${Math.round(l.x)}px, ${Math.round(l.y)}px)`;
-      if (vis !== rec.shown) { rec.shown = vis; rec.el.classList.toggle('mu-hide', !vis); }
-    }
-    for (const [id, rec] of outEls) if (!live.has(id)) { rec.el.remove(); outEls.delete(id); }
-  };
-
-  let lastCam = '';
-  const cameraKey = (): string => {
-    const r = renderer();
-    if (!r) return '';
-    const parts = [r.project(0, 0, 0), r.project(8000, 0, 8000), r.project(16000, 0, 0)].map((p) => (p ? `${Math.round(p.x * 2)},${Math.round(p.y * 2)}` : 'n'));
-    return `${parts.join('|')}|${window.innerWidth}x${window.innerHeight}|${terr?.version() ?? 0}|${cons?.version() ?? 0}|${layersVer}|${selected}`;
-  };
-  const tickLayers = (): void => {
-    const k = cameraKey();
-    if (k === lastCam) return;
-    lastCam = k;
-    drawBorders();
-    placeMarkers();
-  };
-
-  const tickMarkers = (): void => {
-    place(selRing, selected >= 0 && view === 'places' ? world.settlements.find((s) => s.id === selected) ?? null : null);
-    place(youRing, from());
-  };
-
   renderFilters();
   renderLayers();
-  renderList();
-  renderDetail();
-  const refreshDetail = every(0.5, () => { if (ctx.player.travel() || travelling) renderDetail(); });
+  const refreshDetail = every(0.5, () => { if (drawerOut && ctx.player.travel()) renderDetail(); });
+  toggle(drawerOut);
 
-  return panelOf({ id: 'map', group: 'main', captures: false, pauses: 'never', mode: 'clear', backdropCloses: null }, h('div.mu-map-root', null, markers, win.el), {
-    mount: () => {
-      const r = renderer();
-      r?.setCameraMode('map');
-      const f = from();
-      r?.focusMap(f.x, f.z);
-    },
-    tick: (now) => { tickMarkers(); tickLayers(); refreshDetail(now); },
-    dispose: () => {
-      window.removeEventListener('pointerdown', onDown, true);
-      window.removeEventListener('pointerup', onUp, true);
-      if (!travelling) renderer()?.setCameraMode('follow');
-    },
-  });
+  return {
+    el, layers: () => layerState, selected: () => selected, deposit: () => selectedDeposit,
+    isOpen: () => drawerOut, toggle, select, travel, colourOf,
+    selectDeposit: (id) => { selectedDeposit = id; view = 'places'; toggle(true); },
+    tick: (now) => refreshDetail(now),
+  };
 }
-

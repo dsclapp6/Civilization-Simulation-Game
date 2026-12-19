@@ -1,12 +1,12 @@
 // What the world shows of the objectives: the beacon on the tracked step's target (primary), small markers for
 // home, work and a person or place the player asked to find, and the marks over the heads of the people who
 // have something for the player. The marker list is reused between frames; positions of people are live.
-import type { WorldMarker } from '../../core/view';
+import { PLAYER_MARKER_ID, type WorldMarker } from '../../core/view';
 import type { PersonId } from '../state';
 import type { Obj, ObjRec, StepRec } from './core';
 import { buildingTarget, homeOf, personTarget, whereIs } from './places';
 import { bagQty, requestById } from './sources';
-import type { ObjectiveTarget, QuestMark } from './types';
+import type { Objective, ObjectiveTarget, QuestMark } from './types';
 
 const COLORS = { objective: 0xffd24a, home: 0x6fbf73, work: 0x6fa8dc, person: 0xe08cff, place: 0xf2f2f2 } as const;
 const ID = { objective: 9001, home: 9002, work: 9003, person: 9004, place: 9005 } as const;
@@ -37,7 +37,8 @@ function blank(id: number, kind: WorldMarker['kind'], color: number): WorldMarke
 }
 
 /** The current step of the tracked objective with a target. */
-export function trackedTarget(O: Obj): { target: ObjectiveTarget; objective: number } | null {
+export function trackedTarget(O: Obj, tale?: Objective | null): { target: ObjectiveTarget; objective: number } | null {
+  if (tale) { const t = tale.steps.find((s) => !s.done)?.target; return t ? { target: t, objective: tale.id } : null; }
   const tr = O.save.list.find((o) => o.id === O.save.tracked && o.state === 'active');
   if (!tr) return null;
   const step = O.current(tr);
@@ -96,19 +97,22 @@ export function questMarks(O: Obj, out: QuestMark[]): QuestMark[] {
     // the head of the household, while there is work of theirs to do today
     if (o.source === 'chore' && o.giver) put(quest, o.giver, 'quest', `${O.first(o.giver)} has work for you: ${o.title.charAt(0).toLowerCase()}${o.title.slice(1)}`, o.id);
   }
+  // a hero run: whom the tale sends him to, and who has a tale to tell (hero/story.ts storyMarks)
+  for (const m of O.sim.state.run.hero ? O.sim.services.hero?.marks?.() ?? [] : []) put(m.kind === 'turnin' ? turnin : quest, m.person, m.kind, m.label, -100);
   for (const id of turnin.keys()) quest.delete(id);
   for (const m of [...turnin.values()].sort((x, y) => x.person - y.person)) out.push(m);
   for (const m of [...quest.values()].sort((x, y) => x.person - y.person)) out.push(m);
   return out;
 }
 
-export function installMarkers(O: Obj): MarkerHost {
+export function installMarkers(O: Obj, tale: () => Objective | null = () => null): MarkerHost {
   const mObj = blank(ID.objective, 'objective', COLORS.objective);
   mObj.primary = true;
   const mHome = blank(ID.home, 'home', COLORS.home);
   const mWork = blank(ID.work, 'work', COLORS.work);
   const mPerson = blank(ID.person, 'person', COLORS.person);
   const mPlace = blank(ID.place, 'place', COLORS.place);
+  const mOwn = blank(PLAYER_MARKER_ID, 'place', 0xff5b3a);
   const out: WorldMarker[] = [];
   let homeKey = '';
   let homeAt: { x: number; z: number; label: string } | null = null;
@@ -142,7 +146,7 @@ export function installMarkers(O: Obj): MarkerHost {
 
   const source = (): readonly WorldMarker[] => {
     out.length = 0;
-    const tt = trackedTarget(O);
+    const tt = trackedTarget(O, tale());
     if (tt) {
       const t = tt.target;
       if (t.kind === 'person') { const w = whereIs(O, t.id); place(mObj, w.x, w.z, t.label, 2.4); }
@@ -160,6 +164,8 @@ export function installMarkers(O: Obj): MarkerHost {
     }
     const fl = O.save.foundPlace;
     if (fl) { place(mPlace, fl.x, fl.z, fl.label); out.push(mPlace); }
+    const own = O.save.marker;
+    if (own) { place(mOwn, own.x, own.z, own.label); out.push(mOwn); }
     return out;
   };
 

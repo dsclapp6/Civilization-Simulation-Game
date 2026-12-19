@@ -362,7 +362,7 @@ export class MenuLayer {
             choose(d.name, d.id === this.difficulty, () => { this.difficulty = d.id; }, d.changes.join(' · '), TIER_ICON[d.id])))),
         h('div.mu-choice', null, h('h3', null, 'Campaign'),
           h('div', { role: 'group', 'aria-label': 'Campaign' },
-            choose('Story', this.story, () => { this.story = true; }, 'From Spear to Crown · 27 chapters and 20 side quests in the open world', 'book'),
+            choose('Story', this.story, () => { this.story = true; }, 'From Spear to Crown · 39 chapters, from the yard to the crown, and 31 side quests', 'book'),
             choose('Open World', !this.story, () => { this.story = false; }, 'Missions, troubles and wars without the main story', 'map'))),
         this.error ? h('p.mu-bad.mu-bold', { role: 'alert' }, this.error) : null),
       h('footer.mu-win-foot', null,

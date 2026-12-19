@@ -18,6 +18,8 @@ export const SADDLE = 1.25;
 const SUBDUE_FORCE = 0.55;
 /** A prisoner is left with at least this share of his strength: the blow that would kill him only fells him. */
 const SPARE_HP = 0.14;
+/** A bout between friends (reason 'bout'): no one blow takes more of a man than this, however well it is placed. */
+const BOUT_MOST = 0.2;
 
 /** The wound of a blow struck to take a man alive: it may fell him, it may not kill him. */
 function spareLife(w: Shaped, v: Fighter): void {
@@ -70,17 +72,22 @@ export interface BlowResult {
 
 const LOC_Y: Record<HitLocation, number> = { head: 0.94, torso: 0.7, arm_l: 0.68, arm_r: 0.68, leg_l: 0.3, leg_r: 0.3 };
 
-/** Resolves a swing at its moment of impact: who is in reach and arc, then the blow. */
-export function impact(a: Arena, f: Fighter): void {
+/**
+ * Resolves a swing at its moment of impact: who is in reach and arc, then the blow. The player's needs no fight: it lands on whoever is
+ * there (freestrike.ts). True when it met somebody. `sweep`: the blade of a blow that found nothing, going on (no second penalty).
+ */
+export function impact(a: Arena, f: Fighter, sweep = false): boolean {
   const atk = f.attack;
   const fight = a.fights.get(f.fight);
-  if (!atk || !fight) return;
+  if (!atk || (!fight && !f.isPlayer)) return false;
+  const facing = f.strikeYaw ?? f.yaw;
+  const wide = f.isPlayer && f.mounted ? 0.4 : 0;
   const w = f.gear.weapon;
   // from the saddle the arm is higher and longer: a cut reaches further and comes down on the head
   const reach = w.reach + 0.2 + (f.mounted && !w.mounted ? MOUNT_REACH : 0);
   let best: Fighter | null = null;
   let bestScore = Infinity;
-  for (let si = 0; si < fight.sides.length; si++) {
+  for (let si = 0; fight && si < fight.sides.length; si++) {
     if (si === f.side) continue;
     for (const e of fight.sides[si].members) {
       if (e.gone || e.st === S.Dead || e.st === S.Yield || e.fled && e.st === S.Gone) continue;
@@ -89,20 +96,28 @@ export function impact(a: Arena, f: Fighter): void {
       const d = gap(f, e);
       if (d > reach) continue;
       const dd = Math.max(0.3, Math.hypot(e.x - f.x, e.z - f.z));
-      const off = Math.abs(normAngle(yawTo(f.x, f.z, e.x, e.z) - f.yaw));
-      if (off > atk.arc + Math.atan2(e.radius, dd) + 0.12) continue;
+      const off = Math.abs(normAngle(yawTo(f.x, f.z, e.x, e.z) - facing));
+      if (off > atk.arc + wide + Math.atan2(e.radius, dd) + 0.12) continue;
       const score = d + off * 1.3 - (e === f.target ? 0.5 : 0);
       if (score < bestScore) { bestScore = score; best = e; }
     }
   }
-  fight.quiet = 0;
+  if (fight) fight.quiet = 0;
+  // a rider's blow carries the horse's way: the faster the pace, the harder the stroke (a charge with the point is lanceStrike's)
+  // a lance is the horse's weapon: from a standing horse it only pokes
+  const ride = !f.mounted ? 1 : f.gear.weapon.id === 'lance' ? clamp(0.45 + f.speed * 0.09, 0.45, 1.25) : 1 + clamp(f.speed * 0.05, 0, 0.5);
+  if (!best && f.isPlayer && a.env.strikeFree) {
+    // nobody of the fight there: whoever else is (a bystander, a beast) takes the blow
+    const breathNow = clamp(f.stamina / Math.max(1, f.staminaMax), 0, 1);
+    const r = a.env.strikeFree(f, reach, facing, atk.arc + wide, baseDamage(f, atk.dmg, false, a.rng.next()) * (0.72 + 0.28 * breathNow) * ride * (f.person?.might?.dmg ?? 1));
+    if (r === true) return true;
+    best = r;
+  }
   if (!best) {
     // the blow finds nothing but air: the fighter is open for a moment
-    f.cooldown += 0.15;
-    return;
+    if (!sweep) f.cooldown += 0.15;
+    return false;
   }
-  // a rider's blow carries the horse's way: the faster the pace, the harder the stroke (a charge with the point is lanceStrike's)
-  const ride = f.mounted ? 1 + clamp(f.speed * 0.05, 0, 0.3) : 1;
   // a tired arm hits softer; a riposte off a parry hits harder and surer; a guard drawn wide is easy to find
   const breath = clamp(f.stamina / Math.max(1, f.staminaMax), 0, 1);
   const riposte = f.riposteT > 0;
@@ -125,6 +140,7 @@ export function impact(a: Arena, f: Fighter): void {
     // thrown off balance by the parry
     if (f.st !== S.Dead) { f.set(S.Stagger, 'stagger', 0.75); f.attack = null; f.impacted = false; }
   }
+  return true;
 }
 
 /** Damage of a blow before location and armour: weapon × quality × strength × skill × breath. */
@@ -256,7 +272,14 @@ export function applyBlow(a: Arena, att: Fighter | null, v: Fighter, b0: Blow): 
     const ab = absorb(rng, v.gear.armour, loc, b.kind, remaining, b.ap);
     deflected = ab.absorbed > 0 && ab.through <= 0.5;
     const shaped = shapeWound(rng, loc, b.kind, ab.through, v.maxHp, part, ab.through / Math.max(0.01, remaining));
-    if (subdue) spareLife(shaped, v);
+    if (subdue) {
+      if (a.boutOf(v)) {
+        shaped.damage = Math.min(shaped.damage, v.maxHp * BOUT_MOST);
+        shaped.stun = 0; shaped.rate = 0; shaped.bleeding = false; shaped.fracture = false;
+        shaped.severity = Math.min(shaped.severity, 0.3);
+      }
+      spareLife(shaped, v);
+    }
     // the hero is hard to kill outright: no sudden death from a wound that is not grave, slower bleeding as health grows
     const hm = v.person.might;
     if (hm) { if (shaped.severity < 0.6) shaped.mortal = false; shaped.rate /= Math.max(1, hm.hp); shaped.stun *= 0.5; }
@@ -282,7 +305,7 @@ export function applyBlow(a: Arena, att: Fighter | null, v: Fighter, b0: Blow): 
   if (damage >= 1) fx.add(b.kind === 'blunt' ? 'impact' : 'blood', hx, y, hz, clamp(damage / 14, 0.4, 2.4));
   if (v.isPlayer && damage >= 1) env.notify('danger', hurtLine(loc, b.kind, killed, v.person ? part : undefined), v.personId);
   // the striker sees a blow that found something vital
-  if (att?.isPlayer && damage >= 3) { const words = vitalWords(part, !b.melee); if (words) env.notify('gain', words, att.personId); }
+  if (att?.isPlayer && damage >= 3 && !a.boutOf(v)) { const words = vitalWords(part, !b.melee); if (words) env.notify('gain', words, att.personId); }
   if (deflected) fx.add('sparks', hx, y, hz, 0.6);
   v.hitsTaken++;
   v.morale -= 2 + 62 * hpLost;

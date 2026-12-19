@@ -301,6 +301,12 @@ export class AnimalSystem {
     if (a && a.summoned) a.dead = true;
   }
 
+  /** Killed by a blade or an arrow: gone from the zone, and today's herd is not filled up again with it. */
+  slay(id: number): void {
+    const a = this.byId.get(id);
+    if (a) this.remove(a); else this.gone.add(id);
+  }
+
   resync(): void {
     this.clear();
     this.gather(true);
@@ -581,7 +587,7 @@ export class AnimalSystem {
   // ---------------------------------------------------------------------------------------------
 
   /** Horses on their way in from the edge of sight: when, from which spec, to whom. */
-  private readonly arriving: Array<{ spec: Spec; at: number; person: PersonId }> = [];
+  private readonly arriving: Array<{ spec: Spec; at: number; person: PersonId; edge: number }> = [];
 
   callHorse(person: PersonId): { ok: boolean; reason?: string; eta?: number; animal?: number } {
     const z = this.zone;
@@ -609,12 +615,15 @@ export class AnimalSystem {
     const spec = specs.find((s) => !this.byId.has(s.id));
     if (!spec) return { ok: false, reason: 'Your horse is not to be found.' };
     const away = Math.hypot(spec.homeX - px, spec.homeZ - pz);
-    if (away > CALL_REACH) return { ok: false, reason: 'Your horse is too far off to hear you; call it when you are nearer.' };
-    const edge = Math.min(away, CALL_EDGE);
+    // a hero's horse has followed him, wherever the road took him: she is never farther than the next field
+    const follows = !!z.state.run.hero && person === z.state.run.playerId;
+    if (away > CALL_REACH && !follows) return { ok: false, reason: 'Your horse is too far off to hear you; call it when you are nearer.' };
+    const edge = Math.min(away, follows ? 70 : CALL_EDGE);
     // how long it rides before it is in sight, then the way in
-    const at = z.zoneT + Math.max(0, (away - edge) / HORSE_TROT);
-    this.arriving.push({ spec, at, person });
-    return { ok: true, eta: Math.round(Math.max(0, away - edge) / HORSE_TROT + edge / HORSE_TROT), animal: spec.id };
+    const ride = Math.min(follows ? 4 : Infinity, Math.max(0, away - edge) / HORSE_TROT);
+    const at = z.zoneT + ride;
+    this.arriving.push({ spec, at, person, edge });
+    return { ok: true, eta: Math.round(ride + edge / HORSE_TROT), animal: spec.id };
   }
 
   /** Sends a horse of the zone to a person. */
@@ -634,7 +643,7 @@ export class AnimalSystem {
       const pos = z.positionOf(q.person);
       if (!pos) continue;
       const away = Math.hypot(q.spec.homeX - pos.x, q.spec.homeZ - pos.z) || 1;
-      const edge = Math.min(away, CALL_EDGE);
+      const edge = Math.min(away, q.edge);
       const x = pos.x + ((q.spec.homeX - pos.x) / away) * edge, zz = pos.z + ((q.spec.homeZ - pos.z) / away) * edge;
       const a = this.spawn(q.spec, x, zz, false) ?? this.spawn(q.spec, pos.x + 40, pos.z, false);
       if (a) this.summonTo(a, q.person);
@@ -1011,7 +1020,8 @@ export class AnimalSystem {
     let shepherd = 0;
     if (head.career === 'shepherd') shepherd = head.id;
     let slot = 0;
-    const order: AnimalKind[] = ['sheep', 'ox', 'cow', 'horse', 'goat', 'pig', 'goose', 'chicken', 'dog', 'cat'];
+    // the horses first: a great household's flocks used to fill every place, and its horses were never seen
+    const order: AnimalKind[] = ['horse', 'sheep', 'ox', 'cow', 'goat', 'pig', 'goose', 'chicken', 'dog', 'cat'];
     for (const kind of order) {
       const n = Math.min(counts[kind] ?? 0, KIND_ROOM[kind] ?? 4);
       const grazer = kind === 'sheep' || kind === 'cow' || kind === 'ox' || kind === 'goat' || (kind === 'horse' && !(head.rankTier >= 5));
@@ -1142,6 +1152,7 @@ export class AnimalSystem {
       if (!wet && w.walkCostAt(mx, mz) < 50) {
         const near = w.nearestSettlement(mx, mz);
         const away = Math.hypot(near.x - mx, near.z - mz) - near.radius;
+        // owner's pass (Dec 2026): the country between the places has game in it — one need not walk a mile into the woods for a hare
         const out: Spec[] = [];
         const h = (k: number): number => hash01(cx * 31 + 7, cz * 17 + 3, k);
         const rough = biome === Biome.Heath || biome === Biome.Moor || biome === Biome.Upland;
@@ -1154,10 +1165,10 @@ export class AnimalSystem {
             });
           }
         };
-        if (forest > 0.3 && away > 150 && h(1) < 0.16 * Math.min(1, forest + 0.3)) mk('deer', 2 + Math.floor(h(2) * 4), 0, 38, -1);
-        if (forest > 0.45 && away > 180 && h(3) < 0.08) mk('boar', 1 + Math.floor(h(4) * 3), 4, 30, -1);
+        if (forest > 0.14 && away > 110 && h(1) < 0.3 * Math.min(1, forest + 0.35)) mk('deer', 2 + Math.floor(h(2) * 4), 0, 38, -1);
+        if (forest > 0.4 && away > 170 && h(3) < 0.12) mk('boar', 1 + Math.floor(h(4) * 3), 4, 30, -1);
         if (forest > 0.12 && away > 70 && h(5) < 0.07) mk('fox', 1, 7, 45, -1);
-        if ((rough || forest < 0.3) && away > 50 && h(6) < 0.11) mk('hare', 1 + Math.floor(h(7) * 2), 6, 30, -1);
+        if ((rough || forest < 0.3) && away > 45 && h(6) < 0.26) mk('hare', 1 + Math.floor(h(7) * 2), 6, 30, -1);
         // wolves: deep in remote woods only
         if (forest > 0.55 && away > 650 && h(8) < 0.1) mk('wolf', 2 + Math.floor(h(9) * 3), 0, 25, key);
         result = out.length ? out : null;

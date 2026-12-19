@@ -4,7 +4,7 @@
 // a basket of what was gathered; and the fresh results of a craft at the bench: loaves on a board, cheeses, bolts of
 // cloth and hanks of yarn, a blade or tool on the anvil, a dish steaming on a trestle, pots, tanned leather, iron blooms.
 // Origin at the base centre, front +z, like every prop. `size` (1..8) is the stage or the pile.
-import type { MeshBuilder } from '../core/builder';
+import { shade, type MeshBuilder } from '../core/builder';
 import { COL } from '../buildings/style';
 
 type Fn = (b: MeshBuilder, r: () => number, lod: 0 | 1 | 2, meta: { emitters: { kind: 'smoke' | 'fire' | 'sparks' | 'hearth_smoke'; pos: [number, number, number]; rate: number }[] }, size: number) => void;
@@ -133,7 +133,37 @@ function cropBed(crop: string): Fn {
   };
 }
 
+/** A berry bush: size is its stage (1 bare twigs, 2 leaf only, 3 spring: low, white flowers and red fruit, 4 summer: red, 5 autumn: dark). */
+function berryBush(b: MeshBuilder, r: () => number, lod: 0 | 1 | 2, _meta: unknown, size: number): void {
+  const st = Math.max(1, Math.min(5, size || 4));
+  const low = st === 3;
+  const H = low ? 0.42 : 0.95, R = low ? 0.62 : 0.72;
+  const twigs = lod === 0 ? 9 : 4;
+  for (let i = 0; i < twigs; i++) {
+    const a = (i / twigs) * Math.PI * 2 + r() * 0.5, d = R * (0.45 + r() * 0.5);
+    b.beam([Math.cos(a) * 0.08, 0, Math.sin(a) * 0.08], [Math.cos(a) * d, H * (0.7 + r() * 0.4), Math.sin(a) * d], 0.03, 0.03, st === 1 ? 0x6b5640 : 0x5a4a30);
+  }
+  if (st === 1) return;
+  const leafA = st === 5 ? 0x6a7a34 : st === 3 ? 0x6ba03e : 0x4f8a34, leafB = st === 5 ? 0x9a5a30 : st === 3 ? 0x8fbc52 : 0x6ea544;
+  const lobes = lod === 0 ? 6 : 3;
+  for (let i = 0; i < lobes; i++) {
+    const a = (i / lobes) * Math.PI * 2 + 0.4, d = i === 0 ? 0 : R * 0.48;
+    b.blob(Math.cos(a) * d, H * (0.5 + (i % 2) * 0.16), Math.sin(a) * d, R * 0.52, H * 0.46, R * 0.52, (nx, ny) => (ny > 0.35 || nx > 0.6 ? leafB : leafA), 0.22, 0, i * 7 + Math.floor(r() * 40));
+  }
+  if (st === 2 || lod === 2) return;
+  const fruit = st === 3 ? 0xd0202c : st === 4 ? 0xc2183a : 0x2a1838;
+  const n = lod === 0 ? 30 : 12;
+  for (let i = 0; i < n; i++) {
+    const a = r() * Math.PI * 2, up = 0.15 + r() * 0.8;
+    const d = R * (0.62 + 0.3 * Math.sqrt(1 - Math.abs(up - 0.5) * 1.4)) * (0.95 + r() * 0.12);
+    const x = Math.cos(a) * d, y = H * (0.22 + up * 0.82), z = Math.sin(a) * d, s = 0.034 + r() * 0.016;
+    b.box(x - s, y - s, z - s, x + s, y + s, z + s, { side: fruit, top: shade(fruit, 1.35) });
+    if (st === 3 && i % 3 === 0) b.box(x * 0.9 - 0.04, y + 0.08, z * 0.9 - 0.04, x * 0.9 + 0.04, y + 0.1, z * 0.9 + 0.04, 0xf6f2e6);
+  }
+}
+
 export const WORK_PROPS: Record<string, Fn> = {
+  berry_bush: berryBush,
   /**
    * The soil stages of a garden bed: 1..3 being dug (a quarter, half, three quarters turned; pegs and line mark it out
    * and the spade stands in it), 4 dug: dark turned soil the whole length, 5 sown: drills with seed, 6 cleared after

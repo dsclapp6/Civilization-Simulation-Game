@@ -4,18 +4,19 @@ import { angleDiff, clamp } from '../core/math';
 import type { AnimState } from '../core/view';
 
 // ---- gaits (m/s) ----
-export const WALK_SPEED = 1.4;
-export const RUN_SPEED = 3.2;
-export const SPRINT_SPEED = 5.5;
-// A horse walks 1.7, trots 3.5, canters 6 and gallops 10 m/s (docs/CIV.md §3; the same numbers as the riders of the zone, agents/pace.ts).
-// Trot is the default; Shift canters, and held for GALLOP_AFTER seconds the horse breaks into a gallop; X walks. The couched lance of the
-// combat module wants 4.5 m/s or more: a trot cannot couch it, a canter can, a gallop gives it its full weight.
-export const RIDE_WALK = 1.7;
-export const RIDE_TROT = 3.5;
-export const RIDE_CANTER = 6;
-export const RIDE_GALLOP = 10;
+// (Owner's pass, Dec 2026: much quicker than life. A jog is the default, the run — Shift, or R to keep it on — nearly twice that.)
+export const WALK_SPEED = 1.6;
+export const RUN_SPEED = 4.2;
+export const SPRINT_SPEED = 7.8;
+// A horse is the fast way to go: its easiest pace is nearly a man's run, its gallop more than twice it. The zone's own riders
+// (agents/pace.ts) are a little slower, so a good horse gets away. Shift (or R) canters, and held for GALLOP_AFTER seconds the horse
+// breaks into a gallop; X walks it. The couched lance of the combat module wants 4.5 m/s or more: any pace but the walk couches it.
+export const RIDE_WALK = 2.2;
+export const RIDE_TROT = 7;
+export const RIDE_CANTER = 11.5;
+export const RIDE_GALLOP = 17;
 /** Seconds Shift is held at a canter before the horse gallops. */
-export const GALLOP_AFTER = 1.2;
+export const GALLOP_AFTER = 0.8;
 
 export type FootGait = 'walk' | 'run' | 'sprint';
 export type RideGait = 'walk' | 'trot' | 'canter' | 'gallop';
@@ -67,9 +68,10 @@ export const WADE_FACTOR = 0.55;
 /** Endurance sets the pool (SPEC §5): END 10 ⇒ 100. */
 export function maxStamina(endurance: number): number { return Math.round(30 + 7 * endurance); }
 
-export const SPRINT_DRAIN = 12;
-export const GALLOP_DRAIN = 4;
-export const CANTER_DRAIN = 1.5;
+// A long run is possible: a fit man runs half a minute before his wind goes, and then jogs on (never a crawl) until it is back.
+export const SPRINT_DRAIN = 3.4;
+export const GALLOP_DRAIN = 1.6;
+export const CANTER_DRAIN = 0.5;
 export const DODGE_COST = 12;
 /** Out of breath until this share of the pool is back. */
 export const RECOVER_FRACTION = 0.25;
@@ -105,9 +107,9 @@ export interface StaminaInput {
 export const REGEN_SIT = 0.2;
 export const REGEN_STAND = 0.16;
 export const REGEN_WALK = 0.12;
-export const REGEN_JOG = 0.04;
-/** At or below this speed (m/s) you are "walking": the slow walk (1.4) and the ride's walk (1.7) are under it, the jog (3.2) over. */
-export const WALK_BREATH_SPEED = 2.2;
+export const REGEN_JOG = 0.06;
+/** At or below this speed (m/s) you are "walking": the slow walk (1.6) and the ride's walk (2.2) are under it, the jog (4.2) over. */
+export const WALK_BREATH_SPEED = 2.4;
 
 /** Breath regained per second as a share of the pool (before the pool is multiplied in). */
 export function breathRate(i: StaminaInput): number {
@@ -144,8 +146,8 @@ export interface GaitInput {
 }
 
 export function pickFootGait(i: GaitInput): FootGait {
-  if (i.exhausted || i.walkToggle) return 'walk';
-  if (i.sprint && i.stamina > 0) return 'sprint';
+  if (i.walkToggle) return 'walk';
+  if (i.sprint && !i.exhausted && i.stamina > 0) return 'sprint';
   return 'run';
 }
 
@@ -158,15 +160,15 @@ export function pickRideGait(i: GaitInput): RideGait {
 /** Which locomotion clip to play for a ground speed (m/s of the base gait, before sim-speed scaling). */
 export function footAnim(speed: number, carrying: boolean): AnimState {
   if (speed < 0.15) return 'idle';
-  if (speed <= 2.3) return carrying ? 'carry_walk' : 'walk';
-  if (speed <= 4.5) return 'run';
+  if (speed <= 2.5) return carrying ? 'carry_walk' : 'walk';
+  if (speed <= 5.6) return 'run';
   return 'sprint';
 }
 
 export function rideAnim(speed: number): { human: AnimState; horse: 'idle' | 'walk' | 'trot' | 'gallop' } {
   if (speed < 0.15) return { human: 'ride_idle', horse: 'idle' };
-  if (speed <= 2.6) return { human: 'ride_walk', horse: 'walk' };
-  if (speed <= 4.8) return { human: 'ride_trot', horse: 'trot' };
+  if (speed <= 2.8) return { human: 'ride_walk', horse: 'walk' };
+  if (speed <= 5.2) return { human: 'ride_trot', horse: 'trot' };
   // a canter is drawn with the gallop clip at its own (slower) cycle: the clip follows `moveSpeed`
   return { human: 'ride_gallop', horse: 'gallop' };
 }

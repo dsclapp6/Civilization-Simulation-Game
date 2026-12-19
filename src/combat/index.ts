@@ -1,8 +1,7 @@
 // Wave 3 COMBAT: one wound model for everyone, melee and archery in the detail zone, an AI for fighters, the
 // player's controls and the training yard. `installCombat` registers `sim.services.combat` (src/sim/wave3.ts)
 // and chains its corpses, arrows and sparks onto the view.
-import type { P2 } from '../core/math';
-import { dist } from '../core/math';
+import { dist, yawTo, type P2 } from '../core/math';
 import { isNight } from '../core/time';
 import type { ActionOutcome } from '../sim/actions';
 import { gainSkill, skillOf } from '../sim/skills';
@@ -16,6 +15,7 @@ import { createWarProvider } from './warActions';
 import { createWallWalkProvider } from './wallwalk';
 import { Arena, type ArenaEnv, type Fight, type KitOverride } from './arena';
 import { S, type Fighter } from './fighter';
+import { ARMED, makeFreeStrike, type FreeStrike } from './freestrike';
 import { chainAnimals, chainCharacters, chainFx, chainProjectiles, FxQueue } from './fx';
 import type { GearEnv } from './gear';
 import { Healers, dailyCare, harmPerson } from './macro';
@@ -31,6 +31,8 @@ export interface CombatModule extends WarCombatApi {
   readonly port: PlayerPort;
   /** Test and dev hooks. */
   debug: CombatDebug;
+  /** The carcass of this beast has been taken up (sim/wilds). */
+  takeBeast(animal: number): void;
   dispose(): void;
 }
 
@@ -92,6 +94,11 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
     },
   };
   const arena = new Arena(env);
+  /** Striking whoever is there, and the fright of it (freestrike.ts): set up with the services below. */
+  let free: FreeStrike | null = null;
+  env.strikeFree = (f, reach, yaw, arc, dmg) => free?.strike(f, reach, yaw, arc, dmg) ?? null;
+  env.shotBeast = (an, dmg, f, x, z) => free?.beast(an, dmg, f, x, z);
+  env.shotBystander = (id) => free?.provoke(id);
   const port = new PlayerPort(arena);
   book.onDeath = () => { /* the arena notices through Person.death */ };
 
@@ -119,6 +126,15 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
     if (playerInvolved || vp.rankTier >= 3 || vp.house === state.run.houseId) {
       const who = kp ? fullName(kp) : 'a beast';
       state.log(sim.absDay, 'combat', `${fullName(vp)} was slain by ${who}.`, kp ? [vp.id, kp.id] : [vp.id]);
+    }
+    // an innocent killed by the player: the place they come from does not forget, nor does its land
+    if (killer?.isPlayer && vp.career !== 'outlaw' && (!vp.flags.camp || vp.flags.road)) {
+      const own = arena.fights.get(killer.fight);
+      if (own && own.reason === 'assault') {
+        // a hired guard knew the risks of the road; a man killed at his own door is another matter
+        const k = vp.flags.road && (vp.career === 'knight' || vp.career === 'man_at_arms' || vp.career === 'soldier' || vp.career === 'archer') ? 0.4 : 1;
+        sim.services.standing?.change(vp.settlement, Math.round((vp.rankTier >= 5 ? -30 : vp.rankTier >= 3 ? -20 : -14) * k), `you killed ${fullName(vp)}`);
+      }
     }
     if (killer?.isPlayer && kp) {
       const fight = arena.fights.get(killer.fight);
@@ -157,14 +173,18 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
       assaults.delete(fight.id);
       const victim = state.persons.get(a.victim);
       const me = state.persons.get(pid);
-      if (me && victim && a.witnessed && (victim.death || book.isHurt(a.victim) || result.wounded.includes(a.victim))) {
+      // a blow is forgiven in time (the place's opinion carries it); a killing, or a hand raised against a noble, is outlawry
+      const killed = !!victim?.death || result.dead.some((id) => id !== pid && (!state.persons.get(id)?.flags.camp || !!state.persons.get(id)?.flags.road) && state.persons.get(id)?.career !== 'outlaw');
+      const grave = killed || (!!victim && victim.rankTier >= 5 && result.wounded.includes(a.victim));
+      // (a hero is never outlawed the whole realm over, which no day undoes: what the place and its land think of him carries it)
+      if (me && victim && a.witnessed && grave && victim.career !== 'outlaw' && !me.flags.outlaw && !state.run.hero) {
         me.flags.outlaw = true;
         state.touch(me);
         state.log(sim.absDay, 'crime', `${fullName(me)} was seen attacking ${fullName(victim)} and is named an outlaw.`, [me.id, victim.id]);
-        notify('danger', 'You were seen. You are named an outlaw.', pid);
+        notify('danger', 'It was seen. You are named an outlaw: the watch will come for you.', pid);
       }
     }
-    if (fight.playerIn && !result.dead.includes(pid)) {
+    if (fight.playerIn && fight.reason !== 'hunt' && fight.reason !== 'assault' && !result.dead.includes(pid)) {
       const me = state.persons.get(pid);
       if (me && result.winner === 'player') {
         me.rep.valour = Math.max(-100, Math.min(100, me.rep.valour + 1));
@@ -172,7 +192,7 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
         state.touch(me);
       }
     }
-    if (fight.playerIn) sim.requestSave('fight ended');
+    if (fight.playerIn && fight.reason !== 'hunt') sim.requestSave('fight ended');
   }
 
   // ---- peaceful people struck by the player ----
@@ -182,10 +202,10 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
     const victim = state.persons.get(victimId);
     if (!me || !victim || victim.death) return { ok: false, message: 'They are not there.' };
     if (arena.inFight(victimId)) return { ok: false, message: 'They are already fighting.' };
-    // their people take their part: kin and household within shouting distance
-    const defenders: PersonId[] = [victimId];
-    const witnesses: PersonId[] = [];
+    // those who take their part: fighting men who see it (knights, soldiers, the watch), and bold kin close by
     const where = zone?.agent(victimId);
+    const defenders: PersonId[] = [victimId, ...(where && free ? free.helpers(where.x, where.z, victimId) : [])];
+    const witnesses: PersonId[] = [];
     if (zone && where) {
       for (const ag of zone.agents()) {
         if (ag.personId === victimId || ag.personId === actor) continue;
@@ -193,28 +213,30 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
         if (d > 30) continue;
         const q = state.persons.get(ag.personId);
         if (!q || q.death) continue;
-        const age = ageYears(q, sim.absDay);
-        if (age < 14 || q.flags.player) continue;
-        const kin = q.household === victim.household || q.spouse === victimId || q.father === victimId || q.mother === victimId || victim.children.includes(q.id)
-          || (social ? social.opinion(q.id, victimId) >= 40 : false);
-        if (kin && d < 20 && q.sex === 'm' && age < 60 && defenders.length < 4 && !arena.inFight(q.id)) defenders.push(q.id);
-        else witnesses.push(q.id);
+        if (ageYears(q, sim.absDay) < 14 || q.flags.player || defenders.includes(q.id)) continue;
+        witnesses.push(q.id);
       }
     }
     const at: P2 = where ? { x: where.x, z: where.z } : (player?.body() ?? { x: 0, z: 0 });
     const id = arena.engage(
-      [{ faction: 'player', people: [actor] }, { faction: 'defenders', people: defenders }],
+      [{ faction: 'player', people: [actor] }, { faction: 'defenders', people: defenders, mounted: defenders.filter((d) => !!zone?.agent(d)?.draw.mount) }],
       { at, yieldAllowed: false, reason: 'assault' },
     );
     if (id === 0) return { ok: false, message: 'Nothing comes of it.' };
-    // the victim's side starts the fight afraid unless it is armed and angry
-    for (const w of witnesses) {
-      social?.adjustOpinion(w, actor, -22, 'saw you attack someone');
-      zone?.say(w, 'Murder! Stop him!', 3);
+    // an unarmed man or woman does not stand against a blade: they run for it (a bold one may strike back)
+    const vf = arena.fighterOf(victimId);
+    const bold = ARMED.has(victim.career) || victim.career === 'outlaw' || victim.traits.includes('brave') || victim.traits.includes('hot_tempered');
+    if (vf && !bold) { vf.moraleBase = Math.min(vf.moraleBase, 8); vf.morale = Math.min(vf.morale, 12); }
+    for (const w of witnesses) social?.adjustOpinion(w, actor, -10, 'saw you attack someone');
+    if (victim.career !== 'outlaw') {
+      // everyone round about takes fright for a while, and the place hears of it
+      if (where) free?.alarm(where.x, where.z, victimId);
+      sim.services.standing?.change(victim.settlement, victim.rankTier >= 5 ? -12 : victim.rankTier >= 3 ? -8 : -5, `you struck ${fullName(victim)}`);
     }
     social?.adjustOpinion(victimId, actor, -50, 'attacked me');
+    if (defenders.length > 1) { const d = defenders[1]; zone?.say(d, 'Lay down that blade!', 3); notify('danger', `${defenders.length - 1} armed ${defenders.length === 2 ? 'man comes' : 'men come'} at you!`, actor); }
     assaults.set(id, { victim: victimId, witnessed: witnesses.length > 0 || defenders.length > 1 });
-    zone?.say(victimId, 'You dog!', 2.5);
+    zone?.say(victimId, bold ? 'You dog!' : 'Mercy! Help me!', 2.5);
     return { ok: true, message: `You strike at ${victim.first}!` };
   }
 
@@ -260,6 +282,8 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
   }
 
   const services: Services = { sim, arena, book, economy, social, zone, player, assault, challenge };
+  free = makeFreeStrike(services);
+  services.free = free;
   // the couched lance at someone not yet fighting: an attack on them, as the wheel's *Attack* would be
   port.rideDown = (victim) => assault(sim.state.run.playerId, victim).ok;
   sim.actions.register(createCombatProvider(services));
@@ -288,10 +312,30 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
       return () => { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); };
     },
     fightOf: (person) => arena.fighterOf(person)?.fight ?? 0,
+    reasonOf: (person) => arena.fights.get(arena.fighterOf(person)?.fight ?? 0)?.reason ?? '',
     joinAlly: (person, ally) => arena.joinAlly(person, ally),
     disperse: (id) => { const f = arena.fights.get(id); if (f) arena.endFight(f, 'dispersed'); },
     anyFight: () => arena.anyFight(),
     blood: (person) => book.rec(person)?.blood ?? 1,
+    shootBeast: (person, animal) => {
+      const a = zone?.agent(person);
+      const an = zone?.animals().find((x) => x.id === animal);
+      if (!a || !an || !zone) return false;
+      const d = Math.hypot(an.x - a.x, an.z - a.z);
+      if (d > 60) return false;
+      // where it will be, and how high to hold for the fall of the arrow
+      const v = 52, t = d / v;
+      const y0 = zone.nav.groundY(a.x, a.z) + 1.45, y1 = zone.nav.groundY(an.x, an.z) + 0.9;
+      const yaw = yawTo(a.x, a.z, an.x, an.z) + (arena.rng.next() - 0.5) * 0.035;
+      const pitch = Math.atan2(y1 - y0 + 4.905 * t * t, d);
+      const cp = Math.cos(pitch);
+      arena.env.proj.launch({
+        kind: 'arrow', x: a.x + Math.sin(yaw) * 0.5, y: y0, z: a.z + Math.cos(yaw) * 0.5, vx: Math.sin(yaw) * cp * v, vy: Math.sin(pitch) * v, vz: Math.cos(yaw) * cp * v,
+        shooter: person, side: 0, fight: 0, dmg: 34, ap: 0, weapon: 'longbow', range: 120, hunt: true,
+      });
+      return true;
+    },
+    mend: (person) => { const p = sim.state.persons.get(person); if (p && !p.death) book.mend(p); },
     tend: (healer, patient) => {
       const h = sim.state.persons.get(healer);
       const q = sim.state.persons.get(patient);
@@ -300,6 +344,7 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
       return { ok: r.tended > 0, message: r.message };
     },
     player: port,
+    takeBeast: (animal) => arena.takeBeast(animal),
     debug: {
       skirmish: (kind, count) => debugSkirmish(kind, count),
       giveKit: () => { /* replaced below */ },
@@ -321,6 +366,7 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
     run: (_c, info) => {
       try {
         arena.step(info.dt);
+        free?.step(info.dt);
         ambush(info.dt);
         wallFire.step(info.dt);
       } catch (err) {
@@ -363,7 +409,7 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
   offs.push(
     ev.on('playerSwitched', (e) => { port.reset(); armForFight(e.to); }),
     ev.on('playerDied', () => { arena.dropPlayer(); }),
-    ev.on('gameOver', () => { arena.reset(); }),
+    ev.on('gameOver', () => { arena.reset(); free?.reset(); }),
     ev.on('death', (e) => { book.forget(e.person); arena.onDeath(e.person); }),
   );
   // the lord (or whoever the run is played as) carries the arms of his station from the first morning

@@ -13,7 +13,7 @@ import type { Feed, FeedLine, GainChip } from '../core/feed';
 import { NEED_ORDER, actionView, dayFlags, jobBarView, healthLevel, needViews, promptView, secondsText, travelView, type NeedView } from '../core/hudModel';
 import { icon, type IconName } from '../core/icons';
 import { DOCK_ENTRIES, type DockEntry, type PanelRequest } from '../core/requests';
-import { dockBadges, hasModule } from '../core/modules';
+import { dockBadges, hasModule, isHeroRun } from '../core/modules';
 import type { GameServices, UiHost } from '../types';
 import { bar, button, chip, keycap, type BarHandle } from '../components/widgets';
 import { settlementCard } from '../../sim/api';
@@ -248,7 +248,7 @@ export class Hud {
       game: () => deps.game(), nav: this.nav, show: (spot) => { showPlace(deps.game(), deps.pins, spot); }, say: (text) => deps.say('info', text),
       openJournal: () => deps.open({ panel: 'journal' }),
     });
-    this.minimap = new Minimap({ game: () => deps.game(), nav: this.nav, openMap: () => deps.open({ panel: 'atlas' }) });
+    this.minimap = new Minimap({ game: () => deps.game(), nav: this.nav, openMap: () => deps.open({ panel: 'map' }) });
     this.arrival = new ArrivalCard({ game: () => deps.game(), openJournal: () => deps.open({ panel: 'journal' }) });
     // civilization pass: HUD parts registered by module UI files (src/ui/core/extHud.ts)
     for (const [name, make] of hudPartFactories()) {
@@ -341,7 +341,7 @@ export class Hud {
   private buildDock(): void {
     let lastGroup = '';
     let morePlaced = false;
-    const more = h<HTMLButtonElement>('button.mu-dockbtn.mu-dock-moretoggle', { type: 'button', tip: 'More: character, inventory, family, ledger, chronicle, rest, requests, techniques, politics', 'aria-label': 'More' }, icon('plus', 19));
+    const more = h<HTMLButtonElement>('button.mu-dockbtn.mu-dock-moretoggle', { type: 'button', tip: 'More: people, war, character, family, ledger, chronicle, rest, requests, techniques, politics', 'aria-label': 'More' }, icon('plus', 19));
     const setExpanded = (on: boolean): void => {
       this.dockEl.classList.toggle('expanded', on);
       more.classList.toggle('on', on);
@@ -361,13 +361,13 @@ export class Hud {
       }
       lastGroup = d.group;
       const b = h<HTMLButtonElement>(d.primary ? 'button.mu-dockbtn.mu-dock-primary' : 'button.mu-dockbtn.mu-dock-more', { type: 'button', tip: `${d.label}  (${d.key})`, 'aria-label': d.label },
-        icon(dockIcon(d), 19));
+        icon(dockIcon(d), 19), h('i.mu-dock-key', null, d.key));
       b.addEventListener('click', () => this.deps.open(d.request));
       this.dockBtns.set(d.panelId, b);
       this.dockEntries.set(d.panelId, d);
       this.dockEl.appendChild(b);
     }
-    const menu = h<HTMLButtonElement>('button.mu-dockbtn.mu-dock-more', { type: 'button', tip: 'Menu  (Esc)', 'aria-label': 'Menu' }, icon('cog', 19));
+    const menu = h<HTMLButtonElement>('button.mu-dockbtn.mu-dock-menu', { type: 'button', tip: 'Menu  (Esc)', 'aria-label': 'Menu' }, icon('cog', 19), h('i.mu-dock-key', null, 'Esc'));
     menu.addEventListener('click', () => this.deps.open({ panel: 'pause' }));
     this.dockEl.append(menu);
     let saved = false;
@@ -378,6 +378,12 @@ export class Hud {
   /** Hides the buttons of modules this run does not have, and puts the little count dots on the others. */
   private updateDock(game: GameServices): void {
     const sim = game.sim;
+    const hero = isHeroRun(sim);
+    if (this.dockEl.classList.contains('hero-bar') !== hero) {
+      this.dockEl.classList.toggle('hero-bar', hero);
+      this.el.classList.toggle('mu-hero-run', hero);
+      this.dockBtns.get('journal')?.setAttribute('data-tip', hero ? 'The story: chapters, side quests and the chronicle  (O)' : 'Journal: tasks, the day, people, places  (O)');
+    }
     const badges = dockBadges(sim, sim.state.run.playerId);
     // dangers on the lands are marked on the ruler's button
     const dangers = this.tracker.dangers();
@@ -385,7 +391,7 @@ export class Hud {
     let anyRealm = false;
     for (const [pid, b] of this.dockBtns) {
       const d = this.dockEntries.get(pid) as DockEntry;
-      const present = hasModule(sim, d.needs) && !(d.notHero && hasModule(sim, 'hero'));
+      const present = hasModule(sim, d.needs) && (!hero || !!d.heroBar);
       b.classList.toggle('mu-hide', !present);
       if (present && d.group === 'realm') anyRealm = true;
       b.classList.toggle('on', this.deps.isOpen(pid));
@@ -544,7 +550,7 @@ export class Hud {
     // HUD size (Settings → Interface): the corner plates, the bars and the fight cards zoom by --hud-s (style/hud.css)
     const hs = String(Math.max(0.6, Math.min(1.2, this.deps.host.settings().hudScale ?? 0.78)));
     if (hs !== this.hudS) { this.hudS = hs; this.el.style.setProperty('--hud-s', hs); }
-    const showMap = nav.street && !!hud && this.deps.host.settings().minimap !== false;
+    const showMap = nav.street && !!hud && this.deps.host.settings().cornerMap === true;
     this.minimap.setVisible(showMap);
     if (showMap) this.minimap.update(now);
     this.tracker.update(now);

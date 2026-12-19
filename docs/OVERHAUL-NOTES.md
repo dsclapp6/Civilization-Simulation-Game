@@ -1,6 +1,6 @@
 # Overhaul notes (December 2026)
 
-What changed in this pass, what it does in play, and what is still hard. Nothing here is committed yet.
+What changed in this pass, what it does in play, and what is still hard.
 
 ## Done
 
@@ -17,7 +17,7 @@ What changed in this pass, what it does in play, and what is still hard. Nothing
 | Thirst | A fifth need (water-drop icon). See below. | `sim/economy/needs.ts`, `sim/economy/work-misc.ts` |
 | Blade edge | Your blade goes dull. See below. | `sim/edge.ts`, `combat/strike.ts` |
 | Sowing | The seed-and-cover mini-game's score now sets how evenly the seed takes, so a ragged sowing leaves bare patches. Unplayed counts as 0.9; a perfect sowing gives 1.05. The score also sets the care of every bout on a strip, and the yield of a garden bed. | `sim/economy/work-farm.ts` |
-| Mounting | F puts your foot in the stirrup, and F again as the marker crosses the gold band swings you up. Too soon or too late costs breath, and the horse stays restless for a few seconds. Riding skill widens the band. | `player/mountTry.ts`, `player/controller.ts`, HUD bar in `ui/hud/hud.ts` |
+| Mounting | (A full run. In a hero run one press of F is enough, since the Dec 19 pass.) F puts your foot in the stirrup, and F again as the marker crosses the gold band swings you up. Too soon or too late costs breath, and the horse stays restless for a few seconds. Riding skill widens the band. | `player/mountTry.ts`, `player/controller.ts`, HUD bar in `ui/hud/hud.ts` |
 | Build mode | A site card lists your household's people: what each is doing right now and their assigned task. Buttons send them to the site, to the fields, or back to their own choice. | `ui/builder/builder.ts` |
 | Permanent death | On knight, lord and king difficulty, a killing blow or a fatal fever now kills the character you play. The House goes on through an heir, or the run ends. Only squire keeps the old rule (struck down, then recover). | `combat/wounds.ts` |
 
@@ -145,15 +145,41 @@ Anyone who heads a household or holds land gets these. Each one is a task with a
   `src/player/providers.ts`, `src/player/controller.ts`; test `tests/sim/hero/livery.test.ts`)
 - **The top-right corner** is one small line of time and date over a frameless minimap with the place's name at its foot.
   (`src/ui/hud/hud.ts`, `src/ui/hud/minimap.ts`, `src/ui/style/owner.css`)
-- **The big map** (**N**, or a click on the minimap): a zoomable chart from the street to the continent. Far out, a sketch drawn
+- **The big map** (**N** then, **M** since the Dec 19 pass, or a click on the minimap): a zoomable chart from the street to the continent. Far out, a sketch drawn
   once from the world grid (land by biome with hill shading, woods, sea, lakes, rivers, roads, places, kingdom borders and
   names); close in, each place's buildings; the town you are in is live (people, named buildings, home, marks, you).
-  (`src/ui/panels/atlas.ts`; the old *Realm* map with travel stays on **M**)
+  (`src/ui/panels/atlas.ts`; the old *Realm* map is now the drawer of this one)
 - **Smoother motion.** The people, beasts and your own body are now placed between the world's 20-a-second steps by the sim's
   own carry-over (`Simulation.stepFraction`), not by a wall-clock guess that wobbled by up to a frame.
 - **Rust.** A rewrite of the whole game in Rust was looked at and not done. The browser engine merged from the main branch
   (`docs/BROWSER-ENGINE.md`) moves only the heavy number work (terrain, path searches, textures) to Rust/Wasm, with the
   TypeScript versions kept as a fallback; this pass sits on top of it.
+
+### The open road, a longer story, fewer buttons (owner's pass, Dec 19 2026)
+
+- **Moving.** Running is faster (4.2 m/s, 7.8 with **Shift**), **A** and **D** steer whether or not the mouse is looking, and you go the way the
+  keys point at once, the body coming round after. (`src/player/movement.ts`, `src/player/body.ts`)
+- **Horses.** A trot of 7 m/s, a canter of 11.5 and a gallop of 17: more than twice a man at full run. Every weapon works from the
+  saddle. A hero mounts with one press of **F**.
+- **Striking anybody.** People and beasts can be hit outside a fight. Villagers near by take fright for a short while; knights and
+  soldiers who see it come at you; a killed beast leaves meat. (`src/combat/freestrike.ts`)
+- **The roads.** Berries by season, game, traders with wagons, nobles in carriages with mounted knights, folk walking to market, and
+  highwaymen who ask for your purse or are already robbing somebody. Wagons and carriages can be robbed. (`src/sim/wilds/`)
+- **What a place thinks of you**, by what you did to its people, and the land round it hears a part. (`src/sim/standing/`)
+- **The levy at the gates** of walled cities and towns: less where you are liked, double where you are distrusted, and a shut gate
+  where you are hated, until you make amends. (`src/sim/wilds/gates.ts`)
+- **The story, rewritten as one tale**: 39 chapters in 7 acts, from a trainee in the yard to the man who takes the realm, with
+  companions, and choices that come back. The Arthurian chapters of the first version are side quests now (31 in all).
+  (docs/STORY.md; `src/sim/hero/script.ts`, `story.ts`, `campaign.ts`)
+- **Fewer buttons.** A hero run has four on the bar (Hero, Bag, Map, Story) and one short set of keys. The other books are in the
+  menu under *More pages*.
+- **One map.** **M** opens it and shuts it. Click to set a marker, **Enter** to run there. The list of places is a drawer that starts
+  shut. (`src/ui/panels/atlas.ts`, `mapDrawer.ts`)
+- **Found by playing the whole tale through**, and put right: a host that stood idle at a storm, men thrown about when somebody joined
+  a battle late, a siege that went on for one last man on the wall, hosts that could not be raised while the garrison was away,
+  patrols that stopped the hero in the middle of a chapter, and a gate question that vanished when you rode up fast.
+
+All of it is in docs/ROADS.md, docs/STORY.md and docs/HERO.md.
 
 ## Flagged: hard, partly done, or needs a decision from you
 
@@ -179,6 +205,12 @@ Anyone who heads a household or holds land gets these. Each one is a task with a
    enough now that early clicks are kept, and whether the finisher's +20% is right.
 
 ## Tests
+
+- After the open road, the new story and the fewer buttons (Dec 19): 2,253 passed, 4 skipped, none failed. The whole tale was also
+  played through in the running game, from the yard to the crown, with scripted keys.
+  - New: `tests/sim/wilds.test.ts`, `tests/combat/freestrike.test.ts`, `tests/combat/bout.test.ts`, `tests/combat/openGate.test.ts`,
+    `tests/app/heroHost.test.ts`, `tests/sim/needed.test.ts`, and cases added to the story, watch, controller and clock tests.
+  - Smoothness at full frame rate was not measured: the game was driven in a hidden browser pane, which draws no frames by itself.
 
 - After the owner's pass (keys, stable, big map, smoothing), merged with the browser engine from the main branch: 2,204
   passed, 4 skipped, none failed. Played in the merged game through the debug hooks: turning with the keys, hiring, mounting

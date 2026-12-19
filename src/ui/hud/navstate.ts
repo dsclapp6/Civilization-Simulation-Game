@@ -1,7 +1,7 @@
 // One snapshot per frame of "where am I and what is around me" that the compass ribbon, the minimap, the edge
 // arrows and the objective tracker all read: the body and the camera, and the places to point at (the objectives
 // module's world markers, home and work, the church and market of the place, the pinned place).
-import type { WorldMarker } from '../../core/view';
+import { PLAYER_MARKER_ID, type WorldMarker } from '../../core/view';
 import type { Settlement } from '../../world/types';
 import { yawBetween } from '../core/nav';
 import type { PinStore } from '../core/pins';
@@ -87,7 +87,7 @@ export class NavState {
     const src = sim.view.worldMarkers?.();
     if (src) {
       for (const m of src) {
-        this.push(`m${m.id}`, m.kind, m.x, m.z, sim.world.heightAt(m.x, m.z) + (m.y ?? 2.5), m.label, m.color, !!m.primary);
+        this.push(`m${m.id}`, m.id === PLAYER_MARKER_ID ? 'pin' : m.kind, m.x, m.z, sim.world.heightAt(m.x, m.z) + (m.y ?? 2.5), m.label, m.color, !!m.primary);
         if (m.kind === 'home') haveHome = true;
         if (m.kind === 'work') haveWork = true;
       }

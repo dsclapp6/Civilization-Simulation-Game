@@ -98,6 +98,17 @@ describe('Simulation: stepping and speeds', () => {
 });
 
 describe('Simulation: skips (sleep until dawn, wait until)', () => {
+  it('a sleep whose dawn has already come ends at the next look, and does not go on for ever', () => {
+    const sim = newSim({ seed: 'sleep-late' });
+    while (toDate(sim.absDay).dayFraction < 0.8) sim.step(0.25);
+    expect(sim.dispatch({ type: 'sleep' })).toEqual({ ok: true });
+    sim.advanceHours(16); // the calendar is carried past the dawn by something else
+    let frames = 0;
+    while (sim.clock.skip && frames++ < 120) sim.step(1 / 60);
+    expect(sim.clock.skip).toBeNull();
+    expect(frames).toBeLessThan(10);
+  });
+
   it('sleeps until dawn: the calendar jumps forward quickly and stops at sunrise', () => {
     const sim = newSim({ seed: 'sleep' });
     // play until it is evening

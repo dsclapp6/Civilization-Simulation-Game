@@ -570,8 +570,13 @@ export class PatrolSystem {
       if (r.dead.includes(me.id)) { this.finish(p); continue; }
       // the patrol lost, or the fight broke up with the trespasser away: he is wanted on these lands
       if (lost > 0) {
-        if (!hasFlag(me, 'outlaw')) { me.flags.outlaw = true; L.state.touch(me); }
-        if (me.id === L.playerId) L.notify('danger', 'You have killed the lord\'s men. You are named an outlaw.');
+        if (me.id === L.playerId && L.state.run.hero) {
+          // a hero is hated where the men came from, not outlawed everywhere
+          L.sim.services.standing?.change(p.settlement, -18, 'you killed the lord\'s men', 0.5);
+        } else {
+          if (!hasFlag(me, 'outlaw')) { me.flags.outlaw = true; L.state.touch(me); }
+          if (me.id === L.playerId) L.notify('danger', 'You have killed the lord\'s men. You are named an outlaw.');
+        }
         L.log('crime', `${L.name(me.id)} killed men of ${L.houseName(p.house)} and is named an outlaw.`, [me.id]);
       }
       L.store.makeWanted(me.id, p.settlement, L.day + LAW.wantedDays);

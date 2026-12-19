@@ -16,7 +16,7 @@ describe('what can be couched', () => {
     expect(couchable(WEAPONS.spear)).toBe(true);
     expect(couchable(WEAPONS.sword)).toBe(false);
     expect(couchWeight(WEAPONS.spear)).toBeLessThan(couchWeight(WEAPONS.lance));
-    // the new gaits: walk 1.7, trot 3.5, canter 6, gallop 10: a canter is enough to couch, a trot is not
+    // any pace but a walk is enough to couch it
     expect(COUCH_MIN_SPEED).toBeGreaterThan(3.5);
     expect(COUCH_MIN_SPEED).toBeLessThanOrEqual(6);
   });

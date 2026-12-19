@@ -78,8 +78,8 @@ export interface Settings {
   thirdPersonDefault?: boolean;
   /** The gentle head bob of first person. Default true. */
   headBob?: boolean;
-  /** Clarity pass: the corner minimap (N). Default true. */
-  minimap?: boolean;
+  /** A little chart of the ground in the corner, over the one map (M). Off unless asked for (owner's pass, Dec 2026). */
+  cornerMap?: boolean;
   /** Work pass (docs/WORK.md): the hands-on mini-games over the action bar (J/K). Off, the work runs on its own as before. Default true. */
   workGames?: boolean;
   /** Civilization pass (CIV §2): ask for confirmation before living as someone else (V, the action wheel, the lists). Default true. */
@@ -88,7 +88,7 @@ export interface Settings {
   compactHud?: boolean;
   /** The size of the HUD's corner plates, bars and fight cards against the rest of the interface (0.6..1.2). Default 0.78. */
   hudScale?: number;
-  /** A and D turn the view (instead of stepping aside) while the mouse is not looking; ← and → always turn. Default true. */
+  /** A and D turn the view (instead of stepping aside), except with the weapon drawn on foot; ← and → always turn. Default true. */
   keysTurn?: boolean;
 }
 
@@ -97,7 +97,7 @@ export const THIRD_PERSON_DISTANCE = 5.5;
 
 export const DEFAULT_SETTINGS: Settings = {
   quality: 'medium', adaptiveResolution: true, mouseSensitivity: 1, invertY: false, volume: 0.7, labels: true, uiScale: 1, pauseInMenus: true, hints: true,
-  alwaysLook: false, viewDistance: THIRD_PERSON_DISTANCE, thirdPersonDefault: true, headBob: true, minimap: true, askBeforeLiveAs: false,
+  alwaysLook: false, viewDistance: THIRD_PERSON_DISTANCE, thirdPersonDefault: true, headBob: true, cornerMap: false, askBeforeLiveAs: false,
   compactHud: true, hudScale: 0.78,
 };
 

@@ -26,7 +26,9 @@ import { SiteWork } from './sites';
 import { newIntent, Schedule, type Intent } from './schedule';
 import { propsFor } from './props';
 import { buildStations } from './stations';
-import type { AlertLevel } from '../sim/wave3';
+import type { AlertLevel, WildThing } from '../sim/wave3';
+
+const NO_THINGS: readonly WildThing[] = [];
 import type {
   Activity, AgentOrder, InteractCandidate, MarkedPerson, MoveResult, SummonOpts, WallStation, Whereabouts, ZoneAgent, ZoneAnimal,
 } from './types';
@@ -169,6 +171,8 @@ export class Zone {
 
   get state() { return this.sim.state; }
   get world() { return this.sim.world; }
+  /** What lies, grows and rolls in the open country within reach (sim/wilds), if the module is there. */
+  wildThings(x: number, z: number, range: number): readonly WildThing[] { return this.sim.services.wilds?.near(x, z, range) ?? NO_THINGS; }
 
   // ---------------------------------------------------------------------------------------------
   // focus and player
@@ -861,6 +865,7 @@ export class Zone {
 
   summonAnimal(kind: AnimalKind, x: number, z: number, hostile: boolean): number { return this.fauna.summon(kind, x, z, hostile); }
   dismissAnimal(id: number): void { this.fauna.dismiss(id); }
+  slayAnimal(id: number): void { this.fauna.slay(id); }
   claimAnimal(id: number): boolean { return this.fauna.claim(id); }
   leadAnimal(id: number, person: PersonId): { ok: boolean; reason?: string } {
     return this.fauna.lead(id, person, this.state.persons.get(person)?.household ?? 0);

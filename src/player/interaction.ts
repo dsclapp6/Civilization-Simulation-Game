@@ -25,6 +25,10 @@ export class Interaction {
   /** The HUD prompt; `hasPrompt` says whether it is shown. */
   readonly prompt: Prompt = { label: '', targetLabel: '', enabled: true };
   hasPrompt = false;
+  /** Someone the hero has been sent to: spoken to rather than whoever stands in front of him (a crowd round a king). */
+  wanted: ((person: PersonId) => boolean) | null = null;
+  /** Those who go about with him: spoken to only when there is nothing else in reach. */
+  company: ((person: PersonId) => boolean) | null = null;
 
   private readonly targetObj: InteractCandidate = { target: { kind: 'self' }, x: 0, z: 0, distance: 0, label: '' };
   private readonly scratch: InteractCandidate[] = [];
@@ -41,12 +45,23 @@ export class Interaction {
     const found = zone.interactables(x, z, yaw, TARGET_RANGE, this.scratch);
     let chosen: InteractCandidate | null = null;
     let list: ActionOption[] = [];
-    const n = Math.min(found.length, CANDIDATES_TRIED);
-    for (let i = 0; i < n; i++) {
+    let tried = 0, friend: InteractCandidate | null = null;
+    for (let i = 0; i < found.length && tried < CANDIDATES_TRIED; i++) {
       const c = found[i];
       if (c.target.kind === 'self') continue;
+      if (c.target.kind === 'person' && this.company?.(c.target.id)) { friend ??= c; continue; }
+      tried++;
       const l = this.listFor(actions, actor, c.target);
       if (l.length > 0) { chosen = c; list = l; break; }
+    }
+    if (!chosen && friend) { list = this.listFor(actions, actor, friend.target); if (list.length > 0) chosen = friend; }
+    if (this.wanted && chosen) {
+      for (const c of found) {
+        if (c.target.kind !== 'person' || !this.wanted(c.target.id)) continue;
+        const l = this.listFor(actions, actor, c.target);
+        if (l.length > 0) { chosen = c; list = l; }
+        break;
+      }
     }
     // nothing actionable: still point at the nearest thing so the HUD can name it
     if (!chosen && found.length > 0 && found[0].target.kind !== 'self') chosen = found[0];

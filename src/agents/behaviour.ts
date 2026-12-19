@@ -8,7 +8,7 @@ import { ageYears, hasFlag } from '../sim/state';
 import { Agent, Ph, St } from './agent';
 import { DAY_SECONDS } from '../core/time';
 import { ACCEL, DECEL, ENTER_RADIUS, JOG_END, JOG_START, LATE_OK, SEEN_RADIUS, WARP_FAR, WARP_MAX, WARP_NEAR } from './config';
-import { DETOUR, GROUND_MAX, HORSE_ACCEL, HORSE_CANTER, HORSE_DECEL, MAX_HURRY, RUN_CLIP_OFF, RUN_CLIP_ON, WALK_TOP, gaitSpeed, horseSpeed, loadFactor, rideClips } from './pace';
+import { DETOUR, GROUND_MAX, HORSE_ACCEL, HORSE_CANTER, HORSE_DECEL, HORSE_GALLOP, MAX_HURRY, RUN_CLIP_OFF, RUN_CLIP_ON, WALK_TOP, gaitSpeed, horseSpeed, loadFactor, rideClips } from './pace';
 import { Mode, type Intent } from './schedule';
 import type { AgentGait } from './types';
 import type { Zone } from './zone';
@@ -768,7 +768,7 @@ function script(z: Zone, a: Agent, dt: number): void {
       if (a.mounted) {
         // a rider keeps the leader's pace (never faster than a canter) and rides on after him as he walks
         const lm = z.motionOf(o.leader);
-        a.rideTo = clamp((lm ? lm.speed : 0) * 1.05 + Math.max(0, dist - want) * 0.6, 0, HORSE_CANTER);
+        a.rideTo = clamp((lm ? lm.speed : 0) * 1.05 + Math.max(0, dist - want) * 0.6, 0, HORSE_GALLOP);
         if (dist <= want + 0.4) {
           a.rideTo = 0;
           if (a.st !== St.Idle) { a.st = St.Idle; a.pathN = a.pathI = 0; }

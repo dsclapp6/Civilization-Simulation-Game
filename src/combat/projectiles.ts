@@ -31,6 +31,8 @@ export interface Shot {
   range: number;
   /** A stone from an engine: heavy enough that the air does not slow it. */
   noDrag?: boolean;
+  /** Loosed at game by someone out hunting: it is looking for a beast, and goes by the people. */
+  hunt?: boolean;
 }
 
 export class Projectiles {

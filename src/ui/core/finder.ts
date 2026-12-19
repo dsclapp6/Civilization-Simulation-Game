@@ -44,6 +44,19 @@ export function stopFinding(game: GameServices | null, pins: PinStore): void {
   pins.set(null);
 }
 
+/** The player's own marker, set on the map (M). It stands beside whatever the tale or "Find" points at. */
+export function mapMarker(game: GameServices | null, pins: PinStore): Spot | null {
+  const api = game?.objectives;
+  const m = api?.setMarker ? api.marker?.() ?? null : pins.get();
+  return m ? { x: m.x, z: m.z, label: m.label } : null;
+}
+
+export function setMapMarker(game: GameServices | null, pins: PinStore, spot: Spot | null): void {
+  const api = game?.objectives;
+  if (api?.setMarker) api.setMarker(spot ? targetOf(spot) : null);
+  else pins.set(spot ? { x: spot.x, z: spot.z, label: spot.label } : null);
+}
+
 export interface FindState {
   /** The person being looked for (0 for none). */
   person: number;
@@ -75,6 +88,11 @@ export function isFound(state: FindState, t: { x: number; z: number; kind?: Obje
 export function arrivedAt(game: GameServices, pins: PinStore, x: number, z: number): string | null {
   if (pins.arrive(x, z)) return 'You have arrived.';
   const api = game.objectives;
+  const own = api?.marker?.();
+  if (own && Math.hypot(own.x - x, own.z - z) <= FOUND_ARRIVED) {
+    api?.setMarker?.(null);
+    return own.label === 'Your marker' ? 'You have reached your marker.' : `You have come to ${own.label}.`;
+  }
   const f = api?.found?.();
   if (!api || !f) return null;
   if (f.place && Math.hypot(f.place.x - x, f.place.z - z) <= FOUND_ARRIVED) {

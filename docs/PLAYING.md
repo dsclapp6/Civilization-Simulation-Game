@@ -23,13 +23,15 @@ eligible is left the run ends and your Legacy gold stays.
 
 ## Controls
 
+**A hero run has a much shorter list** (docs/HERO.md, *Keys*): move, run, mount, act, fight, and four pages (**U** hero, **I** bag,
+**M** map, **O** story). The table below is for a full run; what it says of moving, looking, fighting and the map holds for both.
+
 | Key / mouse | Action |
 |---|---|
-| **W S** (or ↑ ↓) | Move forward and back, relative to the camera. The default gait is a jog (3.2 m/s) |
-| **A D** | Step aside while the mouse looks; while it does not (the cursor is free, or the browser did not give the game the mouse), they **turn the view** left and right instead, so the keyboard alone can always look about (Settings: *A and D turn the view*). With the weapon drawn they always step aside |
+| **W S** (or ↑ ↓) | Move forward and back, relative to the camera; the body comes round as it goes. The default gait is a run (4.2 m/s) |
+| **A D** | Steer: with **W** held you bend round to that side, alone you turn where you stand. With the weapon drawn on foot they step aside, to circle a foe; a rider always steers. Settings: *A and D turn the view* off makes them step aside always |
 | **← →** | Turn the view left and right (slowly at first, faster when held), in first and third person |
-| **Shift** | Sprint (5.5 m/s, drains stamina; out of breath = walk; the wind comes back in a few seconds at a stand or a walk — slowly while you jog — by Endurance and age, slower when hungry, hurt or heavily laden). On a horse (a trot, 3.5 m/s, by default): canter (6 m/s); held 1.2 s, gallop (10 m/s) |
-| **X** | Toggle slow walk (1.4 m/s; riding: a walk, 1.7 m/s) |
+| **Shift** | Run hard (7.8 m/s, drains stamina; out of breath = walk; the wind comes back in a few seconds at a stand or a walk — slowly while you jog — by Endurance and age, slower when hungry, hurt or heavily laden). On a horse (a trot, 7 m/s, by default): canter (11.5 m/s); held 0.8 s, gallop (17 m/s) |
 | **Space** | Dodge roll (costs stamina) |
 | **Mouse** (looking, the default) | **First person**: the camera is at your eyes (a rider's eyes on a horse) and turns with the mouse or trackpad — no button held. A small crosshair marks the middle; the person, animal, door, strip, tree or thing under it (within reach) is outlined, named under the crosshair with what **E** does. Look down for your own hands, arms and body (not your head) with what they hold; your shadow is cast; the view bobs gently with your stride (Settings: *Head bob*). The first click in the game takes the mouse (a hint says so) and never acts. Sensitivity and invert-Y are in the Settings |
 | **Alt** (Left Alt, **Option** on a Mac) | Free the cursor: point at things (a tooltip names them and what a click does, the cursor shows the kind of action, the thing is outlined) and click them and the HUD; the view stays still. **Alt** again, or a click on the hint *Click to look around*, takes the mouse back. **Esc** frees it too (never opening the menu for that press); opening any page frees it and closing it takes it back |
@@ -42,12 +44,12 @@ eligible is left the run ends and your Legacy gold stays.
 | **;** | **Go to…**: the places of your lands (see *Go to…*); the dock's boot button |
 | **Y** | The "What now?" card: the tracked task's next step first, then what the hour and the day suggest; choose a line to be shown the way |
 | **O** | The journal: tasks, today, the people you know, places (each with **Find**) |
-| **N** | The big map (a click on the minimap opens it too): from your street out to the whole continent. The wheel or **+ −** zoom at the cursor, drag or the arrows move it; *Your town*, *The kingdom* and *All the lands* jump there; a double click closes in on a place. Far out it is a sketch (the land, woods, sea and lakes, rivers, roads, places by kind, the kingdoms' borders and names); close in every place shows its buildings, and the town you are in is **live**: people (kin gold, household amber, others grey), the main buildings named, your home, the marks and you |
+| **M** | The map (a click on the minimap opens it too): from your street out to the whole continent. **Click to set your marker**: it stands on the map, on the compass and in the world, and its card has **Walk there** (**Enter**: you run there by the roads, and any step of your own stops it) and **Remove**. The tab at the left edge opens and shuts the drawer of places: search, people, *Travel there*, and the layers of the map. It starts shut. **M** or **Esc** closes the map. The wheel or **+ −** zoom at the cursor, drag or the arrows move it; *Where I am*, *The kingdom* and *All the lands* jump there; a double click closes in on a place. Far out it is a sketch (the land, woods, sea and lakes, rivers, roads, places by kind, the kingdoms' borders and names); close in every place shows its buildings, and the town you are in is **live**: people (kin gold, household amber, others grey), the main buildings named, your home, the marks and you |
 | **Wheel** | Steps between **first person**, **over the shoulder** (third person), **farther out** and the **strategic map** (one step at a time out of first person). The choice is remembered. In third person buildings never shove the camera: it eases in smoothly when something comes between and lets go slowly |
 | **1 / 2 / 3** | Game speed 1× / 3× / 8× (refused with a message while an enemy is within 150 m) |
 | **P** | Pause |
-| **Tab** character · **I** inventory · **H** family and House · **J** ledger · **M** map and travel · **L** chronicle · **Z** sleep or wait | The UI's books and pages |
-| **R** requests and news · **T** House techniques · **K** realm and politics · **C** command and army (the household page of the ledger when you have no troops) | The wave 3 pages. Each also has a button in the dock (bottom right); modules that are not in the run have none |
+| **Tab** character · **I** inventory · **H** family and House · **J** ledger · **L** chronicle · **Z** sleep or wait | The UI's books and pages |
+| **F2** requests and news · **T** House techniques · **K** realm and politics · **C** command and army (the household page of the ledger when you have no troops) | The wave 3 pages. Each also has a button in the dock (bottom right); modules that are not in the run have none |
 | **V** | **Live as** the person under the cursor or in front of you: anyone alive, at any time (see *Living as anyone*) |
 | **B** · **U** | **Builder mode** and **ruler mode** (the seat of government) — civilization pass; each has a dock button too |
 | **4 5 6 7** · **8** · **C** (in a battle where you command men) | Choose a group (all / foot / archers / horse) · the order wheel · the tactical view (outside a battle **C** is the command page) |
@@ -79,7 +81,7 @@ the mouse always looks unless you free it with **Alt**.)
   badges under it say *Paused*, *Action time* (the calendar crawls while you fight, talk or trade) and *Danger nearby*.
   Under it the round-cornered **minimap**: north-up chart of roads, rivers, the buildings of the place (your home in
   gold), the family's strips (gold), people (kin gold, household amber, others grey), markers and where the camera looks,
-  the place's name at its foot; **+** and **−** zoom, a click (or **N**) opens the big map. The speed buttons are on keys
+  the place's name at its foot; **+** and **−** zoom, a click (or **M**) opens the map. The speed buttons are on keys
   **1 2 3** and **P**.
 - **On the screen edge**: an arrow for the tracked objective (or a pinned place) when it is out of sight, with its
   distance. **Under the cursor**: the tooltip (name, who or what, what a click does, how far) and, while you walk to a
@@ -90,7 +92,8 @@ the mouse always looks unless you free it with **Alt**.)
   ("Heat the bar", "Draw it out", "Quench"), with a tick on the bar and a dot under it for each step; each step has its own sound.
   In a fight a small chip names your stance: *On guard*, *Striking*, *Drawing*, *Aiming*, *Staggered*…
 - **Bottom left**: the message feed. **Top centre**: toasts and **notices** (below).
-- **Bottom right**: the dock. Two rows of buttons for every page: character, inventory, family, ledger, map,
+- **Bottom right**: the dock. In a hero run it has four buttons (Hero, Bag, Map, Story) and the menu; the rest is under *More pages* in
+  the menu. In a full run, two rows of buttons for every page: character, inventory, family, ledger, map,
   chronicle, rest; then requests, builder mode (**B**), ruler mode (**U**), House techniques, realm and politics, command and army, and
   the menu (sixteen buttons, eight to a row: the dock keeps to two rows at 1280×720 and 1920×1080, and builder mode's window ends above it on a screen lower than 800 px). A gold dot with a number says something waits (requests, letters and petitions); a red one that the levy is called.
 - **Under your name**: besides the bars and the four signs, a **wound mark** (gold while wounds mend, red and throbbing while one bleeds;
@@ -192,11 +195,14 @@ strokes of the rhythmic ones while the step lasts. The
   at the bench for a day the fresh results, more batch by batch: loaves on a board, cheeses, bolts of cloth and hanks of
   yarn, a blade on the anvil, a dish steaming on a trestle, pots, leather on a rail, planks, bricks, salt, ore, clay,
   trunks, flour at the mill, wool, milk, manure, joints of meat.
-- **Riding.** Stand near a horse your household owns and press **F**: walk 1.7, trot 4 (default), gallop
-  11 m/s. A hero's home town keeps a **livery stable** (raised on the first morning if it has none): three horses stand
-  tied at its rail; **E** on one hires her for 8d for two days. To get up: **F**
-  starts the swing, **F** again while the needle is in the gold band finishes it; **F** once more gets you down, and she waits there. A horse cannot strafe and turns on a wide circle. Crossing the continent takes about 25 minutes
-  at 1× gallop.
+- **Riding.** Stand near a horse your household owns and press **F**: walk 2.2, trot 7 (default), canter 11.5,
+  gallop 17 m/s. Any weapon works from the saddle. A hero's home town keeps a **livery stable** (raised on the first morning if it has none): three horses stand
+  tied at its rail; **E** on one hires her for 8d for two days. To get up: **F**. In a hero
+  run that is all; in a full run it starts the swing, and **F** again while the needle is in the gold band finishes it. **F** once more
+  gets you down, and she waits there. A horse cannot strafe, and turns on a wide circle at a gallop. Crossing the continent takes about
+  a quarter of an hour at 1× gallop.
+- **The open road** (docs/ROADS.md). Berries in the hedges, game to hunt, traders, carriages and highwaymen on the roads, an opinion of
+  you in every place, and a levy at the gates of walled cities and towns. You can strike anybody, and it is remembered.
 - **Following.** The wheel offers *Follow* on a person: you walk after them until you move yourself.
 - **Sleep.** At your home door the wheel offers *Sleep until dawn*; **Z** opens the sleep/wait menu anywhere.
 
@@ -306,7 +312,7 @@ the deposits are.
 
 ### Map travel
 
-Open the map (**M**), pick a settlement, *Travel there*. Your party follows the roads on the map at 8×
+Open the map (**M**), click a place or pull out the drawer and pick a settlement, *Travel there*. Your party follows the roads on the map at 8×
 (on foot about 2.4 m/s, on a horse about 6.5 m/s; roads are quicker than tracks and paths, bad weather
 slows you). Each ~120 m of road rolls for an **encounter**, more likely in forest, wild country and at
 borders, at night, with winter wolves, and at higher difficulty. An encounter drops you to street level
@@ -398,7 +404,7 @@ battles near you; the *Armies & wars* tab lists them, the *Forces* tab the stren
 - **House techniques** (**T**): four branches (economy, military, kinship and diplomacy, knowledge and belief) of
   techniques your House has, can learn or has lost. They live in people: practise the craft or study at a school and
   you learn it; an unrecorded art dies with its last master.
-- **Requests and news** (**R**): the journal of favours people have asked of you (fetch, work, a loan, a lost animal, a
+- **Requests and news** (**F2**): the journal of favours people have asked of you (fetch, work, a loan, a lost animal, a
   message, a watch, a godparent) with what is promised, and the notices of the district (fire, plague, fair).
 
 ### Death and succession

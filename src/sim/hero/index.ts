@@ -100,19 +100,19 @@ export interface HeroRuntime extends HeroApi {
   /** Buy a piece or a book from the bazaar where the hero stands (an index of view().bazaar.wares). */
   buy(index: number): Result;
   /** The story (story.ts): put away the scene read, answer a choice, and the buttons its steps want. */
-  story: { ack(): void; choose(key: string, choice: string): Result; march(): Result; found(): Result; own(): Result };
+  story: { ack(): void; choose(key: string, choice: string): Result; march(): Result; found(): Result; own(): Result; scene(): ST.StoryScene | null; follow(side: string | null): void };
   /** Debug and tests: grant experience, an item. */
   debug: { xp(n: number): void; give(def: string, level: number): number; site(id: number): HeroSite | undefined; teleport(id: number): void };
   dispose(): void;
 }
 
 export interface HeroOptions {
+  /** Is a campaign under way that the hero rides with (app/campaign.ts)? */
+  inField?(): boolean;
   /** Raise the liege's host against a settlement, the hero riding with it (app/campaign.ts planAttack). */
   march?(lord: PersonId, target: number): { ok: boolean; reason?: string };
   /** The hero's own host (his house, his places' garrisons and levy, made up to `size`) marches on a settlement, he leading it. */
   marchOwn?(hero: PersonId, target: number, size: number): { ok: boolean; reason?: string };
-  /** Put the map marker on a person of the tale or a place (the objectives' "Find"), or clear it. */
-  pin?(target: { person?: PersonId; x: number; z: number; label: string } | null): void;
 }
 
 const BASE_BAG = 24;
@@ -204,6 +204,18 @@ class Hero implements C.HeroCore {
     const lord = save.liege ? this.state.persons.get(save.liege) : undefined;
     this.state.log(this.day, 'birth', `You are ${fullName(p)}, a ${def.name.toLowerCase()}${lord ? ` sworn to ${fullName(lord)}` : ''}${s ? ` at ${s.name}` : ''}.`, [p.id]);
     return save;
+  }
+
+  /** The liege is dead: whoever holds his lands after him has the hero's oath, and the missions he had given. */
+  private newLiege(d: HeroSave): void {
+    const old = d.liege ? this.state.persons.get(d.liege) : undefined;
+    if (!d.liege || (old && !old.death)) return;
+    const next = this.state.persons.get(this.lordOf(d.home));
+    if (!next || next.death || next.id === d.person) return;
+    for (const t of d.tasks) if (t.state === 'active' && t.giver === d.liege) t.giver = next.id;
+    d.liege = next.id;
+    this.notify('quest', `${old ? fullName(old) : 'Your lord'} is dead. ${fullName(next)} holds ${this.sim.world.settlements[d.home]?.name ?? 'his lands'} now, and your oath with it.`);
+    this.touch();
   }
 
   lordOf(sid: number): PersonId {
@@ -713,7 +725,7 @@ class Hero implements C.HeroCore {
     for (const id of site.men ?? []) if (!this.sim.services.combat?.isFighting(id)) zone?.dismiss?.(id);
   }
 
-  private siteTick(x: number, z: number, walk: boolean): void {
+  private siteTick(x: number, z: number): void {
     const d = this.data();
     const p = this.me();
     if (!d || !p) return;
@@ -729,9 +741,8 @@ class Hero implements C.HeroCore {
         const alive = this.alive(site);
         if (!alive.length) { this.cleared(site); continue; }
         if (dist < 110) this.summon(site, alive);
-        // they see you: nearer when you creep (walk) and the better you hide
-        const hide = Math.min(0.75, p.might?.stealth ?? 0) + (walk ? 0.25 : 0);
-        const sees = 30 * (1 - Math.min(0.8, hide));
+        // they see you: the better you hide, the nearer you come first
+        const sees = 30 * (1 - Math.min(0.75, p.might?.stealth ?? 0));
         if (dist < sees && !alive.some((id) => combat?.isFighting(id)) && combat) {
           const id = combat.engage([{ faction: 'player', people: [p.id] }, { faction: bandOf(site).faction, people: alive }], { at: { x: site.x, z: site.z }, reason: site.kind });
           if (id) {
@@ -739,7 +750,7 @@ class Hero implements C.HeroCore {
             const what = site.kind === 'cache' ? `The wardens of ${site.label} bar your way!` : site.kind === 'chest' ? 'Robbers guard the summit!' : `The ${site.kind === 'rebels' ? 'rebels' : 'outlaws'} of ${site.label} take up arms!`;
             this.notify('danger', `${what} (level ${site.level})`);
           }
-        } else if (dist < 110 && !fighting) this.once(`site${site.id}`, 0.3, 'warn', `${site.label}: ${alive.length} armed men, level ${site.level}. ${d.cls === 'thief' ? 'Creep (X) to come close unseen.' : ''}`.trim());
+        } else if (dist < 110 && !fighting) this.once(`site${site.id}`, 0.3, 'warn', `${site.label}: ${alive.length} armed men, level ${site.level}.`);
         continue;
       }
       // open: the chest, the relic, the camp's spoils
@@ -808,6 +819,17 @@ class Hero implements C.HeroCore {
     this.touch();
   }
 
+  /** Someone the tale still needs: the blow is stayed, and why. */
+  spares(id: PersonId): string | null {
+    const d = this.data();
+    const s = d ? ST.storyOf(d) : null;
+    if (!d || !s) return null;
+    const p = this.state.persons.get(id);
+    if (!p || p.death) return null;
+    if (id === d.liege) return `${fullName(p)} is your lord. Your hand will not close on the hilt.`;
+    return ST.storyNeeds(s, id) ? `Not ${p.first}. You have need of each other yet.` : null;
+  }
+
   /** A beast killed by the hero (or one of his men): its pelt and its meat. */
   onBeastSlain(kind: string, killer: PersonId): void {
     const d = this.data();
@@ -817,7 +839,8 @@ class Hero implements C.HeroCore {
     if (!t) return;
     const rng = this.sim.rng('hero.loot');
     const got: string[] = [];
-    for (const g of t.goods) {
+    // where the wilds keep the carcass, its meat is taken from it by hand (sim/wilds)
+    for (const g of this.sim.services.wilds ? [] : t.goods) {
       if (!rng.chance(g.chance)) continue;
       const n = rng.int(g.n[0], g.n[1]);
       p.inventory[itemKey(g.good)] = (p.inventory[itemKey(g.good)] ?? 0) + n;
@@ -833,7 +856,11 @@ class Hero implements C.HeroCore {
     this.touch();
   }
 
-  onFell(): void { this.pendingFall = true; }
+  onFell(): void {
+    // knocked down in a bout between friends: nothing is lost but his footing (the bout's end mends him: story.ts storyFightEnded)
+    if (ST.inBout(this.data())) return;
+    this.pendingFall = true;
+  }
 
   private recover(): void {
     this.pendingFall = false;
@@ -903,7 +930,10 @@ class Hero implements C.HeroCore {
     const home = this.sim.world.settlements[d.home];
     const outside = !home || Math.hypot(home.x - x, home.z - z) > terr.landsRadius(d.home) + 60;
     const leave = this.leaveUntil();
-    if (d.liege && outside && !d.away) {
+    if (this.onTheTale()) {
+      // the tale sends him all over the country: nobody calls him a deserter for it
+      if (d.away || d.deserter) { d.away = false; d.deserter = false; this.touch(); }
+    } else if (d.liege && outside && !d.away) {
       d.away = true;
       this.touch();
       if (leave < this.day) {
@@ -926,9 +956,16 @@ class Hero implements C.HeroCore {
     }
   }
 
+  /** Is the hero in the middle of the story (and so on his lord's business wherever he goes)? */
+  onTheTale(): boolean {
+    const s = ST.storyOf(this.data());
+    return !!s && !ST.storyTold(s);
+  }
+
   leaveUntil(): number {
     const d = this.data();
     if (!d) return 0;
+    if (this.onTheTale()) return Math.floor(this.day) + 99;
     let until = d.permitTo;
     // a mission away is its own leave
     for (const t of d.tasks) if (t.state === 'active' && t.giver === d.liege && t.kind !== 'job') until = Math.max(until, t.dueDay);
@@ -1092,19 +1129,104 @@ class Hero implements C.HeroCore {
     const b = this.deps.player?.body();
     return {
       H: this, zone: this.deps.zone as ST.StoryZone | undefined, combat: this.sim.services.combat as ST.StoryCombat | undefined,
-      at: b ? { x: b.x, z: b.z } : null,
+      at: b ? { x: b.x, z: b.z, yaw: b.yaw } : null,
       lordOf: (sid) => this.lordOf(sid),
       addItem: (def, level, why) => this.addItem(def, level, why),
       giveLoot: (src, level, why) => this.giveLoot(src, level, why),
       owned: () => this.owned(),
       recompute: () => this.recompute(),
       march: (sid) => this.marchStory(sid),
+      settleWar: () => { for (const t of d.tasks) if (t.state === 'active' && t.what === 'conquer' && t.giver === d.liege && this.ready(t)) this.turnIn(t.id); },
       marchOwn: (sid, size) => this.opts.marchOwn?.(d.person, sid, size) ?? { ok: false, reason: 'There is no host to raise here.' },
-      pin: (t) => this.opts.pin?.(t),
-      open: () => this.sim.events.emit('ui', { panel: 'ext', name: 'hero', data: { tab: 'story' } }),
+      open: () => this.sim.events.emit('ui', { panel: 'ext', name: 'scene' }),
+      mounted: () => this.deps.player?.mounted?.() ?? false,
+      count: (goods) => goods.reduce((n, g) => n + this.countGood(g), 0),
+      take: (goods, n) => { let left = n; for (const g of goods) { const k = Math.min(left, this.countGood(g)); if (k > 0) this.takeGood(g, k); left -= k; } },
+      bush: (x, z) => this.nearBush(x, z),
+      carriage: this.sim.services.wilds?.raise ? {
+        raise: (from, label) => this.sim.services.wilds?.raise?.('noble', { from, label }) ?? 0,
+        get: (id) => this.sim.services.wilds?.parties().find((p) => p.id === id) ?? null,
+      } : undefined,
+      wreck: (at) => this.sim.services.wilds?.wreck?.(at),
+      standing: (sid, by, why) => this.sim.services.standing?.change(sid, by, why),
+      horse: () => this.giveHorse(),
+      crown: (court) => this.crown(court),
       settlementAt: (x, z) => this.sim.services.territory?.settlementOf(x, z) ?? -1,
       realmChanged: () => { try { militaryContext(this.sim).realm.invalidate(); } catch { /* no military in this world */ } },
-      inHost: () => { try { return militaryContext(this.sim).armyOfPerson.has(d.person); } catch { return false; } },
+      inHost: () => { if (this.opts.inField) return this.opts.inField(); try { return militaryContext(this.sim).armyOfPerson.has(d.person); } catch { return false; } },
+    };
+  }
+
+  private nearBush(x: number, z: number): { x: number; z: number } | null {
+    let best: { x: number; z: number } | null = null, bd = Infinity;
+    for (const r of [140, 420, 900]) {
+      for (const t of this.sim.services.wilds?.near(x, z, r) ?? []) {
+        if (t.kind !== 'berries') continue;
+        const d = Math.hypot(t.x - x, t.z - z);
+        if (d < bd) { bd = d; best = { x: t.x, z: t.z }; }
+      }
+      if (best) return best;
+    }
+    return null;
+  }
+
+  /** A horse of the hero's own, in his household's stable. */
+  private giveHorse(): void {
+    const p = this.me();
+    const hh = p ? this.state.households.get(p.household) : undefined;
+    if (!p || !hh) return;
+    const key = itemKey('horse', 1);
+    hh.stores[key] = (hh.stores[key] ?? 0) + 1;
+    this.state.touchHousehold(hh);
+    this.notify('gain', 'A horse of your own. Hold F and she comes to you; F beside her to mount.');
+  }
+
+  /** The realm whose head is this city has a new king. */
+  private crown(court: number): void {
+    const p = this.me();
+    const w = this.sim.world;
+    const s = w.settlements[court];
+    if (!p || !s) return;
+    const k = w.kingdoms.find((x) => x.capital === court) ?? w.kingdoms.find((x) => x.counties.some((c) => w.counties[c]?.settlements.includes(court)));
+    const t = k ? this.state.titleFor('kingdom', k.id) : undefined;
+    const pol = this.sim.services.politics as { bestow?(title: number, to: PersonId, liege: PersonId, why: string): Result } | undefined;
+    if (t && pol?.bestow) pol.bestow(t.id, p.id, 0, 'taken with the crown');
+    p.estate = 'noble';
+    p.rankTier = 7;
+    this.state.touch(p);
+    this.notify('quest', k ? `${k.name} is yours to keep.` : 'The realm is yours to keep.');
+    this.touch();
+  }
+
+  /** What to do now: the tale's step, else the first task in hand. */
+  private card: { at: number; rev: number; v: ST.StoryCard | null } | null = null;
+  tale(): ST.StoryCard | null {
+    const at = Math.floor(this.day * 1800 * 4);
+    if (this.card && this.card.at === at && this.card.rev === this.rev) return this.card.v;
+    const sp = this.storyPorts();
+    const v = (sp ? ST.storyTale(sp) : null) ?? this.taskCard();
+    this.card = { at, rev: this.rev, v };
+    return v;
+  }
+  private taskCard(): ST.StoryCard | null {
+    const d = this.data();
+    const t = d?.tasks.find((x) => x.state === 'active');
+    if (!d || !t) return null;
+    const ready = this.ready(t);
+    const g = this.state.persons.get(t.giver);
+    const w = this.sim.world;
+    const site = t.what === 'clear' ? d.sites.find((s) => s.id === t.ref) : undefined;
+    const to = t.sc && !ready ? { x: t.sc.x, z: t.sc.z, label: t.title }
+      : ready && g ? null
+        : site ? { x: site.x, z: site.z, label: site.label }
+          : t.what === 'reach' || t.what === 'conquer' ? (w.settlements[t.ref] ? { x: w.settlements[t.ref].x, z: w.settlements[t.ref].z, label: w.settlements[t.ref].name } : null) : null;
+    const who = t.what === 'deliver' ? this.state.persons.get(t.ref) : g;
+    const pos = who ? (this.deps.zone?.agent(who.id) ?? (this.deps.zone as ST.StoryZone | undefined)?.whereabouts?.(who.id) ?? w.settlements[who.settlement]) : undefined;
+    const target = to ? { kind: 'place' as const, id: -1, ...to } : who && pos ? { kind: 'person' as const, id: who.id, x: pos.x, z: pos.z, label: fullName(who) } : undefined;
+    return {
+      key: `t:${t.id}`, title: t.title, why: g ? `Asked by ${fullName(g)}.` : '',
+      steps: [{ text: ready ? `Go back to ${this.giverName(t)}` : t.title, done: false, target, ...(t.need > 1 ? { progress: Math.min(t.need, t.what === 'fetch' ? this.countGood(t.good ?? '') : t.have), goal: t.need } : {}) }],
+      reward: `${formatMoney(t.pence)}, ${t.xp} experience`,
     };
   }
 
@@ -1398,8 +1520,9 @@ class Hero implements C.HeroCore {
     const b = this.deps.player?.body();
     if (!b || !this.active()) return;
     if (d.stable === undefined) this.ensureLivery(d, b.x, b.z);
-    this.siteTick(b.x, b.z, !!b.walk);
+    this.siteTick(b.x, b.z);
     this.taskTick(b.x, b.z);
+    this.newLiege(d);
     const sp = this.storyPorts();
     if (sp && ST.ensureStory(sp)) ST.storyTick(sp);
     this.borderTick(b.x, b.z);
@@ -1495,13 +1618,20 @@ function provider(H: Hero): ActionProvider {
         }
         return;
       }
+      if (target.kind === 'strip') {
+        const sp = H.storyPorts();
+        for (const o of sp ? ST.storyStripOptions(sp, target.id) : []) {
+          out.push(opt({ id: o.id, label: o.label, category: 'work', target, seconds: o.seconds, anim: 'work_hoe', mainHand: 'hoe', range: 16, priority: 99, preview: o.preview, data: { key: o.key } }));
+        }
+        return;
+      }
       if (target.kind !== 'person') return;
       const g = H.state.persons.get(target.id);
       if (!g || g.death || g.id === actor) return;
       // the tale: the step that is to speak with him, the side quest he tells (story.ts)
       const sp = H.storyPorts();
       for (const o of sp ? ST.storyPersonOptions(sp, g.id) : []) {
-        out.push(opt({ id: o.id, label: o.label, target, priority: o.id === 'story.talk' ? 99 : 75, preview: o.preview, data: { key: o.key } }));
+        out.push(opt({ id: o.id, label: o.label, target, priority: o.id === 'story.offer' ? 75 : 99, enabled: o.enabled, reason: o.reason, preview: o.preview, data: { key: o.key } }));
       }
       // hand in what is ready, and the work in hand for this giver
       for (const t of d.tasks) {
@@ -1522,7 +1652,7 @@ function provider(H: Hero): ActionProvider {
       // the liege: missions, leave
       if (g.id === d.liege) {
         out.push(opt({ id: 'hero.missions', label: 'Ask your lord for a mission', target, priority: 80, data: { giver: g.id } }));
-        out.push(opt({ id: 'hero.leave', label: d.permitTo > H.day ? `Ask for more leave (until day ${d.permitTo})` : 'Ask leave to travel', target, priority: 50 }));
+        if (!H.onTheTale()) out.push(opt({ id: 'hero.leave', label: d.permitTo > H.day ? `Ask for more leave (until day ${d.permitTo})` : 'Ask leave to travel', target, priority: 50 }));
         return;
       }
       // another lord: service
@@ -1555,9 +1685,11 @@ function provider(H: Hero): ActionProvider {
         const sp = H.storyPorts();
         if (!sp) return { ok: false };
         const key = data.key ?? '';
-        const sr = option.id === 'story.talk' ? ST.storyTalk(sp, key) : option.id === 'story.offer' ? ST.storyOffer(sp, key) : ST.storyVigil(sp, key);
+        if (option.id === 'story.work') return { ok: true }; // counted with every other job, from the 'action' event
+        const sr = option.id === 'story.talk' ? ST.storyTalk(sp, key) : option.id === 'story.offer' ? ST.storyOffer(sp, key)
+          : option.id === 'story.march' ? ST.storyMarch(sp) : option.id === 'story.own' ? ST.storyOwnMarch(sp) : ST.storyVigil(sp, key);
         if (!sr.ok) return { ok: false, message: sr.reason };
-        return { ok: true, message: sr.message, ui: { panel: 'ext', name: 'hero', data: { tab: 'story' } } };
+        return { ok: true, message: sr.message }; // a scene opens itself (story.ts showPending)
       }
       let r: Result;
       switch (option.id) {
@@ -1611,11 +1743,15 @@ function provider(H: Hero): ActionProvider {
 // ---------------------------------------------------------------------------------------------
 
 export function installHero(sim: Simulation, deps: Wave3Deps, opts: HeroOptions = {}): HeroRuntime {
+  ST.resetStory();
   const H = new Hero(sim, deps, opts);
   const offs: Array<() => void> = [];
   const start = (): void => {
     if (!H.ensure()) return;
     H.recompute();
+    // saves made when a hero could still be outlawed the whole realm over: what each place thinks of him stands in for it
+    const me = H.me();
+    if (me?.flags.outlaw) { delete me.flags.outlaw; sim.state.touch(me); }
     // the tale begins with the run (or with the first load of a hero save made before it)
     const sp = H.storyPorts();
     if (sp) ST.ensureStory(sp);
@@ -1624,6 +1760,11 @@ export function installHero(sim: Simulation, deps: Wave3Deps, opts: HeroOptions 
   offs.push(sim.events.on('runStarted', start));
   offs.push(sim.events.on('slain', (e) => H.onSlain(e.victim, e.killer)));
   offs.push(sim.events.on('beast-slain', (e) => { if (e.id !== undefined) { const d = H.data(); if (d && (SC.beastKilled(d.tasks, e.id) || ST.storyBeastSlain(ST.storyOf(d), e.id))) H.touch(); } H.onBeastSlain(e.kind, e.killer); }));
+  offs.push(sim.events.on('action', (e) => {
+    if (e.type !== 'completed' || e.actor !== sim.state.run.playerId || !e.outcome.ok) return;
+    const sp = H.storyPorts();
+    if (sp) ST.storyAction(sp, e.option.id);
+  }));
   offs.push(sim.events.on('heroFell', () => H.onFell()));
   offs.push(sim.events.on('fightEnded', (r) => H.onFightEnded(r.id, r.winner, r.dead)));
   offs.push(sim.events.on('siege', (e) => { if (e.phase === 'fell') H.onSiegeFell(e.settlement, e.besieger); }));
@@ -1638,6 +1779,15 @@ export function installHero(sim: Simulation, deps: Wave3Deps, opts: HeroOptions 
     abilityIn: (slot) => H.abilityIn(slot),
     abilityReady: (id) => H.abilityReady(id),
     spendAbility: (id) => H.spendAbility(id),
+    loot: (source, level, why) => H.giveLoot(source, level, why),
+    spares: (id) => H.spares(id),
+    company: (id) => ST.atHeel(id) || !!H.data()?.retinue?.includes(id),
+    noHorse: () => {
+      const s = H.active() ? ST.storyOf(H.data()) : null;
+      return s && !s.flags.sworn ? 'Your lord\'s horses are not for trainees. The stable hires one out for a few pence.' : null;
+    },
+    tale: () => (H.active() ? H.tale() : null),
+    marks: () => { const sp = H.active() ? H.storyPorts() : null; return sp ? ST.storyMarks(sp) : []; },
     view: () => H.view(),
     equip: (uid) => H.equip(uid),
     unequip: (slot) => H.unequip(slot),
@@ -1661,6 +1811,8 @@ export function installHero(sim: Simulation, deps: Wave3Deps, opts: HeroOptions 
     payOff: () => { C.dismissRetinue(H); return { ok: true, message: 'Your men are paid off.' }; },
     buy: (i) => H.buy(i),
     story: {
+      scene: () => { const sp = H.storyPorts(); return sp ? ST.storyScene(sp) : null; },
+      follow: (id) => { const sp = H.storyPorts(); if (sp) ST.storyFollow(sp, id); },
       ack: () => { const sp = H.storyPorts(); if (sp) ST.storyAck(sp); },
       choose: (key, choice) => { const sp = H.storyPorts(); return sp ? ST.storyChoose(sp, key, choice) : { ok: false }; },
       march: () => { const sp = H.storyPorts(); return sp ? ST.storyMarch(sp) : { ok: false }; },

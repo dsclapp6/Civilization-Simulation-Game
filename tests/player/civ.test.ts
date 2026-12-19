@@ -2,7 +2,7 @@
 // four gaits of a horse and the rules of who may ride what, the call of the horse (hold F), and the steps of a bout played on the body
 // with what they throw up.
 import { describe, expect, it } from 'vitest';
-import { RIDE_CANTER, RIDE_GALLOP, RIDE_TROT, RIDE_WALK, GALLOP_AFTER, pickRideGait, rideAnim, rideSpeed } from '../../src/player/movement';
+import { RIDE_CANTER, RIDE_GALLOP, RIDE_TROT, RIDE_WALK, RUN_SPEED, SPRINT_SPEED, GALLOP_AFTER, pickRideGait, rideAnim, rideSpeed } from '../../src/player/movement';
 import { SIM_DT } from '../../src/core/time';
 import type { ActionOption, ActionProvider } from '../../src/sim/actions';
 import type { Person } from '../../src/sim/state';
@@ -108,10 +108,12 @@ describe('restraints', () => {
 });
 
 describe('the gaits of a horse', () => {
-  it('walk 1.7, trot 3.5 (the default), canter 6 (Shift), gallop 10 (Shift held on); X walks', () => {
-    expect([RIDE_WALK, RIDE_TROT, RIDE_CANTER, RIDE_GALLOP]).toEqual([1.7, 3.5, 6, 10]);
-    expect(rideSpeed('walk')).toBe(1.7);
-    expect(rideSpeed('canter')).toBe(6);
+  it('a walk, an easy pace (the default), a canter (Shift), a gallop (Shift held on); X walks; much faster than a man', () => {
+    expect([RIDE_WALK, RIDE_TROT, RIDE_CANTER, RIDE_GALLOP]).toEqual([2.2, 7, 11.5, 17]);
+    expect(RIDE_TROT).toBeGreaterThan(RUN_SPEED * 1.5);
+    expect(RIDE_GALLOP).toBeGreaterThan(SPRINT_SPEED * 2);
+    expect(rideSpeed('walk')).toBe(2.2);
+    expect(rideSpeed('canter')).toBe(11.5);
     expect(pickRideGait({ sprint: false, walkToggle: false, exhausted: false, stamina: 50 })).toBe('trot');
     expect(pickRideGait({ sprint: true, walkToggle: false, exhausted: false, stamina: 50 })).toBe('canter');
     expect(pickRideGait({ sprint: true, walkToggle: false, exhausted: false, stamina: 50, sprintHeld: GALLOP_AFTER + 0.1 })).toBe('gallop');
@@ -123,7 +125,7 @@ describe('the gaits of a horse', () => {
     expect(rideAnim(10).horse).toBe('gallop');
   });
 
-  it('in the saddle: the horse trots, Shift canters and held on gallops, let go and it comes back to a trot; the lance wants a canter', () => {
+  it('in the saddle: the horse trots, Shift canters and held on gallops, let go and it comes back to its easy pace', () => {
     const r = rig();
     const p = person(r);
     const b = r.player.body()!;
@@ -134,10 +136,9 @@ describe('the gaits of a horse', () => {
     expect(r.player.hud()!.speed!).toBeGreaterThan(RIDE_TROT * 0.8);
     expect(r.player.hud()!.speed!).toBeLessThan(RIDE_TROT * 1.15);
     expect(r.player.hud()!.gait).toBe('trot');
-    // a trot is slower than the couched lance asks (4.5 m/s)
-    expect(RIDE_TROT).toBeLessThan(4.5);
-    expect(RIDE_CANTER).toBeGreaterThanOrEqual(4.5);
-    run(r, 0.9, { forward: 1, sprint: true });
+    // the couched lance asks 4.5 m/s: any pace but the walk
+    expect(RIDE_WALK).toBeLessThan(4.5);
+    run(r, 0.7, { forward: 1, sprint: true });
     expect(r.player.hud()!.gait).toBe('canter');
     // the canter is faster than the trot, within a gallop's reach
     expect(r.player.hud()!.speed!).toBeGreaterThan(RIDE_TROT);

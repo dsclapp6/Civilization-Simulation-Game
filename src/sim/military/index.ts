@@ -259,6 +259,7 @@ export function installMilitary(sim: Simulation, deps: Wave3Deps): MilitaryRunti
     service: () => M.career.service(),
     answerCall: (accept) => M.career.answerCall(accept),
     leaveService: () => M.career.leaveService(),
+    discharge: () => M.career.discharge(),
     command: (order) => M.career.command(order),
     commandLevel: (person) => M.career.commandLevel(person),
     joinArmy: (army, person) => M.career.joinArmy(army, person),

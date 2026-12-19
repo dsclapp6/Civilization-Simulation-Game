@@ -16,7 +16,7 @@ import type { PersonId } from '../sim/state';
  */
 export const KEYMAP = {
   input: {
-    forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', sprint: 'ShiftLeft', walk: 'KeyX',
+    forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', sprint: 'ShiftLeft',
     interact: 'KeyE', mount: 'KeyF', dodge: 'Space', speed1: 'Digit1', speed2: 'Digit2', speed3: 'Digit3', pause: 'KeyP',
     /** Stop the timed action in progress (added by the player module; moving also cancels). */
     cancel: 'KeyQ',
@@ -34,9 +34,9 @@ export const KEYMAP = {
     menu: 'Escape', character: 'Tab', inventory: 'KeyI', ledger: 'KeyJ', map: 'KeyM', command: 'KeyC',
     family: 'KeyH', chronicle: 'KeyL', rest: 'KeyZ',
     /** Wave 4 (UI): realm and politics, House techniques, the requests journal, wounds, help and controls. */
-    politics: 'KeyK', techs: 'KeyT', requests: 'KeyR', help: 'F1',
-    /** Clarity pass: the journal (objectives, today, people you know), the minimap toggle and the "What now?" card. */
-    journal: 'KeyO', minimap: 'KeyN', whatNow: 'KeyY',
+    politics: 'KeyK', techs: 'KeyT', requests: 'F2', help: 'F1',
+    /** Clarity pass: the journal (objectives, today, people you know) and the "What now?" card. */
+    journal: 'KeyO', whatNow: 'KeyY',
     /** Civilization pass (docs/CIV.md §2, §5, §6): builder mode, ruler mode (seat of government), live as the person under the
      *  cursor or in front of you. B used to open the wounds page: wounds are now a tab of the character sheet (Tab) and the
      *  HUD's wound mark. */
@@ -64,7 +64,7 @@ export interface InputState {
   /** Camera yaw (radians, 0 faces +z) — movement is relative to it. */
   cameraYaw: number;
   sprint: boolean;
-  /** Toggle slow walk. */
+  /** Slow walk. No key asks for it (X did, until the owner's pass of Dec 2026). */
   walk: boolean;
   // edge-triggered this frame
   interact: boolean;
@@ -75,6 +75,8 @@ export interface InputState {
   cancel: boolean;
   /** First person: the body faces where the camera looks (strafing and backing up keep it so) instead of turning to the way it walks. */
   faceCamera?: boolean;
+  /** The view is being turned by keys (−1 left … +1 right): standing still, the body turns on the spot with it. */
+  turn?: number;
   /** Clarity pass, edge-triggered: draw / sheathe the weapon (G). */
   weapon?: boolean;
   /** Hero pass, edge-triggered: the class skill (1) or the peak skill (2). */
@@ -159,7 +161,7 @@ export interface PlayerHud {
   /** The weapon is drawn (G, or a fight began): the mouse looks and the buttons strike/guard. */
   drawn?: boolean;
   /** Click-to-act in progress: where the body is walking to and what it will do there. */
-  going?: { label: string; action: string | null; x: number; z: number } | null;
+  going?: { label: string; action: string | null; x: number; z: number; far?: boolean } | null;
   // ---- civilization pass ----
   /** What binds the body (captivity, an escort): the HUD says "Bound and led to the gaol of Dromore". */
   restraint?: Restraint | null;
@@ -318,6 +320,8 @@ export interface GoOrder {
   label: string;
   /** Id of one of the options listed for the target; default: the best enabled one on arrival. */
   optionId?: string;
+  /** Any distance (the map's marker): along the roads, at a run, until you get there, take a step of your own or draw steel. */
+  far?: boolean;
 }
 
 export interface PlayerDebug {

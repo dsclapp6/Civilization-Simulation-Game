@@ -63,6 +63,8 @@ export interface Fight {
   /** Longest this fight may last (s), and how long it may go on with nothing struck or shot. */
   maxSeconds: number;
   quietEnd: number;
+  /** Seconds at the start in which those against the player only draw and square up (a quarrel sprung on him). */
+  beat: number;
 }
 
 /** Everything the arena needs from the rest of the game; all of it optional except the simulation context. */
@@ -85,6 +87,11 @@ export interface ArenaEnv {
   onKill?(killer: Fighter | null, victim: Fighter): void;
   /** A fight is over (before listeners hear of it): consequences for the player, crimes, rewards. */
   fightEnded?(fight: Fight, result: FightResult): void;
+  /** The player's blow met nobody of his fight: whoever else stands in its path (freestrike.ts). */
+  strikeFree?(f: Fighter, reach: number, yaw: number, arc: number, dmg: number): Fighter | true | null;
+  /** An arrow met a beast outside any fight, or a person who was only standing by. */
+  shotBeast?(an: ZoneAnimal, dmg: number, shooter: Fighter | null, fromX: number, fromZ: number): void;
+  shotBystander?(person: PersonId, shooter: Fighter): void;
   /** The player's blow or arrow found a body. */
   playerHit?(f: Fighter, victim: Fighter, ranged: boolean, killed: boolean): void;
 }
@@ -108,6 +115,9 @@ const STORM_QUIET_END = 120;
 const MAX_STORM_SECONDS = 900;
 const DISPERSE_RADIUS = 170;
 const CORPSE_SECONDS = 110;
+/** A carcass lies longer, so there is time to come back for the meat; its draw item's id is the beast's id above this. */
+const BEAST_CORPSE_SECONDS = 420;
+export const BEAST_CORPSE_BASE = 30_000_000;
 
 interface BodyExtras { dx: number; dz: number; dy: number }
 interface BeastBody { x: number; z: number; y: number; yaw: number; dx: number; dz: number; dy: number; dead?: boolean }
@@ -254,7 +264,7 @@ export class Arena {
       id: this.nextFight++, sides: [], at: opts.at ?? this.focus(), yieldAllowed: opts.yieldAllowed ?? true,
       reason: opts.reason ?? 'fight', t: 0, quiet: 0, ended: false, startDay: this.absDay, playerIn: false, check: 0,
       intent: opts.intent ?? 'kill', subdueSide: -1, cmdT: 0,
-      maxSeconds: opts.siege ? MAX_STORM_SECONDS : MAX_FIGHT_SECONDS, quietEnd: opts.siege ? STORM_QUIET_END : FIGHT_QUIET_END,
+      maxSeconds: opts.siege ? MAX_STORM_SECONDS : MAX_FIGHT_SECONDS, quietEnd: opts.siege ? STORM_QUIET_END : FIGHT_QUIET_END, beat: 0,
     };
     const created: Fighter[] = [];
     sides.forEach((s, si) => {
@@ -299,7 +309,11 @@ export class Arena {
     }
     this.place(fight, created);
     this.fights.set(fight.id, fight);
+    // a quarrel that springs up round the player opens with a beat: they draw and square up before the first blow falls
+    if (fight.playerIn && (fight.reason === 'assault' || fight.reason === 'highwaymen')) fight.beat = 1.2;
     for (const s of fight.sides) for (const f of s.members) { f.target = null; f.cooldown = 0.3 + (hash3(f.key, fight.id) % 100) / 100; }
+    // a bout: both of them strike with the flat and the haft
+    for (const s of fight.sides) for (const f of s.members) f.subduing = fight.reason === 'bout';
     if (fight.intent === 'subdue') this.startSubdue(fight, opts.subdueSide);
     if (opts.command || opts.siege || opts.reason === 'battle' || opts.reason === 'storm') this.startCommand(fight, sides, opts);
     if (opts.siege) this.startScene(fight, opts.siege);
@@ -315,15 +329,56 @@ export class Arena {
     const p = this.env.ctx.state.persons.get(person);
     if (!p || p.death) return false;
     let f = this.byKey.get(person);
+    // the player's body is the controller's (as in engage)
+    if (!f && person === this.env.ctx.state.run.playerId) f = this.ensurePlayer(person) ?? undefined;
     if (f && f.fight !== 0 && !f.gone) return false;
     const fresh = !f;
     if (!f) { f = this.makePerson(p); this.addFighter(f); } else this.refreshStats(f);
+    if (f.isPlayer) fight.playerIn = true;
     f.side = af.side; f.fight = fight.id; f.faction = fight.sides[af.side].faction;
     fight.sides[af.side].members.push(f);
-    if (fresh) this.place(fight, [f]);
+    if (fresh) this.placeLate(fight, f);
     f.target = null; f.cooldown = 0.4;
     this.env.fightsChanged();
     return true;
+  }
+
+  /** Someone who was standing by comes into a fight under way, on this side (struck in it, or coming to a man's help). */
+  join(person: PersonId, fightId: number, side: number, mounted = false): boolean {
+    const fight = this.fights.get(fightId);
+    const p = this.env.ctx.state.persons.get(person);
+    if (!fight || fight.ended || !fight.sides[side] || !p || p.death) return false;
+    let f = this.byKey.get(person);
+    if (f && f.fight !== 0 && !f.gone) return false;
+    const fresh = !f;
+    if (!f) { f = this.makePerson(p); this.addFighter(f); } else { this.refreshStats(f); f.gone = false; f.fled = false; if (f.st === S.Gone) this.toIdle(f); }
+    f.side = side; f.fight = fight.id; f.faction = fight.sides[side].faction;
+    fight.sides[side].members.push(f);
+    if (mounted) this.mountUp(f);
+    if (fresh) this.placeLate(fight, f);
+    f.target = null; f.cooldown = 0.4;
+    this.env.fightsChanged();
+    return true;
+  }
+
+  /** Beasts drawn into a fight under way. */
+  joinBeasts(ids: readonly number[], fightId: number, side: number): number {
+    const fight = this.fights.get(fightId);
+    if (!fight || fight.ended || !fight.sides[side]) return 0;
+    const made: Fighter[] = [];
+    for (const aid of ids) {
+      const an = this.env.zone?.animals().find((a) => a.id === aid);
+      if (!an || this.byKey.has(BEAST_KEY_BASE + aid)) continue;
+      const f = this.makeBeast(an);
+      if (!f) continue;
+      f.side = side; f.fight = fight.id; f.faction = fight.sides[side].faction;
+      this.addFighter(f);
+      this.beasts.set(aid, an);
+      fight.sides[side].members.push(f);
+      made.push(f);
+    }
+    for (const f of made) this.placeLate(fight, f);
+    return made.length;
   }
 
   /** A storm: walls, gate, ram, ladders, the defenders on their stations. */
@@ -445,6 +500,39 @@ export class Arena {
       horse.forEach((f, i) => { const sgn = i % 2 === 0 ? -1 : 1; put(f, sgn * (wing + Math.floor(i / 2) * 2.9), 3); });
     });
     return true;
+  }
+
+  /**
+   * One who comes into a fight under way: he stands where he was in the zone, else a little behind the men of his side on the ground.
+   * Nobody else is moved (setting the whole field out again for a hired man who came up late took both armies off the walls).
+   */
+  private placeLate(fight: Fight, f: Fighter): void {
+    if (f.isPlayer) return;
+    const zone = this.env.zone;
+    const agent = f.person ? zone?.agent(f.personId) ?? null : null;
+    const beast = f.isAnimal ? this.beasts.get(f.animalId) as unknown as BeastBody | undefined : undefined;
+    let x: number, z: number;
+    if (agent) { x = agent.x; z = agent.z; }
+    else if (beast) { x = beast.x; z = beast.z; }
+    else {
+      let n = 0; x = 0; z = 0;
+      const pf = fight.sides[f.side].members.find((m) => m.isPlayer && m.active);
+      if (pf) { x = pf.x; z = pf.z; n = 1; }
+      else for (const m of fight.sides[f.side].members) { if (m === f || !m.active || m.onWall) continue; x += m.x; z += m.z; n++; }
+      if (n > 0) { x /= n; z /= n; } else { x = fight.at.x; z = fight.at.z; }
+      f.x = x; f.z = z;
+      const enemy = this.nearestEnemy(f, fight);
+      const back = enemy ? yawTo(enemy.x, enemy.z, x, z) : 0;
+      const lat = ((hash3(f.key, 5) % 100) / 100 - 0.5) * 4;
+      x += Math.sin(back) * 3 + Math.cos(back) * lat; z += Math.cos(back) * 3 - Math.sin(back) * lat;
+      if (this.nav && !this.nav.walkable(x, z) && this.nav.nearestWalkable(x, z, 12, this.tmpP)) { x = this.tmpP.x; z = this.tmpP.z; }
+    }
+    f.x = x; f.z = z;
+    const foe = this.nearestEnemy(f, fight);
+    const yaw = foe ? yawTo(x, z, foe.x, foe.z) : agent?.yaw ?? 0;
+    if (!agent && f.person && zone?.summon) { zone.summon(f.personId, x, z, yaw); f.summonedByUs = true; }
+    f.x = f.px = x; f.z = f.pz = z; f.y = agent?.y ?? beast?.y ?? this.groundY(x, z); f.yaw = yaw;
+    this.tame(f);
   }
 
   /** Puts each side where it can be seen: kept where the zone already has them, else a loose line facing the others. */
@@ -645,15 +733,18 @@ export class Arena {
     } else if (f.beastHp <= 0 && f.st !== S.Dead) this.markDead(f, null);
   }
 
+  /** Is he in a bout: blunted weapons, and an end when one of them has had enough? */
+  boutOf(f: Fighter): boolean { return this.fights.get(f.fight)?.reason === 'bout'; }
+
   /**
    * A fight to the death: a man who can no longer stand is killed where he falls, and he stays dead. Only the player (spared,
    * see wounds.kill), a duel (to the yield) and a patrol taking a man alive ('subdue') leave the beaten alive.
    */
   lethal(f: Fighter): boolean {
     const p = f.person;
-    if (!p || f.isPlayer || p.flags.player) return false;
+    if (!p || f.isPlayer || p.flags.player || p.flags.tale || p.flags.needed) return false;
     const fight = this.fights.get(f.fight);
-    if (!fight || fight.reason === 'duel') return false;
+    if (!fight || fight.reason === 'duel' || fight.reason === 'bout') return false;
     // a patrol strikes to take alive, but the men it fights strike to kill
     return fight.intent === 'kill' || f.side === fight.subdueSide;
   }
@@ -682,7 +773,7 @@ export class Arena {
     if (f.st === S.Down || f.st === S.Dead) return;
     if (f.mounted && !f.isPlayer) this.dismount(f); // unhorsed
     f.set(S.Down, 'fall', 1.3);
-    f.riseAt = f.person ? 3 + (this.rng.next() * 4) : 99;
+    f.riseAt = !f.person ? 99 : f.isPlayer ? 1.3 + this.rng.next() * 0.8 : 3 + this.rng.next() * 4;
     f.downT = 0;
     f.speed = 0; f.wantSpeed = 0;
     this.env.fx.add('dust', f.x, f.y + 0.1, f.z, 0.6);
@@ -734,16 +825,27 @@ export class Arena {
   private addBeastCorpse(f: Fighter): void {
     const an = this.beasts.get(f.animalId);
     if (!an || !f.animalKind) return;
+    this.layBeast(an, f);
+  }
+
+  /** A beast lies dead where it stood (its carcass can be taken: sim/wilds). */
+  layBeast(an: ZoneAnimal, f: { x: number; y: number; z: number; yaw: number } = an as unknown as BeastBody): void {
     const d = an.draw;
     const draw: AnimalDrawItem = {
-      id: 30_000_000 + f.animalId, kind: f.animalKind, x: f.x, y: f.y, z: f.z, yaw: f.yaw, anim: 'dead', animTime: 0, moveSpeed: 0,
+      id: BEAST_CORPSE_BASE + an.id, kind: an.kind, x: f.x, y: f.y, z: f.z, yaw: f.yaw, anim: 'dead', animTime: 0, moveSpeed: 0,
       scale: d.scale, coat: d.coat, young: d.young, male: d.male, highlight: 0,
     };
-    this.beastCorpses.push({ draw, until: this.time + CORPSE_SECONDS });
+    this.beastCorpses.push({ draw, until: this.time + BEAST_CORPSE_SECONDS });
     // the live animal leaves the zone's care: dismissed if the game summoned it, else moved out of range so the zone drops it
-    this.env.zone?.dismissAnimal?.(f.animalId);
+    this.env.zone?.dismissAnimal?.(an.id);
     const b = an as unknown as BeastBody;
     b.x += 4000;
+  }
+
+  /** The carcass has been taken up: nothing lies there any more. */
+  takeBeast(animalId: number): void {
+    const i = this.beastCorpses.findIndex((c) => c.draw.id === BEAST_CORPSE_BASE + animalId);
+    if (i >= 0) this.beastCorpses.splice(i, 1);
   }
 
   beastCorpseDraws(): readonly AnimalDrawItem[] {
@@ -802,7 +904,9 @@ export class Arena {
       case S.Windup:
         if (!f.impacted && f.t >= f.dur) {
           f.impacted = true;
-          impact(this, f);
+          const met = impact(this, f);
+          // at a gallop (and a little at a run) the blade sweeps past: it goes on looking for a moment
+          f.sweep = !met && f.isPlayer ? (f.mounted ? 0.45 : 0.12) : 0;
           // the blow may have been parried or the fighter struck: only a swing still under way recovers
           if (f.st === S.Windup) {
             const a = f.attack;
@@ -812,6 +916,7 @@ export class Arena {
         }
         break;
       case S.Recover:
+        if (f.sweep > 0) { f.sweep -= dt; if (impact(this, f, true)) f.sweep = 0; }
         if (f.t >= f.dur) this.toIdle(f);
         break;
       case S.Hit: case S.Stagger: case S.Dodge:
@@ -1056,6 +1161,12 @@ export class Arena {
       dx = f.dodgeDx; dz = f.dodgeDz;
     }
     if (sp > 0) sp *= this.mobility(f);
+    if (st === S.Windup || st === S.Dodge || sp < 0) f.pace = Math.abs(sp);
+    else {
+      const up = f.mounted ? 6 : f.isAnimal ? 14 : 13, down = f.mounted ? 12 : 26;
+      f.pace += clamp(sp - f.pace, -down * dt, up * dt);
+      sp = f.pace;
+    }
     f.speed = Math.abs(sp);
     f.moving = sp > 0.2;
     // facing
@@ -1221,7 +1332,7 @@ export class Arena {
     if (!zone) return false;
     const state = this.env.ctx.state;
     let best: { a: ZoneAgent; t: number; cy: number; p: Person } | null = null;
-    for (const a of zone.agents()) {
+    if (!s.hunt) for (const a of zone.agents()) {
       if (!a.visible || a.personId === s.shooter || this.byKey.has(a.personId)) continue;
       const t = len2 > 1e-9 ? clamp(((a.x - x0) * dx + (a.z - z0) * dz) / len2, 0, 1) : 0;
       const cx = x0 + dx * t, cz = z0 + dz * t;
@@ -1232,6 +1343,25 @@ export class Arena {
       const height = ageYears(p, this.absDay) < 12 ? 1.1 : 1.7;
       if (cy < a.y - 0.05 || cy > a.y + height + 0.08) continue;
       if (!best || t < best.t) best = { a, t, cy, p };
+    }
+    // the beasts in its path: a deer at the wood's edge, a sheep on the common
+    const shooterF = this.byKey.get(s.shooter) ?? null;
+    if (shooterF?.isPlayer || s.hunt) {
+      for (const an of zone.animals()) {
+        const b = an as unknown as BeastBody & { claimed?: boolean };
+        if (b.claimed || b.dead || this.byKey.has(BEAST_KEY_BASE + an.id)) continue;
+        const t = len2 > 1e-9 ? clamp(((an.x - x0) * dx + (an.z - z0) * dz) / len2, 0, 1) : 0;
+        const cx = x0 + dx * t, cz = z0 + dz * t;
+        const big = an.kind === 'horse' || an.kind === 'ox' || an.kind === 'cow' || an.kind === 'deer';
+        const r = big ? 0.75 : 0.5;
+        if ((cx - an.x) * (cx - an.x) + (cz - an.z) * (cz - an.z) > r * r) continue;
+        const cy = y0 + dy * t;
+        if (cy < b.y - 0.1 || cy > b.y + (big ? 1.8 : 1)) continue;
+        if (best && best.t <= t) continue;
+        s.x = cx; s.y = cy; s.z = cz;
+        this.env.shotBeast?.(an, s.dmg * (0.9 + 0.2 * this.rng.next()) * (shooterF?.person?.might?.dmg ?? 1), shooterF, s.x0, s.z0);
+        return true;
+      }
     }
     if (!best) return false;
     const { a, t, cy, p } = best;
@@ -1244,7 +1374,10 @@ export class Arena {
     this.env.book.inflict(p, shapeWound(this.rng, where, 'arrow', s.dmg * fall * (0.92 + 0.16 * this.rng.next()), maxHp), 'a stray arrow', 'violence');
     this.env.fx.add('blood', s.x, s.y, s.z, 0.8);
     const shooter = this.byKey.get(s.shooter);
-    if (shooter?.isPlayer) {
+    if (shooter?.isPlayer && this.env.shotBystander) {
+      if (p.death) this.env.ctx.events.emit('slain', { victim: p.id, killer: shooter.personId, elite: false });
+      this.env.shotBystander(p.id, shooter);
+    } else if (shooter?.isPlayer) {
       this.env.notify('warn', `Your arrow strikes ${fullName(p)}, who was only standing by!`, shooter.personId);
       this.env.social?.adjustOpinion(p.id, shooter.personId, -30, 'shot me');
       if (shooter.person) { shooter.person.rep.honour = Math.max(-100, shooter.person.rep.honour - 6); state.touch(shooter.person); }
@@ -1262,7 +1395,9 @@ export class Arena {
       fight.t += span;
       fight.quiet += span;
       this.updateMorale(fight);
-      const alive = fight.sides.map((s) => s.members.filter((m) => m.active && !m.gone).length);
+      // the player knocked off his feet, with the strength to get up again, is not beaten yet (a duel and an arrest end there)
+      const up = fight.reason !== 'duel' && fight.reason !== 'bout' && fight.intent === 'kill';
+      const alive = fight.sides.map((s) => s.members.filter((m) => (m.active || (up && m.isPlayer && m.st === S.Down && this.canRise(m))) && !m.gone).length);
       const standing = alive.filter((n) => n > 0).length;
       let why: string | null = null;
       if (standing <= 1) why = standing === 1 ? 'won' : 'mutual';
@@ -1317,7 +1452,7 @@ export class Arena {
           else if (env.book.isHurt(p.id)) result.wounded.push(p.id);
           // the beaten noble who yielded (or was struck down) is taken for ransom; a patrol takes anyone it has beaten or who gave up
           const taken = winnerSide >= 0 && winnerSide === fight.subdueSide;
-          if (winnerSide >= 0 && si !== winnerSide && (f.yielded || f.st === S.Down) && !f.fled && (taken || (fight.yieldAllowed && p.rankTier >= 5))) {
+          if (winnerSide >= 0 && si !== winnerSide && (f.yielded || f.st === S.Down) && !f.fled && !p.flags.needed && (taken || (fight.yieldAllowed && p.rankTier >= 5))) {
             const captor = this.captorFor(f, live[winnerSide]);
             if (captor && captor.person) result.captured.push({ captive: p.id, captor: captor.personId });
           }
@@ -1325,12 +1460,12 @@ export class Arena {
       }
     }
     // no quarter in a fight to the death: the beaten side's men lying on the field (not taken for ransom) are finished
-    if (winnerSide >= 0 && fight.intent === 'kill' && fight.reason !== 'duel') {
+    if (winnerSide >= 0 && fight.intent === 'kill' && fight.reason !== 'duel' && fight.reason !== 'bout' && fight.reason !== 'assault') {
       for (let si = 0; si < fight.sides.length; si++) {
         if (si === winnerSide) continue;
         for (const f of fight.sides[si].members) {
           const p = f.person;
-          if (!p || p.death || f.isPlayer || p.flags.player || f.st !== S.Down || f.fled) continue;
+          if (!p || p.death || f.isPlayer || p.flags.player || p.flags.tale || p.flags.needed || f.st !== S.Down || f.fled) continue;
           if (result.captured.some((c) => c.captive === p.id)) continue;
           env.book.kill(p, 'battle');
           if (!p.death) continue;

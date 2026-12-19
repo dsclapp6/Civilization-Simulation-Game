@@ -55,6 +55,9 @@ function safe<T>(label: string, fn: (e: T) => void): (e: T) => void {
   };
 }
 
+/** The page keys a hero run keeps beside U, Tab and O (which open the Hero page). */
+const HERO_KEYS: ReadonlySet<PanelKey> = new Set<PanelKey>(['inventory', 'map', 'rest', 'help']);
+
 export class UiApp implements GameUIExt {
   private readonly root = h('div.mu-root');
   private readonly panelLayer = h('div.mu-layer.mu-panels');
@@ -279,6 +282,10 @@ export class UiApp implements GameUIExt {
 
   openPanel(req: PanelRequest): void {
     if (this.screen !== 'game' || !this.bound) return;
+    // a hero's journal is the tale he is in (the Hero page's Story)
+    if (req.panel === 'journal' && (!req.tab || req.tab === 'objectives') && isHeroRun(this.bound.game.sim)) req = { panel: 'ext', name: 'hero', data: { tab: 'story' } };
+    // a scene that is up goes on by itself through all that waits
+    if (req.panel === 'ext' && req.name === 'scene' && this.stack.has('scene')) return;
     const holder: { panel: UiPanel | null; cleanups: Array<() => void> } = { panel: null, cleanups: [] };
     const ctx = this.makeCtx(holder);
     let panel: UiPanel;
@@ -650,7 +657,9 @@ export class UiApp implements GameUIExt {
     this.summaryDay = null;
     const g = this.bound.game;
     if (!g.objectives?.daySummary(day)) return;
-    if (asWoken && this.screen === 'game' && !this.stack.top()) this.openPanel({ panel: 'daysummary', day });
+    // woken to a host at the walls, or to a fight: no page between a man and his enemy
+    const inField = !!g.campaign?.phase() || !!g.sim.services.combat?.isFighting(g.sim.state.run.playerId);
+    if (asWoken && !inField && this.screen === 'game' && !this.stack.top()) this.openPanel({ panel: 'daysummary', day });
     else this.toasts.push({ tone: 'gold', icon: 'sunrise', title: 'A day is done', text: 'See what it brought.', ttl: 12, key: 'daysummary', action: { label: 'Read it', request: { panel: 'daysummary', day } } }, this.clock);
   }
 
@@ -833,28 +842,19 @@ export class UiApp implements GameUIExt {
       // screens (pause, death, birth…) and conversations own the keyboard
       if (top && (top.group === 'screen' || top.group === 'dialogue' || top.group === 'trade' || top.escape === 'ignore')) return false;
       if (this.bound?.game.sim.state.run.phase !== 'alive') return false;
-      // the "What now?" card is a part of the HUD, not a page. N (owner's pass, Dec 2026) opens and closes the big map; the corner
-      // minimap is shown or hidden in Settings → Interface
-      if (intent.panel === 'minimap') {
-        if (this.stack.has('atlas')) this.stack.close('atlas');
-        else if (!top || top.group !== 'screen') this.openPanel({ panel: 'atlas' });
-        return true;
+      // hero pass (docs/HERO.md), and the owner's "fewer buttons": a hero run has four pages (U or Tab the hero, I the bag, M the map,
+      // O the story), Z to rest and F1 for help; every other page key does nothing (the pause menu lists those pages)
+      const sim = this.bound?.game.sim;
+      if (sim && isHeroRun(sim)) {
+        const tab = intent.panel === 'ruler' || intent.panel === 'character' ? 'hero' : intent.panel === 'journal' ? 'story' : null;
+        if (tab) { if (this.stack.has('hero')) this.stack.close('hero'); else this.openPanel({ panel: 'ext', name: 'hero', data: { tab } }); return true; }
+        if (!HERO_KEYS.has(intent.panel)) return false;
       }
+      // the "What now?" card is a part of the HUD, not a page
       if (intent.panel === 'whatNow') {
         if (top) return false;
         this.hud.whatNow.toggle();
         return true;
-      }
-      // hero pass (docs/HERO.md): one hero builds, rules and lives as no one else. U is the Hero page; V is left to the
-      // game (the second class skill in a fight); B, ; and ' say why there is nothing
-      const sim = this.bound?.game.sim;
-      if (sim && isHeroRun(sim)) {
-        if (intent.panel === 'liveAs') return false;
-        if (intent.panel === 'ruler') { if (this.stack.has('hero')) this.stack.close('hero'); else this.openPanel({ panel: 'ext', name: 'hero' }); return true; }
-        if (intent.panel === 'builder' || intent.panel === 'imports' || intent.panel === 'goto') {
-          this.say('info', 'A knight in service builds and sends for nothing: earn your keep with your sword (U for the Hero page).');
-          return true;
-        }
       }
       this.togglePanelKey(intent.panel);
       return true;

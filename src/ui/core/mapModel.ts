@@ -83,6 +83,9 @@ export function nearestPlace(places: readonly PlaceLike[], x: number, z: number,
   return best;
 }
 
+/** The way a spot lies, in a word ("north-east"). */
+export function compassWord(dx: number, dz: number): string { return compass(dx, dz); }
+
 export function distanceFrom(row: Pick<PlaceRow, 'distance' | 'direction'>): string {
   return row.distance < 30 ? 'right here' : `${distanceText(row.distance)} ${row.direction}`;
 }

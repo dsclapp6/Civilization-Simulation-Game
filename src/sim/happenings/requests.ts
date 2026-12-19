@@ -249,7 +249,8 @@ export function offerRequest(H: Hap, type: RequestType, from?: PersonId): number
 /** Each daytime hour: possibly offer a new request, keeping to the pacing target (one request about every eight or nine minutes of play at 1x, whatever the length of the day). */
 function maybeOffer(H: Hap): void {
   const me = H.state.persons.get(H.playerId);
-  if (!me || me.death || H.state.run.phase !== 'alive') return;
+  // a hero's errands are his lord's and the tale's (sim/hero): the neighbours do not stop him in the street
+  if (!me || me.death || H.state.run.phase !== 'alive' || H.state.run.hero) return;
   const cfg = DATA.requests;
   const open = H.save.reqs.filter((r) => r.state === 'offered' || r.state === 'accepted').length;
   if (open >= cfg.maxOpen) return;

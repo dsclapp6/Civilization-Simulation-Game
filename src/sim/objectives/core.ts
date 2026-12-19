@@ -146,6 +146,8 @@ export interface ObjSave {
   pinned: boolean;
   foundPerson: PersonId;
   foundPlace: ObjectiveTarget | null;
+  /** The player's own marker on the map (absent in older saves). */
+  marker?: ObjectiveTarget | null;
   tut: { cls: string; stage: number; done: boolean; since: number };
   choresDay: number;
   /** The latest game hour (of the day `choresDay`) at which a later round of chores was made (chores.ts `CHORE_ROUNDS`); -1 for none. */

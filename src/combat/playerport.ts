@@ -16,6 +16,8 @@ import { COUCH_MIN_SPEED, couchable, type AttackKey } from './weapons';
 import { useAbility } from './heroAbilities';
 
 const HEAVY_HOLD = 0.26;
+/** A rider's blows are quick: he strikes as he passes, and the horse does not wait for the arm. */
+const SADDLE_PACE = 0.9;
 /** The line the movement keys choose: forward high, back low, else the middle. */
 const lineOf = (forward: number): Line => (forward > 0.5 ? 'high' : forward < -0.5 ? 'low' : 'mid');
 const QUEUE_SECONDS = 0.4;
@@ -55,6 +57,8 @@ export class PlayerPort implements PlayerCombatPort {
   private lowAmmoWarned = false;
   private aimingNow = false;
   private chargeCool = 0;
+  /** How long the attack button has been down (the lance is couched on a hold, thrust on a tap). */
+  private downFor = 0;
 
   /**
    * Riding someone down with the lance couched when no fight is on yet: the module makes it an attack on them (the same as the wheel's
@@ -146,6 +150,10 @@ export class PlayerPort implements PlayerCombatPort {
     pf.speed = fr.speed;
     pf.stamina = fr.stamina; pf.staminaMax = fr.staminaMax;
     pf.mounted = fr.mounted;
+    // in the saddle he strikes where he looks, not where the horse is going
+    pf.strikeYaw = fr.mounted ? this.cameraYaw : null;
+    if (pf.radius < 0.5 === fr.mounted) pf.radius = fr.mounted ? 0.55 : 0.32;
+    this.downFor = this.attackHeld ? this.downFor + fr.dt : 0;
     if (fr.mounted && pf.mountHp <= 0) pf.mountHp = 110;
     else if (!fr.mounted) pf.mountHp = 0;
     pf.moving = fr.speed > 0.3;
@@ -171,8 +179,10 @@ export class PlayerPort implements PlayerCombatPort {
       // ---- the dodge roll's invulnerable middle ----
       if (pf.st === S.Dodge) pf.dodgeI = fr.dodgeT > 0.07 && fr.dodgeT < 0.37 ? 0.1 : 0;
       else if (hasBow) this.rangedIntent(pf, fr, p.id);
-      else if (fr.mounted && couchable(w)) this.chargeIntent(pf, fr);
-      else this.meleeIntent(pf, fr);
+      else if (fr.mounted && couchable(w) && (pf.st === S.Charge || (this.attackHeld && this.downFor >= HEAVY_HOLD * 0.7 && fr.speed >= COUCH_MIN_SPEED))) {
+        this.attackPending = false;
+        this.chargeIntent(pf, fr);
+      } else this.meleeIntent(pf, fr);
     } else {
       this.attackPending = false;
       if (pf.st === S.Down) pf.dodgeI = 0;
@@ -214,7 +224,9 @@ export class PlayerPort implements PlayerCombatPort {
         this.aimMelee(pf);
         // the line of the blow: W with it comes over the top, S with it cuts at the legs, A or D with it thrusts
         const line: Line = key === 'overhead' ? 'high' : this.stickF < -0.5 && key === 'slash' ? 'low' : 'mid';
-        if (a.startAttack(pf, key, false, line)) { this.attackPending = false; this.quickQueued = false; this.engagedT = ENGAGED_LINGER; pf.cooldown = 0.05; }
+        if (a.startAttack(pf, key, false, line)) {
+          if (fr.mounted) { pf.dur *= SADDLE_PACE; if (pf.target) pf.strikeYaw = yawTo(pf.x, pf.z, pf.target.x, pf.target.z); }
+          this.attackPending = false; this.quickQueued = false; this.engagedT = ENGAGED_LINGER; pf.cooldown = 0.05; }
       }
     }
     // a feint: the guard key in the first part of one's own swing checks the blow and draws the foe's guard
@@ -268,7 +280,7 @@ export class PlayerPort implements PlayerCombatPort {
         const g = gap(pf, e);
         if (g > reach) continue;
         const off = Math.abs(normAngle(yawTo(pf.x, pf.z, e.x, e.z) - this.cameraYaw));
-        if (off > 1.25 && g > 1.2) continue;
+        if (off > (pf.mounted ? 1.9 : 1.25) && g > 1.2) continue;
         const s = off * 1.6 + g * 0.5 + (e.st === S.Down ? 1.5 : 0);
         if (s < bs) { bs = s; best = e; }
       }
@@ -334,6 +346,18 @@ export class PlayerPort implements PlayerCombatPort {
       const perp2 = cx * cx + cy * cy + cz * cz - t * t;
       const rr = e.radius + 0.4;
       if (perp2 < rr * rr) { bestT = t; found = true; aimY = ray.y + ray.dy * t; }
+    }
+    // game and bystanders: the same eye for the drop of the arrow as at a foe
+    const zone = a.env.zone;
+    const look = (x: number, y: number, z: number, h: number, r: number): void => {
+      const cx = x - ray.x, cy = y + h - ray.y, cz = z - ray.z;
+      const t = cx * ray.dx + cy * ray.dy + cz * ray.dz;
+      if (t < 3 || t >= bestT) return;
+      if (cx * cx + cy * cy + cz * cz - t * t < r * r) { bestT = t; found = true; aimY = ray.y + ray.dy * t; }
+    };
+    if (zone) {
+      for (const an of zone.animals()) look(an.x, (an as unknown as { y?: number }).y ?? pf.y, an.z, an.kind === 'deer' || an.kind === 'horse' || an.kind === 'ox' || an.kind === 'cow' ? 0.9 : 0.35, 0.85);
+      for (const ag of zone.agents()) if (ag.visible && ag.personId !== pf.personId) look(ag.x, ag.y, ag.z, 1.1, 0.65);
     }
     const tx = ray.x + ray.dx * bestT, ty = found ? aimY : ray.y + ray.dy * bestT, tz = ray.z + ray.dz * bestT;
     const ox = pf.x + Math.sin(pf.yaw) * 0.35, oz = pf.z + Math.cos(pf.yaw) * 0.35, oy = pf.y + pf.height * 0.82;
@@ -462,10 +486,12 @@ export class PlayerPort implements PlayerCombatPort {
       case S.Dodge: scale = 1; break;
       default: scale = hostile && fr.speed < 4 && !fr.mounted ? 0.62 : 1;
     }
+    // the horse runs on whatever the rider's arms are doing
+    if (fr.mounted && stt !== S.Stagger && stt !== S.Down) scale = 1;
     const me = this.arena.env.ctx.state.persons.get(fr.person);
     if (me) scale *= this.arena.env.book.mobility(me);
     out.moveScale = scale;
-    out.noSprint = stt === S.Windup || stt === S.Recover || stt === S.Block || stt === S.Aim || stt === S.Draw || stt === S.Shoot || stt === S.Reload;
+    out.noSprint = !fr.mounted && (stt === S.Windup || stt === S.Recover || stt === S.Block || stt === S.Aim || stt === S.Draw || stt === S.Shoot || stt === S.Reload);
     out.aiming = this.aimingNow && (stt === S.Aim || stt === S.Draw || stt === S.Shoot);
     out.effort = stt === S.Block ? 1.4 : stt === S.Aim ? 0.9 : stt === S.Draw ? 2.4 : 0;
     // facing

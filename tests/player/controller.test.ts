@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { SIM_DT } from '../../src/core/time';
-import type { ActionOption, ActionProvider } from '../../src/sim/actions';
+import type { ActionOption, ActionProvider, ActionRegistry } from '../../src/sim/actions';
 import { killPerson } from '../../src/sim/succession';
+import { Interaction } from '../../src/player/interaction';
 import { doorPoint } from '../../src/sim/view-impl';
 import type { Person } from '../../src/sim/state';
 import { FakeZone, input, mountUp, rig, run, workProvider, type Rig } from './fakes';
@@ -115,6 +116,21 @@ function facing(r: Rig, label = 'Strip of barley', id = 3): void {
 }
 
 describe('targets, prompts and actions', () => {
+  it('his own men at his heels are spoken to only when nothing else is in reach', () => {
+    const zone = new FakeZone();
+    const friend = { target: { kind: 'person', id: 7 } as const, x: 0, z: 1, label: 'His man' };
+    const inn = { target: { kind: 'building', id: 9 } as const, x: 0, z: 2, label: 'The Cock' };
+    zone.things = [friend, inn];
+    const actions = { list: (_a: number, t: { kind: string }) => [{ id: t.kind, label: t.kind, target: t, enabled: true, priority: 1 }] } as unknown as ActionRegistry;
+    const ia = new Interaction();
+    ia.company = (id) => id === 7;
+    ia.scan(actions, zone, 1, 0, 0, 0, 0.1);
+    expect(ia.target?.label).toBe('The Cock');
+    zone.things = [friend];
+    ia.scan(actions, zone, 1, 0, 0, 0, 10);
+    expect(ia.target?.label).toBe('His man');
+  });
+
   it('targets what is in front, names the default action and lists the rest', () => {
     const r = rig();
     r.sim.actions.register(workProvider());
@@ -394,13 +410,17 @@ describe('riding', () => {
     expect(r.sim.view.player()!.mounted).toBe(true);
     expect(r.player.hud()!.mounted).toBe(true);
     run(r, 3, { forward: 1 });
-    expect(d.anim).toBe('ride_trot');
-    expect(d.mount?.anim).toBe('trot');
-    expect(r.player.hud()!.speed!).toBeGreaterThan(3);
+    // (quick from the start: his easiest pace is nearly a man's run)
+    expect(d.anim).toBe('ride_gallop');
+    expect(d.mount?.anim).toBe('gallop');
+    expect(r.player.hud()!.speed!).toBeGreaterThan(6);
     run(r, 6, { forward: 1, sprint: true });
     expect(d.anim).toBe('ride_gallop');
-    expect(r.player.hud()!.speed!).toBeGreaterThan(8);
-    run(r, 3, { forward: 0 });
+    expect(r.player.hud()!.speed!).toBeGreaterThan(13);
+    // S reins him in, on the line he was going
+    run(r, 3, { forward: -1 });
+    expect(r.player.hud()!.speed!).toBeLessThan(0.1);
+    run(r, 1, { forward: 0 });
     tap(r, 'mount');
     run(r, 2.5, {});
     expect(r.player.mounted!()).toBe(false);

@@ -29,6 +29,29 @@ function onlooker(r: LawRig, d: number, o: { armed?: boolean; torch?: boolean; v
 
 const events = (r: LawRig): Array<SimEvents['trespass']> => { const out: Array<SimEvents['trespass']> = []; r.sim.events.on('trespass', (e) => out.push(e)); return out; };
 
+describe('a hero on hostile land', () => {
+  it('no patrol rides at him where his tale is going on; elsewhere one comes, and not a second on its heels', () => {
+    const r = lawRig({ seed: 'law-hero' });
+    at(r, 0.5);
+    r.rig(0.5);
+    r.sim.state.run.hero = { cls: 'knight' };
+    const step = { done: false, text: '', target: { x: r.player.pos.x + 60, z: r.player.pos.z, label: 'the lists' } };
+    r.sim.services.hero = { tale: () => ({ steps: [step] }) } as unknown as typeof r.sim.services.hero;
+    onlooker(r, 20, { armed: true });
+    r.run(60);
+    expect(r.law.patrolFor(r.stranger.id)).toBeNull();
+    // the tale goes on somewhere else
+    step.target.x += 4000;
+    r.run(30);
+    expect(r.law.patrolFor(r.stranger.id)).not.toBeNull();
+    expect(lawContext(r.sim).law.store.data.stats.patrols).toBe(1);
+    // it is gone again; nobody else is sent for a good while
+    (lawContext(r.sim).watch as unknown as { patrol: { finish(p: unknown): void } }).patrol.finish(r.law.patrolFor(r.stranger.id));
+    r.run(120);
+    expect(lawContext(r.sim).law.store.data.stats.patrols).toBe(1);
+  });
+});
+
 describe('who sees the trespasser', () => {
   it('a villager within eighty metres by day sees him, carries the word, and the patrol comes after the delay of the report', () => {
     const r = lawRig({ seed: 'law-watch1' });

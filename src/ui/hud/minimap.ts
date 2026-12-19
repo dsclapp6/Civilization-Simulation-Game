@@ -1,9 +1,9 @@
 // The minimap: a small north-up chart of the ground around you in the top right corner, drawn from the world and the
 // game state — roads, rivers and lakes, the buildings of the places near (your home in gold), the family's strips
 // (gold) among the others, the people about (kin gold, household amber, the rest grey) and the places the HUD
-// points at. A click (or N) opens the big map (panels/atlas.ts). Cheap: ~8 redraws a second of a few hundred shapes.
+// points at. A click opens the map (M) (panels/atlas.ts). Cheap: ~8 redraws a second of a few hundred shapes.
 // Owner's pass (Dec 2026): a square chart with no card round it — the place's name on its foot, the zoom buttons and the
-// way to the big map on its corners — always open (Settings → Minimap hides it).
+// way to the big map on its corners — shown when Settings → Corner map is on.
 import { BUILDINGS, type BuildingCategory } from '../../content/types';
 import type { ZoneAgent } from '../../agents/types';
 import { familyOf } from '../../sim/kin';
@@ -61,7 +61,7 @@ export class Minimap {
       return b;
     };
     this.canvas.addEventListener('click', () => this.deps.openMap());
-    this.canvas.setAttribute('data-tip', 'Click for the big map (N): your town live, the whole kingdom farther out');
+    this.canvas.setAttribute('data-tip', 'Click for the map (M)');
     const open = h<HTMLButtonElement>('button.mu-minimap-btn.mu-minimap-open', { type: 'button', tip: 'The big map (N)', 'aria-label': 'Open the big map' }, icon('map', 12));
     open.addEventListener('click', (e) => { e.stopPropagation(); this.deps.openMap(); });
     this.el.append(

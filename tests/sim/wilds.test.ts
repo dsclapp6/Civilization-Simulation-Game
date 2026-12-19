@@ -1,0 +1,102 @@
+// The open country and what each place thinks of the player (owner's pass, Dec 2026; docs/ROADS.md): sim/standing, sim/wilds.
+import { describe, expect, it } from 'vitest';
+import { installStanding, standingWord, tollFor } from '../../src/sim/standing';
+import { installWilds } from '../../src/sim/wilds';
+import { nearestRoad } from '../../src/sim/wilds/roads';
+import { combatRig } from '../combat/helpers';
+
+function rig(seed: string) {
+  const r = combatRig({ seed, player: true, preset: 'small' });
+  // whoever is summoned stands in the zone
+  const summon = r.zone.summon!;
+  r.zone.summon = (id, x, z, yaw, o) => { summon(id, x, z, yaw, o); if (!r.zone.agent(id)) r.zone.addAgent(id, x, z); };
+  const standing = installStanding(r.sim);
+  const wilds = installWilds(r.sim, { economy: r.economy, social: r.social, zone: r.zone, player: r.player }, standing);
+  return { ...r, standing, wilds };
+}
+
+describe('standing', () => {
+  it('a hated man is barred, a liked one pays half, a horse doubles the levy', () => {
+    expect(tollFor(4, 0, false)).toEqual({ pence: 4, barred: false });
+    expect(tollFor(4, 0, true).pence).toBe(8);
+    expect(tollFor(4, 20, false).pence).toBe(2);
+    expect(tollFor(4, -20, false).pence).toBe(8);
+    expect(tollFor(4, 60, false).pence).toBe(0);
+    expect(tollFor(4, -60, false).barred).toBe(true);
+  });
+
+  it('a deed is remembered where it was done, and the levy is paid once a day', () => {
+    const { sim, standing } = rig('stand1');
+    const me = sim.state.persons.get(sim.state.run.playerId)!;
+    const s = sim.world.settlements.find((x) => x.gates?.length && (x.kind === 'city' || x.kind === 'town') && x.id !== me.settlement);
+    const id = s?.id ?? 0;
+    standing.change(id, -30, 'a test');
+    expect(standingWord(standing.of(id))).toBe('distrusted');
+    if (!s) return;
+    expect(standing.toll(id)!.paid).toBe(false);
+    standing.payToll(id);
+    expect(standing.toll(id)!.paid).toBe(true);
+  });
+});
+
+describe('the roads', () => {
+  it('each kind of party comes onto the road, and robbing a wagon pays and is remembered', () => {
+    const { sim, wilds, standing, player } = rig('road1');
+    const road = sim.world.roads[0].points;
+    const x = (road[0].x + road[1].x) / 2, z = (road[0].z + road[1].z) / 2;
+    expect(nearestRoad(sim.world, x, z, 60)).not.toBeNull();
+    player!.placeAt(x, z);
+    for (const k of ['folk', 'traders', 'noble', 'highwaymen', 'ambush'] as const) {
+      const p = wilds.roads.raise(k, 60);
+      expect(p, k).not.toBeNull();
+      expect(p!.members.length + p!.robbers.length, k).toBeGreaterThan(0);
+      if (k === 'noble') expect(p!.members.filter((m) => m.guard && m.mounted).length).toBeGreaterThanOrEqual(2);
+    }
+    const me = sim.state.persons.get(sim.state.run.playerId)!;
+    const p = wilds.roads.parties.find((q) => q.kind === 'traders')!;
+    for (const m of p.members) if (m.guard) m.loose = true;
+    const had = me.money, was = standing.of(p.way.from);
+    expect(wilds.roads.rob(p).ok).toBe(true);
+    expect(me.money).toBeGreaterThan(had);
+    expect(standing.of(p.way.from)).toBeLessThan(was);
+    const n = sim.state.persons.size;
+    wilds.roads.clear();
+    expect(sim.state.persons.size).toBeLessThan(n);
+  });
+
+  it('a killed beast leaves a carcass, which is gone once taken', () => {
+    const { sim, wilds, player } = rig('meat1');
+    const b = player!.body()!;
+    sim.events.emit('beast-slain', { kind: 'deer', killer: sim.state.run.playerId, x: b.x + 1, z: b.z, id: 5 });
+    const c = wilds.near(b.x, b.z, 3).find((w) => w.kind === 'carcass')!;
+    expect(c).toBeDefined();
+    wilds.things.take(wilds.things.carcass(c.id)!);
+    expect(wilds.near(b.x, b.z, 3).some((w) => w.kind === 'carcass')).toBe(false);
+  });
+});
+
+describe('the gate', () => {
+  it('a rider called to from afar draws rein short of it, and the warden\'s question stands until it is answered', () => {
+    const { sim, wilds, player } = rig('gate1');
+    const me = sim.state.persons.get(sim.state.run.playerId)!;
+    // a town with a wall and one gate, if the stand-in world has none of its own
+    const s = sim.world.settlements.find((x) => (x.kind === 'city' || x.kind === 'town') && x.id !== me.settlement)!;
+    const q = s.radius;
+    s.walls = [{ x: s.x - q, z: s.z - q }, { x: s.x + q, z: s.z - q }, { x: s.x + q, z: s.z + q }, { x: s.x - q, z: s.z + q }];
+    s.gates = [{ x: s.x, z: s.z + q }];
+    me.money = 500;
+    const go = (d: number): void => { player!.placeAt(s.x, s.z + q + d, Math.PI); for (let i = 0; i < 5; i++) sim.step(1 / 20); };
+    // at a gallop: six metres every quarter of a second
+    for (let d = 60; d > 18 && !wilds.meeting!(); d -= 6) go(d);
+    const m = wilds.meeting!();
+    expect(m).not.toBeNull();
+    expect(m!.options.map((o) => o.id)).toContain('pay');
+    // he has stopped to hear it, some way off
+    for (let i = 0; i < 100; i++) sim.step(1 / 20);
+    expect(wilds.meeting!()).not.toBeNull();
+    const had = me.money;
+    expect(wilds.answer!('pay').ok).toBe(true);
+    expect(me.money).toBeLessThan(had);
+    expect(wilds.meeting!()).toBeNull();
+  });
+});

@@ -7,6 +7,10 @@
 import { createPerson } from '../people';
 import { foundHouse } from '../family';
 import { Rng } from '../../core/rng';
+import { pointInPolygon } from '../../core/math';
+import { toDate } from '../../core/time';
+import type { HeldItem } from '../../core/view';
+import { nearestRoad } from '../wilds/roads';
 import { fullName, NONE, type Person, type PersonId } from '../state';
 import { formatMoney } from '../money';
 import type { AnimalKind } from '../../core/domain';
@@ -15,7 +19,7 @@ import * as C from './campaign';
 import { escortDest } from './scenarios';
 import {
   ACTS, CHAPTERS, SCENES, SIDE_BY_ID, SIDE_QUESTS, STORY_TITLE,
-  type Chapter, type FoeSpec, type PlaceId, type Reward, type Role, type Scene, type SceneRef, type SideQuest, type SpotId, type Step,
+  type Band, type Chapter, type FoeSpec, type PlaceId, type Reward, type Role, type Scene, type SceneRef, type SideQuest, type SpotId, type Step,
 } from './script';
 import type { HeroSave, LootSource, StorySave } from './types';
 import { MAX_LEVEL } from './types';
@@ -26,15 +30,25 @@ import { MAX_LEVEL } from './types';
 
 export interface StoryZone {
   agent(id: PersonId): { x: number; z: number } | null | undefined;
-  animals(): ReadonlyArray<{ id: number }>;
-  summon?(id: PersonId, x: number, z: number, yaw?: number): void;
+  animals(): ReadonlyArray<{ id: number; kind?: string; x?: number; z?: number }>;
+  /** Where someone is who is not about (in a hall, in bed): the building to ask at. */
+  whereabouts?(id: PersonId): { building: number; indoors: boolean; x: number; z: number; label: string };
+  summon?(id: PersonId, x: number, z: number, yaw?: number, opts?: { mounted?: boolean; coat?: number; main?: HeldItem; off?: HeldItem }): void;
+  command?(id: PersonId, order: { kind: 'follow'; leader: PersonId; distance?: number } | { kind: 'perform'; anim: 'shoot_bow'; mainHand?: HeldItem; seconds: number } | { kind: 'goto'; x: number; z: number; run?: boolean }): void;
   dismiss?(id: PersonId): void;
   summonAnimal?(kind: AnimalKind, x: number, z: number, hostile: boolean): number;
   dismissAnimal?(id: number): void;
 }
 export interface StoryCombat {
-  engage(sides: Array<{ faction: string; people: PersonId[]; animals?: number[] }>, opts?: { at?: { x: number; z: number }; reason?: string; yieldAllowed?: boolean }): number;
+  engage(sides: Array<{ faction: string; people: PersonId[]; animals?: number[]; mounted?: PersonId[] }>, opts?: { at?: { x: number; z: number }; reason?: string; yieldAllowed?: boolean }): number;
   isFighting(id: PersonId): boolean;
+  fightOf?(id: PersonId): number;
+  reasonOf?(id: PersonId): string;
+  joinAlly?(id: PersonId, ally: PersonId): boolean;
+  /** An arrow at a beast, from someone out hunting. */
+  shootBeast?(id: PersonId, animal: number): boolean;
+  /** Whole again: wounds bound and closed, on his feet. */
+  mend?(id: PersonId): void;
 }
 
 /** What the story needs of the hero runtime (index.ts storyPorts). */
@@ -42,8 +56,8 @@ export interface StoryPorts {
   H: HeroCore;
   zone: StoryZone | undefined;
   combat: StoryCombat | undefined;
-  /** Where the hero stands. */
-  at: { x: number; z: number } | null;
+  /** Where the hero stands (and faces). */
+  at: { x: number; z: number; yaw?: number } | null;
   lordOf(sid: number): PersonId;
   addItem(def: string, level: number, why: string): number;
   giveLoot(src: LootSource, level: number, why: string): void;
@@ -53,16 +67,32 @@ export interface StoryPorts {
   march(sid: number): { ok: boolean; reason?: string; message?: string };
   /** The hero's own host marches on a place. */
   marchOwn(sid: number, size: number): { ok: boolean; reason?: string };
-  /** Put the marker on a person of the tale or a place (the objectives' "Find"), or clear it. */
-  pin(target: { person?: PersonId; x: number; z: number; label: string } | null): void;
+  /** The places his lord has had from him are reported, and paid for. */
+  settleWar?(): void;
   /** The realm's map of who holds what is stale (a house founded). */
   realmChanged(): void;
   /** Is the hero in the field with a host? */
   inHost(): boolean;
-  /** Open the Story tab (a scene to read). */
+  /** Open the scene to read, or the choice to make (ui/panels/scene.ts). */
   open(): void;
   /** The settlement the hero stands in, else −1. */
   settlementAt(x: number, z: number): number;
+  // ---- the rest is optional: a tale told without it passes over what it would have shown ----
+  /** Is the hero in the saddle? */
+  mounted?(): boolean;
+  /** How much of these goods is in the bag, and taking some of it out. */
+  count?(goods: readonly string[]): number;
+  take?(goods: readonly string[], n: number): void;
+  /** The nearest bush with fruit on it. */
+  bush?(x: number, z: number): { x: number; z: number } | null;
+  /** A carriage put on the road near the hero (its id, or 0), and how it stands: gone (null), on the road, robbed. */
+  carriage?: { raise(from: number, label: string): number; get(id: number): { x: number; z: number; robbed: boolean } | null };
+  /** A wagon lying by the road with its wheels in the air, or none. */
+  wreck?(at: { x: number; z: number } | null): void;
+  standing?(sid: number, by: number, why: string): void;
+  /** A horse in the hero's own name; the crown of the realm this city is the head of. */
+  horse?(): void;
+  crown?(court: number): void;
 }
 
 type Result = { ok: boolean; reason?: string; message?: string };
@@ -77,20 +107,86 @@ export function storyOf(d: HeroSave | null | undefined): StorySave | null {
   return S;
 }
 
+/** The people of the tale it still has need of: whoever speaks in a step still to come of the main line, or of a side quest in hand.
+ *  The hero's hand is stayed against them (combat/freestrike.ts), so no chapter can be lost to a stray blow. */
+export function storyNeeds(S: StorySave, id: PersonId): boolean {
+  const roles = (Object.keys(S.cast) as Role[]).filter((r) => S.cast[r] === id);
+  if (!roles.length) return false;
+  if (roles.some((r) => BAND.has(r))) return true; // a companion, for good or ill
+  const speaks = (steps: readonly Step[], from: number): boolean => steps.some((st, i) => i >= from && st.k === 'talk' && roles.includes(st.who));
+  for (let c = S.ch; c < CHAPTERS.length; c++) if (speaks(CHAPTERS[c].steps, c === S.ch ? S.step : 0)) return true;
+  return Object.entries(S.side).some(([q, s]) => s.state === 'active' && speaks(SIDE_BY_ID.get(q)?.steps ?? [], s.step));
+}
+
 /** The chapters of the first script, in its order: a save from before `chId` was kept is read by it. */
 export const CHAPTER_ORDER_V1: readonly string[] = [
   'muster', 'wolves', 'letter', 'greenwood', 'firstblood', 'vigil', 'trial', 'greenknight', 'secondvillage', 'company', 'lands', 'hermit',
   'twrch', 'lady', 'perilous', 'siege', 'banner', 'blackknight', 'crown', 'grail',
 ];
 
+/** The second script's main line in its order, and where the third (one plot, from the yard to the crown) takes each of them up. */
+const OLD_CHAPTERS: ReadonlyArray<readonly [string, string]> = [
+  ['muster', 'muster'], ['wolves', 'wolves'], ['beacon', 'beacon'], ['letter', 'letter'], ['greenwood', 'greenwood'], ['hue', 'beacon'], ['firstblood', 'embassy'],
+  ['vigil', 'embassy'], ['trial', 'company'], ['pas', 'company'], ['greenknight', 'company'], ['secondvillage', 'secondvillage'], ['company', 'company'],
+  ['chevauchee', 'chevauchee'], ['lands', 'lands'], ['hermit', 'banner'], ['twrch', 'banner'], ['lady', 'banner'], ['perilous', 'banner'], ['siege', 'banner'],
+  ['banner', 'banner'], ['charter', 'charter'], ['blackknight', 'blackknight'], ['camlann', 'truth'], ['crown', 'truth'], ['grail', 'truth'], ['avalon', 'truth'],
+];
+/** Chapters of that line that are side quests now, with the flags the later ones wait for. */
+const NOW_SIDE: Readonly<Record<string, string | null>> = { hue: null, trial: null, pas: null, greenknight: null, twrch: 'twrch', lady: 'lady', perilous: 'perilous', siege: 'roundTable', camlann: null, grail: 'grail', avalon: null };
+export const TALE_VERSION = 3;
+
+/** A save of the first two scripts goes on from the chapter of this one that its own comes nearest to. */
+function retell(S: StorySave): void {
+  const was = S.chId!;
+  const at = was === '#done' ? OLD_CHAPTERS.length : OLD_CHAPTERS.findIndex(([id]) => id === was);
+  S.tale = TALE_VERSION;
+  if (at < 0) return; // already a chapter of this script
+  OLD_CHAPTERS.forEach(([id], i) => {
+    if (i >= at || !(id in NOW_SIDE)) return;
+    S.side[id] = { step: 0, at: S.at, state: 'done' };
+    const flag = NOW_SIDE[id];
+    if (flag) S.flags[flag] = 1;
+  });
+  if (was !== '#done') {
+    const to = OLD_CHAPTERS[at][1];
+    S.chId = to;
+    S.step = 0;
+    if (chapterIndex(to) > chapterIndex('oath')) S.flags.sworn = 1;
+    if (chapterIndex(to) > chapterIndex('vigil')) S.flags.knighted = 1;
+    if (chapterIndex(to) > chapterIndex('blackknight')) S.flags.rivalFallen = 1;
+    // what was raised for a step of the old telling is not looked for in the new
+    for (const box of [S.foes, S.beasts, S.sites] as Array<Record<string, unknown>>) for (const k of Object.keys(box)) if (k.startsWith('m:')) delete box[k];
+    for (const k of Object.keys(S.flags)) if (k.startsWith('duel:m:')) delete S.flags[k];
+  }
+  delete S.duel;
+  S.scenes = [];
+}
+
+/** A run is begun or loaded: nothing of the one before it is remembered (who was sent out, what was shown, when the last fight was). */
+export function resetStory(): void {
+  shown = '';
+  bushAt = { key: '', at: null };
+  lastLevel = 0;
+  nextShot = 0;
+  riding.clear();
+  warned.clear();
+  out.clear();
+  lastEngage.clear();
+  fights.clear();
+  lapsed = null;
+}
+
 /** Keeps the chapter index on the chapter the save names, wherever the script has put it since. */
 export function syncChapter(S: StorySave): void {
   if (S.chId === undefined) S.chId = S.ch < CHAPTER_ORDER_V1.length ? CHAPTER_ORDER_V1[S.ch] : '#done';
+  if (S.tale !== TALE_VERSION) retell(S);
   const at = S.chId === '#done' ? CHAPTERS.length : CHAPTERS.findIndex((c) => c.id === S.chId);
   if (at >= 0 && at !== S.ch) S.ch = at;
 }
 
 /** Where a chapter stands in the script (CHAPTERS.length when it is not in it). */
+/** Is the main line told to its end? */
+export function storyTold(S: StorySave): boolean { return S.ch >= CHAPTERS.length; }
 export function chapterIndex(id: string): number { const i = CHAPTERS.findIndex((c) => c.id === id); return i < 0 ? CHAPTERS.length : i; }
 
 /** Begins the story of a hero run that has none yet (unless the run was made without it). */
@@ -99,11 +195,12 @@ export function ensureStory(P: StoryPorts): StorySave | null {
   if (!d) return null;
   if (d.story) return d.story.on ? d.story : null;
   if (P.H.sim.state.run.hero?.story === false) return null;
-  const S: StorySave = { on: true, ch: 0, chId: CHAPTERS[0].id, step: 0, at: P.H.day, flags: {}, cast: {}, places: {}, spots: {}, side: {}, foes: {}, beasts: {}, sites: {}, scenes: [], log: [] };
+  const S: StorySave = { on: true, tale: TALE_VERSION, ch: 0, chId: CHAPTERS[0].id, step: 0, at: P.H.day, flags: {}, cast: {}, places: {}, spots: {}, side: {}, foes: {}, beasts: {}, sites: {}, scenes: [], log: [] };
   d.story = S;
   S.places.seat = d.home;
+  for (const id of ['court', 'rivalSeat', 'town', 'dest'] as const) placeOf(P, S, id); // in this order: each keeps clear of those before it
   chronicle(P, S, `The tale of ${STORY_TITLE} begins at {seat}.`);
-  P.H.notify('quest', fill(P, S, `${ACTS[1].title}. The muster bell rings at {seat}: speak to {lord} (the Hero page, U, has the Story).`));
+  P.H.notify('quest', fill(P, S, `${ACTS[1].title}. You are on trial at {seat}: report to {captain} on the green.`));
   P.H.touch();
   return S;
 }
@@ -117,7 +214,16 @@ function chronicle(P: StoryPorts, S: StorySave, text: string): void {
 // The cast, the places, the wild spots
 // ---------------------------------------------------------------------------------------------
 
+const ALEHOUSES: ReadonlySet<string> = new Set(['tavern', 'alehouse', 'inn']);
 const CHURCHES: ReadonlySet<string> = new Set(['church', 'chapel', 'abbey_church', 'cathedral']);
+/** The church of a place that anyone may go into at night: not the chapel inside a castle's walls, if there is another. */
+function churchOf(P: StoryPorts, sid: number): { id: number; x: number; z: number } | undefined {
+  const all = P.H.sim.state.buildingsAt.get(sid) ?? [];
+  const halls = all.filter((b) => b.kind === 'great_hall');
+  const shut = (c: { x: number; z: number }): number => (halls.some((h) => Math.hypot(h.x - c.x, h.z - c.z) < 45) ? 1 : 0);
+  const churches = all.filter((b) => CHURCHES.has(b.kind));
+  return churches.sort((a, b) => shut(a) - shut(b) || (a.kind === 'chapel' ? 1 : 0) - (b.kind === 'chapel' ? 1 : 0) || a.id - b.id)[0];
+}
 const RELIGIOUS: ReadonlySet<string> = new Set(['abbey', 'priory', 'nunnery']);
 
 function alive(P: StoryPorts, id: PersonId | undefined): Person | undefined {
@@ -149,6 +255,7 @@ export function placeOf(P: StoryPorts, S: StorySave, id: PlaceId): number {
   const world = P.H.sim.world;
   const home = homeXZ(P, S);
   const have = S.places[id];
+  const lordly = (sid: number): boolean => { const l = P.lordOf(sid); return l !== 0 && l !== d?.liege; };
   // a place that can be taken and held: foreign, not yet the hero's, with a lordship of its own to be given (a bare castle has none)
   const foreign = (sid: number): boolean => P.H.foreignHouseOf(sid) !== 0 && !(d?.held ?? []).includes(sid) && !!C.titleOfPlace(P.H.sim, sid);
   if (id === 'held') return C.heldPlaces(P.H)[0] ?? (d?.held ?? [])[0] ?? -1;
@@ -156,16 +263,19 @@ export function placeOf(P: StoryPorts, S: StorySave, id: PlaceId): number {
   if (have !== undefined && have >= 0 && ((id !== 'rivalSeat' && id !== 'city') || foreign(have) || S.ownTarget === have)) return have;
   let sid = -1;
   switch (id) {
-    case 'dest': sid = escortDest(P.H.sim, S.places.seat ?? 0); if (sid < 0) sid = byDistance(P, home.x, home.z, (s) => s.id !== S.places.seat && !RELIGIOUS.has(s.kind))[0] ?? -1; break;
-    case 'town': sid = byDistance(P, home.x, home.z, (s) => s.id !== S.places.seat && (s.kind === 'town' || s.kind === 'city'))[0] ?? byDistance(P, home.x, home.z, (s) => s.id !== S.places.seat)[0] ?? -1; break;
+    case 'dest': sid = byDistance(P, home.x, home.z, (s) => s.id !== S.places.seat && s.id !== S.places.rivalSeat && s.id !== S.places.court && s.id !== S.places.town && !RELIGIOUS.has(s.kind) && Math.hypot(world.settlements[s.id].x - home.x, world.settlements[s.id].z - home.z) > 500)[0] ?? -1;
+      if (sid >= 0) break;
+      sid = escortDest(P.H.sim, S.places.seat ?? 0); if (sid < 0) sid = byDistance(P, home.x, home.z, (s) => s.id !== S.places.seat && !RELIGIOUS.has(s.kind))[0] ?? -1; break;
+    case 'town': sid = byDistance(P, home.x, home.z, (s) => s.id !== S.places.seat && s.id !== S.places.court && s.id !== S.places.rivalSeat && (s.kind === 'town' || s.kind === 'city') && Math.hypot(world.settlements[s.id].x - home.x, world.settlements[s.id].z - home.z) < 8000)[0] ??
+      byDistance(P, home.x, home.z, (s) => s.id !== S.places.seat && (s.kind === 'town' || s.kind === 'city'))[0] ?? byDistance(P, home.x, home.z, (s) => s.id !== S.places.seat)[0] ?? -1; break;
     case 'abbey': sid = byDistance(P, home.x, home.z, (s) => RELIGIOUS.has(s.kind))[0] ?? (S.places.seat ?? -1); break;
     case 'court': {
-      // the High King's court: the greatest city (the most people), else the greatest town
+      // the king's court: the greatest city (the most people), else the greatest town; not the hero's own lord's
       let best = -1, n = -1;
       for (const s of world.settlements) {
         if (s.kind !== 'city' && s.kind !== 'town') continue;
-        const k = P.H.sim.state.residentsOf(s.id).length + (s.kind === 'city' ? 100000 : 0);
-        if (k > n) { n = k; best = s.id; }
+        const k = P.H.sim.state.residentsOf(s.id).length + (s.kind === 'city' ? 100000 : 0) - (s.id === S.places.seat ? 1e7 : 0) - (lordly(s.id) ? 0 : 1e6);
+        if (best < 0 || k > n) { n = k; best = s.id; }
       }
       sid = best >= 0 ? best : (S.places.seat ?? -1);
       break;
@@ -173,9 +283,10 @@ export function placeOf(P: StoryPorts, S: StorySave, id: PlaceId): number {
     case 'rivalSeat': {
       const from = C.heldPlaces(P.H).length && S.ch >= chapterIndex('banner') ? world.settlements[C.heldPlaces(P.H)[0]] : world.settlements[S.places.seat ?? 0];
       const fx = from?.x ?? home.x, fz = from?.z ?? home.z;
-      const near = byDistance(P, fx, fz, (s) => !RELIGIOUS.has(s.kind) && foreign(s.id));
+      const court = placeOf(P, S, 'court');
+      const near = byDistance(P, fx, fz, (s) => !RELIGIOUS.has(s.kind) && foreign(s.id) && s.id !== court);
       const walled = near.find((x) => { const s = world.settlements[x]; return (s.kind === 'town' || s.kind === 'city' || s.kind === 'castle') && Math.hypot(s.x - fx, s.z - fz) < 9000; });
-      sid = walled ?? near[0] ?? byDistance(P, home.x, home.z, (s) => s.id !== S.places.seat && !RELIGIOUS.has(s.kind))[0] ?? -1;
+      sid = walled ?? near[0] ?? byDistance(P, home.x, home.z, (s) => s.id !== S.places.seat && s.id !== court && !RELIGIOUS.has(s.kind))[0] ?? -1;
       break;
     }
     case 'city': {
@@ -188,6 +299,29 @@ export function placeOf(P: StoryPorts, S: StorySave, id: PlaceId): number {
   }
   S.places[id] = sid;
   return sid;
+}
+
+/** The companions, and the captain where the seat has none of its own: people the tale makes (flags.tale: blows bring them down, never kill them). */
+const BAND: ReadonlySet<string> = new Set<Band>(['perrin', 'maud', 'cuddy']);
+const MADE: Record<Band | 'captain', { first: string; byname: string; sex: 'm' | 'f'; age: number; career: 'soldier' | 'archer' | 'sergeant'; hand: HeldItem; off: HeldItem }> = {
+  perrin: { first: 'Perrin', byname: 'Ash', sex: 'm', age: 19, career: 'soldier', hand: 'spear', off: 'none' },
+  maud: { first: 'Maud', byname: 'Fletcher', sex: 'f', age: 20, career: 'archer', hand: 'longbow', off: 'none' },
+  cuddy: { first: 'Cuddy', byname: 'One-Eye', sex: 'm', age: 57, career: 'soldier', hand: 'spear', off: 'shield_round' },
+  captain: { first: 'Hob', byname: 'Garrard', sex: 'm', age: 51, career: 'sergeant', hand: 'sword', off: 'none' },
+};
+function make(P: StoryPorts, S: StorySave, role: Band | 'captain'): Person {
+  const sim = P.H.sim, m = MADE[role];
+  const seat = sim.world.settlements[S.places.seat ?? P.H.data()?.home ?? 0];
+  const p = createPerson(sim.state, sim.rng('hero.story'), {
+    culture: seat.culture, sex: m.sex, age: m.age, day: sim.absDay, settlement: seat.id, settlementName: seat.name, house: NONE, career: m.career,
+    stage: 1, tier: 3, estate: 'free', first: m.first, byname: m.byname,
+  });
+  p.flags.camp = true;
+  p.flags.tale = true;
+  if (m.career === 'archer') { p.skills.archery = Math.max(p.skills.archery, 2800); p.inventory.longbow = 1; }
+  else p.skills.melee = Math.max(p.skills.melee, role === 'captain' ? 3200 : 2200);
+  sim.state.touch(p);
+  return p;
 }
 
 /** A person of the tale: found once, found again if he has died. */
@@ -207,19 +341,17 @@ export function castOf(P: StoryPorts, S: StorySave, role: Role): Person | undefi
   switch (role) {
     case 'lord': p = alive(P, d.liege); break;
     case 'captain': {
-      // the captain of the garrison: a sergeant or man-at-arms of the seat, else its oldest soldier (never the lord himself)
-      const men = residents(P, seat).filter((x) => x.id !== d.liege && x.id !== d.person && x.sex === 'm');
-      p = men.find((x) => x.career === 'sergeant') ?? men.find((x) => x.career === 'man_at_arms' || x.career === 'knight')
-        ?? men.filter((x) => x.career === 'soldier' || x.career === 'archer' || x.career === 'crossbowman').sort((a, b) => a.birthDay - b.birthDay)[0]
-        ?? nearAny((x) => x.career === 'sergeant' || x.career === 'man_at_arms') ?? alive(P, d.liege);
+      // the captain of the garrison: the tale's own man, who stands on the green whatever the hour
+      p = make(P, S, 'captain');
       break;
     }
+    case 'perrin': case 'maud': case 'cuddy': p = make(P, S, role); break;
     case 'priest': p = near(seat, (x) => x.career === 'priest') ?? nearAny((x) => x.career === 'priest') ?? alive(P, d.liege); break;
     case 'hermit': { const ab = placeOf(P, S, 'abbey'); p = near(ab, (x) => x.career === 'prior' || x.career === 'monk' || x.career === 'abbot') ?? near(ab, (x) => x.estate === 'clergy') ?? castOf(P, S, 'priest'); break; }
     case 'rival': { const rs = placeOf(P, S, 'rivalSeat'); p = alive(P, rs >= 0 ? P.lordOf(rs) : 0) ?? near(rs, (x) => x.rankTier >= 4); break; }
-    case 'king': { const ct = placeOf(P, S, 'court'); p = alive(P, ct >= 0 ? P.lordOf(ct) : 0) ?? near(ct, (x) => x.rankTier >= 5) ?? near(ct, (x) => x.career === 'clerk' || x.career === 'merchant'); break; }
+    case 'king': { const ct = placeOf(P, S, 'court'); const l = ct >= 0 ? P.lordOf(ct) : 0; p = (l !== d.liege ? alive(P, l) : undefined) ?? near(ct, (x) => x.rankTier >= 5) ?? near(ct, (x) => x.career === 'clerk' || x.career === 'merchant'); break; }
     case 'smith': p = nearAny((x) => x.career === 'smith'); break;
-    case 'shepherd': p = near(seat, (x) => x.career === 'shepherd' || x.career === 'swineherd') ?? nearAny((x) => x.career === 'shepherd' || x.career === 'farmer'); break;
+    case 'shepherd': p = near(seat, (x) => x.career === 'shepherd' || x.career === 'swineherd') ?? near(seat, (x) => (x.career === 'farmer' || x.career === 'cottar' || x.career === 'labourer') && ageOf(P, x) >= 25) ?? nearAny((x) => x.career === 'shepherd' || x.career === 'farmer'); break;
     case 'tavern': p = nearAny((x) => x.career === 'tavern_keeper' || x.career === 'alewife'); break;
     case 'merchant': p = near(placeOf(P, S, 'town'), (x) => x.career === 'merchant' || x.career === 'shopkeeper') ?? nearAny((x) => x.career === 'merchant' || x.career === 'peddler' || x.career === 'shopkeeper'); break;
     case 'herald': p = near(placeOf(P, S, 'town'), (x) => x.career === 'clerk' || x.career === 'steward') ?? nearAny((x) => x.career === 'clerk') ?? castOf(P, S, 'merchant'); break;
@@ -240,6 +372,9 @@ const SPOT_RULE: Record<SpotId, { min: number; max: number; prefer: 'forest' | '
   raid: { min: 1500, max: 3200, prefer: 'open' }, field: { min: 2200, max: 4200, prefer: 'open' }, fountain: { min: 1200, max: 2800, prefer: 'forest' },
   isle: { min: 2000, max: 4500, prefer: 'low' }, beast: { min: 2500, max: 5000, prefer: 'forest' }, wash: { min: 2500, max: 6000, prefer: 'low' },
   commons: { min: 800, max: 2000, prefer: 'open' }, fen: { min: 1500, max: 3500, prefer: 'low' },
+  fold: { min: 40, max: 240, prefer: 'open' }, barley: { min: 40, max: 260, prefer: 'open' }, chase: { min: 180, max: 620, prefer: 'forest' }, ditch: { min: 0, max: 0, prefer: 'open' },
+  lists: { min: 40, max: 260, prefer: 'open' }, kingswood: { min: 350, max: 1600, prefer: 'forest' }, kingsway: { min: 0, max: 0, prefer: 'open' },
+  hostfield: { min: 450, max: 1300, prefer: 'open' }, crossing: { min: 200, max: 2600, prefer: 'low' },
 };
 
 function dry(P: StoryPorts, x: number, z: number): boolean {
@@ -248,18 +383,27 @@ function dry(P: StoryPorts, x: number, z: number): boolean {
   return s === null || s === undefined || s < w.heightAt(x, z) - 0.05;
 }
 
+/** Dry here and for `r` metres about. */
+function dryRound(P: StoryPorts, x: number, z: number, r: number): boolean {
+  if (!dry(P, x, z)) return false;
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; if (!dry(P, x + Math.sin(a) * r, z + Math.cos(a) * r)) return false; }
+  return true;
+}
+
 /** The best point of a ring round (cx, cz), away from every settlement and out of the water. */
-function wild(P: StoryPorts, id: string, cx: number, cz: number, min: number, max: number, prefer: 'forest' | 'high' | 'open' | 'low'): { x: number; z: number } {
+function wild(P: StoryPorts, id: string, cx: number, cz: number, min: number, max: number, prefer: 'forest' | 'high' | 'open' | 'low', off = 160): { x: number; z: number } {
   const w = P.H.sim.world;
   const rng = new Rng(`${P.H.sim.state.seed}:story-spot:${id}`);
   let best: { x: number; z: number; v: number } | null = null;
   for (let i = 0; i < 90; i++) {
     const a = rng.next() * Math.PI * 2, r = min + rng.next() * (max - min);
     const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
-    if (!dry(P, x, z)) continue;
+    if (!dryRound(P, x, z, 10)) continue;
     let crowd = false;
-    for (const s of w.settlements) if (Math.hypot(s.x - x, s.z - z) < s.radius + 160) { crowd = true; break; }
-    if (crowd) continue;
+    for (const s of w.settlements) if (Math.hypot(s.x - x, s.z - z) < s.radius + off) { crowd = true; break; }
+    if (crowd || w.walkCostAt(x, z) > 20) continue;
+    // and no robbers' camp within earshot: the tale brings its own troubles
+    if (P.H.data()?.sites.some((s) => !s.done && Math.hypot(s.x - x, s.z - z) < 170)) continue;
     const h = w.heightAt(x, z), f = w.forestAt(x, z);
     const v = prefer === 'forest' ? f * 100 - h * 0.02 : prefer === 'high' ? h : prefer === 'low' ? -h + f * 20 : (1 - f) * 100 + h * 0.02;
     if (!best || v > best.v) best = { x, z, v };
@@ -267,17 +411,85 @@ function wild(P: StoryPorts, id: string, cx: number, cz: number, min: number, ma
   return best ? { x: best.x, z: best.z } : { x: cx + min, z: cz };
 }
 
-/** The nearest river bank in a ring round a point, a few metres off the water. */
+/** The point of a road nearest to (x, z), out of every place's houses; else null. */
+function wayside(P: StoryPorts, x: number, z: number, reach: number): { x: number; z: number } | null {
+  const w = P.H.sim.world;
+  const r = nearestRoad(w, x, z, reach);
+  if (!r) return null;
+  for (const s of w.settlements) if (Math.hypot(s.x - r.x, s.z - r.z) < s.radius + 40) return null;
+  return dry(P, r.x, r.z) ? { x: r.x, z: r.z } : null;
+}
+/** Somewhere on the road between two places (the middle of the way first). */
+function between(P: StoryPorts, a: { x: number; z: number }, b: { x: number; z: number }): { x: number; z: number } | null {
+  for (const t of [0.5, 0.4, 0.6, 0.3, 0.7, 0.22, 0.8]) {
+    const at = wayside(P, a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, 500);
+    if (at) return at;
+  }
+  return null;
+}
+
+/** Ground men can fight on: dry for `r` metres about, no house on it, and out in the open country. */
+function ground(P: StoryPorts, x: number, z: number, r: number): boolean {
+  const w = P.H.sim.world;
+  if (!dryRound(P, x, z, r)) return false;
+  for (const s of w.settlements) {
+    const d = Math.hypot(s.x - x, s.z - z);
+    if (d < s.radius + 20) return false;
+    // mills and lone farms stand outside the place they belong to
+    if (d < s.radius + 500) for (const b of P.H.sim.state.buildingsAt.get(s.id) ?? []) if (Math.hypot(b.x - x, b.z - z) < r + 12) return false;
+  }
+  return true;
+}
+
+/** Which way the river runs at one of its points (a unit vector). */
+function flow(pts: ReadonlyArray<{ x: number; z: number }>, i: number): { x: number; z: number } {
+  const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+  return { x: (b.x - a.x) / l, z: (b.z - a.z) / l };
+}
+
+/** The nearest river bank in a ring round a point, a few metres off the water, on the side he comes from if it will serve. */
 function bank(P: StoryPorts, from: { x: number; z: number }, min: number, max: number, off: number): { x: number; z: number } | null {
   let best: { x: number; z: number; d: number } | null = null;
   for (const r of P.H.sim.world.rivers) {
     for (let i = 0; i < r.points.length; i++) {
       const pt = r.points[i];
       const d = Math.hypot(pt.x - from.x, pt.z - from.z);
-      if (d > min && d < max && (!best || d < best.d)) best = { x: pt.x + (r.widths[i] ?? 6) / 2 + off, z: pt.z, d };
+      if (d <= min || d >= max || (best && d >= best.d)) continue;
+      const f = flow(r.points, i), o = (r.widths[i] ?? 6) / 2 + off + 4;
+      const near = (from.x - pt.x) * -f.z + (from.z - pt.z) * f.x >= 0 ? 1 : -1;
+      for (const side of [near, -near]) {
+        const x = pt.x - f.z * o * side, z = pt.z + f.x * o * side;
+        if (ground(P, x, z, off + 2)) { best = { x, z, d }; break; }
+      }
     }
   }
   return best ? { x: best.x, z: best.z } : null;
+}
+
+/** The near end of the nearest place a road goes over (or through) a river: where one man can hold it, or a host must wade. */
+function crossing(P: StoryPorts, from: { x: number; z: number }, min: number, max: number, kinds: 'bridge' | 'ford' | 'any'): { x: number; z: number } | null {
+  const w = P.H.sim.world;
+  const all = [...(kinds !== 'ford' ? w.bridges.map((b) => ({ x: b.x, z: b.z, river: b.riverId, off: b.length / 2 + 6, rot: b.rot as number | undefined })) : []),
+    ...(kinds !== 'bridge' ? w.fords.map((b) => ({ x: b.x, z: b.z, river: b.riverId, off: 0, rot: undefined as number | undefined })) : [])]
+    .map((c) => ({ ...c, d: Math.hypot(c.x - from.x, c.z - from.z) })).filter((c) => c.d > min && c.d < max).sort((a, b) => a.d - b.d);
+  for (const c of all) {
+    const r = w.rivers.find((x) => x.id === c.river);
+    let dir = c.rot !== undefined ? { x: Math.sin(c.rot), z: Math.cos(c.rot) } : null, off = c.off;
+    if (!dir) {
+      if (!r) continue;
+      let i = 0, bd = Infinity;
+      r.points.forEach((p, k) => { const d = Math.hypot(p.x - c.x, p.z - c.z); if (d < bd) { bd = d; i = k; } });
+      const f = flow(r.points, i);
+      dir = { x: -f.z, z: f.x };
+      off = (r.widths[i] ?? 6) / 2 + 9;
+    }
+    const near = (from.x - c.x) * dir.x + (from.z - c.z) * dir.z >= 0 ? 1 : -1;
+    for (const side of [near, -near]) {
+      const x = c.x + dir.x * off * side, z = c.z + dir.z * off * side;
+      if (ground(P, x, z, 5)) return { x, z };
+    }
+  }
+  return null;
 }
 
 /** A wild place of the tale, found once from the land. */
@@ -294,7 +506,34 @@ export function spotOf(P: StoryPorts, S: StorySave, id: SpotId): { x: number; z:
     const to = sett(placeOf(P, S, id === 'road' ? 'abbey' : 'dest'));
     if (to) {
       const mx = (home.x + to.x) / 2, mz = (home.z + to.z) / 2;
-      at = wild(P, id, mx, mz, 0, 260, 'forest');
+      at = between(P, home, to) ?? wild(P, id, mx, mz, 0, 260, 'forest');
+    }
+  } else if (id === 'ditch') {
+    const to = sett(placeOf(P, S, 'town'));
+    if (to) at = between(P, home, to);
+    at ??= wild(P, id, home.x, home.z, 300, 900, 'open');
+  } else if (id === 'fold' || id === 'barley') {
+    const s = sett(S.places.seat ?? -1);
+    const r = s?.radius ?? 100;
+    at = wild(P, id, home.x, home.z, r + SPOT_RULE[id].min, r + SPOT_RULE[id].max, 'open', 35);
+  } else if (id === 'lists' || id === 'kingswood' || id === 'hostfield') {
+    // outside the king's city
+    const c = sett(placeOf(P, S, 'court'));
+    if (c) at = wild(P, id, c.x, c.z, c.radius + SPOT_RULE[id].min, c.radius + SPOT_RULE[id].max, SPOT_RULE[id].prefer, id === 'lists' ? 30 : 160);
+  } else if (id === 'crossing') {
+    const c = sett(placeOf(P, S, 'court'));
+    if (c) at = crossing(P, c, c.radius + SPOT_RULE[id].min * 0.5, 6000, 'bridge') ?? crossing(P, c, c.radius, 6000, 'any') ?? bank(P, c, c.radius + SPOT_RULE[id].min, 6000, 4);
+  } else if (id === 'kingsway') {
+    // a road out of the king's city, on the side of the rival's country
+    const c = sett(placeOf(P, S, 'court')), r = sett(placeOf(P, S, 'rivalSeat'));
+    if (c) {
+      const a0 = r ? Math.atan2(r.x - c.x, r.z - c.z) : 0;
+      for (const da of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, 3.1]) {
+        const d = c.radius + 260;
+        at = wayside(P, c.x + Math.sin(a0 + da) * d, c.z + Math.cos(a0 + da) * d, 180);
+        if (at) break;
+      }
+      at ??= wild(P, id, c.x, c.z, c.radius + 200, c.radius + 500, 'open');
     }
   } else if (id === 'lake') {
     // the mere: the nearest lake shore, else the nearest river bank
@@ -302,7 +541,7 @@ export function spotOf(P: StoryPorts, S: StorySave, id: SpotId): { x: number; z:
     for (const l of w.lakes) for (const pt of l.outline) { const d = Math.hypot(pt.x - home.x, pt.z - home.z); if (d > 300 && d < 12000 && (!best || d < best.d)) best = { x: pt.x, z: pt.z, d }; }
     at = best ?? bank(P, home, 600, 9000, 6);
   } else if (id === 'fisher') at = bank(P, home, 4000, 9000, 8);
-  else if (id === 'bridge' || id === 'ford') at = bank(P, home, SPOT_RULE[id].min, SPOT_RULE[id].max * 2.5, 3);
+  else if (id === 'bridge' || id === 'ford') at = crossing(P, home, SPOT_RULE[id].min * 0.6, SPOT_RULE[id].max * 2.5, id) ?? bank(P, home, SPOT_RULE[id].min, SPOT_RULE[id].max * 2.5, 3);
   else if (id === 'wash' || id === 'isle') at = bank(P, home, SPOT_RULE[id].min, 9000, 7);
   else if (id === 'raid') {
     // the rival's farms: the fields round his seat
@@ -326,7 +565,7 @@ export function fill(P: StoryPorts, S: StorySave, text: string): string {
   if (!text.includes('{')) return text;
   const me = P.H.me();
   const sname = (sid: number, fb: string): string => (sid >= 0 ? P.H.sim.world.settlements[sid]?.name ?? fb : fb);
-  const sir = S.flags.knighted ? 'Sir ' : '';
+  const sir = S.flags.crowned ? 'King ' : S.flags.knighted ? 'Sir ' : '';
   const held = C.heldPlaces(P.H).map((sid) => sname(sid, ''));
   return text.replace(/\{(\w+)\}/g, (_m, k: string) => {
     switch (k) {
@@ -340,7 +579,7 @@ export function fill(P: StoryPorts, S: StorySave, text: string): string {
       case 'abbey': return sname(placeOf(P, S, 'abbey'), 'the abbey');
       case 'rival': return nameOf(castOf(P, S, 'rival'), 'the rival lord');
       case 'rivalSeat': return sname(placeOf(P, S, 'rivalSeat'), 'his town');
-      case 'king': return nameOf(castOf(P, S, 'king'), 'the High King');
+      case 'king': return nameOf(castOf(P, S, 'king'), 'the king');
       case 'court': return sname(placeOf(P, S, 'court'), 'the court');
       case 'dest': return sname(placeOf(P, S, 'dest'), 'the next town');
       case 'town': return sname(placeOf(P, S, 'town'), 'the town');
@@ -362,7 +601,7 @@ function speaker(P: StoryPorts, S: StorySave, who: string): string {
   if (roles.includes(who)) {
     const p = castOf(P, S, who as Role);
     if (!p) return who;
-    const tag = who === 'lord' ? ', your lord' : who === 'king' ? ', the High King' : who === 'rival' ? ', the Black Knight' : '';
+    const tag = who === 'lord' ? ', your lord' : who === 'king' ? ', the king' : who === 'captain' ? ', the captain' : '';
     return `${fullName(p)}${tag}`;
   }
   return who;
@@ -415,23 +654,37 @@ function setIdx(S: StorySave, q: Q, idx: number, day: number): void {
   q.idx = idx; q.at = day; q.key = q.side ? `s:${q.side.id}:${idx}` : `m:${q.ch!.id}:${idx}`;
 }
 
-function queueScene(P: StoryPorts, S: StorySave, id: string | undefined, open: boolean): void {
+/** A scene to be read: shown as soon as the hero is not fighting (showPending). */
+function queueScene(S: StorySave, id: string | undefined): void {
   if (!id || !sceneOf(id)) return;
   S.scenes.push(id);
   if (S.scenes.length > 12) S.scenes.splice(0, S.scenes.length - 12);
-  if (open) P.open();
+}
+
+/** What was last put before the player (not saved): a scene waits to be read, a choice to be made, and each is opened once. */
+let shown = '';
+function showPending(P: StoryPorts, S: StorySave): void {
+  const ask = S.scenes.length ? undefined : openQuests(S).find((q) => stepOf(q)?.k === 'choice');
+  const key = S.scenes.length ? `${S.scenes.length}:${S.scenes[0]}` : ask?.key ?? '';
+  if (key === shown) return;
+  if (key && P.combat?.isFighting(P.H.me()?.id ?? 0)) return;
+  shown = key;
+  if (key) P.open();
 }
 
 /** The step is done: its scene, the next step (skipping those whose choice was not made), the quest's end. */
-function complete(P: StoryPorts, S: StorySave, q: Q, open: boolean): void {
+function complete(P: StoryPorts, S: StorySave, q: Q): void {
   const st = stepOf(q);
   if (!st) return;
-  queueScene(P, S, resolveScene(S, st.scene), open && !(P.combat?.isFighting(P.H.me()?.id ?? 0)));
+  if (st.k !== 'choice') queueScene(S, resolveScene(S, st.scene)); // a choice has been read: its answer is queued by storyChoose
+  // the men who stood with him go their way
+  const own = S.foes[`${q.key}:a`];
+  if (own) { (S.strays ??= []).push(...own); delete S.foes[`${q.key}:a`]; }
   let next = q.idx + 1;
   while (next < q.steps.length && !whenOk(S, q.steps[next])) next++;
   setIdx(S, q, next, P.H.day);
   P.H.touch();
-  if (next >= q.steps.length) finish(P, S, q, open);
+  if (next >= q.steps.length) finish(P, S, q);
   else P.H.notify('quest', fill(P, S, `${titleOf(q)}: ${q.steps[next].text}.`));
 }
 
@@ -443,20 +696,21 @@ function whenOk(S: StorySave, st: Step): boolean {
 
 function titleOf(q: Q): string { return q.side ? q.side.title : q.ch!.title; }
 
-function finish(P: StoryPorts, S: StorySave, q: Q, open: boolean): void {
+function finish(P: StoryPorts, S: StorySave, q: Q): void {
   if (q.side) {
     S.side[q.side.id].state = 'done';
+    if (S.follow === q.side.id) delete S.follow;
     reward(P, S, q.side.reward, q.side.title);
     for (const [flag, r] of Object.entries(q.side.choiceRewards ?? {})) if (S.flags[flag]) reward(P, S, r, q.side.title);
-    queueScene(P, S, resolveScene(S, q.side.end), open);
+    queueScene(S, resolveScene(S, q.side.end));
     chronicle(P, S, `Done: ${q.side.title}.`);
-    P.H.notify('quest', `Side quest done: ${q.side.title}.`);
+    P.H.notify('quest', fill(P, S, `Side quest done: ${q.side.title}.`));
     return;
   }
   const ch = q.ch!;
   reward(P, S, ch.reward, ch.title);
   for (const [flag, r] of Object.entries(ch.choiceRewards ?? {})) if (S.flags[flag]) reward(P, S, r, ch.title);
-  queueScene(P, S, resolveScene(S, ch.end), open);
+  queueScene(S, resolveScene(S, ch.end));
   chronicle(P, S, `${ch.title}: done.`);
   S.ch++;
   S.chId = CHAPTERS[S.ch]?.id ?? '#done';
@@ -467,17 +721,21 @@ function finish(P: StoryPorts, S: StorySave, q: Q, open: boolean): void {
   // a chapter whose first steps are already met moves on at the next tick
   if (next.act !== ch.act) { chronicle(P, S, ACTS[next.act].title); P.H.notify('quest', fill(P, S, `${ACTS[next.act].title}. ${ACTS[next.act].blurb}`)); }
   P.H.notify('quest', fill(P, S, `New chapter: ${next.title}. ${next.blurb}`));
-  if (!whenOk(S, next.steps[0])) complete(P, S, mainQ(S)!, open);
+  if (!whenOk(S, next.steps[0])) complete(P, S, mainQ(S)!);
 }
 
 function reward(P: StoryPorts, S: StorySave, r: Reward, why: string): void {
   const d = P.H.data();
   const me = P.H.me();
   if (!d || !me) return;
-  if (r.pence) { me.money += r.pence; P.H.sim.state.touch(me); P.H.notify('gain', `${formatMoney(r.pence)}: ${why}.`); }
+  why = fill(P, S, why);
+  if (r.pence) { me.money = Math.max(0, me.money + r.pence); P.H.sim.state.touch(me); P.H.notify(r.pence > 0 ? 'gain' : 'loss', `${formatMoney(Math.abs(r.pence))}${r.pence > 0 ? '' : ' given'}: ${why}.`); }
   if (r.renown) d.renown += r.renown;
   if (r.points) { d.points += r.points; P.H.notify('gain', `${r.points} skill point${r.points === 1 ? '' : 's'}: ${why}.`); }
   if (r.flag) S.flags[r.flag] = 1;
+  if (r.standing) { const sid = placeOf(P, S, r.standing.at); if (sid >= 0) P.standing?.(sid, r.standing.by, r.standing.why); }
+  if (r.horse) P.horse?.();
+  if (r.crown) { S.flags.crowned = 1; P.crown?.(placeOf(P, S, 'court')); }
   if (r.items) {
     const def = r.items[d.cls] ?? r.items.any;
     if (def) {
@@ -532,6 +790,9 @@ export function targetOf(P: StoryPorts, S: StorySave, q: Q): { x: number; z: num
       if (!p) return null;
       const a = P.zone?.agent(p.id);
       if (a) return { x: a.x, z: a.z, label: fullName(p), r: 4, person: p.id };
+      if (p.flags.tale) return { ...postOf(P, S, st.who, st.at), label: fullName(p), r: 4 };
+      const w = P.zone?.whereabouts?.(p.id);
+      if (w && (w.x || w.z)) return { x: w.x, z: w.z, label: fullName(p), r: 6, person: p.id };
       const at = place(p.settlement);
       return at ? { ...at, label: fullName(p), person: p.id } : null;
     }
@@ -541,16 +802,50 @@ export function targetOf(P: StoryPorts, S: StorySave, q: Q): { x: number; z: num
       const s = spotOf(P, S, st.at as SpotId);
       return { ...s, label: SPOT_LABEL[st.at as SpotId] ?? 'the place', r: 30 };
     }
-    case 'fight': case 'duel': { const s = spotOf(P, S, st.at); return { ...s, label: SPOT_LABEL[st.at] ?? 'the place', r: 40 }; }
+    case 'fight': case 'duel': {
+      const him = st.k === 'duel' && st.who ? P.zone?.agent(S.cast[st.who] ?? 0) : null;
+      if (him) return { x: him.x, z: him.z, label: nameOf(castOf(P, S, (st as { who: Role }).who), 'him'), r: 4, person: S.cast[(st as { who: Role }).who] };
+      const s = spotOf(P, S, st.at); return { ...s, label: SPOT_LABEL[st.at] ?? 'the place', r: 40 }; }
+    case 'work': { const s = fieldOf(P, S); return s ? { ...s, label: 'the lord\'s strips', r: 20 } : place(S.places.seat ?? -1); }
+    case 'bring': {
+      if (st.hunt) return { ...spotOf(P, S, 'chase'), label: 'the wood', r: 60 };
+      if (barren(P, st.goods)) return null;
+      const near = bushOf(P, S);
+      return near ? { ...near, label: 'a bush with berries on it', r: 4 } : null;
+    }
+    case 'carriage': {
+      const c = P.carriage?.get(riding.get(q.key) ?? 0);
+      return c ? { x: c.x, z: c.z, label: fill(P, S, st.label), r: 10 } : { ...spotOf(P, S, 'kingsway'), label: 'the road outside the city', r: 60 };
+    }
     case 'clear': { const s = boundSite(P, S); return s ? { x: s.x, z: s.z, label: s.label, r: 30 } : null; }
     case 'vigil': {
-      const seat = S.places.seat ?? -1;
-      const b = (P.H.sim.state.buildingsAt.get(seat) ?? []).find((x) => CHURCHES.has(x.kind));
-      return b ? { x: b.x, z: b.z, label: 'the church', r: 12 } : place(seat);
+      const sid = placeOf(P, S, st.at ?? 'seat');
+      const b = churchOf(P, sid);
+      return b ? { x: b.x, z: b.z, label: 'the church', r: 12 } : place(sid);
     }
     case 'found': return place(placeOf(P, S, 'held'));
-    case 'own': return place(S.ownTarget ?? placeOf(P, S, st.target));
-    case 'march': { const t = C.targets(P.H, 1)[0]; return t ? place(t.sid) : null; }
+    case 'own': {
+      if (P.inHost()) return place(S.ownTarget ?? placeOf(P, S, st.target));
+      const c = castOf(P, S, 'captain');
+      return c ? { ...postOf(P, S, 'captain'), label: fullName(c), r: 4, person: P.zone?.agent(c.id) ? c.id : undefined } : place(placeOf(P, S, st.target));
+    }
+    case 'march': {
+      const t = warTask(P.H.data());
+      if (t) return place(t.ref);
+      const l = castOf(P, S, 'lord');
+      const w = l ? P.zone?.agent(l.id) ?? P.zone?.whereabouts?.(l.id) : null;
+      return l && w ? { x: w.x, z: w.z, label: fullName(l), r: 6, person: l.id } : place(S.places.seat ?? -1);
+    }
+    case 'retinue': {
+      // where men are to be had: the nearest alehouse
+      const from = P.at ?? homeXZ(P, S), here = P.at ? P.settlementAt(P.at.x, P.at.z) : -1;
+      for (const sid of [here, S.places.seat ?? -1]) {
+        const ale = (P.H.sim.state.buildingsAt.get(sid) ?? []).filter((b) => ALEHOUSES.has(b.kind))
+          .sort((a, b) => Math.hypot(a.x - from.x, a.z - from.z) - Math.hypot(b.x - from.x, b.z - from.z))[0];
+        if (ale) return { x: ale.x, z: ale.z, label: 'the alehouse', r: 12 };
+      }
+      return place(S.places.seat ?? -1);
+    }
     default: return null;
   }
 }
@@ -559,7 +854,48 @@ const SPOT_LABEL: Partial<Record<SpotId, string>> = {
   den: 'the wolves\' den', green: 'the green', chapel: 'the Green Chapel', boar: 'the boar\'s wood', lake: 'the mere', stone: 'the standing stone',
   barrow: 'Wayland\'s Smithy', moor: 'the moor', herne: 'Herne\'s Oak', glen: 'the glen', relic: 'the old quarry', road: 'the pilgrims\' road',
   robin: 'the greenwood', tourney: 'the lists', ambush: 'the road', well: 'the holy well', fisher: 'the Fisher King\'s hall',
+  beacon: 'the beacon hill', ford: 'the ford', bridge: 'the bridge', raid: 'the farms', field: 'the field by the river', fountain: 'the spring',
+  isle: 'the isle', beast: 'the deep forest', wash: 'the river flats', commons: 'the common', fen: 'the fen', fold: 'the fold', barley: 'the barley',
+  chase: 'the wood', ditch: 'the road', lists: 'the king\'s lists', kingswood: 'the king\'s wood', kingsway: 'the road outside the city',
+  hostfield: 'the field', crossing: 'the bridge',
 };
+
+/** Where a companion (or the captain) is to be found: the green of the seat, or the place the step names. */
+const POST: Partial<Record<Role, [number, number]>> = { captain: [0, 0], perrin: [3.4, 2.2], maud: [-3.1, 2.8], cuddy: [1.2, -3.2] };
+function postOf(P: StoryPorts, S: StorySave, role: Role, at?: SpotId): { x: number; z: number } {
+  const s = spotOf(P, S, at ?? 'green');
+  const o = at ? [0, 0] : POST[role] ?? [0, 0];
+  return { x: s.x + o[0], z: s.z + o[1] };
+}
+
+/** The strip of the lord's land nearest the hero (any strip of the seat when he keeps none in hand). */
+function fieldOf(P: StoryPorts, S: StorySave): { x: number; z: number; id: number } | null {
+  const seat = S.places.seat ?? -1;
+  const st = P.H.sim.state;
+  const from = P.at ?? homeXZ(P, S);
+  let best: { x: number; z: number; id: number } | null = null, bd = Infinity;
+  for (const s of P.H.sim.world.strips) {
+    if (s.settlement !== seat) continue;
+    let x = 0, z = 0;
+    for (const q of s.poly) { x += q.x / s.poly.length; z += q.z / s.poly.length; }
+    const d = Math.hypot(x - from.x, z - from.z) + (st.strips.get(s.id)?.holder === 0 ? 0 : 4000);
+    if (d < bd) { bd = d; best = { x, z, id: s.id }; }
+  }
+  return best;
+}
+
+/** Winter has no berries: the kitchen does without. */
+function barren(P: StoryPorts, goods: readonly string[]): boolean { return goods.includes('berries') && toDate(P.H.day).season === 3; }
+
+let bushAt: { key: string; at: { x: number; z: number } | null } = { key: '', at: null };
+function bushOf(P: StoryPorts, S: StorySave): { x: number; z: number } | null {
+  const from = P.at ?? homeXZ(P, S);
+  const key = `${Math.round(from.x / 12)}|${Math.round(from.z / 12)}|${P.count?.(['berries']) ?? 0}`;
+  if (key !== bushAt.key) bushAt = { key, at: P.bush?.(from.x, from.z) ?? null };
+  return bushAt.at;
+}
+/** The carriage each step has put on the road (by step key; the road is empty again after a load). */
+const riding = new Map<string, number>();
 
 function hourOk(day: number, hours: [number, number] | undefined): boolean {
   if (!hours) return true;
@@ -585,26 +921,48 @@ export function storyTick(P: StoryPorts): void {
   for (const q of openQuests(S)) {
     const st = stepOf(q);
     if (!st) continue;
-    if (!whenOk(S, st)) { complete(P, S, q, false); continue; }
-    if (tickStep(P, S, q, st, d)) complete(P, S, q, true);
+    if (!whenOk(S, st) || tickStep(P, S, q, st, d)) complete(P, S, q);
   }
-  // the marker: the main chapter's step, else the first side quest's; set when the step changes (a person is followed)
-  let pin: { person?: PersonId; x: number; z: number; label: string } | null = null;
-  let key = '';
-  for (const q of openQuests(S)) {
-    const t = targetOf(P, S, q);
-    if (t) { pin = { person: t.person, x: t.x, z: t.z, label: `${titleOf(q)}: ${t.label}` }; key = `${q.key}:${t.person ?? `${Math.round(t.x)}:${Math.round(t.z)}`}`; break; }
-  }
-  if (key !== S.pinned) { S.pinned = key; pinNear = false; P.pin(pin); }
-  else if (pin && P.at) {
-    // "Find" lets go of a marker once it is reached; walk away from it again and it comes back
-    const dd = Math.hypot(pin.x - P.at.x, pin.z - P.at.z);
-    if (dd < 14) pinNear = true;
-    else if (pinNear && dd > 80) { pinNear = false; P.pin(pin); }
+  bandStep(P, S);
+  strayStep(P, S);
+  keepCast(P, S);
+  beatenBack(P, S, d);
+  const ch = CHAPTERS[S.ch];
+  P.wreck?.(ch?.steps.some((st) => st.k === 'reach' && st.wreck) ? spotOf(P, S, 'ditch') : null);
+  showPending(P, S);
+}
+
+/** Whoever the tale has cast is kept from dying, or being carried off, till it is told. */
+function keepCast(P: StoryPorts, S: StorySave): void {
+  const st = P.H.sim.state;
+  const over = S.chId === '#done';
+  for (const id of Object.values(S.cast)) {
+    const p = id ? st.persons.get(id) : undefined;
+    if (!p || p.death || p.id === P.H.me()?.id || !!p.flags.needed === !over) continue;
+    if (over) delete p.flags.needed; else p.flags.needed = true;
+    st.touch(p);
   }
 }
-/** Has the hero reached the marker since it was put (not saved). */
-let pinNear = false;
+
+/** The war his lord has in hand: a place still to be taken (one that has fallen only wants reporting). */
+function warTask(d: HeroSave | null | undefined): HeroSave['tasks'][number] | undefined {
+  return d?.tasks.find((x) => x.state === 'active' && x.what === 'conquer' && x.have < x.need);
+}
+
+/** The lord's host was beaten off (or never came): the war is dropped, so that he can be asked again. */
+let lapsed: { task: number; day: number } | null = null;
+function beatenBack(P: StoryPorts, S: StorySave, d: HeroSave): void {
+  const q = mainQ(S);
+  const t = q && stepOf(q)?.k === 'march' ? warTask(d) : undefined;
+  if (!t || P.inHost()) { lapsed = null; return; }
+  if (lapsed?.task !== t.id) { lapsed = { task: t.id, day: P.H.day }; return; }
+  // (twenty seconds' grace: a host musters before it marches)
+  if (P.H.day - lapsed.day < 20 / 1800) return;
+  lapsed = null;
+  t.state = 'failed';
+  P.H.notify('warn', fill(P, S, `The host is beaten back from ${P.H.sim.world.settlements[t.ref]?.name ?? 'the walls'}. Go to {lord} when you are ready to try again.`));
+  P.H.touch();
+}
 
 function tickStep(P: StoryPorts, S: StorySave, q: Q, st: Step, d: HeroSave): boolean {
   const b = P.at;
@@ -612,6 +970,11 @@ function tickStep(P: StoryPorts, S: StorySave, q: Q, st: Step, d: HeroSave): boo
     case 'reach': {
       const t = targetOf(P, S, q);
       if (!t || !b || Math.hypot(t.x - b.x, t.z - b.z) > t.r) return false;
+      if (st.inside) {
+        const s = P.H.sim.world.settlements[S.places[st.at as PlaceId] ?? -1];
+        // within the walls, where it has any: a street before the gate is not the city
+        if (s?.walls ? !pointInPolygon(b.x, b.z, s.walls) : Math.hypot(t.x - b.x, t.z - b.z) > (t.r - 60) * 0.72) return false;
+      }
       if (!hourOk(P.H.day, st.hours)) { once(P, `h:${q.key}`, 120, 'info', fill(P, S, `${titleOf(q)}: come back ${hoursText(st.hours!)}.`)); return false; }
       if (st.pay) {
         const me = P.H.me();
@@ -628,9 +991,191 @@ function tickStep(P: StoryPorts, S: StorySave, q: Q, st: Step, d: HeroSave): boo
     case 'retinue': return C.aliveRetinue(P.H).length >= st.n;
     case 'level': return d.level >= st.n;
     case 'wait': return P.H.day >= q.at + st.days;
+    case 'work': return (S.count?.[q.key] ?? 0) >= st.n;
+    case 'bring': {
+      if (barren(P, st.goods)) return true;
+      if (st.hunt) gameIn(P, S, q, b);
+      return (P.count?.(st.goods) ?? 0) >= st.n && (!st.hunt || (S.count?.[q.key] ?? 0) > 0);
+    }
+    case 'carriage': return carriageTick(P, S, q, st, b);
     case 'found': return !!S.flags.house;
     case 'own': return S.ownTarget !== undefined && !!S.flags[`own:${S.ownTarget}`];
     default: return false;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The companions, the hunt, the carriage
+// ---------------------------------------------------------------------------------------------
+
+/** Is this companion still of the company (or, for the captain, still at his post)? */
+function present(S: StorySave, role: Role): boolean {
+  if (role === 'cuddy') return S.ch < chapterIndex('smoke');
+  if (role === 'perrin') return S.ch < chapterIndex('opengate') || !!S.flags['perrinEnd.spare'];
+  return true;
+}
+
+/** Who goes with the hero now: the step's companions; a talk or a choice that names none keeps those of the step before it. */
+function bandOf(S: StorySave, q: Q): readonly Band[] {
+  for (let i = Math.min(q.idx, q.steps.length - 1); i >= 0; i--) {
+    const st = q.steps[i];
+    if (st.band) return st.band;
+    if (st.k !== 'talk' && st.k !== 'choice') return [];
+  }
+  return [];
+}
+
+/** How each companion was last sent out (not saved): on a horse or not, following or at his post. */
+const out = new Map<PersonId, { mounted: boolean; follow: boolean }>();
+let lastLevel = 0;
+
+/** The companions keep by the hero on the steps that name them (on horses when he rides), fight on his side, and stand about the green when he has no need of them. */
+function bandStep(P: StoryPorts, S: StorySave): void {
+  const zone = P.zone, b = P.at, me = P.H.me(), d = P.H.data();
+  if (!zone?.summon || !zone.command || !b || !me || !d) return;
+  const want = new Set<Role>();
+  if (!P.inHost()) {
+    const m = mainQ(S);
+    if (m) for (const r of bandOf(S, m)) want.add(r);
+    for (const sq of SIDE_QUESTS) {
+      const q = sideQ(S, sq);
+      const names = q ? bandOf(S, q) : [];
+      const t = names.length ? targetOf(P, S, q!) : null;
+      if (t && Math.hypot(t.x - b.x, t.z - b.z) < 450) for (const r of names) want.add(r);
+    }
+  }
+  const duel = S.duel;
+  const robbing = openQuests(S).some((q) => stepOf(q)?.k === 'carriage');
+  const mounted = !!P.mounted?.();
+  const hour = (((P.H.day % 1) + 1) % 1) * 24;
+  const asked = new Set(openQuests(S).map((q) => stepOf(q)).filter((st) => st?.k === 'talk' || st?.k === 'duel' || st?.k === 'own').map((st) => (st!.k === 'own' ? 'captain' : (st as { who?: Role }).who)));
+  let i = 0;
+  for (const role of ['captain', 'perrin', 'maud', 'cuddy'] as const) {
+    i++;
+    if (!present(S, role) && !asked.has(role)) { gone(P, S.cast[role]); continue; }
+    const p = castOf(P, S, role);
+    if (!p?.flags.tale) continue;
+    if (lastLevel !== d.level || !p.lvl) p.lvl = Math.max(1, d.level + (role === 'captain' ? 2 : 0));
+    if (P.combat?.isFighting(p.id)) continue;
+    const a = zone.agent(p.id);
+    const was = out.get(p.id);
+    const look = MADE[role];
+    if (want.has(role)) {
+      const far = !a || Math.hypot(a.x - b.x, a.z - b.z) > 75;
+      if (far || !was?.follow || was.mounted !== mounted) {
+        // he comes up from behind, or gets up on his horse where he stands
+        const back = (b.yaw ?? 0) + Math.PI + (i - 2.5) * 0.35;
+        const x = far ? b.x + Math.sin(back) * 11 : a!.x, z = far ? b.z + Math.cos(back) * 11 : a!.z;
+        zone.summon(p.id, x, z, b.yaw ?? 0, { mounted, coat: i % 4, main: look.hand, off: look.off });
+        zone.command(p.id, { kind: 'follow', leader: me.id, distance: (mounted ? 4 : 2.4) + i * 0.9 });
+        out.set(p.id, { mounted, follow: true });
+      }
+      // whoever sets upon the hero has them to reckon with (a bout between two is left to the two). Where he draws on somebody who
+      // did him no harm they stand aside, unless it is the carriage they were all sent for
+      if (P.combat?.fightOf?.(me.id) && !duel && (robbing || P.combat.reasonOf?.(me.id) !== 'assault')) P.combat.joinAlly?.(p.id, me.id);
+      continue;
+    }
+    // at his post: by day, or whenever the tale sends the hero to him
+    const st = openQuests(S).map((q) => stepOf(q)).find((x) => x?.k === 'talk' && x.who === role);
+    const duels = openQuests(S).map((q) => stepOf(q)).find((x) => x?.k === 'duel' && x.who === role);
+    const post = postOf(P, S, role, st?.k === 'talk' ? st.at : duels?.k === 'duel' && duels.at !== 'green' ? duels.at : undefined);
+    if (duels?.k === 'duel' && duels.at === 'green') { post.x += 7; post.z += 4; } // clear of the others, with room to swing
+    const near = Math.hypot(post.x - b.x, post.z - b.z);
+    if (near > 170 || (!asked.has(role) && (hour < 6 || hour >= 21) && near > 40)) { if (a && Math.hypot(a.x - b.x, a.z - b.z) > 45) gone(P, p.id); continue; }
+    if (!a) {
+      if (near < 140) { zone.summon(p.id, post.x, post.z, Math.atan2(b.x - post.x, b.z - post.z), { main: role === 'perrin' && S.ch === 0 ? 'staff' : look.hand, off: look.off }); out.set(p.id, { mounted: false, follow: false }); }
+    } else if (was?.follow || Math.hypot(a.x - post.x, a.z - post.z) > 6) {
+      if (was?.mounted) zone.summon(p.id, a.x, a.z, 0, { main: look.hand, off: look.off });
+      zone.command(p.id, { kind: 'goto', x: post.x, z: post.z });
+      out.set(p.id, { mounted: false, follow: false });
+    }
+  }
+  lastLevel = d.level;
+}
+/** Is this one of the tale's people who is at the hero's heels just now? */
+export function atHeel(id: PersonId): boolean { return out.get(id)?.follow === true; }
+
+function gone(P: StoryPorts, id: PersonId | undefined): void {
+  if (!id || !P.zone?.agent(id) || P.combat?.isFighting(id)) return;
+  P.zone.dismiss?.(id);
+  out.delete(id);
+}
+
+/** Men the tale raised and is done with: they walk off, and are forgotten once out of sight. */
+function strayStep(P: StoryPorts, S: StorySave): void {
+  if (!S.strays?.length) return;
+  const b = P.at;
+  S.strays = S.strays.filter((id) => {
+    const p = P.H.sim.state.persons.get(id);
+    if (!p || p.death) return false;
+    if (P.combat?.isFighting(id)) return true;
+    const a = P.zone?.agent(id);
+    if (a && b && Math.hypot(a.x - b.x, a.z - b.z) < 55) return true;
+    P.zone?.dismiss?.(id);
+    P.H.sim.state.forgetPerson(p);
+    return false;
+  });
+  if (!S.strays.length) delete S.strays;
+}
+
+/** The hunt: there is game in the wood the marker shows. */
+function gameIn(P: StoryPorts, S: StorySave, q: Q, b: { x: number; z: number } | null): void {
+  const at = spotOf(P, S, 'chase');
+  if (b) archer(P, S, q, b);
+  if (!b || !P.zone?.summonAnimal || Math.hypot(at.x - b.x, at.z - b.z) > 130) return;
+  const live = new Set(P.zone.animals().map((x) => x.id));
+  const r = (S.beasts[q.key] ??= { ids: [], slain: 0 });
+  r.ids = r.ids.filter((id) => live.has(id));
+  while (r.ids.length < 3) {
+    const a = r.ids.length * 2.1 + 0.4;
+    r.ids.push(P.zone.summonAnimal('deer', at.x + Math.cos(a) * 12, at.z + Math.sin(a) * 12, false));
+  }
+}
+
+/** Maud shoots when there is game in reach of her bow: the hero has only to find it, and to carry it home. */
+let nextShot = 0;
+function archer(P: StoryPorts, S: StorySave, q: Q, b: { x: number; z: number }): void {
+  const id = bandOf(S, q).includes('maud') ? S.cast.maud : undefined;
+  const a = id ? P.zone?.agent(id) : null;
+  const now = P.H.day * 1800;
+  if (!id || !a || (now < nextShot && nextShot - now < 60) || P.combat?.isFighting(id)) return;
+  let best = 0, bd = 46;
+  for (const n of P.zone?.animals() ?? []) {
+    if (n.kind !== 'deer' && n.kind !== 'boar' && n.kind !== 'hare') continue;
+    const d = Math.hypot((n.x ?? 0) - a.x, (n.z ?? 0) - a.z);
+    if (d < bd && Math.hypot((n.x ?? 0) - b.x, (n.z ?? 0) - b.z) > 3) { bd = d; best = n.id; }
+  }
+  if (!best || !P.combat?.shootBeast?.(id, best)) return;
+  nextShot = now + 4.5;
+  P.zone?.command?.(id, { kind: 'perform', anim: 'shoot_bow', mainHand: 'longbow', seconds: 0.9 });
+  out.delete(id); // and up with him again (bandStep)
+}
+
+/** The carriage comes along the road when the hero is out on one; robbed, the step is done. */
+function carriageTick(P: StoryPorts, S: StorySave, q: Q, st: Extract<Step, { k: 'carriage' }>, b: { x: number; z: number } | null): boolean {
+  if (!P.carriage || !b) return false;
+  const c = P.carriage.get(riding.get(q.key) ?? 0);
+  if (c?.robbed) { riding.delete(q.key); return true; }
+  if (c) return false;
+  const road = spotOf(P, S, 'kingsway');
+  if (Math.hypot(road.x - b.x, road.z - b.z) > 320 || P.combat?.isFighting(P.H.me()?.id ?? 0)) return false;
+  const id = P.carriage.raise(placeOf(P, S, st.from), fill(P, S, st.label));
+  if (id) { riding.set(q.key, id); P.H.notify('quest', 'There it is: a carriage on the road, with knights about it.'); }
+  return false;
+}
+
+/** Something the hero did: a job counts towards a 'work' step, meat taken towards a hunt. */
+export function storyAction(P: StoryPorts, id: string): void {
+  const S = storyOf(P.H.data());
+  if (!S) return;
+  for (const q of openQuests(S)) {
+    const st = stepOf(q);
+    const counts = st?.k === 'work' ? id === 'story.work' || st.acts.some((a) => id.startsWith(a)) : st?.k === 'bring' && st.hunt ? id === 'wilds.meat' : false;
+    if (!counts) continue;
+    const c = (S.count ??= {});
+    c[q.key] = (c[q.key] ?? 0) + 1;
+    if (st?.k === 'work') P.H.notify('quest', `${titleOf(q)}: ${Math.min(st.n, c[q.key])} of ${st.n} jobs done.`);
+    P.H.touch();
   }
 }
 
@@ -665,6 +1210,22 @@ function raiseFoes(P: StoryPorts, specs: readonly FoeSpec[], at: { x: number; z:
 }
 
 const lastEngage = new Map<string, number>();
+/** Which step each fight of the tale under way belongs to. */
+const fights = new Map<number, string>();
+
+/** The field is the hero's and most of them lie on it: the rest have run, and are not hunted down one by one. */
+function routed(P: StoryPorts, S: StorySave, key: string): void {
+  const q = openQuests(S).find((x) => x.key === key);
+  const st = q ? stepOf(q) : undefined;
+  if (!q || st?.k !== 'fight') return;
+  const men = S.foes[key] ?? [], left = men.filter((id) => !!alive(P, id));
+  const r = S.beasts[key], n = st.beasts?.n ?? 0;
+  const total = men.length + n, fell = men.length - left.length + Math.min(n, r?.slain ?? 0);
+  if (!total || fell * 2 < total || fell >= total) return;
+  if (left.length) { (S.strays ??= []).push(...left); S.foes[key] = men.filter((id) => !left.includes(id)); }
+  if (r) { r.slain = n; r.ids = []; }
+  P.H.notify('gain', n && !men.length ? 'The rest of them run for the trees. They will not be back tonight.' : 'The rest of them break and run. The ground is yours.');
+}
 
 function fightTick(P: StoryPorts, S: StorySave, q: Q, st: Extract<Step, { k: 'fight' }>, b: { x: number; z: number } | null): boolean {
   const at = spotOf(P, S, st.at);
@@ -697,6 +1258,19 @@ function fightTick(P: StoryPorts, S: StorySave, q: Q, st: Extract<Step, { k: 'fi
     }
   }
   const menNow = (S.foes[q.key] ?? []).filter((id) => !!alive(P, id));
+  if (st.allies && S.foes[`${q.key}:a`] === undefined) S.foes[`${q.key}:a`] = raiseFoes(P, st.allies, at, Math.max(1, d.level - 1));
+  const own = (S.foes[`${q.key}:a`] ?? []).filter((id) => !!alive(P, id));
+  if (dist < 130 && P.zone?.summon) own.forEach((id, i) => {
+    if (P.zone!.agent(id)) return;
+    // in line on the hero's side of the field (nearer, where the line would stand in the water)
+    const a = Math.atan2(b.x - at.x, b.z - at.z), s = (i - (own.length - 1) / 2) * 1.9;
+    for (const back of [17, 13, 9, 6]) {
+      const x = at.x + Math.sin(a) * back + Math.cos(a) * s, z = at.z + Math.cos(a) * back - Math.sin(a) * s;
+      if (back > 6 && !dry(P, x, z)) continue;
+      P.zone!.summon!(id, x, z, a + Math.PI);
+      break;
+    }
+  });
   if (dist < 130 && P.zone?.summon) menNow.forEach((id, i) => {
     if (P.zone!.agent(id)) return;
     const a = (i / Math.max(1, menNow.length)) * Math.PI * 2;
@@ -708,9 +1282,11 @@ function fightTick(P: StoryPorts, S: StorySave, q: Q, st: Extract<Step, { k: 'fi
   const cb = P.combat;
   if (dist < 42 && cb && !cb.isFighting(me.id) && since > 6 && (menNow.length || beastsNow.length)) {
     lastEngage.set(q.key, P.H.day * 1800);
-    const side = [me.id, ...(d.retinue ?? []).filter((id) => !!alive(P, id) && !cb.isFighting(id))];
-    const id = cb.engage([{ faction: 'player', people: side }, { faction: st.faction, people: menNow, animals: beastsNow }], { at, reason: 'story' });
-    if (id) P.H.notify('danger', st.warn);
+    const band = bandOf(S, q).map((r) => S.cast[r]).filter((id) => !!alive(P, id) && !!P.zone?.agent(id));
+    const side = [me.id, ...band, ...own, ...(d.retinue ?? []).filter((id) => !!alive(P, id))].filter((id) => id === me.id || !cb.isFighting(id));
+    const saddle = P.mounted?.() ? band : [];
+    const id = cb.engage([{ faction: 'player', people: side, mounted: saddle }, { faction: st.faction, people: menNow, animals: beastsNow }], { at, reason: 'story' });
+    if (id) { fights.set(id, q.key); P.H.notify('danger', fill(P, S, st.warn)); }
   }
   P.H.touch();
   return false;
@@ -725,16 +1301,36 @@ function duelTick(P: StoryPorts, S: StorySave, q: Q, st: Extract<Step, { k: 'due
   if (ids && !ids.some((id) => !!alive(P, id))) return true; // killed, not yielded: it counts all the same
   if (!b || !me) return false;
   const dist = Math.hypot(at.x - b.x, at.z - b.z);
-  if (dist > 450) { for (const id of ids ?? []) if (!P.combat?.isFighting(id)) P.zone?.dismiss?.(id); return false; }
+  if (dist > 450) { if (!st.who) for (const id of ids ?? []) if (!P.combat?.isFighting(id)) P.zone?.dismiss?.(id); return false; }
   if (dist > 160) return false;
-  if (!ids) S.foes[q.key] = raiseFoes(P, [st.foe], at, d.level, 4);
+  if (st.who) {
+    const p = castOf(P, S, st.who);
+    if (!p) return true;
+    // in the yard it is staves, and he is no better than you; at the end he is
+    const last = S.ch > chapterIndex('opengate');
+    p.lvl = Math.max(1, d.level + (last ? 2 : -1));
+    for (const k of ['staff', 'sword', 'shield']) delete p.inventory[k];
+    p.inventory[last ? 'sword' : 'staff'] = 1;
+    if (last) p.inventory.shield = 1;
+    S.foes[q.key] = [p.id];
+  } else if (!ids && st.foe) S.foes[q.key] = raiseFoes(P, [st.foe], at, d.level, 4);
   const champ = (S.foes[q.key] ?? []).find((id) => !!alive(P, id));
   if (!champ) return true;
-  if (dist < 130 && P.zone?.summon && !P.zone.agent(champ)) P.zone.summon(champ, at.x, at.z, Math.atan2(b.x - at.x, b.z - at.z));
-  if (dist < 24 && P.combat && !P.combat.isFighting(me.id) && !S.duel) {
-    const id = P.combat.engage([{ faction: 'player', people: [me.id] }, { faction: 'champion', people: [champ] }], { at, reason: 'duel', yieldAllowed: true });
-    if (id) { S.duel = { key: q.key, fight: id }; P.H.notify('danger', st.warn); }
-  } else if (dist < 60 && !S.duel) once(P, `d:${q.key}`, 60, 'info', 'Walk up to him: the bout begins when you close.');
+  // one bout after another: a moment to get up and for the next man to come out
+  if (q.idx > 0 && q.steps[q.idx - 1].k === 'duel' && (P.H.day - q.at) * 1800 < 8) return false;
+  if (!st.who && dist < 130 && P.zone?.summon && !P.zone.agent(champ)) {
+    // he stands across the ground from the hero
+    const a = Math.atan2(at.x - b.x, at.z - b.z);
+    P.zone.summon(champ, at.x + Math.sin(a) * 7, at.z + Math.cos(a) * 7, a + Math.PI);
+  }
+  // a man he knows waits for him to walk up; a champion comes to meet him
+  const him = st.who ? P.zone?.agent(champ) : null;
+  const gap = him ? Math.hypot(him.x - b.x, him.z - b.z) : dist;
+  if (him && (P.H.day - q.at) * 1800 < 5) return false; // he is still taking his place
+  if (gap < (him ? 6 : 24) && P.combat && !P.combat.isFighting(me.id) && !S.duel) {
+    const id = P.combat.engage([{ faction: 'player', people: [me.id] }, { faction: 'champion', people: [champ] }], { at, reason: st.friendly ? 'bout' : 'duel', yieldAllowed: true });
+    if (id) { S.duel = { key: q.key, fight: id, friendly: st.friendly }; P.H.notify('danger', fill(P, S, st.warn)); }
+  } else if (gap < 60 && !S.duel) once(P, `d:${q.key}`, 60, 'info', 'Walk up to him: the bout begins when you close.');
   P.H.touch();
   return false;
 }
@@ -742,13 +1338,28 @@ function duelTick(P: StoryPorts, S: StorySave, q: Q, st: Extract<Step, { k: 'due
 /** A fight ended: a duel of the tale won (he yielded or fell) or lost. */
 export function storyFightEnded(P: StoryPorts, id: number, winner: string | null): void {
   const S = storyOf(P.H.data());
-  if (!S?.duel || S.duel.fight !== id) return;
-  const key = S.duel.key;
+  if (!S) return;
+  // the companions pick themselves up and bind their cuts
+  for (const r of ['captain', ...BAND] as Role[]) { const p = alive(P, S.cast[r]); if (p?.flags.tale && !P.combat?.isFighting(p.id)) { P.combat?.mend?.(p.id); out.delete(p.id); } }
+  const mine = fights.get(id);
+  fights.delete(id);
+  if (mine && winner === 'player') routed(P, S, mine);
+  if (!S.duel || S.duel.fight !== id) { P.H.touch(); return; }
+  const { key, friendly } = S.duel;
+  const me = P.H.me();
   delete S.duel;
+  if (friendly && me) P.combat?.mend?.(me.id);
   if (winner === 'player') {
     S.flags[`duel:${key}`] = 1;
-    for (const f of S.foes[key] ?? []) P.zone?.dismiss?.(f);
-  } else P.H.notify('warn', 'You are beaten. Mend, and come back to try again.');
+    // he limps off; a companion stays
+    for (const f of S.foes[key] ?? []) {
+      const p = alive(P, f);
+      if (!p || p.flags.tale) continue;
+      const a = P.zone?.agent(f), b = P.at;
+      if (a && b) { const w = Math.atan2(a.x - b.x, a.z - b.z); P.zone?.command?.(f, { kind: 'goto', x: a.x + Math.sin(w) * 70, z: a.z + Math.cos(w) * 70 }); }
+      (S.strays ??= []).push(f);
+    }
+  } else P.H.notify('warn', friendly ? 'You are on your back, and they are laughing. Get up and try again.' : 'You are beaten. Mend, and come back to try again.');
   P.H.touch();
 }
 
@@ -764,6 +1375,8 @@ export function storyBeastSlain(S: StorySave | null, id: number): boolean {
 
 /** Is a duel of the tale being fought (the hired men keep out of it)? */
 export function inDuel(d: HeroSave | null | undefined): boolean { return !!storyOf(d)?.duel; }
+/** Is it only a bout, with nothing to lose by being knocked down in it? */
+export function inBout(d: HeroSave | null | undefined): boolean { return !!storyOf(d)?.duel?.friendly; }
 
 /** A place fell to a siege: taken by the hero's own host, it is his. */
 export function storySiegeFell(P: StoryPorts, sid: number, besieger: number): void {
@@ -787,6 +1400,13 @@ export function storySiegeFell(P: StoryPorts, sid: number, besieger: number): vo
 // What the hero does (actions, the Story tab)
 // ---------------------------------------------------------------------------------------------
 
+/** What is still wanting of the goods a talk step hands over, or null. */
+function lacking(P: StoryPorts, st: Extract<Step, { k: 'talk' }>): string | null {
+  if (!st.give || !P.count || barren(P, st.give.goods)) return null;
+  const have = P.count(st.give.goods);
+  return have >= st.give.n ? null : `You have ${have} of ${st.give.n} ${st.give.goods[0]}.`;
+}
+
 /** Talk to someone of the tale (E on him): the scene, and the step is done. */
 export function storyTalk(P: StoryPorts, key: string): Result {
   const S = storyOf(P.H.data());
@@ -794,8 +1414,14 @@ export function storyTalk(P: StoryPorts, key: string): Result {
   const q = openQuests(S).find((x) => x.key === key);
   const st = q && stepOf(q);
   if (!q || !st || st.k !== 'talk') return { ok: false, reason: 'That is past.' };
-  complete(P, S, q, false);
-  return { ok: true, message: fill(P, S, st.label) };
+  const owed = lacking(P, st);
+  if (owed) return { ok: false, reason: owed };
+  if (st.give && !barren(P, st.give.goods)) P.take?.(st.give.goods, st.give.n);
+  // whoever reports a place taken has his reward for it in the same breath
+  if (st.who === 'lord') P.settleWar?.();
+  complete(P, S, q);
+  showPending(P, S);
+  return { ok: true };
 }
 
 /** A side quest's tale is told and taken. */
@@ -804,11 +1430,13 @@ export function storyOffer(P: StoryPorts, id: string): Result {
   const q = SIDE_BY_ID.get(id);
   if (!S || !q || S.side[id]) return { ok: false, reason: 'Already taken.' };
   S.side[id] = { step: 0, at: P.H.day, state: 'active' };
-  queueScene(P, S, q.offer, false);
+  S.follow = id; // what was just taken is what the card and the marker show (the Story tab changes it back)
+  queueScene(S, q.offer);
+  showPending(P, S);
   chronicle(P, S, `Taken: ${q.title}.`);
   P.H.notify('quest', fill(P, S, `Side quest: ${q.title}. ${q.steps[0].text}.`));
   P.H.touch();
-  return { ok: true, message: `Side quest: ${q.title}` };
+  return { ok: true, message: fill(P, S, `Side quest: ${q.title}`) };
 }
 
 /** The vigil of arms, kept in the church at night. */
@@ -819,7 +1447,7 @@ export function storyVigil(P: StoryPorts, key: string): Result {
   const st = q && stepOf(q);
   if (!q || !st || st.k !== 'vigil') return { ok: false, reason: 'That is past.' };
   if (!hourOk(P.H.day, st.hours)) return { ok: false, reason: `The vigil is kept at night, ${hoursText(st.hours)}.` };
-  complete(P, S, q, false);
+  complete(P, S, q);
   return { ok: true, message: 'The night passes in prayer.' };
 }
 
@@ -841,10 +1469,19 @@ export function storyChoose(P: StoryPorts, key: string, choice: string): Result 
   const sc = SCENES.get(st.scene);
   if (!sc?.choices?.some((c) => c.id === choice)) return { ok: false, reason: 'No such answer.' };
   S.flags[`${st.scene}.${choice}`] = 1;
-  queueScene(P, S, `${st.scene}#${choice}`, false);
+  queueScene(S, `${st.scene}#${choice}`);
   chronicle(P, S, `${sc.title}: ${sc.choices.find((c) => c.id === choice)!.text}.`);
-  complete(P, S, q, false);
+  complete(P, S, q);
+  shown = ''; // the window that asked shows the answer
   return { ok: true };
+}
+
+/** Which quest the card and the marker follow: a side quest in hand, or (null) the main tale. */
+export function storyFollow(P: StoryPorts, id: string | null): void {
+  const S = storyOf(P.H.data());
+  if (!S) return;
+  if (id && S.side[id]?.state === 'active') S.follow = id; else delete S.follow;
+  P.H.touch();
 }
 
 /** Ride with the lord's host (a 'march' step): the nearest place he may be urged to take. */
@@ -852,9 +1489,13 @@ export function storyMarch(P: StoryPorts): Result {
   const S = storyOf(P.H.data());
   const q = S ? mainQ(S) : null;
   if (!S || !q || stepOf(q)?.k !== 'march') return { ok: false, reason: 'Not now.' };
+  P.settleWar?.();
   const t = C.targets(P.H, 1)[0];
   if (!t) return { ok: false, reason: 'There is no place within a week\'s ride for him to take.' };
-  if (P.H.data()!.tasks.some((x) => x.state === 'active' && x.what === 'conquer')) return { ok: false, reason: 'The host is already in the field: ride with it (the Tasks tab).' };
+  if (warTask(P.H.data())) return { ok: false, reason: 'The host is already in the field: ride with it (the Tasks tab).' };
+  // he calls his men in first: a host of a dozen takes nothing
+  const lord = alive(P, P.H.data()!.liege);
+  if (lord) C.callIn(P.H.sim, lord.settlement, 34);
   return P.march(t.sid);
 }
 
@@ -913,7 +1554,7 @@ export function storyOwnMarch(P: StoryPorts): Result {
 // The actions the tale puts on people and buildings (index.ts actions)
 // ---------------------------------------------------------------------------------------------
 
-export interface StoryOption { id: 'story.talk' | 'story.offer' | 'story.vigil'; label: string; preview: string; key: string; seconds?: number; enabled: boolean; reason?: string }
+export interface StoryOption { id: 'story.talk' | 'story.offer' | 'story.vigil' | 'story.march' | 'story.own' | 'story.work'; label: string; preview: string; key: string; seconds?: number; enabled: boolean; reason?: string }
 
 /** What the tale offers on a person (E): the step to talk to him, a side quest he tells. */
 export function storyPersonOptions(P: StoryPorts, person: PersonId): StoryOption[] {
@@ -923,35 +1564,210 @@ export function storyPersonOptions(P: StoryPorts, person: PersonId): StoryOption
   const out: StoryOption[] = [];
   for (const q of openQuests(S)) {
     const st = stepOf(q);
-    if (st?.k === 'talk' && castOf(P, S, st.who)?.id === person) out.push({ id: 'story.talk', label: `${q.side ? '' : 'Story: '}${fill(P, S, st.label)}`, preview: titleOf(q), key: q.key, enabled: true });
+    if (st?.k === 'talk' && castOf(P, S, st.who)?.id === person) out.push(talkOption(P, S, q, st));
+    // the word to march is given face to face (the Story tab has the same buttons)
+    if (st?.k === 'march' && !q.side && castOf(P, S, 'lord')?.id === person) { const o = marchOption(P, q, d); if (o) out.push(o); }
+    if (st?.k === 'own' && !q.side && castOf(P, S, 'captain')?.id === person && !P.inHost()) {
+      const sid = placeOf(P, S, st.target);
+      out.push({ id: 'story.own', label: `Story: give the word to march on ${P.H.sim.world.settlements[sid]?.name ?? 'them'}`, preview: titleOf(q), key: q.key, enabled: sid >= 0 });
+    }
   }
   for (const q of SIDE_QUESTS) {
     if (S.side[q.id] || !sideOpen(P, S, q)) continue;
     if (castOf(P, S, q.giver)?.id !== person) continue;
-    out.push({ id: 'story.offer', label: `Hear a tale: ${q.title}`, preview: fill(P, S, q.blurb), key: q.id, enabled: true });
+    out.push({ id: 'story.offer', label: fill(P, S, `Hear a tale: ${q.title}`), preview: fill(P, S, q.blurb), key: q.id, enabled: true });
   }
   return out;
 }
 
-/** What the tale offers on a building (E): the vigil in the church of the seat. */
-export function storyBuildingOptions(P: StoryPorts, b: { kind: string; settlement: number }): StoryOption[] {
-  const S = storyOf(P.H.data());
-  if (!S || !CHURCHES.has(b.kind) || b.settlement !== S.places.seat) return [];
-  const q = mainQ(S);
-  const st = q && stepOf(q);
-  if (!q || st?.k !== 'vigil') return [];
-  const ok = hourOk(P.H.day, st.hours);
-  return [{ id: 'story.vigil', label: st.label, preview: 'Kneel before the altar until dawn', key: q.key, seconds: st.seconds, enabled: ok, reason: ok ? undefined : `At night, ${hoursText(st.hours)}` }];
+function talkOption(P: StoryPorts, S: StorySave, q: Q, st: Extract<Step, { k: 'talk' }>): StoryOption {
+  const owed = lacking(P, st);
+  return { id: 'story.talk', label: `${q.side ? '' : 'Story: '}${fill(P, S, st.label)}`, preview: titleOf(q), key: q.key, enabled: !owed, reason: owed ?? undefined };
 }
 
-function actOf(S: StorySave): number { return CHAPTERS[Math.min(S.ch, CHAPTERS.length - 1)]?.act ?? 5; }
+/** What the tale offers on a strip of the lord's land (E): a job of work, when that is what is wanted. */
+export function storyStripOptions(P: StoryPorts, strip: number): StoryOption[] {
+  const S = storyOf(P.H.data());
+  const q = S ? mainQ(S) : null;
+  const st = q ? stepOf(q) : undefined;
+  if (!S || !q || st?.k !== 'work') return [];
+  const s = P.H.sim.world.strips.find((x) => x.id === strip);
+  if (!s || s.settlement !== S.places.seat) return [];
+  const n = S.count?.[q.key] ?? 0;
+  return [{ id: 'story.work', label: `Story: ${WORK[n % WORK.length]}`, preview: `${titleOf(q)}: ${n + 1} of ${st.n}`, key: q.key, seconds: 7, enabled: true }];
+}
+const WORK = ['pull the thistles out of the barley', 'clear the stones off the headland', 'turn the dung in', 'mend the furrow'] as const;
+
+/** The word that sends his lord's host out, while no war is in hand. */
+function marchOption(P: StoryPorts, q: Q, d: HeroSave | null | undefined): StoryOption | null {
+  if (warTask(d)) return null;
+  const t = C.targets(P.H, 1)[0];
+  return { id: 'story.march', label: t ? `Story: Ride with the host on ${t.name}` : 'Story: Ride with the host', preview: titleOf(q), key: q.key, enabled: !!t, reason: t ? undefined : 'No place within reach' };
+}
+
+/** What the tale offers on a building (E): the vigil in a church, and whoever is within when the tale sends the hero to him. */
+export function storyBuildingOptions(P: StoryPorts, b: { id?: number; kind: string; settlement: number }): StoryOption[] {
+  const S = storyOf(P.H.data());
+  if (!S) return [];
+  const asks: StoryOption[] = [];
+  if (b.id !== undefined) for (const q of openQuests(S)) {
+    const st = stepOf(q);
+    const who = askFor(st);
+    const p = who ? castOf(P, S, who) : null;
+    if (!st || !p || p.flags.tale || P.zone?.agent(p.id)) continue;
+    const w = P.zone?.whereabouts?.(p.id);
+    if (!w || w.building !== b.id) continue;
+    const o = st.k === 'talk' ? talkOption(P, S, q, st) : marchOption(P, q, P.H.data());
+    if (o) asks.push({ ...o, label: `${o.label} (${p.first} is within)` });
+  }
+  const q = mainQ(S);
+  const st = q && stepOf(q);
+  if (!q || st?.k !== 'vigil' || !CHURCHES.has(b.kind) || b.settlement !== placeOf(P, S, st.at ?? 'seat')) return asks;
+  const ok = hourOk(P.H.day, st.hours);
+  return [...asks, { id: 'story.vigil', label: st.label, preview: 'Kneel before the altar until dawn', key: q.key, seconds: st.seconds, enabled: ok, reason: ok ? undefined : `At night, ${hoursText(st.hours)}` }];
+}
+
+function actOf(S: StorySave): number { return CHAPTERS[Math.min(S.ch, CHAPTERS.length - 1)]?.act ?? 7; }
 
 function sideOpen(P: StoryPorts, S: StorySave, q: SideQuest): boolean {
   const d = P.H.data();
   if (!d || d.level < q.gate.level) return false;
   if (q.gate.act && actOf(S) < q.gate.act) return false;
   if (q.gate.flag && !S.flags[q.gate.flag]) return false;
+  if (q.gate.until && S.flags[q.gate.until]) return false;
   return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The card in the corner, the marks over heads, the scene
+// ---------------------------------------------------------------------------------------------
+
+export interface StoryTarget { kind: 'person' | 'place'; id: number; x: number; z: number; label: string }
+/** What the hero is to do now, as the task card and the map's marker show it (objectives/index.ts reads it in a hero run). */
+export interface StoryCard {
+  key: string;
+  title: string;
+  why: string;
+  steps: Array<{ text: string; hint?: string; done: boolean; progress?: number; goal?: number; target?: StoryTarget }>;
+  reward?: string;
+}
+
+function rewardLine(r: Reward): string | undefined {
+  const bits: string[] = [];
+  if (r.pence && r.pence > 0) bits.push(formatMoney(r.pence));
+  if (r.xp) bits.push(`${r.xp} experience`);
+  if (r.points) bits.push(`${r.points} skill point${r.points === 1 ? '' : 's'}`);
+  if (r.horse) bits.push('a horse');
+  if (r.items || r.loot) bits.push('a piece of gear');
+  return bits.length ? bits.join(', ') : undefined;
+}
+
+export function storyTale(P: StoryPorts): StoryCard | null {
+  const d = P.H.data();
+  const S = storyOf(d);
+  if (!d || !S) return null;
+  const f = S.follow ? SIDE_BY_ID.get(S.follow) : undefined;
+  const q = (f ? sideQ(S, f) : null) ?? mainQ(S) ?? openQuests(S)[0];
+  if (!q) return null;
+  const steps: StoryCard['steps'] = [];
+  q.steps.forEach((st, i) => {
+    if (i !== q.idx && !whenOk(S, st)) return;
+    const now = i === q.idx;
+    const s: StoryCard['steps'][number] = { text: fill(P, S, now ? stepLine(P, S, st, d) : st.text), done: i < q.idx };
+    if (now) {
+      s.hint = hintOf(P, S, q, st);
+      const t = targetOf(P, S, q);
+      if (t) s.target = { kind: t.person ? 'person' : 'place', id: t.person ?? -1, x: t.x, z: t.z, label: t.label };
+      const n = tally(P, S, q, st, d);
+      if (n) { s.progress = n[0]; s.goal = n[1]; }
+    }
+    steps.push(s);
+  });
+  return { key: q.key, title: fill(P, S, titleOf(q)), why: fill(P, S, q.side ? q.side.blurb : q.ch!.blurb), steps, reward: rewardLine(q.side ? q.side.reward : q.ch!.reward) };
+}
+
+/** How far a counted step has come. */
+function tally(P: StoryPorts, S: StorySave, q: Q, st: Step, d: HeroSave): [number, number] | null {
+  switch (st.k) {
+    case 'work': return [Math.min(st.n, S.count?.[q.key] ?? 0), st.n];
+    case 'bring': return [Math.min(st.n, P.count?.(st.goods) ?? 0), st.n];
+    case 'retinue': return [Math.min(st.n, C.aliveRetinue(P.H).length), st.n];
+    case 'march': return [Math.min(st.n, d.conquests ?? 0), st.n];
+    case 'fight': {
+      const all = (S.foes[q.key]?.length ?? 0) + (S.beasts[q.key] ? st.beasts?.n ?? 0 : 0);
+      if (!all) return null;
+      const left = (S.foes[q.key] ?? []).filter((id) => !!alive(P, id)).length + Math.max(0, (st.beasts?.n ?? 0) - (S.beasts[q.key]?.slain ?? 0));
+      return [all - left, all];
+    }
+    default: return null;
+  }
+}
+
+/** How the step is done: the script's own word for it, else what its kind always wants. */
+/** Who a step sends the hero to speak with, if anyone (a march is asked of his lord). */
+function askFor(st: Step | undefined): Role | null { return st?.k === 'talk' ? st.who : st?.k === 'march' ? 'lord' : null; }
+
+function hintOf(P: StoryPorts, S: StorySave, q: Q, st: Step): string | undefined {
+  const owed = st.k === 'talk' ? lacking(P, st) : null;
+  if (owed) return owed;
+  const who = st.k === 'march' && (P.inHost() || warTask(P.H.data())) ? null : askFor(st);
+  if (who) {
+    const p = castOf(P, S, who);
+    const w = p && !p.flags.tale && !P.zone?.agent(p.id) ? P.zone?.whereabouts?.(p.id) : undefined;
+    if (p && w?.indoors && w.building >= 0) return `${p.first} is indoors: press E at the door the marker shows, and ask.`;
+  }
+  if ((st.k === 'fight' || st.k === 'reach' || st.k === 'vigil') && st.hours && !hourOk(P.H.day, st.hours)) return `${st.k === 'fight' ? 'Nothing stirs there now. ' : ''}Come ${hoursText(st.hours)}. Z waits.`;
+  if ((st.k === 'march' || st.k === 'own') && P.inHost()) return 'The host storms at first light. Z waits for the dawn; then fight at the front of it.';
+  if (st.hint) return fill(P, S, st.hint);
+  switch (st.k) {
+    case 'talk': return 'Press E when you stand before them.';
+    case 'choice': return 'O opens the story.';
+    case 'duel': return 'Walk up to him: the bout begins when you close.';
+    case 'wait': return 'Z sleeps.';
+    default: return q.idx === 0 && q.side === null && S.ch < 4 ? 'Follow the gold marker. M opens the map.' : undefined;
+  }
+}
+
+/** Whose head carries a mark: whoever the tale sends the hero to ("?" when he brings something), whoever has a tale to tell ("!"). */
+export function storyMarks(P: StoryPorts): Array<{ person: PersonId; kind: 'quest' | 'turnin'; label: string; now?: boolean }> {
+  const S = storyOf(P.H.data());
+  if (!S) return [];
+  const list: Array<{ person: PersonId; kind: 'quest' | 'turnin'; label: string; now?: boolean }> = [];
+  for (const q of openQuests(S)) {
+    const st = stepOf(q);
+    const role = st?.k === 'talk' ? st.who : st?.k === 'march' ? 'lord' : st?.k === 'own' && !P.inHost() ? 'captain' : null;
+    const p = role ? castOf(P, S, role) : undefined;
+    const talk = st?.k === 'talk' ? st : null;
+    if (p) list.push({ person: p.id, kind: q.idx > 0 && !(talk && lacking(P, talk)) ? 'turnin' : 'quest', label: fill(P, S, talk ? talk.label : titleOf(q)), now: true });
+  }
+  for (const q of SIDE_QUESTS) {
+    if (S.side[q.id] || !sideOpen(P, S, q)) continue;
+    const p = castOf(P, S, q.giver);
+    if (p && !list.some((m) => m.person === p.id)) list.push({ person: p.id, kind: 'quest', label: fill(P, S, `Has a tale to tell: ${q.title}`) });
+  }
+  return list;
+}
+
+export interface StoryScene { key: string; title: string; lines: Array<{ who: string; text: string }>; choices: Array<{ id: string; text: string }> }
+
+/** The scene to read now: those queued, else the choice the current step asks. */
+export function storyScene(P: StoryPorts): StoryScene | null {
+  const S = storyOf(P.H.data());
+  if (!S) return null;
+  const render = (key: string, sc: Scene, choices: boolean): StoryScene => ({
+    key, title: fill(P, S, sc.title),
+    lines: sc.lines.map((l) => ({ who: speaker(P, S, l.who), text: fill(P, S, l.text) })),
+    choices: choices ? (sc.choices ?? []).map((c) => ({ id: c.id, text: fill(P, S, c.text) })) : [],
+  });
+  const first = S.scenes[0];
+  const sc = first ? sceneOf(first) : undefined;
+  if (sc) return render(`ack:${first}`, sc, false);
+  for (const q of openQuests(S)) {
+    const st = stepOf(q);
+    const ask = st?.k === 'choice' ? SCENES.get(st.scene) : undefined;
+    if (ask) return render(q.key, ask, true);
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -969,7 +1785,9 @@ export interface StoryView {
   /** Buttons the current step wants: ride with the host, raise a banner, march under it. */
   buttons: Array<{ id: 'march' | 'found' | 'own'; label: string; enabled: boolean; why?: string }>;
   /** A scene to read now (with choices if it asks one). */
-  scene: { key: string; title: string; lines: Array<{ who: string; text: string }>; choices: Array<{ id: string; text: string }> } | null;
+  scene: StoryScene | null;
+  /** The side quest the card and the marker follow, if it is not the main tale. */
+  follow: string | null;
   side: Array<{ id: string; title: string; blurb: string; source: string; state: 'active' | 'done' | 'open' | 'later'; now?: string; giver?: string; gate?: string }>;
   chapters: Array<{ act: number; title: string; state: 'done' | 'now' | 'later' }>;
   log: Array<{ day: number; text: string }>;
@@ -980,7 +1798,7 @@ export function storyView(P: StoryPorts): StoryView | null {
   const S = storyOf(d);
   if (!d || !S) return null;
   const ch = CHAPTERS[S.ch];
-  const act = ch?.act ?? 5;
+  const act = ch?.act ?? 7;
   const q = mainQ(S);
   const objectives: StoryView['objectives'] = [];
   if (ch && q) ch.steps.forEach((st, i) => {
@@ -991,7 +1809,7 @@ export function storyView(P: StoryPorts): StoryView | null {
   const cur = q ? stepOf(q) : undefined;
   if (cur?.k === 'march') {
     const t = C.targets(P.H, 1)[0];
-    const busy = d.tasks.some((x) => x.state === 'active' && x.what === 'conquer');
+    const busy = !!warTask(d);
     buttons.push({ id: 'march', label: t ? `Ride with the host on ${t.name}` : 'Ride with the host', enabled: !!t && !busy, why: busy ? 'The host is already in the field: ride with it.' : t ? undefined : 'No place within reach.' });
   }
   if (cur?.k === 'found') {
@@ -1003,21 +1821,9 @@ export function storyView(P: StoryPorts): StoryView | null {
     const sid = placeOf(P, S, cur.target);
     const name = sid >= 0 ? P.H.sim.world.settlements[sid]?.name : '';
     const marching = S.ownTarget === sid && !S.flags[`own:${sid}`] && P.inHost();
-    buttons.push({ id: 'own', label: marching ? `Your host marches on ${name}` : `March under your banner on ${name}`, enabled: !!name && !!S.flags.house && !marching, why: !S.flags.house ? 'Raise your banner first.' : marching ? 'Ride with it (the War tab shows the host).' : undefined });
+    buttons.push({ id: 'own', label: marching ? `Your host marches on ${name}` : `March under your banner on ${name}`, enabled: !!name && !!S.flags.house && !marching, why: !S.flags.house ? 'Raise your banner first.' : marching ? 'Ride with it: it goes before you.' : undefined });
   }
-  // a scene to read: those queued, else the choice the current step asks
-  let scene: StoryView['scene'] = null;
-  const shown = S.scenes[0];
-  const render = (key: string, sc: Scene, choices: boolean): StoryView['scene'] => ({
-    key, title: fill(P, S, sc.title),
-    lines: sc.lines.map((l) => ({ who: speaker(P, S, l.who), text: fill(P, S, l.text) })),
-    choices: choices ? (sc.choices ?? []).map((c) => ({ id: c.id, text: fill(P, S, c.text) })) : [],
-  });
-  if (shown) { const sc = sceneOf(shown); if (sc) scene = render(`ack:${shown}`, sc, false); }
-  if (!scene) for (const oq of openQuests(S)) {
-    const st = stepOf(oq);
-    if (st?.k === 'choice') { const sc = SCENES.get(st.scene); if (sc) { scene = render(oq.key, sc, true); break; } }
-  }
+  const scene = storyScene(P);
   const side: StoryView['side'] = SIDE_QUESTS.map((sq) => {
     const st = S.side[sq.id];
     const open = sideOpen(P, S, sq);
@@ -1030,14 +1836,15 @@ export function storyView(P: StoryPorts): StoryView | null {
       state: st ? st.state : open ? 'open' : 'later',
       now: now ? fill(P, S, stepLine(P, S, now, d)) : undefined,
       giver: where,
-      gate: !open && !st ? `From level ${sq.gate.level}${sq.gate.flag === 'knighted' ? ', once knighted' : ''}${sq.gate.act ? `, in ${ACTS[sq.gate.act].title.split(':')[0]}` : ''}` : undefined,
+      gate: !open && !st ? sq.gate.until && S.flags[sq.gate.until] ? 'Its time is past' : `From level ${sq.gate.level}${sq.gate.after ? `, after ${sq.gate.after}` : sq.gate.flag === 'knighted' ? ', once knighted' : ''}${sq.gate.act ? `, in ${ACTS[sq.gate.act].title.split(':')[0]}` : ''}` : undefined,
     };
   });
   return {
     title: STORY_TITLE, act, actTitle: ACTS[act].title, actBlurb: ACTS[act].blurb, done: !ch,
     chapter: ch ? { title: fill(P, S, ch.title), blurb: fill(P, S, ch.blurb), index: S.ch + 1, of: CHAPTERS.length } : null,
-    objectives, buttons, scene, side,
-    chapters: CHAPTERS.map((c, i) => ({ act: c.act, title: c.title, state: i < S.ch ? 'done' : i === S.ch ? 'now' : 'later' })),
+    objectives, buttons, scene, side, follow: S.follow ?? null,
+    // what is still to come is not given away
+    chapters: CHAPTERS.map((c, i) => ({ act: c.act, title: i <= S.ch ? fill(P, S, c.title) : '', state: i < S.ch ? 'done' : i === S.ch ? 'now' : 'later' })),
     log: S.log.slice(-14).reverse(),
   };
 }

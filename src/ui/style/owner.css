@@ -60,3 +60,54 @@
 .mu-atlas-scale { position: absolute; right: 14px; bottom: 12px; color: #2a1b0f; font-size: 12px; font-weight: 700; pointer-events: none; text-shadow: 0 0 3px #fff6dc; }
 .mu-atlas-scale b { display: block; height: 4px; margin-top: 2px; background: #2a1b0f; border: 1px solid #fff6dc; }
 .mu-atlas-hint { position: absolute; right: 12px; top: 10px; padding: 4px 9px; border-radius: 4px; background: rgba(250, 242, 220, 0.88); color: #2a1b0f; font-size: 12px; pointer-events: none; }
+
+/* ---- the marker's card and the drawer of places (shut until it is pulled out) ---- */
+.mu-atlas-legend { left: auto; right: 14px; bottom: 44px; }
+.mu-atlas-legend.mu-hide { display: none; }
+.mu-atlas-card {
+  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: calc(100% - 40px);
+  padding: 9px 12px; border-radius: 6px; background: rgba(250, 242, 220, 0.96); color: #2a1b0f; box-shadow: 0 0 0 1px #2a1b0f, 0 0 0 3px rgba(190, 150, 70, 0.85), 0 8px 22px rgba(0, 0, 0, 0.5);
+}
+.mu-atlas-card.mu-hide { display: none; }
+.mu-atlas-card-icon { color: #b3261b; display: inline-flex; }
+.mu-atlas-card-text { display: flex; flex-direction: column; line-height: 1.2; min-width: 120px; padding-right: 6px; }
+.mu-atlas-card-text b { font-size: 17px; }
+.mu-atlas-card-text span { font-size: 12.5px; color: #6a5334; }
+.mu-atlas-card .mu-btn { white-space: nowrap; }
+.mu-mapdrawer { position: absolute; left: 0; top: 0; bottom: 0; display: flex; align-items: flex-start; pointer-events: none; z-index: 3; }
+.mu-mapdrawer-body {
+  display: none; width: min(340px, 78vw); height: 100%; flex-direction: column; padding-top: 12px; pointer-events: auto; overflow: hidden;
+  background: linear-gradient(#f6ecd0, #eee0bb); color: #2a1b0f; box-shadow: 3px 0 14px rgba(0, 0, 0, 0.45);
+}
+.mu-mapdrawer.out .mu-mapdrawer-body { display: flex; }
+.mu-mapdrawer-tab {
+  pointer-events: auto; margin-top: 12px; display: flex; align-items: center; gap: 4px; padding: 8px 12px 8px 8px; border: 0; border-radius: 0 6px 6px 0; cursor: pointer;
+  background: rgba(250, 242, 220, 0.94); color: #2a1b0f; font: 600 13.5px var(--font-body, Georgia, serif); box-shadow: 2px 2px 8px rgba(0, 0, 0, 0.4);
+}
+.mu-mapdrawer-tab:hover { background: #fff8e4; }
+.mu-mapdrawer .mu-map-top, .mu-mapdrawer .mu-map-phead { padding-left: 16px; padding-right: 14px; }
+.mu-mapdrawer .mu-map-list, .mu-mapdrawer .mu-map-plist { padding: 0 8px 0 8px; }
+.mu-mapdrawer .mu-map-detail { padding: 10px 16px 14px; max-height: 55%; overflow: auto; }
+.drawer-out .mu-atlas-card { left: calc(50% + min(170px, 39vw)); max-width: calc(100% - min(340px, 78vw) - 30px); flex-wrap: wrap; justify-content: center; }
+
+/* ---- fewer buttons: the bar of a hero run, the keys on the buttons, the run mark ---- */
+.mu-dockbtn { align-content: center; }
+.mu-dock-key { display: none; font: 700 10px/1 var(--font-body, Georgia, serif); font-style: normal; letter-spacing: 0.02em; opacity: 0.85; }
+.mu-hud > .mu-dock.hero-bar { width: auto; flex-wrap: nowrap; gap: 5px; }
+.mu-dock.hero-bar .mu-dockbtn { width: 46px; height: 46px; gap: 3px; }
+.mu-dock.hero-bar .mu-dockbtn svg { width: 21px; height: 21px; }
+.mu-dock.hero-bar .mu-dock-key { display: block; }
+.mu-dock.hero-bar .mu-dock-moretoggle { display: none; }
+.mu-dock.hero-bar:not(.expanded) .mu-dock-more:not(.mu-hide), .mu-dock.hero-bar .mu-dock-more:not(.mu-hide) { display: grid; }
+.mu-hero-run .mu-tracker-foot, .mu-hero-run .mu-hud-perk { display: none; }
+.mu-pause-more { margin-top: 12px; }
+.mu-pause-more > summary { cursor: pointer; font-weight: 700; padding: 4px 2px 8px; }
+
+/* ---- a scene of the tale (panels/scene.ts) ---- */
+.mu-scene-lines { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.mu-scene .mu-story-line { font-size: 16.5px; line-height: 1.5; margin: 0 0 4px; }
+.mu-scene .mu-story-who { font-variant: normal; letter-spacing: 0.01em; }
+/* a hero's card keeps the step in sight when it is folded: what to do now is the one thing it is for */
+.mu-hero-run .mu-tracker.folded .mu-tracker-step { display: flex; margin: 1px 0 0; font-size: 14px; line-height: 1.25; }
+.mu-hero-run .mu-tracker.folded .mu-tracker-prog { display: flex; }
+.mu-hero-run .mu-tracker.folded .mu-tracker-title { font-size: 13px; opacity: 0.8; }

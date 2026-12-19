@@ -51,6 +51,8 @@ export const F = {
   Leaf: 64,
   /** The dark recess behind a door leaf (kept only when the leaf is drawn apart). */
   Recess: 128,
+  /** Painted: keeps its plain colour, whatever material that colour is like (a carriage's panels). */
+  Plain: 256,
 } as const;
 
 export type Col = number;
@@ -540,7 +542,7 @@ export class MeshBuilder {
       const nl = Math.hypot(nx, ny, nz) || 1;
       nx /= nl; ny /= nl; nz /= nl;
       const fl = this.tFlags[t];
-      const tex = T ? surfaceFor((this.col[o] + this.col[o + 3] + this.col[o + 6]) / 3, (this.col[o + 1] + this.col[o + 4] + this.col[o + 7]) / 3, (this.col[o + 2] + this.col[o + 5] + this.col[o + 8]) / 3, this.tLayer[t]) : 0;
+      const tex = T && !(fl & F.Plain) ? surfaceFor((this.col[o] + this.col[o + 3] + this.col[o + 6]) / 3, (this.col[o + 1] + this.col[o + 4] + this.col[o + 7]) / 3, (this.col[o + 2] + this.col[o + 5] + this.col[o + 8]) / 3, this.tLayer[t]) : 0;
       for (let v = 0; v < 3; v++) {
         const pi = o + v * 3, wi = (w + v) * 3;
         P[wi] = this.pos[pi]; P[wi + 1] = this.pos[pi + 1]; P[wi + 2] = this.pos[pi + 2];

@@ -17,25 +17,37 @@ const sceneRefs = (s: Step): string[] => {
 const PLACES: ReadonlySet<string> = new Set(['dest', 'town', 'abbey', 'court', 'rivalSeat', 'city', 'held', 'seat']);
 
 describe('the script', () => {
-  it('five acts and twenty-seven chapters, from the muster to the barge to Avalon', () => {
-    expect(CHAPTERS.length).toBe(27);
+  it('seven acts and thirty-nine chapters, from a trainee in the yard to the crown', () => {
+    expect(CHAPTERS.length).toBe(39);
     expect(CHAPTERS[0].id).toBe('muster');
-    expect(CHAPTERS[CHAPTERS.length - 1].id).toBe('avalon');
+    expect(CHAPTERS[CHAPTERS.length - 1].id).toBe('yard');
     expect(CHAPTERS[CHAPTERS.length - 1].end).toBe('finale');
     for (let i = 1; i < CHAPTERS.length; i++) expect(CHAPTERS[i].act).toBeGreaterThanOrEqual(CHAPTERS[i - 1].act);
-    for (const a of [1, 2, 3, 4, 5]) expect(CHAPTERS.some((c) => c.act === a), `act ${a}`).toBe(true);
-    expect(Object.keys(ACTS).length).toBe(5);
+    for (const a of [1, 2, 3, 4, 5, 6, 7]) expect(CHAPTERS.some((c) => c.act === a), `act ${a}`).toBe(true);
+    expect(Object.keys(ACTS).length).toBe(7);
     expect(new Set(CHAPTERS.map((c) => c.id)).size).toBe(CHAPTERS.length);
   });
 
-  it('the myths are in it: knighthood, the Green Knight, the Lady of the Lake, the Siege Perilous, a host of your own', () => {
+  it('it is one road: the land, the beasts, the highwaymen, the king\'s city, the king\'s errand, the war, the realm', () => {
     const ids = CHAPTERS.map((c) => c.id);
-    for (const id of ['vigil', 'greenknight', 'twrch', 'lady', 'perilous', 'siege', 'banner', 'blackknight', 'crown',
-      'beacon', 'hue', 'pas', 'chevauchee', 'charter', 'camlann', 'grail', 'avalon']) expect(ids).toContain(id);
+    const order = ['muster', 'acres', 'hunt', 'wolves', 'oath', 'highwaymen', 'embassy', 'errand', 'vigil', 'firstblood', 'company', 'ford', 'lands', 'banner', 'captain', 'blackknight', 'question', 'kingshost', 'walls', 'crown', 'yard'];
+    const at = order.map((id) => ids.indexOf(id));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    for (let i = 1; i < at.length; i++) expect(at[i], order[i]).toBeGreaterThan(at[i - 1]);
+    const steps = (id: string): Step[] => CHAPTERS.find((c) => c.id === id)!.steps;
+    expect(steps('acres').some((s) => s.k === 'work')).toBe(true);
+    expect(steps('wolves').some((s) => s.k === 'fight' && s.beasts?.kind === 'wolf')).toBe(true);
+    expect(steps('highwaymen').some((s) => s.k === 'fight' && !!s.foes)).toBe(true);
+    expect(steps('embassy').some((s) => s.k === 'reach' && s.at === 'court' && s.inside)).toBe(true);
+    expect(steps('errand').some((s) => s.k === 'carriage')).toBe(true);
+    expect(steps('walls').some((s) => s.k === 'own' && s.target === 'court')).toBe(true);
     expect(CHAPTERS.find((c) => c.id === 'vigil')!.reward.flag).toBe('knighted');
-    expect(CHAPTERS.find((c) => c.id === 'siege')!.reward.flag).toBe('roundTable');
-    expect(CHAPTERS.some((c) => c.steps.some((s) => s.k === 'own' && s.target === 'city'))).toBe(true);
+    expect(CHAPTERS.find((c) => c.id === 'crown')!.reward.crown).toBe(true);
     expect(CHAPTERS.some((c) => c.steps.some((s) => s.k === 'found'))).toBe(true);
+  });
+
+  it('the old legends are told as side quests', () => {
+    for (const id of ['greenknight', 'twrch', 'lady', 'perilous', 'siege', 'camlann', 'grail', 'avalon', 'hue', 'pas', 'trial']) expect(SIDE_QUESTS.some((q) => q.id === id), id).toBe(true);
   });
 
   it('every scene a step names is written, every choice step asks a choice', () => {
@@ -61,25 +73,33 @@ describe('the script', () => {
     }
   });
 
-  it('twenty side quests, each with a giver, a source and a level', () => {
-    expect(SIDE_QUESTS.length).toBe(20);
-    for (const id of ['fountain', 'balin', 'questing', 'wash', 'commons', 'plague', 'hereward', 'domesday']) expect(SIDE_QUESTS.some((q) => q.id === id), id).toBe(true);
+  it('thirty-one side quests, each with a giver, a source and a level', () => {
+    expect(SIDE_QUESTS.length).toBe(31);
+    for (const id of ['fountain', 'balin', 'questing', 'wash', 'commons', 'plague', 'hereward', 'domesday', 'robin', 'ragnelle']) expect(SIDE_QUESTS.some((q) => q.id === id), id).toBe(true);
     expect(new Set(SIDE_QUESTS.map((q) => q.id)).size).toBe(SIDE_QUESTS.length);
     for (const q of SIDE_QUESTS) {
       expect(q.source.length, q.id).toBeGreaterThan(10);
       expect(q.gate.level).toBeGreaterThan(0);
       expect(q.steps.length).toBeGreaterThan(0);
     }
-    expect(SIDE_QUESTS.some((q) => q.id === 'robin')).toBe(true);
-    expect(SIDE_QUESTS.some((q) => q.id === 'ragnelle')).toBe(true);
+  });
+
+  it('a scene is short enough to read: no line runs on, and nobody is told to use a page that is gone', () => {
+    for (const sc of SCENES.values()) for (const l of sc.lines) expect(l.text.length, `${sc.id}: ${l.text.slice(0, 60)}`).toBeLessThan(520);
+    for (const q of [...CHAPTERS, ...SIDE_QUESTS]) for (const st of q.steps) expect(`${st.text} ${st.hint ?? ''}`).not.toMatch(/Story tab|War tab/);
   });
 });
 
 // ---- the engine, through fake ports ----
 
-interface Rig { sim: Simulation; d: HeroSave; P: ST.StoryPorts; at: { x: number; z: number }; animals: Set<number>; engaged: number; xp: number }
+interface Rig {
+  sim: Simulation; d: HeroSave; P: ST.StoryPorts; at: { x: number; z: number }; animals: Set<number>; engaged: number; fighting: boolean; xp: number; skip: number;
+  about: Map<PersonId, { x: number; z: number }>; goods: Map<string, number>; opened: number; ridden: boolean; carriage: { id: number; robbed: boolean } | null; crowned: number; horses: number;
+  lastSides: Array<{ faction: string; people: PersonId[] }>; here: number; following: Set<PersonId>;
+}
 
 function rig(seed: string): Rig {
+  ST.resetStory();
   const sim = newSim({ seed, start: 'hero' });
   const me = sim.state.persons.get(sim.state.run.playerId)!;
   const home = me.settlement;
@@ -90,73 +110,239 @@ function rig(seed: string): Rig {
     permitTo: 0, nextTask: 1, lastMission: -1, given: {},
   } as unknown as HeroSave;
   const s = sim.world.settlements[home];
-  const R: Rig = { sim, d, at: { x: s.x, z: s.z }, animals: new Set(), engaged: 0, xp: 0, P: null as unknown as ST.StoryPorts };
-  let nextAnimal = 1000;
+  const R: Rig = {
+    sim, d, at: { x: s.x, z: s.z }, animals: new Set(), engaged: 0, fighting: false, xp: 0, skip: 0, about: new Map(), goods: new Map(), opened: 0, ridden: false,
+    carriage: null, crowned: -1, horses: 0, lastSides: [], here: -1, following: new Set(), P: null as unknown as ST.StoryPorts,
+  };
+  let nextAnimal = 1000, nextCarriage = 1;
   const H = {
-    sim, get day() { return sim.absDay; }, data: () => d, me: () => me as Person | undefined, notify: () => {}, gainXp: (n: number) => { R.xp += n; }, touch: () => {},
+    sim, get day() { return sim.absDay + R.skip; }, data: () => d, me: () => me as Person | undefined, notify: () => {}, gainXp: (n: number) => { R.xp += n; }, touch: () => {},
     houseOfPerson: (id: PersonId) => sim.state.persons.get(id)?.house ?? 0, levelAt: () => 1,
     foreignHouseOf: (sid: number) => (sid === home ? 0 : 99),
   };
   R.P = {
     H, zone: {
-      agent: () => null, animals: () => [...R.animals].map((id) => ({ id })),
-      summonAnimal: () => { const id = nextAnimal++; R.animals.add(id); return id; }, summon: () => {}, dismiss: () => {},
+      agent: (id) => R.about.get(id) ?? null, animals: () => [...R.animals].map((id) => ({ id })),
+      summonAnimal: () => { const id = nextAnimal++; R.animals.add(id); return id; },
+      summon: (id, x, z) => { R.about.set(id, { x, z }); }, dismiss: (id) => { R.about.delete(id); R.following.delete(id); },
+      command: (id, o) => { if (o.kind === 'follow') R.following.add(id); else R.following.delete(id); },
+      whereabouts: (id) => { const p = sim.state.persons.get(id)!; const at = sim.world.settlements[p.settlement]; return { building: 5, indoors: true, x: at.x, z: at.z, label: 'the hall' }; },
     },
-    combat: { engage: () => { R.engaged++; return 7; }, isFighting: () => false },
+    combat: { engage: (sides) => { R.engaged++; R.lastSides = sides; return 7; }, isFighting: () => R.fighting },
     get at() { return R.at; },
     lordOf: (sid) => sim.state.residentsOf(sid).filter((p) => !p.death).sort((a, b) => b.rankTier - a.rankTier)[0]?.id ?? 0,
     addItem: () => 1, giveLoot: () => {}, owned: () => new Set(), recompute: () => {},
-    march: () => ({ ok: true }), marchOwn: () => ({ ok: true }), pin: () => {}, open: () => {},
-    settlementAt: () => -1, realmChanged: () => {}, inHost: () => false,
+    march: () => ({ ok: true }), marchOwn: () => ({ ok: true }), open: () => { R.opened++; },
+    settlementAt: () => R.here, realmChanged: () => {}, inHost: () => false,
+    mounted: () => R.ridden, count: (goods) => goods.reduce((n, g) => n + (R.goods.get(g) ?? 0), 0),
+    take: (goods, n) => { for (const g of goods) { const k = Math.min(n, R.goods.get(g) ?? 0); R.goods.set(g, (R.goods.get(g) ?? 0) - k); n -= k; } },
+    bush: (x, z) => ({ x: x + 30, z }),
+    carriage: { raise: () => { R.carriage = { id: nextCarriage++, robbed: false }; return R.carriage.id; }, get: (id) => (R.carriage?.id === id ? { x: R.at.x, z: R.at.z, robbed: R.carriage.robbed } : null) },
+    horse: () => { R.horses++; }, crown: (c) => { R.crowned = c; },
   };
   return R;
 }
 
+/** Does what the current step of a quest asks, as a player would; `pick` answers the choices. */
+function doStep(R: Rig, q: { key: string; st: Step }, pick: (scene: string, ids: string[]) => string): void {
+  const { P, d } = R;
+  const S = d.story!;
+  const st = q.st;
+  const go = (at: { x: number; z: number } | null | undefined): void => { if (at) R.at = { x: at.x, z: at.z }; };
+  const night = (h: [number, number] | undefined): void => { if (!h) return; const want = ((h[0] + 1) % 24) / 24, now = ((P.H.day % 1) + 1) % 1; R.skip += ((want - now) % 1 + 1) % 1; };
+  switch (st.k) {
+    case 'talk': {
+      if (st.give) for (const g of st.give.goods) R.goods.set(g, (R.goods.get(g) ?? 0) + st.give.n);
+      const who = ST.castOf(P, S, st.who);
+      expect(who, `${q.key}: nobody to be ${st.who}`).toBeTruthy();
+      const o = ST.storyPersonOptions(P, who!.id).find((x) => x.id === 'story.talk' && x.key === q.key);
+      expect(o?.enabled, `${q.key}: ${who!.first} has nothing to say`).toBe(true);
+      expect(ST.storyTalk(P, q.key).ok).toBe(true);
+      return;
+    }
+    case 'choice': {
+      while (S.scenes.length) ST.storyAck(P);
+      const sc = ST.storyScene(P)!;
+      expect(sc.choices.length, `${q.key}: no choice`).toBeGreaterThan(1);
+      expect(ST.storyChoose(P, q.key, pick(st.scene, sc.choices.map((c) => c.id))).ok).toBe(true);
+      return;
+    }
+    case 'work': for (let i = 0; i < st.n; i++) ST.storyAction(P, i % 2 ? 'story.work' : `${st.acts[0]}x`); break;
+    case 'bring': {
+      ST.storyTick(P);
+      for (const g of st.goods) R.goods.set(g, st.n);
+      if (st.hunt) { go(S.spots.chase ?? ST.spotOf(P, S, 'chase')); ST.storyTick(P); expect(R.animals.size).toBeGreaterThan(0); R.animals.clear(); ST.storyAction(P, 'wilds.meat'); }
+      break;
+    }
+    case 'carriage': go(ST.spotOf(P, S, 'kingsway')); ST.storyTick(P); expect(R.carriage).toBeTruthy(); R.carriage!.robbed = true; break;
+    case 'reach': {
+      night(st.hours);
+      const me = P.H.me()!;
+      if (st.pay) me.money += st.pay;
+      if (PLACES.has(st.at)) { const at = R.sim.world.settlements[ST.placeOf(P, S, st.at as Parameters<typeof ST.placeOf>[2])]; expect(at, `${q.key}: no ${st.at}`).toBeTruthy(); go(at); } else go(ST.spotOf(P, S, st.at as Parameters<typeof ST.spotOf>[2]));
+      break;
+    }
+    case 'fight': {
+      night(st.hours);
+      go(ST.spotOf(P, S, st.at));
+      const n = R.engaged;
+      R.skip += 0.01;
+      ST.storyTick(P); ST.storyTick(P);
+      expect(R.engaged, `${q.key}: no fight began`).toBeGreaterThan(n);
+      for (const id of [...R.animals]) { R.animals.delete(id); ST.storyBeastSlain(S, id); }
+      for (const id of S.foes[q.key] ?? []) { const p = R.sim.state.persons.get(id); if (p && !p.death) R.sim.state.markDead(p, R.sim.absDay, 'battle'); }
+      break;
+    }
+    case 'duel': {
+      go(ST.spotOf(P, S, st.at));
+      R.skip += 0.01;
+      ST.storyTick(P);
+      expect(S.duel?.key, `${q.key}: no bout began`).toBe(q.key);
+      ST.storyFightEnded(P, 7, 'player');
+      break;
+    }
+    case 'clear': d.sites = [{ id: 1, kind: st.site, x: R.at.x, z: R.at.z, label: 'Old camp', done: true, guards: 0 }] as unknown as HeroSave['sites']; break;
+    case 'march': d.conquests = st.n; if (st.n >= 3) d.held = [...new Set([...(d.held ?? []), ST.placeOf(P, S, 'held') >= 0 ? ST.placeOf(P, S, 'held') : d.home])]; break;
+    case 'retinue': d.retinue = R.sim.state.residentsOf(d.home).filter((p) => !p.death && p.id !== d.person && p.id !== d.liege).slice(0, st.n).map((p) => p.id); break;
+    case 'level': d.level = st.n; break;
+    case 'wait': R.skip += st.days + 0.01; break;
+    case 'vigil': night(st.hours); expect(ST.storyVigil(P, q.key).ok).toBe(true); return;
+    case 'found': S.flags.house = 1; break; // founding a house wants a title: covered by the campaign's tests
+    case 'own': {
+      S.flags.house = 1;
+      const r = ST.storyOwnMarch(P);
+      expect(r.ok, `${q.key}: ${r.reason}`).toBe(true);
+      S.flags[`own:${S.ownTarget}`] = 1;
+      break;
+    }
+  }
+  ST.storyTick(P);
+}
+
+const mainStep = (S: NonNullable<HeroSave['story']>): { key: string; st: Step } | null => {
+  const c = CHAPTERS[S.ch];
+  return c ? { key: `m:${c.id}:${S.step}`, st: c.steps[S.step] } : null;
+};
+
+/** The main line from its first step to its last. */
+function playThrough(R: Rig, pick: (scene: string, ids: string[]) => string): string[] {
+  const S = ST.ensureStory(R.P)!;
+  const read: string[] = [];
+  for (let i = 0; i < 400; i++) {
+    const q = mainStep(S);
+    if (!q) break;
+    const card = ST.storyTale(R.P)!;
+    expect(card.key).toBe(q.key);
+    expect(card.steps.filter((s) => !s.done).length, q.key).toBeGreaterThan(0);
+    for (const s of card.steps) { expect(s.text, q.key).not.toMatch(/\{\w+\}/); expect(s.hint ?? '', q.key).not.toMatch(/\{\w+\}/); }
+    doStep(R, q, pick);
+    const now = mainStep(S);
+    expect(now?.key, `${q.key} (${q.st.k}) does not end`).not.toBe(q.key);
+    while (S.scenes.length) { read.push(S.scenes[0]); const sc = ST.storyScene(R.P)!; for (const l of sc.lines) expect(l.text, sc.title).not.toMatch(/\{\w+\}/); ST.storyAck(R.P); }
+  }
+  expect(S.ch).toBe(CHAPTERS.length);
+  return read;
+}
+
 describe('the story engine', () => {
-  it('begins at the muster; talking to the lord moves the tale on and queues the scene', () => {
+  it('begins in the yard: the captain is on the green, talking to him moves the tale on and opens the scene', () => {
     const R = rig('story-muster');
     const S = ST.ensureStory(R.P)!;
-    expect(S).toBeTruthy();
     expect(S.ch).toBe(0);
-    const opts = ST.storyPersonOptions(R.P, R.d.liege);
-    const talk = opts.find((o) => o.id === 'story.talk');
+    R.skip += 0.5 - (((R.P.H.day % 1) + 1) % 1);
+    ST.storyTick(R.P);
+    const cap = ST.castOf(R.P, S, 'captain')!;
+    expect(cap.flags.tale).toBe(true);
+    expect(cap.id).not.toBe(R.d.liege);
+    expect(R.about.has(cap.id)).toBe(true);
+    for (const r of ['perrin', 'maud', 'cuddy'] as const) expect(R.about.has(S.cast[r]!), r).toBe(true);
+    expect(ST.storyMarks(R.P)[0].person).toBe(cap.id);
+    const talk = ST.storyPersonOptions(R.P, cap.id).find((o) => o.id === 'story.talk');
     expect(talk).toBeTruthy();
+    const before = R.opened;
     expect(ST.storyTalk(R.P, talk!.key).ok).toBe(true);
-    expect(S.ch).toBe(1);
-    expect(S.scenes).toContain('muster');
-    expect(R.xp).toBeGreaterThan(0);
-    const v = ST.storyView(R.P)!;
-    expect(v.scene?.title).toBe('The Muster');
-    // the scene's text is filled from the world: no {placeholder} is left
-    for (const l of v.scene!.lines) expect(l.text).not.toMatch(/\{\w+\}/);
+    expect(R.opened).toBe(before + 1);
+    expect(S.step).toBe(1);
+    expect(S.scenes).toContain('yardFirst');
+    for (const l of ST.storyScene(R.P)!.lines) expect(l.text).not.toMatch(/\{\w+\}/);
+    ST.storyTick(R.P);
+    expect(R.opened).toBe(before + 1); // opened once, not at every tick
     ST.storyAck(R.P);
     expect(S.scenes.length).toBe(0);
   });
 
-  it('wolves at the den: summoned when you come, the step done when both are dead', () => {
+  it('a bout with Perrin is only a bout: lost it can be tried again, won he stays in the company', () => {
+    const R = rig('story-bout');
+    const S = ST.ensureStory(R.P)!;
+    ST.storyTalk(R.P, 'm:muster:0');
+    R.at = { ...ST.spotOf(R.P, S, 'green') };
+    ST.storyTick(R.P); // he takes his place, clear of the others
+    R.at = { ...R.about.get(S.cast.perrin!)! };
+    R.skip += 0.01;
+    ST.storyTick(R.P);
+    expect(R.engaged).toBe(1);
+    expect(ST.inBout(R.d)).toBe(true);
+    ST.storyFightEnded(R.P, 7, 'champion');
+    expect(S.step).toBe(1);
+    ST.storyTick(R.P);
+    expect(R.engaged).toBe(2);
+    ST.storyFightEnded(R.P, 7, 'player');
+    ST.storyTick(R.P);
+    expect(S.ch).toBe(1);
+    expect(R.sim.state.persons.get(S.cast.perrin!)!.death).toBeNull();
+    expect(ST.storyNeeds(S, S.cast.perrin!)).toBe(true);
+  });
+
+  it('works the lord\'s land: jobs are counted, on his strips or anywhere else', () => {
+    const R = rig('story-acres');
+    const S = ST.ensureStory(R.P)!;
+    S.chId = 'acres'; S.ch = ST.chapterIndex('acres'); S.step = 1;
+    const strip = R.sim.world.strips.find((s) => s.settlement === R.d.home)!;
+    expect(ST.storyStripOptions(R.P, strip.id)[0]?.id).toBe('story.work');
+    ST.storyAction(R.P, 'story.work');
+    ST.storyAction(R.P, 'talk.chat'); // not a job
+    ST.storyAction(R.P, 'farm.weed');
+    expect(ST.storyTale(R.P)!.steps.find((s) => !s.done)).toMatchObject({ progress: 2, goal: 3 });
+    ST.storyAction(R.P, 'garden.tend');
+    ST.storyTick(R.P);
+    expect(S.step).toBe(2);
+    expect(ST.storyStripOptions(R.P, strip.id)).toEqual([]);
+    // and the berries are handed over, not only shown
+    R.goods.set('berries', 4);
+    ST.storyTick(R.P);
+    expect(S.step).toBe(2);
+    R.goods.set('berries', 6);
+    ST.storyTick(R.P);
+    expect(S.step).toBe(3);
+    expect(ST.storyTalk(R.P, 'm:acres:3').ok).toBe(true);
+    expect(R.goods.get('berries')).toBe(1);
+  });
+
+  it('wolves at the den: summoned when you come, the companions fight on your side, the step done when both are dead', () => {
     const R = rig('story-wolves');
     const S = ST.ensureStory(R.P)!;
-    ST.storyTalk(R.P, ST.storyPersonOptions(R.P, R.d.liege).find((o) => o.id === 'story.talk')!.key);
-    expect(S.ch).toBe(1);
+    S.chId = 'wolves'; S.ch = ST.chapterIndex('wolves'); S.step = 1;
     ST.storyTick(R.P);
     expect(R.animals.size).toBe(0); // far from the den: nothing yet
+    expect(R.following.has(S.cast.perrin!) && R.following.has(S.cast.maud!)).toBe(true);
     const den = S.spots.den!;
     const s = R.sim.world.settlements[R.d.home];
-    const dist = Math.hypot(den.x - s.x, den.z - s.z);
-    expect(dist).toBeGreaterThan(150);
+    expect(Math.hypot(den.x - s.x, den.z - s.z)).toBeGreaterThan(150);
     R.at = { x: den.x + 5, z: den.z };
-    ST.storyTick(R.P);
+    ST.storyTick(R.P); // they come up behind
     expect(R.animals.size).toBe(2);
-    expect(R.engaged).toBe(1);
+    R.skip += 0.01;
+    ST.storyTick(R.P);
+    expect(R.lastSides[0].people).toContain(S.cast.perrin!);
     for (const id of [...R.animals]) { R.animals.delete(id); expect(ST.storyBeastSlain(S, id)).toBe(true); }
     ST.storyTick(R.P);
-    expect(S.step).toBe(1); // now to the lord with the pelts
+    expect(S.step).toBe(2); // now to the lord with the pelts
   });
 
   it('a wolf lost to a reload is summoned again; one killed is not', () => {
     const R = rig('story-reload');
     const S = ST.ensureStory(R.P)!;
-    ST.storyTalk(R.P, ST.storyPersonOptions(R.P, R.d.liege).find((o) => o.id === 'story.talk')!.key);
+    S.chId = 'wolves'; S.ch = ST.chapterIndex('wolves'); S.step = 1;
     ST.storyTick(R.P);
     R.at = { ...S.spots.den! };
     ST.storyTick(R.P);
@@ -165,23 +351,111 @@ describe('the story engine', () => {
     R.animals.delete(b); // gone with the zone, not killed
     ST.storyTick(R.P);
     expect(R.animals.size).toBe(1);
-    expect(S.step).toBe(0);
+    expect(S.step).toBe(1);
+  });
+
+  it('a pack that breaks is driven off: the last of it need not be run down', () => {
+    const R = rig('story-rout');
+    const S = ST.ensureStory(R.P)!;
+    S.chId = 'nightfold'; S.ch = ST.chapterIndex('nightfold'); S.step = 1;
+    R.skip += (((21 / 24 - (((R.P.H.day % 1) + 1) % 1)) % 1) + 1) % 1;
+    R.at = { ...ST.spotOf(R.P, S, 'fold') };
+    ST.storyTick(R.P);
+    const ids = [...R.animals];
+    expect(ids.length).toBe(5);
+    const kill = (id: number): void => { R.animals.delete(id); ST.storyBeastSlain(S, id); };
+    kill(ids[0]); kill(ids[1]);
+    ST.storyFightEnded(R.P, 7, 'player'); // two of five: they come again
+    ST.storyTick(R.P);
+    expect(S.step).toBe(1);
+    R.skip += 0.01;
+    ST.storyTick(R.P);
+    kill(ids[2]);
+    ST.storyFightEnded(R.P, 7, 'wolves'); // beaten back: nothing is settled
+    ST.storyTick(R.P);
+    expect(CHAPTERS[S.ch].id).toBe('nightfold');
+    R.skip += 0.01;
+    ST.storyTick(R.P);
+    ST.storyFightEnded(R.P, 7, 'player');
+    ST.storyTick(R.P);
+    expect(CHAPTERS[S.ch].id).toBe('oath');
+  });
+
+  it('the steward\'s carriage comes down the road when you are out on it, and robbing it is the step', () => {
+    const R = rig('story-carriage');
+    const S = ST.ensureStory(R.P)!;
+    S.chId = 'errand'; S.ch = ST.chapterIndex('errand'); S.step = 1;
+    ST.storyTick(R.P);
+    expect(R.carriage).toBeNull();
+    R.at = { ...ST.spotOf(R.P, S, 'kingsway') };
+    ST.storyTick(R.P);
+    expect(R.carriage).toBeTruthy();
+    const first = R.carriage!.id;
+    ST.storyTick(R.P);
+    expect(R.carriage!.id).toBe(first); // one, not one a tick
+    R.carriage = null; // it got away: another comes
+    ST.storyTick(R.P);
+    expect(R.carriage).toBeTruthy();
+    R.carriage!.robbed = true;
+    ST.storyTick(R.P);
+    expect(S.step).toBe(2);
+  });
+
+  it('the whole tale can be told, from the yard to the crown', () => {
+    const R = rig('story-whole');
+    const read = playThrough(R, (_s, ids) => ids[0]);
+    expect(read).toContain('oath');
+    expect(new Set(read).size, 'a scene shown twice').toBe(read.length);
+    for (const id of read) expect(SCENES.get(id)?.choices, `${id} read again after it was answered`).toBeFalsy();
+    expect(read).toContain('accolade');
+    expect(read[read.length - 1]).toBe('finale');
+    expect(R.horses).toBe(1);
+    expect(R.crowned).toBe(ST.placeOf(R.P, R.d.story!, 'court'));
+    expect(ST.fill(R.P, R.d.story!, '{Hero}')).toMatch(/^King /);
+    expect(R.xp).toBeGreaterThan(25000);
+  });
+
+  it('and by the other road at every choice', () => {
+    const R = rig('story-other');
+    const read = playThrough(R, (_s, ids) => ids[ids.length - 1]);
+    expect(read[read.length - 1]).toBe('finale');
+    expect(R.d.story!.flags.crowned).toBe(1);
+  });
+
+  it('every side quest can be finished, whichever answer is given', () => {
+    const R = rig('story-sides');
+    const S = ST.ensureStory(R.P)!;
+    S.chId = 'truth'; S.ch = ST.chapterIndex('truth'); S.step = 0;
+    R.d.level = 25;
+    for (const round of [0, 1]) for (const sq of SIDE_QUESTS) {
+      S.side[sq.id] = { step: 0, at: R.P.H.day, state: 'active' };
+      for (let i = 0; i < 12 && S.side[sq.id].state === 'active'; i++) {
+        const idx = S.side[sq.id].step;
+        ST.storyTick(R.P);
+        if (S.side[sq.id].step !== idx || (S.side[sq.id].state as string) === 'done') continue;
+        doStep(R, { key: `s:${sq.id}:${idx}`, st: sq.steps[idx] }, (_s, ids) => ids[round ? ids.length - 1 : 0]);
+      }
+      expect(S.side[sq.id].state, `${sq.id} (${round}) stopped at step ${S.side[sq.id].step}`).toBe('done');
+      S.scenes = [];
+      for (const box of [S.foes, S.beasts, S.flags] as Array<Record<string, unknown>>) for (const k of Object.keys(box)) if (k.includes(`s:${sq.id}:`)) delete box[k];
+      R.animals.clear();
+    }
   });
 
   it('a choice is remembered and picks the scene that follows', () => {
     const R = rig('story-choice');
     const S = ST.ensureStory(R.P)!;
-    S.chId = 'greenknight';
-    S.ch = CHAPTERS.findIndex((c) => c.id === 'greenknight');
-    S.step = CHAPTERS[S.ch].steps.findIndex((s) => s.k === 'choice');
-    const v = ST.storyView(R.P)!;
-    expect(v.scene?.choices.map((c) => c.id)).toEqual(['take', 'refuse']);
-    expect(ST.storyChoose(R.P, v.scene!.key, 'refuse').ok).toBe(true);
-    expect(S.flags['girdle.refuse']).toBe(1);
-    expect(CHAPTERS[S.ch].steps[S.step].k).toBe('duel');
+    S.chId = 'highwaymen'; S.ch = ST.chapterIndex('highwaymen'); S.step = 1;
+    const sc = ST.storyScene(R.P)!;
+    expect(sc.choices.map((c) => c.id)).toEqual(['spare', 'hang']);
+    expect(ST.storyChoose(R.P, sc.key, 'hang').ok).toBe(true);
+    expect(S.flags['jankin.hang']).toBe(1);
+    while (S.scenes.length) ST.storyAck(R.P);
+    ST.storyTalk(R.P, 'm:highwaymen:2');
+    expect(S.scenes).toContain('highHanged');
   });
 
-  it('a side quest is heard from its giver, and a step that waits on a choice not made is passed over', () => {
+  it('a side quest is heard from its giver, the card follows it, and a step that waits on a choice not made is passed over', () => {
     const R = rig('story-side');
     const S = ST.ensureStory(R.P)!;
     R.d.level = 8;
@@ -192,6 +466,10 @@ describe('the story engine', () => {
     expect(offer).toBeTruthy();
     expect(ST.storyOffer(R.P, 'robin').ok).toBe(true);
     expect(S.side.robin.state).toBe('active');
+    expect(ST.storyTale(R.P)!.title).toBe(robin.title);
+    ST.storyFollow(R.P, null);
+    expect(ST.storyTale(R.P)!.title).toBe(CHAPTERS[0].title);
+    ST.storyFollow(R.P, 'robin');
     // find the archers, spare them: the fight is passed over
     R.at = { ...ST.spotOf(R.P, S, 'robin') };
     ST.storyTick(R.P);
@@ -201,28 +479,65 @@ describe('the story engine', () => {
     expect(robin.steps[S.side.robin.step].k).toBe('talk');
   });
 
+  it('someone indoors is asked for at the door', () => {
+    const R = rig('story-door');
+    const S = ST.ensureStory(R.P)!;
+    S.chId = 'acres'; S.ch = ST.chapterIndex('acres'); S.step = 0;
+    const at = ST.storyBuildingOptions(R.P, { id: 5, kind: 'manor', settlement: R.d.home });
+    expect(at.map((o) => o.id)).toEqual(['story.talk']);
+    expect(ST.storyTale(R.P)!.steps[0].hint).toMatch(/indoors/);
+    expect(ST.storyBuildingOptions(R.P, { id: 6, kind: 'manor', settlement: R.d.home })).toEqual([]);
+  });
+
   it('every line of the tale fills in from the world', () => {
     const R = rig('story-fill');
     const S = ST.ensureStory(R.P)!;
     for (const sc of SCENES.values()) for (const l of sc.lines) expect(ST.fill(R.P, S, l.text), `${sc.id}: ${l.text}`).not.toMatch(/\{\w+\}/);
-    for (const c of CHAPTERS) for (const st of c.steps) expect(ST.fill(R.P, S, st.text)).not.toMatch(/\{\w+\}/);
+    for (const c of CHAPTERS) for (const st of c.steps) expect(ST.fill(R.P, S, `${st.text} ${st.hint ?? ''} ${c.title} ${c.blurb}`)).not.toMatch(/\{\w+\}/);
   });
 
-  it('a save from the first script stays on its chapter when chapters are added before it', () => {
+  it('the king\'s city, the rival\'s seat and the town are not the same place, nor the hero\'s home', () => {
+    for (const seed of ['story-places-1', 'story-places-2', 'story-places-3']) {
+      const R = rig(seed);
+      const S = ST.ensureStory(R.P)!;
+      const ids = (['seat', 'court', 'rivalSeat', 'dest'] as const).map((p) => ST.placeOf(R.P, S, p));
+      expect(ids.every((i) => i >= 0), seed).toBe(true);
+      expect(new Set(ids).size, `${seed}: ${ids.join()}`).toBe(ids.length);
+      expect(R.sim.world.settlements[ids[1]].kind).toBe('city');
+      const king = ST.castOf(R.P, S, 'king')!, rival = ST.castOf(R.P, S, 'rival')!;
+      expect(king.id).not.toBe(R.d.liege);
+      expect(king.id).not.toBe(rival.id);
+    }
+  });
+
+  it('a save of the first script goes on from the chapter nearest its own', () => {
     const R = rig('story-migrate');
     const S = ST.ensureStory(R.P)!;
-    // the first script had 'letter' third (index 2); the second puts the beacon before it
-    S.ch = 2;
-    delete S.chId;
+    // the first script kept only a number: 'letter' was third (index 2)
+    S.ch = 2; delete S.chId; delete S.tale;
     ST.syncChapter(S);
-    expect(S.chId).toBe('letter');
     expect(CHAPTERS[S.ch].id).toBe('letter');
-    // 'crown' was 19th of 20; a told tale (20) stays told
-    S.ch = 18; delete S.chId; ST.syncChapter(S);
-    expect(CHAPTERS[S.ch].id).toBe('crown');
-    S.ch = 20; delete S.chId; ST.syncChapter(S);
-    expect(S.ch).toBe(CHAPTERS.length);
+    expect(S.flags.sworn).toBe(1);
+    S.ch = 20; delete S.chId; delete S.tale; ST.syncChapter(S);
+    expect(S.ch).toBe(CHAPTERS.length); // a told tale stays told
     expect(ST.CHAPTER_ORDER_V1.length).toBe(20);
+  });
+
+  it('a save of the second script too, with the legends it had told counted among the side quests', () => {
+    const R = rig('story-migrate-2');
+    const S = ST.ensureStory(R.P)!;
+    S.ch = 13; S.chId = 'chevauchee'; S.step = 1; delete S.tale;
+    S.foes = { 'm:chevauchee:1': [1, 2] }; S.beasts = {}; S.side = {};
+    ST.syncChapter(S);
+    expect(CHAPTERS[S.ch].id).toBe('chevauchee');
+    expect(S.step).toBe(0);
+    expect(S.foes['m:chevauchee:1']).toBeUndefined();
+    for (const id of ['hue', 'trial', 'pas', 'greenknight']) expect(S.side[id]?.state, id).toBe('done');
+    expect(S.side.grail).toBeUndefined();
+    expect(S.flags.knighted).toBe(1);
+    const ch = S.ch;
+    ST.syncChapter(S);
+    expect(S.ch).toBe(ch); // once
   });
 
   it('every side quest\'s steps and scenes fill in, and its wild places are found on dry land', () => {
@@ -239,6 +554,91 @@ describe('the story engine', () => {
         }
       }
     }
+  });
+
+  // ---- the war of the tale (owner's pass, Dec 2026) ----
+
+  const war = (R: Rig, have: number, need = 1): HeroSave['tasks'][number] =>
+    ({ id: 50, what: 'conquer', state: 'active', have, need, giver: R.d.liege, ref: R.sim.world.settlements.find((s) => s.id !== R.d.home)!.id, title: 'Take it', pence: 0, xp: 0 }) as unknown as HeroSave['tasks'][number];
+  const toMarch = (R: Rig): NonNullable<HeroSave['story']> => {
+    const S = ST.ensureStory(R.P)!;
+    const c = CHAPTERS.find((x) => x.steps.some((s) => s.k === 'march'))!;
+    S.chId = c.id; S.ch = ST.chapterIndex(c.id); S.step = c.steps.findIndex((s) => s.k === 'march');
+    return S;
+  };
+
+  it('a war that is won does not stand in the way of the next: it is reported as he speaks', () => {
+    const R = rig('war-next');
+    toMarch(R);
+    const t = war(R, 1);
+    R.d.tasks = [t];
+    let settled = 0;
+    R.P.settleWar = () => { settled++; t.state = 'done'; };
+    expect(ST.storyMarch(R.P).ok).toBe(true);
+    expect(settled).toBe(1);
+    // one that is not won yet does
+    R.d.tasks = [war(R, 0)];
+    expect(ST.storyMarch(R.P)).toMatchObject({ ok: false });
+  });
+
+  it('a host beaten back frees him to ask again', () => {
+    const R = rig('war-lost');
+    toMarch(R);
+    const t = war(R, 0);
+    R.d.tasks = [t];
+    ST.storyTick(R.P);
+    expect(t.state).toBe('active'); // a host musters before it marches
+    R.skip += 60 / 1800;
+    ST.storyTick(R.P);
+    expect(t.state).toBe('failed');
+    expect(ST.storyMarch(R.P).ok).toBe(true);
+  });
+
+  it('a lord who keeps indoors can be asked to march at his door', () => {
+    const R = rig('war-door');
+    toMarch(R);
+    const at = ST.storyBuildingOptions(R.P, { id: 5, kind: 'manor', settlement: R.d.home });
+    expect(at.map((o) => o.id)).toContain('story.march');
+    expect(ST.storyTale(R.P)!.steps.find((s) => !s.done)!.hint).toMatch(/indoors/);
+  });
+
+  it('the ford and the bridge are real ones, with dry ground to stand on and no house in it', () => {
+    for (const seed of ['cross-1', 'cross-2']) {
+      const R = rig(seed);
+      const S = ST.ensureStory(R.P)!;
+      const w = R.sim.world;
+      for (const id of ['ford', 'bridge', 'crossing'] as const) {
+        const at = ST.spotOf(R.P, S, id);
+        const ws = w.waterSurfaceAt(at.x, at.z);
+        expect(ws === null || ws === undefined || ws < w.heightAt(at.x, at.z), `${seed}: ${id} in the water`).toBe(true);
+        for (const b of R.sim.state.buildings.values()) expect(Math.hypot(b.x - at.x, b.z - at.z), `${seed}: ${id} in the ${b.kind}`).toBeGreaterThan(3);
+        const real = id === 'ford' ? w.fords : id === 'bridge' ? w.bridges : [...w.fords, ...w.bridges];
+        if (real.length) expect(Math.min(...real.map((c) => Math.hypot(c.x - at.x, c.z - at.z)))).toBeLessThan(6000);
+      }
+    }
+  });
+
+  it('those the tale still needs are marked while it needs them, and let go when it is told', () => {
+    const R = rig('need-1');
+    const S = ST.ensureStory(R.P)!;
+    R.skip += 0.01;
+    ST.storyTick(R.P);
+    const king = ST.castOf(R.P, S, 'king')!;
+    for (let i = 0; i < 8; i++) { R.skip += 0.2; ST.storyTick(R.P); }
+    expect(ST.storyNeeds(S, king.id)).toBe(true);
+    expect(king.flags.needed).toBe(true);
+    S.ch = CHAPTERS.length; S.chId = undefined as unknown as string;
+    for (let i = 0; i < 8; i++) { R.skip += 0.2; ST.storyTick(R.P); }
+    expect(!!king.flags.needed && ST.storyTold(S)).toBe(false);
+  });
+
+  it('what he is told of a reward names the place, not a blank to be filled', () => {
+    const R = rig('say-1');
+    const said: string[] = [];
+    (R.P.H as unknown as { notify: (k: string, t: string) => void }).notify = (_k, text) => { said.push(text); };
+    playThrough(R, (_s, ids) => ids[0]);
+    expect(said.length).toBeGreaterThan(40);
+    for (const t of said) expect(t).not.toMatch(/\{\w+\}/);
   });
 
   it('a run made without the story has none', () => {

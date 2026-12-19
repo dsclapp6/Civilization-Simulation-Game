@@ -31,6 +31,8 @@ export interface InputHost {
   drawn(): boolean;
   /** Civilization pass: the player is riding (a hold of F is then a slow dismount, not a call). */
   mounted?(): boolean;
+  /** How fast the player is going (m/s), for how wide the keys steer. */
+  pace?(): number;
   /** Hold F: send for the player's horse (`PlayerApi.callHorse`). */
   callHorse?(): void;
   /** G: draw or put away the weapon. */
@@ -46,10 +48,16 @@ export interface InputHost {
 
 const TYPING = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 const GAME_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab']);
-/** Turning by keys (radians a second): a tap nudges the view, a hold sweeps it round. */
-const TURN_SLOW = 1.1;
-const TURN_FAST = 2.4;
-const TURN_RAMP = 0.45;
+const MOVE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
+/**
+ * Steering by keys (radians a second). The rate is eased in and out, so a tap nudges the heading, a hold sweeps it round and letting
+ * go glides to a stop; the faster the pace, the wider the curve (on foot and in the saddle).
+ */
+const TURN_EASE_IN = 7;
+const TURN_EASE_OUT = 11;
+export function turnRate(speed: number, mounted: boolean): number {
+  return mounted ? Math.max(1.05, 2.5 - speed * 0.09) : Math.max(1.75, 2.7 - speed * 0.12);
+}
 
 export class InputLayer {
   private readonly down = new Set<string>();
@@ -69,8 +77,10 @@ export class InputLayer {
   private lockLostAt = -1e9;
   private lastLockTry = -1e9;
   private lastCursor = '';
-  /** How long a turn key has been held (s): the turn speeds up from TURN_SLOW to TURN_FAST over TURN_RAMP. */
-  private turnFor = 0;
+  /** How fast the keys are turning the view now (rad/s, positive right), eased toward what they ask. */
+  private turnVel = 0;
+  /** What the keys turned the view by this frame (radians of yaw): the way of walking turns with it (game.ts). */
+  turned = 0;
   /** Where the cursor last was (client pixels) and whether that is the 3D view rather than an interface plate. */
   private readonly ptr = { x: 0, y: 0, onView: false, seen: false };
 
@@ -135,6 +145,7 @@ export class InputLayer {
    */
   read(dt: number): InputState {
     const r = this.host.renderer();
+    this.turned = 0;
     if (this.host.captured() || !this.host.inGame()) {
       this.modes.suspend();
       this.exitLock();
@@ -166,20 +177,26 @@ export class InputLayer {
         aim: r && mode === 'follow' ? this.cameraRay(r) : null,
         riding: !!this.host.mounted?.(),
         faceCamera: !!r && mode === 'follow' && r.inFirstPerson(),
-        // A and D turn the view while the mouse is not looking (the pointer not ours: a browser or window that will not hand
-        // it over, the cursor freed with Alt). With steel out they step aside, to circle a foe (the view turns to the foe
-        // by itself); ← and → always turn. Settings → "A and D turn the view" switches it off.
-        keysTurn: this.host.settings().keysTurn !== false && !this.locked && !this.host.drawn(),
+        // A and D steer, whether or not the mouse is looking: forward and right together run a curve to the right, right alone
+        // turns you where you stand. Only with steel out on foot do they step aside, to circle a foe (the view turns to the foe by
+        // itself); a rider always steers. ← and → always turn. Settings → "A and D turn the view" switches it off.
+        keysTurn: this.host.settings().keysTurn !== false && (!this.host.drawn() || !!this.host.mounted?.()),
       },
       dt,
     );
     // turning by keys, in the street view
-    if (intent.turn && r && mode === 'follow' && !mapView) {
-      this.turnFor += dt;
-      const rate = TURN_SLOW + (TURN_FAST - TURN_SLOW) * Math.min(1, this.turnFor / TURN_RAMP);
-      r.orbit(-intent.turn * rate * dt, 0);
-      intent.input.cameraYaw = r.getCameraYaw();
-    } else this.turnFor = 0;
+    if (r && mode === 'follow' && !mapView) {
+      const want = intent.turn * turnRate(this.host.pace?.() ?? 0, !!this.host.mounted?.());
+      this.turnVel += (want - this.turnVel) * (1 - Math.exp(-dt * (want ? TURN_EASE_IN : TURN_EASE_OUT)));
+      if (!want && Math.abs(this.turnVel) < 0.02) this.turnVel = 0;
+      if (this.turnVel) {
+        this.turned = -this.turnVel * dt;
+        r.orbit(this.turned, 0);
+        intent.input.cameraYaw = r.getCameraYaw();
+        // while the turn glides out the body still comes round with the view
+        intent.input.turn = this.turnVel;
+      }
+    } else this.turnVel = 0;
     if (intent.speed !== null) this.host.setSpeed(intent.speed);
     if (intent.togglePause) this.host.togglePause();
     if (intent.openWheel) this.host.openWheel();
@@ -278,7 +295,8 @@ export class InputLayer {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (this.host.captured() || !this.host.inGame()) return;
     if (GAME_KEYS.has(e.code)) e.preventDefault();
-    if (e.repeat) return;
+    // a window that opened let go of every key; the one still held down walks on when it closes
+    if (e.repeat) { if (MOVE_KEYS.has(e.code)) this.down.add(e.code); return; }
     if (e.code === KEYMAP.input.weapon) { this.onWeaponKey(); return; }
     this.down.add(e.code);
     this.pressed.add(e.code);

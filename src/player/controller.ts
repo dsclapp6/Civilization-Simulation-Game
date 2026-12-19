@@ -33,7 +33,7 @@ import { MOUNT_MISS_STAMINA, judgeMount, mountMissText, mountProgress, newMountT
 import { CLICK_WALK_RANGE, PointerController } from './pointer';
 import { footAnim, rideAnim, maxStamina, workEffort, turnToward } from './movement';
 import { PROVIDER_ID, createPlayerProvider, type ProviderHost } from './providers';
-import { planRoute } from './route';
+import { planRoute, planWay, RouteCursor } from './route';
 import { ARRIVED_SECONDS, Journey, journeyPace } from './travel';
 import {
   EMPTY_INPUT, type EncounterKind, type GoOrder, type HoverInfo, type InputState, type PickPort, type PlayerApi, type PlayerDebug, type PlayerHud,
@@ -93,7 +93,15 @@ interface GoState {
   fails: number;
   /** For the HUD. */
   action: string | null;
+  /** A long walk (`GoOrder.far`): the road it follows, and the spot on it that is made for now. */
+  way: RouteCursor | null;
+  wx: number;
+  wz: number;
 }
+
+/** A long walk makes for a spot this far ahead on its road (m), and for the next when it has come this near. */
+const WAY_AHEAD = 46;
+const WAY_NEXT = 20;
 
 export class PlayerController implements PlayerApi {
   readonly debug: PlayerDebug;
@@ -411,6 +419,7 @@ export class PlayerController implements PlayerApi {
     i.forward = input.forward; i.right = input.right; i.cameraYaw = input.cameraYaw;
     i.sprint = input.sprint; i.walk = input.walk; i.interactHeld = input.interactHeld;
     i.attack = input.attack; i.block = input.block; i.aim = input.aim ?? null; i.faceCamera = input.faceCamera;
+    i.turn = input.turn;
     this.combat()?.input(input.attack, input.block, input.aim ?? null, input.cameraYaw, { forward: input.forward, right: input.right });
     if (input.interact) this.edgeInteract = true;
     if (input.mount) this.edgeMount = true;
@@ -554,6 +563,8 @@ export class PlayerController implements PlayerApi {
     const near = this.nearestOwnedHorse();
     if (near !== null) return { ok: false, reason: 'Your horse is by you: press F.' };
     if (!this.zone.callHorse) return { ok: false, reason: 'There is no calling a horse here.' };
+    const not = this.sim.services.hero?.noHorse?.();
+    if (not) { this.notify('warn', not); return { ok: false, reason: not }; }
     const r = this.zone.callHorse(this.personId);
     if (!r.ok) {
       this.notify('warn', r.reason ?? 'Nothing answers your whistle.');
@@ -852,7 +863,13 @@ export class PlayerController implements PlayerApi {
     if (this.scanT >= SCAN_INTERVAL) {
       this.scanT = 0;
       if (pending) this.interaction.clear(this.zone);
-      else this.interaction.scan(this.sim.actions, this.zone, this.personId, b.x, b.z, input.faceCamera ? input.cameraYaw : b.yaw, SCAN_INTERVAL); // first person: what is in front is what the camera faces
+      else {
+        const marks = this.sim.services.hero?.marks?.();
+        const hero = this.sim.services.hero;
+        this.interaction.company = hero?.company ? (id) => hero.company!(id) : null;
+        this.interaction.wanted = marks?.length ? (id) => marks.some((m) => m.now && m.person === id) : null;
+        this.interaction.scan(this.sim.actions, this.zone, this.personId, b.x, b.z, input.faceCamera ? input.cameraYaw : b.yaw, SCAN_INTERVAL); // first person: what is in front is what the camera faces
+      }
     }
 
     this.persistT += dt;
@@ -959,7 +976,10 @@ export class PlayerController implements PlayerApi {
     }
     if (a.wild || a.owner === 0) return { owned: false, reason: 'That horse belongs to no one you know.' };
     if (!p) return { owned: false, reason: 'That horse is not your household\'s.' };
-    if (a.owner === p.household) return { owned: true };
+    if (a.owner === p.household) {
+      const not = this.sim.services.hero?.noHorse?.();
+      return not ? { owned: false, reason: not } : { owned: true };
+    }
     const hh = this.sim.state.households.get(a.owner);
     if (hh && hh.kind !== 'family' && p.house !== 0 && p.house === (hh.house ?? this.sim.state.persons.get(hh.head)?.house ?? 0) && this.sim.absDay - p.birthDay >= 16 * 12) {
       return { owned: true };
@@ -989,7 +1009,7 @@ export class PlayerController implements PlayerApi {
     this.sim.state.touch(p);
     this.hired = { animal: a.id, until: this.sim.absDay + LIVERY_DAYS };
     this.interaction.invalidate();
-    return { ok: true, message: `You pay the ostler ${LIVERY_PRICE}d: the horse is yours for two days. Press F beside her, then F again in the gold band, to mount.` };
+    return { ok: true, message: `You pay the ostler ${LIVERY_PRICE}d: the horse is yours for two days. Press F beside her${this.sim.state.run.hero ? '' : ', then F again in the gold band,'} to mount.` };
   }
 
   private nearestOwnedHorse(): number | null {
@@ -1017,6 +1037,8 @@ export class PlayerController implements PlayerApi {
     this.followId = null;
     b.sitting = false;
     this.faceYaw = yawTo(b.x, b.z, a.x, a.z);
+    // a hero swings up at once: one press of F, with nothing to time
+    if (this.sim.state.run.hero) return this.swingUp(animalId);
     this.mountTry = newMountTry(animalId, this.traits.ridingLevel, this.mountMisses, hash01(animalId, ++this.mountTries));
     return { ok: true, message: 'Foot in the stirrup: press F again to swing up as the marker crosses the gold.' };
   }
@@ -1239,7 +1261,7 @@ export class PlayerController implements PlayerApi {
     if (t.kind === 'self') return { ok: false };
     const b = this.avatar;
     const d = dist(b.x, b.z, order.x, order.z);
-    if (d > CLICK_WALK_RANGE) {
+    if (d > CLICK_WALK_RANGE && !order.far) {
       const why = 'That is too far to walk to by clicking: follow the road, or open the map (M).';
       this.notify('warn', why);
       return { ok: false, reason: why };
@@ -1259,8 +1281,10 @@ export class PlayerController implements PlayerApi {
     b.sitting = false;
     this.followId = null;
     this.faceYaw = null;
+    const way = order.far && d > WAY_AHEAD * 2 ? new RouteCursor(planWay(this.world, { x: b.x, z: b.z }, { x: order.x, z: order.z })) : null;
     this.go = {
-      order: { target: t, x: order.x, z: order.z, label: order.label, optionId: order.optionId },
+      order: { target: t, x: order.x, z: order.z, label: order.label, optionId: order.optionId, far: order.far },
+      way, wx: b.x, wz: b.z,
       stop: goStop(t, option ? option.range : 3), range: option ? option.range : 0.5,
       path: null, index: 1, repath: 0, age: 0, check: 1, lastD: d, stuck: 0, fails: 0, action: option ? option.label : null,
     };
@@ -1273,7 +1297,7 @@ export class PlayerController implements PlayerApi {
   private goHud(g: GoState): NonNullable<PlayerHud['going']> {
     const o = this.goingHud;
     const pos = this.goPosition(g.order);
-    o.label = g.order.label; o.action = g.action;
+    o.label = g.order.label; o.action = g.action; o.far = !!g.order.far;
     o.x = pos ? pos.x : g.order.x; o.z = pos ? pos.z : g.order.z;
     return o;
   }
@@ -1310,11 +1334,26 @@ export class PlayerController implements PlayerApi {
     const g = this.go;
     if (!g) return null;
     const b = this.avatar;
-    const pos = this.goPosition(g.order);
+    let pos = this.goPosition(g.order);
     if (!pos) { this.endGo('They are no longer there.'); return null; }
-    const d = dist(b.x, b.z, pos.x, pos.z);
+    let d = dist(b.x, b.z, pos.x, pos.z);
     g.age += dt;
-    if (d <= g.stop) { this.arriveGo(); return null; }
+    if (g.way && d <= WAY_AHEAD) { g.way = null; g.path = null; g.lastD = d; g.age = 0; }
+    if (g.way) {
+      // the long walk: from one spot of the road to the next
+      const left = dist(b.x, b.z, g.wx, g.wz);
+      if (left < WAY_NEXT && !g.way.done) {
+        while (!g.way.done && dist(b.x, b.z, g.way.pos.x, g.way.pos.z) < WAY_AHEAD) g.way.advance(4);
+        g.wx = g.way.pos.x; g.wz = g.way.pos.z;
+        g.path = null; g.repath = 0; g.age = 0; g.fails = 0; g.stuck = 0;
+        g.lastD = dist(b.x, b.z, g.wx, g.wz);
+      }
+      pos = { x: g.wx, z: g.wz };
+      d = dist(b.x, b.z, g.wx, g.wz);
+      // the end of the road, and the marker still far: straight on
+      if (g.way.done && d < WAY_NEXT) { g.way = null; g.path = null; g.repath = 0; return this.goInput; }
+    }
+    if (!g.way && d <= g.stop) { this.arriveGo(); return null; }
     if (g.age > 90) { this.endGo('You give up the walk.'); return null; }
     // progress check once a second: blocked by something the path did not know about → look for another way, then give up
     g.check -= dt;
@@ -1324,7 +1363,12 @@ export class PlayerController implements PlayerApi {
       g.lastD = d;
       if (g.stuck >= 2) {
         g.stuck = 0; g.fails++; g.path = null;
-        if (g.fails >= 3) {
+        if (g.way && g.fails < 12) {
+          // something stands in the road here: make for a spot farther on
+          g.way.advance(18);
+          g.wx = g.way.pos.x; g.wz = g.way.pos.z; g.repath = 0;
+          g.lastD = dist(b.x, b.z, g.wx, g.wz);
+        } else if (g.fails >= 3) {
           // as close as the way allows: if that is near enough to act, act
           if (d <= Math.max(g.stop + 1.5, g.range)) { this.arriveGo(); return null; }
           this.endGo('You cannot get there.');
@@ -1341,6 +1385,12 @@ export class PlayerController implements PlayerApi {
         g.repath = g.order.target.kind === 'person' || g.order.target.kind === 'animal' ? 0.8 : 4;
         g.path = this.zone.nav.findPath({ x: b.x, z: b.z }, { x: pos.x, z: pos.z }, Math.min(500, d * 1.8 + 40));
         g.index = 1;
+        if (!g.path && g.way && g.fails < 12) {
+          g.fails++; g.repath = 0;
+          g.way.advance(18);
+          g.wx = g.way.pos.x; g.wz = g.way.pos.z;
+          return f;
+        }
         if (!g.path) { this.endGo('You cannot find a way there.'); return null; }
       }
       const path = g.path;
@@ -1349,7 +1399,7 @@ export class PlayerController implements PlayerApi {
         const w = path[Math.min(g.index, path.length - 1)];
         tx = w.x; tz = w.z;
         // the path ended short of the target (it is round a wall or inside a trunk): near enough to act?
-        if (g.index >= path.length - 1 && dist(b.x, b.z, tx, tz) < 0.9 && d > g.stop) {
+        if (!g.way && g.index >= path.length - 1 && dist(b.x, b.z, tx, tz) < 0.9 && d > g.stop) {
           if (d <= Math.max(g.stop + 1.8, g.range)) { this.arriveGo(); return null; }
           this.endGo('You cannot get any closer.');
           return null;
@@ -1358,7 +1408,7 @@ export class PlayerController implements PlayerApi {
     }
     f.forward = 1;
     f.cameraYaw = yawTo(b.x, b.z, tx, tz);
-    f.sprint = d > 40 && !b.stamina.exhausted && b.stamina.value > b.stamina.max * 0.5;
+    f.sprint = (d > 40 || g.way !== null) && !b.stamina.exhausted && b.stamina.value > b.stamina.max * (b.gait === 'sprint' || b.gait === 'gallop' || b.gait === 'canter' ? 0.12 : 0.5);
     return f;
   }
 
@@ -1947,19 +1997,20 @@ export class PlayerController implements PlayerApi {
     const mounted = b.mounted !== null;
     // the sim runs faster at 3×/8×: strides keep up with the ground (capped, or the legs blur)
     const scale = Math.max(1, clock.paused ? 1 : clock.speed);
-    const moveSpeed = Math.min(7, b.speed * scale);
+    const moveSpeed = Math.min(mounted ? 18 : 9, b.speed * scale);
     const active = this.dead ? null : this.sim.actions.active(this.personId);
     const working = active !== null && active.option.seconds > 0;
     const travelling = this.journey !== null && this.journey.state.phase === 'travelling';
 
     const cp = this.dead ? null : this.combatPose;
-    const cpAnim = cp !== null && cp.anim !== null && !b.lock && (!mounted || cp.anim === 'ride_charge' || cp.anim === 'hit' || cp.anim === 'stagger' || cp.anim === 'fall' || cp.anim === 'dead');
+    // (in the saddle the blow, the guard and the bow play on the upper body, the seat and the horse keep the gait: human/animator.ts)
+    const cpAnim = cp !== null && cp.anim !== null && !b.lock && (!mounted || cp.anim !== 'dodge');
     if (this.dead) anim = this.deadFor < DEAD_FALL_SECONDS ? 'fall' : 'dead';
     else if (b.lock) anim = b.lock.kind === 'mount' ? 'mount' : 'dismount';
     else if (clock.skip?.kind === 'sleep') anim = 'sleep';
     else if (cpAnim && cp !== null && cp.anim !== null && !working) {
       anim = cp.anim;
-      if (mounted && anim === 'ride_charge') horse = 'gallop';
+      if (mounted) horse = anim === 'ride_charge' ? 'gallop' : rideAnim(b.speed).horse;
     } else if (working && active) {
       // a bout with steps plays the step it is in (its animation and what is in the hands); the outcome still comes once, at the end
       const st = stepAt(active.option.steps, active.progress)?.step;
@@ -1976,6 +2027,8 @@ export class PlayerController implements PlayerApi {
       horse = r.horse;
     } else {
       anim = footAnim(travelling ? b.baseSpeed : b.speed, false);
+      // turning on the spot: the feet shuffle round under him
+      if (b.turning && b.speed < 0.15) anim = 'walk';
     }
     if (b.lock) horse = 'idle';
 
@@ -1993,7 +2046,9 @@ export class PlayerController implements PlayerApi {
     }
     if (this.drawnWeapon && !working && main === 'none' && !this.dead) main = this.heldWeapon;
     if (this.drawnWeapon && !working && off === 'none' && !this.dead) off = this.heldShield;
+    if (anim === 'walk' && b.turning && b.speed < 0.15 && !mounted && !working) d.moveSpeed = 0.7;
     d.aimPitch = cp !== null && cp.aimPitch !== null ? cp.aimPitch : undefined;
+    d.twist = mounted && combatAnim && cp !== null && cp.faceYaw !== null ? angleDiff(b.yaw, cp.faceYaw) : undefined;
     d.mainHand = main; d.offHand = off; d.carry = carry;
     // the chain of blows (the form of this blow) and the guard held between them while the fight is on
     d.animVariant = combatAnim && cp !== null ? cp.animVariant ?? 0 : 0;

@@ -2,591 +2,1038 @@
 
 Generated from `src/sim/hero/script.ts` by `node tools/storydoc.mjs`. Do not edit by hand: see docs/STORY.md for how the story plays.
 
-Names in braces are filled from the world when the tale begins: {lord} your liege, {seat} his seat, {captain} the captain of its garrison, {priest} its priest, {hermit} a monk of the nearest abbey ({abbey}), {rival} the lord of the nearest foreign town ({rivalSeat}), {king} the lord of the greatest city ({court}), {dest} and {town} the nearest places, {held} your first place, {city} the city you take, {Hero} you ("Sir" once knighted).
+Names in braces are filled from the world when the tale begins: {lord} your liege, {seat} his seat, {captain} the captain of its garrison, {priest} its priest, {hermit} a monk of the nearest abbey ({abbey}), {rival} the lord of the nearest foreign town ({rivalSeat}), {king} the lord of the greatest city ({court}), {dest} and {town} the nearest places, {held} your first place, {Hero} you ("Sir" once knighted). The captain, Perrin, Maud and Old Cuddy are the tale's own people, made for it.
 
-## Act I: The Spear
+## Act I: The Yard
 
-_A spearman of the garrison, at his lord's call._
+_A trainee with a borrowed spear._
 
-### The Muster
+### The Trainee
 
-Answer your lord's muster at {seat}.
+You have been taken on at {seat}, on trial. The captain wants you in the yard.
 
-1. Answer the muster: speak to {lord} `talk`
+1. Report to {captain}, the captain of the garrison `talk`
+   - Hint: Walk to the gold marker and press E.
+2. Cross staves with Perrin on the green `duel`
+   - Hint: Left button strikes, right button guards, Space rolls.
 
-> **The Muster**
+> **The Yard**
 >
-> _Spring. The bell of {seat} rings the muster at first light, and forty spears answer it. One of them is yours._
-> _By old custom a man owes his lord forty days of service a year. {lord} means to have every one of yours._
-> **{lord}:** {hero}. Your father ate my father's bread, and now you eat mine. Today you begin to earn it.
-> **{captain}:** Spear up, and keep the point low. A wolf comes at the legs.
-> **{lord}:** The shepherds swear wolves have taken six ewes this fortnight. The den is in the wood above the fold. Bring me the pelts.
+> _Spring. Four of you stand in the mud of the yard at {seat}: two farm boys, a fletcher's daughter, and you, with a borrowed spear that is a good deal taller than you would like._
+> **{captain}:** I am {captain}. You are not soldiers. You are four mouths the kitchen did not ask for. Anybody can hold a spear. I want to see who is still holding it at sundown.
+> **Perrin:** He says that every year. My cousin was a mouth for two winters. Now he has a horse.
+> **Old Cuddy:** Your cousin has a horse because the man in front of him had an arrow. Stand up straight, lad.
+> **{captain}:** {hero}, Perrin. Staves, on the green. Whoever sits down first scours the other one's mail for a month.
 
-**Reward:** 20 experience
+> **Staves**
+>
+> _Perrin sits in the grass and laughs until he has to hold his ribs. He is the first friend you make at {seat}._
+> **Perrin:** A month of scouring mail. Listen. Whichever of us gets on in the world first, he pulls the other one up after him. Agreed?
+> **{Hero}:** Agreed.
+> **Old Cuddy:** I have one eye, and I saw that. I have seen it before, too.
+
+**Reward:** 50 experience
+
+### The Lord's Acres
+
+A spearman in training works the land like everybody else.
+
+1. Present yourself to {lord} `talk`
+2. Do three jobs on the land of {seat} `work`
+   - Hint: Stand on a field strip, at a garden, by a beast or a tree and press E. Hold E to see every job.
+3. Pick berries for the kitchen `bring`
+   - Hint: Bushes with fruit on them grow along the roads: press E on one.
+4. Take the berries to {captain} `talk`
+
+> **The Lord's Acres**
+>
+> **{lord}:** So you are the new one. I have thirty men and two hundred acres, and the acres come first. A man who will not bend his back for the barley will not bend it behind a shield either.
+> **{lord}:** Three honest jobs on my land. Then fill your hood with berries for the kitchen. The cook has opinions, and I am afraid of her.
+
+> **Blisters**
+>
+> **{captain}:** Blisters. Good. Put goose fat on them, and do not let Maud see you crying.
+> **Maud:** I saw him. He did better than Perrin. Perrin told the ox a story.
+> **{captain}:** Do you know why {lord} sends spearmen to the plough? So that when somebody comes to burn a field, you know what it cost.
+
+**Reward:** 6d · 70 experience
+
+### Meat for the Hall
+
+Maud knows how to use a bow. You know how to carry things.
+
+1. Find Maud on the green `talk`
+2. Hunt wild game, and take the meat _(with Maud)_ `bring`
+   - Hint: Deer and boar keep to the woods, hares to the fields. Kill one and press E on it.
+3. Bring the meat to {captain} `talk`
+
+> **Meat for the Hall**
+>
+> **Maud:** There is no meat in the hall. There are deer in the wood and boar under the oaks, and the cook says that if she has to boil one more turnip she will not answer for herself.
+> **Maud:** Go slowly. Run at a deer and you will learn how fast a deer is. Any wild beast will do, but not somebody's cow. They know every cow here by name, and by tonight they would know yours.
+
+> **Forty Fed**
+>
+> _They eat in the hall that night as if it were Christmas. {lord} sends a jug down from the high table. It reaches your end empty, but it is the thought._
+> **{captain}:** You fed forty and brought both hands back. Tomorrow you may find out what the other end of that spear is for.
+
+**Reward:** 12d · 90 experience
 
 ### Wolves at the Fold
 
-The shepherds are losing ewes to a pack in the wood above the fold.
+Something is killing the ewes of {seat}.
 
-1. Kill the wolves at the den in the wood above {seat} `fight`
-2. Bring the pelts to {lord} `talk`
+1. Ask {shepherd} about the dead ewes `talk`
+2. Kill the two wolves in the wood above {seat} _(with Perrin, Maud)_ `fight`
+   - Hint: Perrin and Maud come with you.
+3. Bring the pelts to {lord} `talk`
+
+> **Wolves at the Fold**
+>
+> **the shepherd:** Six ewes in a fortnight. And the old ram last night, and he fought them. You can see in the grass where he fought them.
+> **the shepherd:** They lie up in the wood above the fold. I have counted two. I can count a good deal higher than two, so that is the good news.
+> **Perrin:** Two wolves and three of us. One each, and one to carry the purse.
 
 > **Two Pelts**
 >
-> **{lord}:** Two pelts. King Edgar took three hundred wolf-skins a year in tribute from the Welsh princes. I am a more modest man.
-> _He tosses you a purse. The captain grins: silver from the lord's own hand, that is as good as a knighthood._
+> **{lord}:** Two pelts. My grandfather would have sewn the tails on his cloak and never talked about anything else. We buried him in it.
+> _He tosses you a purse. The captain says nothing at all, which is the nicest thing he has said to you so far._
 
-**Reward:** 24d · 80 experience · 2 renown
+**Reward:** 24d · 100 experience · 2 renown
+
+### The Long Night
+
+The rest of the pack comes down to the fold after dark.
+
+1. Take the night watch from {captain} `talk`
+2. Hold the fold against the pack, between dusk and dawn _(with Perrin, Maud, Old Cuddy; between 20:00 and 5:00)_ `fight`
+   - Hint: Z waits for nightfall.
+
+> **The Long Night**
+>
+> **{captain}:** The two you killed were the bold ones. The rest came down to the fold last night, and the shepherd's boy is up a tree and will not come out of it.
+> **Old Cuddy:** I will sit up with them. I sleep badly, and wolves are good company next to some.
+> **{captain}:** After dark, then, at the fold outside the houses. Backs together, and nobody runs. A wolf cannot count, but it knows what running means.
+
+> **Before Cockcrow**
+>
+> _Towards dawn it is over. Old Cuddy sits down on the wall of the fold and asks whether anybody thought to bring cheese._
+> **Old Cuddy:** You stood. I have seen belted knights who did not. That is all there is to it, you know. The rest is sharpening.
+> **Perrin:** I stood, too.
+> **Old Cuddy:** You did. You looked round to see who was watching, but you stood.
+
+**Reward:** 20d · 160 experience · 3 renown
+
+### The Oath
+
+Boars are in the barley, and the trial is nearly over.
+
+1. Drive the boars out of {lord}'s barley _(with Perrin)_ `fight`
+2. Go to {lord}: your trial is over `talk`
+
+> **The Oath**
+>
+> **{lord}:** The barley is safe, the fold is safe, and the cook has smiled at me. Kneel, {hero}. Not for long. The floor is wet.
+> **{lord}:** Will you keep my peace, and hold my walls, and tell me the truth even when I am shouting?
+> **{Hero}:** I will.
+> **{lord}:** Then you are my man and I am your lord, which means that when you are hungry it is my fault. People forget the second half.
+> _The captain takes back the borrowed spear and puts a place at the table where it used to lean. Perrin is sworn after you, and Maud after him. Old Cuddy weeps and says it is the smoke._
+
+**Reward:** 30d · 180 experience · 4 renown · a quest drop · flag `sworn`
+
+## Act II: The Road
+
+_Nothing comes through any more, and somebody wants it so._
+
+### The Carter
+
+A wagon from {town} never came.
+
+1. See {captain}: something is wrong on the road `talk`
+2. Search the road for the missing carter _(with Perrin, Old Cuddy)_ `reach`
+3. Take the news to {merchant} in {town} _(with Perrin, Maud)_ `talk`
+   - Hint: M opens the map; Enter walks you there by the road.
+
+> **The Carter**
+>
+> **{captain}:** A carter is two days late from {town}. He is never late. He has a wife.
+> **{captain}:** Take Perrin and Cuddy and walk the road until you find out why.
+
+> **Eleven Pence**
+>
+> _The wagon lies in the ditch with its wheels in the air. The salt is gone and the cloth is gone. The carter sits in the hedge with a broken head, guarding a wheel._
+> **Old Cuddy:** They left his purse. Look, eleven pence in it. What sort of robber takes the salt and leaves the purse?
+> **Perrin:** A stupid one.
+> **Old Cuddy:** Or one who has been paid already, and only wants the road empty.
+
+> **The Price of Salt**
+>
+> **the merchant:** That makes eleven wagons since Candlemas. Nothing moves between here and {court} any more. Salt has doubled, iron has doubled, and for once in my life I am not the one growing rich on it.
+> **the merchant:** They say the king will have to send men to clear the roads, and put a tax on us to pay for the men.
+> **Maud:** Then whoever it is, he has cost us twice.
+
+**Reward:** 24d · 150 experience · 3 renown
+
+### Stand and Deliver
+
+The robbers are still on the road between {seat} and {dest}.
+
+1. Walk the road to {dest} until the highwaymen find you _(with Perrin, Maud)_ `fight`
+2. Decide what becomes of the boy `choice`
+3. Report to {captain} `talk`
+
+> **Stand and Deliver**
+>
+> _It is over very quickly, and you are surprised by how quiet a wood is afterwards. They were poor men with good new swords._
+
+> **The Boy with the Horses**
+>
+> _One of them is left. He is perhaps fifteen. He has dropped his knife and is trying to look like somebody who was only passing._
+> **Perrin:** The law says hang him. The law is quite clear. There is even a tree.
+> **Jankin:** I only hold the horses, sir. I do not even like the horses.
+> - **Choice: Let him live: he can hold our horses now**
+>   **Jankin:** You will not be sorry, sir. Well, you may be, but it will not be because of me.
+>   _He follows you home at ten paces, like a dog that has been kicked by experts._
+> - **Choice: Hang him: the law is the law**
+>   _It takes longer than you had thought, and nobody talks on the way home. Maud walks in front, by herself._
+>   **Perrin:** Somebody had to say it.
+
+> **One More Mouth** _(if jankin.spare)_
+>
+> **{captain}:** I sent you out for robbers and you have brought one home.
+> **Jankin:** Former robber, sir.
+> **{captain}:** He sleeps in the stable with one eye open, and you feed him out of your own bowl. And {hero}. Well. Never mind. Go and eat.
+
+> **Six**
+>
+> **{captain}:** The law is the law. I have hanged six men in my life, and I can still tell you what every one of them said.
+> **{captain}:** Go and sleep, if you can.
+
+**Reward:** 30d · 200 experience · 4 renown
+
+### The Sealed Writ
+
+Is {dest} being robbed as well, or only {seat}?
+
+1. Take the sealed writ from {lord} `talk`
+2. Carry the writ to {dest} `reach`
+3. Show the new penny to {lord} `talk`
+
+> **The Sealed Writ**
+>
+> **{lord}:** This goes to the reeve of {dest}, under my seal. If the seal is broken when it gets there, so are you.
+> **{captain}:** He wants to know whether {dest} is being robbed as well, or only us. Keep your eyes open on the road, and your mouth shut in the alehouse.
+
+> **A Little Crown**
+>
+> _The reeve of {dest} breaks the seal at the door of his hall, reads, and swears. Then he goes in and comes back with something in his hand._
+> _"Robbed? They drink here. They are the only men in the shire who pay on time. Look at this, it is what they pay with."_
+> _It is a new silver penny, so new that it is sharp. Under the cross, so small that you have to take it to the window, somebody has struck a little crown._
+
+> **A Name**
+>
+> **{lord}:** A crown for a mint mark. {rival} has a mint at {rivalSeat}, and he thinks well of himself. He has wanted my water meadows since I was a boy.
+> **{captain}:** He hires robbers, the roads die, we starve, and he buys the meadows cheap. It fits.
+> _It is a good answer. It will be a long time before you find out that it was the wrong one._
+
+**Reward:** 30d · 180 experience · 3 renown
 
 ### Watch and Ward
 
-Keep the night watch at the beacon on the hill above {seat}.
+Riders without lanterns have been seen on the road.
 
-1. Take the night watch from {captain} `talk`
-2. Keep the beacon on the hill between dusk and dawn `fight`
+1. Take the beacon watch from {captain} `talk`
+2. Keep the beacon on the hill between dusk and dawn _(between 20:00 and 5:00)_ `fight`
+   - Hint: Z waits for nightfall.
 3. Report to {captain} `talk`
 
 > **Watch and Ward**
 >
-> **{captain}:** The king's law says every town keeps watch from sunset to sunrise, and every hill that sees the sea or the march keeps a beacon. Ours is yours tonight.
-> **{captain}:** Pitch, furze and a tar barrel on a pole. If you see riders on the road at night, you light it, and every beacon from here to the next shire lights after it.
-> **{captain}:** And if they see you first, you fight. Nobody lights a beacon from his grave.
+> **{captain}:** Robbers are one thing. Last night there were riders on the road without lanterns. The beacon on the hill is yours tonight.
+> **{captain}:** Pitch and furze and a tar barrel on a pole. If you see riders, light it, and every beacon from here to the river lights after it.
+> **{captain}:** And if they see you first, fight. Nobody lights a beacon from his grave.
 
 > **The Beacon Burns**
 >
-> _They came for the beacon first, as raiders do: three men in dark cloaks, quiet as foxes. They did not expect a spear._
-> _You put the torch to the tar barrel. Far off, a point of light answers on the next hill, then another beyond it._
+> _They came for the beacon first, quiet as foxes. Two were robbers. The third had a soldier's haircut and a soldier's boots, and he died giving orders._
+> _You put the torch to the barrel. Far off a point of light answers on the next hill, and then another beyond it._
 
 > **A Quiet Road**
 >
-> **{captain}:** Every village between here and the river had its doors barred by midnight. The raiders turned back without a cow.
-> **{captain}:** That is how a war is won, {hero}: mostly nobody sees it.
+> **{captain}:** Every village between here and the river had its doors barred by midnight. They turned back without a cow.
+> **{captain}:** That is how a war is won, {hero}. Mostly nobody sees it.
+> **Perrin:** Then how does anybody get a horse out of it?
 
-**Reward:** 20d · 140 experience · 3 renown
-
-### The Sealed Writ
-
-Carry your lord's writ to the reeve of {dest}.
-
-1. Take the sealed writ from {lord} `talk`
-2. Carry the writ to {dest} `reach`
-3. Bring the reeve's word back to {lord} `talk`
-
-> **The Sealed Writ**
->
-> **{lord}:** This writ goes to the reeve of {dest}, under my seal. A hart pressed in red wax. If the seal is broken when it arrives, so are you.
-> **{captain}:** Keep off the high road after dark. There are men in the woods who would take the writ for the wax, and you for the boots.
-
-> **At {dest}**
->
-> _The reeve of {dest} breaks the seal at the door of his hall, reads, and swears._
-> _"Robbers on the road again, and paid in good silver. Tell your lord what they say in the alehouses: that the silver is {rival}'s."_
-
-> **A Name**
->
-> **{lord}:** {rival} of {rivalSeat}. His father and mine fought over a mill-race for twenty years. The son fights with other men's hands.
-> **{lord}:** Then we cut off the hands. There is an outlaws' camp in the greenwood. Burn it.
-
-**Reward:** 30d · 120 experience · 3 renown
+**Reward:** 30d · 220 experience · 4 renown
 
 ### Wolf's Head
 
-Burn the outlaws' camp in the greenwood.
+Somebody has found where the robbers sleep.
 
-1. Clear the outlaws' camp: {site} `clear`
-2. Show {lord} the purse of {rivalSeat} coin `talk`
+1. See {captain} about the robbers' camp `talk`
+2. Clear the robbers' camp: {site} _(with Perrin, Maud, Old Cuddy)_ `clear`
+3. Decide about the silver `choice`
+4. Show {lord} the rolls of new silver `talk`
 
 > **Wolf's Head**
 >
-> _The law calls an outlaw a wolf's head: he is outside its peace, and any man may kill him as he would a wolf._
-> _Among the spoil is a purse of new pennies, every one struck at the mint of {rivalSeat}._
+> **{captain}:** The boar hunters have found where they sleep. It is a proper camp, with a ditch. Robbers do not dig ditches. Sergeants make people dig ditches.
+> **{captain}:** Take all three of them with you. Burn it, and bring me whatever is worth reading.
 
-> **Proof Enough**
+> **Forty Pence**
 >
-> **{lord}:** {rivalSeat}'s coin in a robber's purse. Not proof a judge would hang a man on. Proof enough for me.
-> **{lord}:** We ride. Not on {rivalSeat} itself: it has walls. On a village of his, so that he learns what it costs him.
-> **{captain}:** Saddle up, lads. Bread for three days, and leave the ale.
+> _In the biggest hut there is a strongbox, and in the box are forty new pennies in paper rolls, just as they come from a mint. Not one of them has ever bought anything. Every one has the little crown._
+> **Maud:** Robbers who have not had to rob anybody.
+> **Perrin:** Forty pennies. Nobody has counted them but us, you know.
 
-**Reward:** 40d · 180 experience · 4 renown · a quest drop
-
-### The Hue and Cry
-
-Thieves have robbed the church of {seat}.
-
-1. Answer {priest}'s hue and cry `talk`
-2. Run the church thieves down at the ford `fight`
-3. Bring the altar plate back to {priest} `talk`
-
-> **The Hue and Cry**
+> **Nobody But Us**
 >
-> **{priest}:** The plate of the altar! The silver cup and the paten, gone in the night, and the poor-box with them.
-> **{priest}:** I have raised the hue and cry. By the Statute of Winchester every man who hears it must follow, horn to horn and town to town, and if the thieves are not taken the whole hundred pays for what they stole.
-> **{priest}:** The miller saw two men with a sack wading the ford at dusk. Follow them, for God's sake and the hundred's purse.
+> _Perrin says it lightly, the way he says everything. He is looking at the rolls and not at you._
+> - **Choice: All of it goes to {lord}**
+>   **Perrin:** Of course it does. I only said that nobody had counted.
+> - **Choice: Let him have one roll: who would know?**
+>   **Perrin:** You are a friend. I will not forget it.
+>   _He puts it inside his shirt. Maud looks at the fire. She does not say anything, and goes on not saying it for two days._
 
-> **At the Ford**
+> **Wages**
 >
-> _The thieves made their stand in the reeds of the ford, the sack between them. The cup is dented. The paten is not._
+> **{lord}:** Rolled, and never spent. Nobody robs a man of rolled silver and leaves the paper on it. This is not loot, it is a wage.
+> **{captain}:** Then this is not thieving at all. Somebody is making war on us, and he has been too polite to mention it.
 
-> **The Plate Restored**
+**Reward:** 40d · 280 experience · 5 renown · a quest drop
+**If pennies.give:** 3 renown
+**If pennies.share:** 10d
+
+### Tom Skerry
+
+The robbers' captain offers to settle it man to man.
+
+1. Hear the challenge from {captain} `talk`
+2. Meet Tom Skerry at the standing stone `duel`
+3. Tell {lord} what Tom Skerry said `talk`
+
+> **Tom Skerry**
 >
-> **{priest}:** Bless you. The hundred will not pay twice for the same cup, and I will not have to say Mass out of a wooden bowl.
-> **{priest}:** I shall mention your name at the altar. God hears; so, more usefully, does your lord.
+> **{captain}:** The man who led that camp was not in it. Tom Skerry. He was a sergeant once, and a good one. I know, because I was the sergeant who stood next to him.
+> **{captain}:** He has sent word. He is at the standing stone, and he will settle it with one of us, man to man, so that no more of his boys have to burn. He was always fair about that sort of thing.
+> **Maud:** He robbed eleven wagons.
+> **{captain}:** Very fairly, I expect.
 
-**Reward:** 30d · 220 experience · 5 renown · a quest drop
+> **Clean Boots**
+>
+> **Tom Skerry:** That is enough. That is enough, lad. Who taught you to go low?
+> **{Hero}:** {captain}.
+> **Tom Skerry:** He would. Well, you have earned something. You think it is {rival} who pays us. So did I, for a year. Then I met the man who brings the silver.
+> **Tom Skerry:** He had clean boots. Have you ever been to {rivalSeat}? Nobody in {rivalSeat} has clean boots.
+> _He will not say any more than that. He limps away over the hill, and by the custom of such fights you let him go._
+
+> **Somebody Who Has Seen It**
+>
+> **{lord}:** Clean boots. A man may wash his boots.
+> **{captain}:** Skerry never lied to me. He robbed me once, but he was quite open about it.
+> **{lord}:** It is past what I can mend with thirty men. The king keeps the roads. That is what a king is for. I shall send to {court} and ask him for justice, and somebody must go who has held this silver in his hand.
+> _Everyone at the table turns and looks at you, and so does Perrin._
+> **{lord}:** And Perrin, too. To carry things.
+
+**Reward:** 60d · 350 experience · 8 renown · a horse of your own
+
+## Act III: The Embassy
+
+_To the king, to ask for justice._
+
+### The King's Road
+
+You ride to {court} with {lord}'s plea for justice.
+
+1. Make ready: see {captain} `talk`
+2. Ride to {court}, and go in by a gate _(with Perrin, Maud)_ `reach`
+   - Hint: Your horse waits at home: F mounts. The wardens at a city gate take a levy: have a few pence on you.
+3. Lay the silver before {king} `talk`
+
+> **Rules for a City**
+>
+> **{captain}:** Rules for a city. Nobody there will say what they mean. Do not drink with anyone who is paying. Keep your knife where you can reach it and your opinions where you cannot.
+> **Old Cuddy:** I went once. There was a man who ate fire. I have thought about him every day since. If you see him, tell him.
+> **{captain}:** {lord} has lent you a horse each, and yours is better than you are. Be back before the barley is in.
+
+> **{court}**
+>
+> _You see {court} an hour before you reach it, and smell it a little sooner. The road grows shops on both sides, and then walls. Inside the gate there are more people in one street than in all of {seat}, and not one of them looks up._
+> **Perrin:** I am never going home.
+> **Maud:** You have been here for as long as it takes to boil an egg.
+> **Perrin:** I know.
+
+> **The Audience**
+>
+> _{king} receives you in a small room and not in the big one. There is a fire, and a chessboard, and nobody else. That is either a great honour or the opposite._
+> **{king}:** Rolled silver. Show me.
+> _You put the penny on the board between the pieces. The king turns it over once. He does not take it to the window._
+> **{king}:** {rival}. How tiresome of him. But I cannot accuse a great lord on the word of one spearman. Now, if the spearman were a man people had heard of. If he had stood in my lists, say, and been looked at.
+> **{Hero}:** My lord sent me with a message, sire. Not to be looked at.
+> **{king}:** Everybody who comes here says that. The lists open in the morning.
+
+**Reward:** 350 experience · 6 renown
+
+### The Lists
+
+The king will listen to a man who has been looked at.
+
+1. Win your first bout in the king's lists, outside {court} `duel`
+2. Win the second bout, against the black shield `duel`
+
+> **The Lists**
+>
+> _By the second bout the crowd has learned your name, and by evening somebody has put it in a song. The last man you beat carried a black shield. He would not say whose._
+> _Perrin has eleven shillings from people who had thought you looked small._
+> **Perrin:** Half of it is yours. Well, a third.
+
+**Reward:** 120d · 450 experience · 12 renown · legend.hauteclere (knight), legend.tells_crossbow (archer), legend.ring_of_solomon (thief)
+
+### The King's Forest
+
+The king would like company.
+
+1. Go back to {king} `talk`
+2. Hunt boar in the king's wood outside {court} _(with Perrin)_ `fight`
+
+> **Come and Kill Something**
+>
+> **{king}:** You ride well for a man who was walking a month ago. There are boar in my wood. Come and kill something with me.
+
+> **The Forester**
+>
+> _The boars are dead. The king's cloak has not so much as a leaf on it. He is looking at the hills._
+> **{king}:** Do you see that ridge? There are two packs of wolves on it. My foresters could kill them all in one winter. I do not let them.
+> **{king}:** Two packs hunt each other. One pack hunts my deer. A good forester keeps two, and he feeds whichever is the thinner.
+> **{Hero}:** And the sheep, sire?
+> **{king}:** What about the sheep?
+
+**Reward:** 400 experience · 5 renown
+
+### A Small Favour
+
+The king has lost a box.
+
+1. Hear what {king} wants of you `talk`
+2. Find the steward's carriage on the road, beat its knights, and take the iron box _(with Perrin, Maud)_ `carriage`
+   - Hint: Ride a road outside the city and the carriage will come. Strike its guards, then press E on the carriage.
+3. The iron box `choice`
+4. Take the box back to {king} `talk`
+
+> **A Small Favour**
+>
+> **{king}:** Now, the favour. A steward of {rival}'s left this city this morning in a carriage, with knights about him and an iron box under the seat. The box is mine. I should like it back.
+> **{king}:** You need not open it. It is dull. If his knights object, let them object. You will be doing the king's work on the king's road.
+> **Perrin:** The king's own errand. Do you know what that is worth?
+
+> **The Iron Box**
+>
+> _The knights are down, and the carriage stands in the road with its door open. The iron box is heavier than it looks. Its lock took a sword-cut in the fight and hangs by one pin._
+> **Perrin:** He said it was dull. Nobody has ever said that about a dull box.
+> - **Choice: Look inside**
+>   _Letters, and an account book. The light is going, and you cannot make out much: sums, and dates, and the names of villages you know. Beside every sum is stamped the same little crown._
+>   **Perrin:** {rival}'s accounts, then. Shut it. Shut it, somebody is coming.
+> - **Choice: Leave it shut: you said you would**
+>   _You tie the lid down with your own belt. Perrin watches the box all the way back to {court}, and he watches you._
+>   **Perrin:** You are a better man than I am. I do not mean it kindly.
+
+> **Curious Swords** _(if box.open)_
+>
+> **{king}:** The lock is broken.
+> **{Hero}:** A sword did it, sire.
+> **{king}:** Swords are so curious.
+> _He feeds the papers into the fire one at a time. He does not read them. It seems that he knows them already._
+> **{king}:** Tonight you will keep a vigil in my church. In the morning you will get up from it a knight. I like to have good men in the March.
+
+> **Your Own Belt**
+>
+> **{king}:** Shut, and tied with your own belt. How very like {lord} you are.
+> _He feeds the papers into the fire one at a time. He does not read them. It seems that he knows them already._
+> **{king}:** Tonight you will keep a vigil in my church. In the morning you will get up from it a knight. I like to have good men in the March.
+
+**Reward:** 240d · 600 experience · 8 renown
+
+### The Vigil
+
+One night on a stone floor.
+
+1. Keep the vigil in a church of {court}, between dusk and dawn _(between 20:00 and 5:00)_ `vigil`
+   - Hint: Press E on the church after dark. Z waits for nightfall.
+2. Receive the accolade from {king} `talk`
+
+> **The Vigil**
+>
+> _You kneel on cold stone with your sword on the altar. Somewhere about the third hour you stop feeling your knees. You think about a promise on the green at {seat}, and about who is not kneeling next to you._
+> **Perrin:** I brought your cloak, that is all. It is cold in here.
+> **Perrin:** I asked him, you know. The king's steward. I asked whether there might be two. There is one.
+
+> **The Accolade**
+>
+> _The king strikes you on the neck with his open hand, hard enough to make your ears ring. It is the one blow a knight must take and never give back._
+> **{king}:** Be brave, be true, and be obedient. Most men manage two of them. Get up, Sir {hero}.
+> **{king}:** Go home and tell {lord} that the king will see to his roads. There will have to be a small tax.
+
+**Reward:** 500 experience · 15 renown · a great-quest drop · flag `knighted`
+
+### Smoke
+
+The road home.
+
+1. Ride home to {seat} _(with Perrin, Maud)_ `reach`
+2. Drive the black shields off the green of {seat} _(with Perrin, Maud)_ `fight`
+3. Find {lord} `talk`
+
+> **Smoke**
+>
+> _You see the smoke an hour before {seat}, and nobody says that it might be a chimney._
+> **Maud:** That is the mill. And that is the fold.
+> _There are men on the green in good mail. Their shields are painted black, and they have not troubled to cover them._
+
+> **The Wall of the Fold**
+>
+> _They break at last, and run. Old Cuddy is sitting against the wall of the fold with one hand pressed to his side and his one eye open._
+> **Old Cuddy:** You took your time. Did you see the man who eats fire?
+> **{Hero}:** No. I looked for him.
+> **Old Cuddy:** Pity. Listen. I was at the gate. I held it as long as there was a gate. Do not let {captain} say that I was asleep.
+> _He was not asleep. You tell everybody that._
+
+> **Which of Us**
+>
+> **{lord}:** Black shields. I asked a king for justice. He has sent me a tax, and {rival} has sent me this.
+> **{lord}:** You went out of here my spearman with my message. You come back the king's knight with his. So which of us do you serve, Sir {hero}?
+> **{Hero}:** You asked me once to tell you the truth even when you were shouting. You are not even shouting. I am your man.
+> **{lord}:** Then God help {rival}.
+
+**Reward:** 600 experience · 10 renown
+
+## Act IV: The March
+
+_Your lord goes to war, and you ride at his side._
 
 ### First Blood
 
-Ride with your lord's host against a village of {rival}'s.
+{lord} goes to war, and you with him.
 
-1. Ride with your lord's host and take a village (the Story tab, or the War tab) `march`
+1. Ride with {lord}'s host and take a village `march`
+   - Hint: Tell {lord} you are ready (E), or open the story (O).
 2. Report to {lord} `talk`
 
 > **First Blood**
 >
-> _The village is taken by noon. The lord's men drive off the cattle and burn the barns. The old soldiers call it a chevauchée: a ride through the enemy's purse._
-> _You killed a man today, and tonight you are still alive. That, say the old men at the fire, is the whole of soldiering._
-> **{lord}:** You stood when others ran, {hero}. I don't forget it.
+> **{lord}:** You did that well and you did not enjoy it. Try to keep both.
+> **{captain}:** The king's new tax was in a barrel in the reeve's house, counted and ready to go. We gave it back to the people it came from. Some of them wept. One of them asked for a receipt.
 
-**Reward:** 60d · 260 experience · 8 renown
+**Reward:** 80d · 600 experience · 10 renown
 
-## Act II: The Sword
+### A Company of Lances
 
-_Knighted, and tried._
+You are to raise and pay your own men.
 
-### The Vigil of Arms
+1. Sign {lord}'s indenture `talk`
+2. Hire at least three men `retinue`
+   - Hint: Press E on a tavern or an alehouse.
+3. Show Maud the company on the green `talk`
 
-{lord} means to knight you.
-
-1. Prove yourself: reach level 5 (lord's missions, the townsfolk's troubles, outlaws) `level`
-2. Go to {lord}: he has sent for you `talk`
-3. Keep the vigil of arms in the church of {seat}, between dusk and dawn (E on the church) `vigil`
-4. Receive the accolade from {lord} `talk`
-
-> **Kneel**
+> **A Company of Lances**
 >
-> **{lord}:** Kneel, {hero}. No, not here. Tonight, in the church.
-> **{lord}:** Bathe, put on a white tunic, and lay your arms on the altar. Keep watch over them until the bell rings for prime. Then come to me.
-> **{priest}:** The bath washes the old life away. The white is for a clean soul. The red cloak you will wear afterwards is for the blood you must be ready to shed.
+> **{lord}:** Wars are won by men who are paid on Saturday. Here is an indenture: one skin, cut in two along a crooked line. Half for you and half for me. When the two halves fit, so does the money.
+> **{lord}:** Raise me a company. Look in the taverns. You will want men who are too poor to say no and too proud to run.
 
-> **The Vigil of Arms**
+> **Three Sellswords and a Drum**
 >
-> _You kneel on cold stone with your sword on the altar. The candles gutter. Somewhere about the third hour you stop feeling your knees, and begin, for the first time, to pray in earnest._
-> _At dawn the bell rings for prime._
+> **Maud:** Three sellswords and a drum. People have conquered more with less. I have the archers, by the way. I am not asking you, I am telling you.
+> **Perrin:** And what have I got?
+> _It is a fair question, and it stays in the air after the drum has stopped._
 
-> **The Accolade**
+**Reward:** 60d · 500 experience · 8 renown
+
+### A Cup with Perrin
+
+Perrin wants to talk.
+
+1. Sit down with Perrin on the green `talk`
+2. Answer Perrin `choice`
+
+> **A Cup with Perrin**
 >
-> **{lord}:** Kneel.
-> _He strikes you on the neck with his open hand, hard enough to make your ears ring. It is the accolade: the one blow a knight must take and never return._
-> **{lord}:** Be brave. Be loyal. Be generous. Keep faith. Rise, Sir {hero}.
-> **{captain}:** Gilt spurs. He will want a horse to go with them, my lord.
-> **{lord}:** He will want a great deal. Let him earn it.
+> _Perrin has a jug and two cups, and he has not waited for you._
+> **Perrin:** Whichever of us gets on first, he pulls the other one up after him. I have a good memory and no horse. I asked {lord} for a place. He told me to be patient.
+> **Perrin:** My cousin was patient. You remember my cousin. The horse came home by itself.
+> - **Choice: Half of the first land I am given is yours**
+>   **Perrin:** Half.
+>   _He looks at you for a long time._
+>   **Perrin:** And you mean it. That is the worst thing about you. You always do.
+> - **Choice: Take my share of the pay**
+>   _He takes it. Then he counts it, which he never used to do._
+>   **Perrin:** Thank you, Sir {hero}.
+> - **Choice: Be patient. It will come**
+>   **Perrin:** That is what he said. It is word for word what he said.
 
-**Reward:** 320 experience · 15 renown · a great-quest drop · flag `knighted`
+**Reward:** 250 experience
+**If cup.silver:** -40d
 
-### The Judgement of God
+### The Great Raid
 
-A widow of {seat} needs a champion.
+No barns, no host.
 
-1. Hear {priest} about the widow's case `talk`
-2. Fight {rival}'s champion on the green of {seat} `duel`
-3. Tell {lord} the verdict `talk`
+1. Take your orders from {lord} `talk`
+2. Ride to the farms of {rivalSeat} and beat the men sent to stop you _(with Perrin, Maud)_ `fight`
+3. The barns `choice`
+4. Report to {lord} `talk`
 
-> **The Judgement of God**
+> **The Great Raid**
 >
-> **{priest}:** A widow of this parish is accused, by a man of {rivalSeat}, of moving a boundary stone. He demands the judgement of God: trial by combat.
-> **{priest}:** She cannot fight. The law lets a champion stand for her, and God, they say, strengthens the arm that is in the right.
-> **{priest}:** His champion is already waiting on the green. Will you stand for her?
+> **{lord}:** {rival} feeds his host from the farms round {rivalSeat}. No barns, no host. I do not like the order. I am giving it all the same, so that you need not like it either.
+> **{captain}:** Burn the barns, drive off the beasts, and keep out of the church. That is how men get hanged.
 
-> **The Verdict**
+> **Eleven Barns**
 >
-> _The champion yields with your blade at his throat. The crowd on the green roars and the widow weeps._
-> _Whether God gave the verdict or your sword did, the boundary stone stays where it is._
+> _The men sent out to stop you are down. There are eleven barns along the lane, full to the doors, and a woman is standing in front of the first of them with a hay fork._
+> **Perrin:** Orders.
+> **Maud:** It is barley, {hero}. You know what it costs.
+> - **Choice: Burn them**
+>   _Barley burns with a sound like rain. The woman does not shout. She looks at you carefully, the way one does to remember a face._
+> - **Choice: Take the carts and the mules. Leave the barns**
+>   _Perrin throws his torch into the ditch. He says nothing all the way home, and that is not like him._
 
-> **Mark It**
+> **Forty Mules** _(if barns.leave)_
 >
-> **{lord}:** {rival} sends hired champions to steal widows' fields. Mark that, Sir {hero}. A man who will do that will do anything.
+> **{lord}:** You left the barns.
+> **{Hero}:** I brought you forty mules.
+> **{lord}:** You have disobeyed me with forty mules. Very well. I find that I shall sleep.
 
-**Reward:** 80d · 400 experience · 12 renown
-
-### The Honourable Pass
-
-A knight holds the bridge on the pilgrims' road against all comers.
-
-1. Reach level 7 `level`
-2. Hear the challenge from {herald} `talk`
-3. Break lances on the bridge: the first bout `duel`
-4. The second bout, against the keeper of the pass `duel`
-
-> **The Honourable Pass**
+> **It Will Shorten the War**
 >
-> **the herald:** Hear the challenge! A knight of the march holds the bridge on the pilgrims' road, and no knight may cross it without breaking lances with him or leaving a glove.
-> **the herald:** In Spain, Suero de Quiñones held the bridge of Órbigo for a month with nine companions, to be quit of the iron collar he wore every Thursday for his lady. Three hundred lances, he vowed.
-> **the herald:** This one vows fewer. Two bouts, sir knight. Win both, and the pass is yours, and the tale of it.
+> **{lord}:** It is done, then. It will shorten the war. My father said that about every one of his.
 
-> **The Pass Is Won**
->
-> _The second knight yields on the planks of the bridge, and the heralds cry your name to the pilgrims on the road._
-> **the herald:** The keeper of the pass leaves his glove on the parapet, and his collar with it. He says it is lighter to lose than to wear.
+**Reward:** 120d · 800 experience · 12 renown · legend.black_princes_mace (knight), legend.fletcher_kings_quiver (archer), legend.gloves_of_the_cutpurse_king (thief)
+**If barns.burn:** 6 renown · −25 standing at {rivalSeat} (you burned their barley)
+**If barns.leave:** +18 standing at {rivalSeat} (you left them their barley)
 
-**Reward:** 90d · 550 experience · 14 renown · legend.hauteclere (knight), legend.tells_crossbow (archer), legend.ring_of_solomon (thief)
+### A Promise
 
-### The Green Knight
+A second place for {lord}.
 
-A stranger in green asks a game of the season.
-
-1. Reach level 8 `level`
-2. Attend the feast in {lord}'s hall `talk`
-3. Wait for the season to turn (2 days) `wait`
-4. On the road: the lady's gift (the Story tab) `choice`
-5. Seek the Green Chapel and keep your bargain `duel`
-
-> **The Green Knight**
->
-> _The feast is half eaten when the doors of the hall bang open. A knight rides in on a green horse. His skin is green and his beard is green. In one hand he carries a holly bough, and in the other an axe._
-> **The Green Knight:** I come in peace, as the holly shows. I ask a game for the season. Let one of you strike me a single blow with this axe, and when the season turns I will return it.
-> _No one moves. {lord} looks at you._
-> **{Hero}:** I'll play your game.
-> _Your blow takes his head clean off. It rolls among the rushes. The body walks over, picks it up by the hair, and the head opens its eyes._
-> **The Green Knight:** The Green Chapel, Sir {hero}. When the season turns. Do not make me come looking for you.
-
-> **The Green Girdle**
->
-> _On the road you lodge at a castle whose lord is out hunting. In the morning his lady comes to you with a gift: a girdle of green silk worked with gold._
-> **The Lady of the Castle:** Whoever wears this cannot be slain by any blow. Take it. Tell no one; least of all my husband.
-> - **Choice: Take the girdle, and keep it secret**
->   _You knot it under your surcoat. It is very light. It does not feel like cheating, quite._
-> - **Choice: Refuse it: you will face the axe as you are**
->   **The Lady of the Castle:** Then you are either very brave or very foolish. My husband will be pleased with you either way.
-
-> **The Green Chapel** _(if girdle.refuse)_
->
-> **The Green Knight:** Enough. You have paid your blow. And you refused my wife's girdle: oh yes, I sent her.
-> **The Green Knight:** I have tested many knights. You are the truest of them. Take this instead.
-> _He laughs, and goes back into the hill as if it were a door._
-
-> **The Green Chapel**
->
-> **The Green Knight:** Enough. You have paid your blow, and you wore the girdle my wife gave you. I sent her to test you.
-> **The Green Knight:** You loved your life a little too well to be honest about it. That is a small fault in a knight. Keep the girdle, and let it remind you.
-> _He laughs, and goes back into the hill as if it were a door._
-
-**Reward:** 600 experience · 20 renown · myth.galatine (knight), legend.bow_of_the_grey_goose (archer), legend.cloak_of_eustace_the_monk (thief)
-
-### Fire and Sword
-
-Take a second place for your lord.
-
-1. Take a second place with your lord's host `march`
+1. Take a second place with {lord}'s host `march`
+   - Hint: Tell {lord} you are ready (E), or open the story (O).
 2. Report to {lord} `talk`
 
 > **A Promise**
 >
-> **{lord}:** Two places taken in my name, and {rival} has not dared to come out from behind his walls.
-> **{lord}:** Here is my word before these men: the next place you take with me shall be yours to hold, of me, for your service.
+> **{lord}:** Two places taken, and {rival} has not come out from behind his walls. So here is my word, in front of all of you. The next one is not mine to keep and yours to guard. It is yours.
+> _They cheer you until the dogs start. Perrin is by the door. He is clapping, too. When you look again there is only the door._
 
-**Reward:** 100d · 650 experience · 15 renown
+**Reward:** 120d · 800 experience · 12 renown
 
-## Act III: The Banner
+### The Open Gate
 
-_A captain of lances, a holder of land, and a seat that kills the unworthy._
+Somebody has been going over the wall at night.
 
-### A Company of Lances
+1. Ask {captain} what is wrong `talk`
+2. Walk round the green of {seat} after dark _(with Maud; between 20:00 and 5:00)_ `fight`
+   - Hint: Z waits for nightfall.
+3. Tell {lord} who lifted the bar `talk`
 
-An indenture: you are to raise and pay your own men.
-
-1. Reach level 9 `level`
-2. Sign {lord}'s indenture `talk`
-3. Hire at least three men in the taverns (E on a tavern or alehouse) `retinue`
-
-> **An Indenture**
+> **Boots On**
 >
-> **{lord}:** Kings no longer wait for the feudal host. They sign indentures: so many lances, for so many days, at so many pence a day.
-> **{lord}:** I am making you a captain. Raise your own men in the taverns, pay them from your own purse, and lead them where I send you.
-> **{captain}:** Hire archers, sir. A yeoman with a war bow will empty a saddle at two hundred paces, and he eats less than the horse.
+> **{captain}:** Somebody has been going over the wall at night and coming back before morning. I do not want to say who, because I do not want to have said it.
+> **{captain}:** Sleep in your boots. Better still, do not sleep. Walk round the green after dark.
 
-**Reward:** 60d · 500 experience · 10 renown
-
-### The Great Raid
-
-Burn the farms of {rivalSeat}, as the Black Prince burned the south of France.
-
-1. Take your orders from {lord} `talk`
-2. Ride to the farms of {rivalSeat} and beat off the men sent to stop you `fight`
-3. Report to {lord} `talk`
-
-> **The Great Raid**
+> **The Open Gate**
 >
-> **{lord}:** When the Black Prince rode out of Bordeaux in the autumn of 1355, he burned five hundred villages between the Garonne and the sea at Narbonne. The French king did not come out to fight him.
-> **{lord}:** A lord who cannot protect his farms is not much of a lord. Ride to the fields of {rivalSeat} with your lances and show his people what his protection is worth.
-> **{captain}:** Burn the ricks, drive off the beasts, and do not stop to loot the church. That is how men get hanged.
+> _The postern was never forced. The bar has been lifted out and laid neatly along the foot of the wall, the way Old Cuddy taught every one of you to do it._
+> **Maud:** Perrin's bed is cold and his things are gone. He has left you this.
+> _It is a rag for scouring mail, stiff with old sand._
 
-> **Smoke over {rivalSeat}**
+> **A List** _(if jankin.spare)_
 >
-> _The farms of {rivalSeat} burn behind you. The men sent out to stop you lie in the stubble._
-> _From the walls, {rival} watches the smoke go up and does not open his gate._
+> **{lord}:** He sat at my fire.
+> **Jankin:** I saw him on the north road, my lord. There was a man with him, on a grey horse. The man had clean boots.
+> _Nobody says anything for a while. {rival}'s country lies to the east. The north road goes to {court}, and to nowhere else._
+> **{lord}:** {rival} must have friends in the city. Is that what it means?
+> **{Hero}:** I do not know, my lord. I am making a list.
 
-> **What Protection Is Worth**
+> **A List**
 >
-> **{lord}:** His reeves will be at his door by Sunday asking why their ricks are ash. Good. A lord who cannot answer them is half beaten.
-> **{lord}:** You did that with a company, {hero}. One day you will do it with a host.
+> **{lord}:** He sat at my fire.
+> **{Hero}:** He asked us for something, and we told him to be patient.
+> **{lord}:** You are making excuses for him.
+> **{Hero}:** No, my lord. I am making a list.
 
-**Reward:** 150d · 800 experience · 15 renown · legend.black_princes_mace (knight), legend.fletcher_kings_quiver (archer), legend.gloves_of_the_cutpurse_king (thief)
+**Reward:** 800 experience · 8 renown
+
+### The Battle at the Ford
+
+{rival} is coming, and you are to command.
+
+1. Plan the battle with {captain} `talk`
+2. Hold the ford with {lord}'s men _(with Maud)_ `fight`
+
+> **Two Knees**
+>
+> **{captain}:** {rival} is coming to finish it, and to do that he has to get his feet wet. I am going to say something now, and you are not to make a fuss. You will command.
+> **{Hero}:** You are the captain.
+> **{captain}:** I have thirty years and two bad knees, and I know exactly what I would do. So does he. He will be ready for it. Go and do something else.
+
+> **The Battle at the Ford**
+>
+> _They came into the water in good order and went out of it in none. Men you have never spoken to are shouting your name._
+> **{captain}:** Do you hear that? Enjoy it until supper. After supper go round the wounded, and learn theirs.
+
+**Reward:** 150d · 1000 experience · 20 renown
 
 ### Homage
 
 The third place you take is to be yours.
 
-1. Take a third place with your lord's host: it will be yours `march`
+1. Take a third place with {lord}'s host: it will be yours `march`
+   - Hint: Tell {lord} you are ready (E), or open the story (O).
 2. Do homage to {lord} for {held} `talk`
 
 > **Homage**
 >
-> _You kneel bareheaded before {lord} and put your hands between his._
-> **{Hero}:** I become your man, for the lands I hold of you, and I will keep faith with you against all men.
-> _He raises you and gives you the kiss of peace. Someone puts a clod of earth from {held} in your hand. The land is yours._
-> **{lord}:** Now you have something to lose, Sir {hero}. We shall see what kind of lord you make.
+> **{lord}:** {held}. The roof leaks, the mill owes money to the priest, and two of the families have not spoken since the old king's time. It is yours.
+> **{Hero}:** I become your man for the lands I hold of you, and I will keep faith with you.
+> **{lord}:** That is twice you have knelt to me on a wet floor. I have a feeling there will not be a third time.
 
-**Reward:** 120d · 900 experience · 25 renown
+**Reward:** 120d · 1000 experience · 20 renown
 
-### The Hermit
+## Act V: The Banner
 
-A holy man of {abbey} has a tale of a round table.
-
-1. Reach level 12 `level`
-2. Hear {hermit} of {abbey} `talk`
-
-> **The Hermit**
->
-> **{hermit}:** You have the look of a man who has heard of the Round Table and doesn't believe in it.
-> **{hermit}:** It stands in the High King's hall at {court}. Merlin made it round so that no knight should sit at its head, and none below the salt.
-> **{hermit}:** One seat is always empty: the Siege Perilous. An unworthy man who sits in it dies. A worthy one finds his name written on it in letters of gold.
-> **{hermit}:** Three things are asked of a knight first. Hunt the king of boars, as Arthur did. Take a sword from the Lady of the Lake, if she will give you one. And come out of the Chapel Perilous alive.
-> **{Hero}:** And then?
-> **{hermit}:** Then go to {court} and sit down, and find out.
-
-**Reward:** 250 experience
-
-### Twrch Trwyth
-
-Hunt the king of boars, as Arthur did.
-
-1. Hunt Twrch Trwyth, the king of boars, and his young in the forest `fight`
-
-> **The King of Boars**
->
-> _In the old Welsh tale, Arthur hunted the boar Twrch Trwyth from Ireland across all Wales to the Severn, to take the comb and shears that lay between its ears._
-> _Your boar has no comb between its ears, only an old spear-head grown over with bristle. You take its tusks for the hermit, and something else, carved bone, tangled in its mane._
-
-**Reward:** 1000 experience · 15 renown · myth.horn_of_bran_galed (any)
-
-### The Lady of the Lake
-
-Go to the water at dusk or dawn.
-
-1. Go to the shore of the mere between dusk and dawn `reach`
-
-> **The Lady of the Lake**
->
-> _Mist lies on the water. Out in the middle the surface stirs, and an arm rises from it, clothed in white samite._
-> _In its hand is a weapon. You wade out, though the water is cold enough to stop your heart, and take it. The arm sinks without a ripple._
-> **The Lady of the Lake:** Take it, and use it well. When you can use it no longer, give it back to the water.
-
-**Reward:** 1000 experience · myth.excalibur (knight), myth.quiver_of_avalon (archer), myth.carnwennan (thief)
-
-### The Chapel Perilous
-
-Come out of the Chapel Perilous alive.
-
-1. Reach level 16: the chapel is guarded by black knights `level`
-2. Fight your way into {site}, the Chapel Perilous `clear`
-
-> **The Chapel Perilous**
->
-> _In the old book, Lancelot found a chapel guarded by thirty knights in black, who gave way before him; inside, a dead knight lay under a silk cloth._
-> _Here the black knights did not give way. You had to cut a road through them. In the chapel there is only cold ash on the altar, and a smell of old blood._
-
-**Reward:** 1400 experience · 20 renown
-
-### The Siege Perilous
-
-Take your seat at the Round Table, or die in it.
-
-1. Ride to the High King's court at {court} `reach`
-2. Ask {king} for a seat at the Round Table `talk`
-
-> **The Siege Perilous**
->
-> _The table fills half the hall: oak, painted in segments like a wheel, a name in gold on every seat. One seat is blank._
-> **{king}:** The hermit of {abbey} sent word of you. The boar, the lake and the chapel: they say you did all three.
-> **{king}:** Sit, then. If you are not what they say, we will bury you with honour.
-> _You sit. Nothing happens. Then letters of gold rise in the wood under your hand, and spell your name._
-> **{king}:** Sir {hero}, of the Round Table. Welcome, brother.
-
-**Reward:** 2200 experience · 50 renown · 2 skill points · myth.shield_of_galahad (knight), myth.failnaught (archer), myth.mantle_of_arthur (thief) · flag `roundTable`
-
-## Act IV: The Crown
-
-_Your own house, your own host, your own wars._
+_Land of your own, and a name to march under._
 
 ### A Banner of Your Own
 
-Found your own house, with arms of your own.
+A house needs a sign over the door.
 
-1. Raise your banner in a place of your own (the Story tab, standing in {held}) `found`
+1. Raise your banner in {held} `found`
+   - Hint: Stand in {held}, open the story (O) and press the button.
 
 > **A Banner of Your Own**
 >
-> _A herald paints your arms on a new banner: azure, a hart argent, a gold crown about its neck._
-> _Colour on metal, metal on colour, never colour on colour: that is the herald's rule, so that arms can be read across a battlefield._
-> _It goes up over {held}. You are no longer a man of {lord}'s house, but the head of your own, holding your lands of him._
+> _A spear, upright, on a green field. The cloth was Maud's second-best sheet._
+> **Maud:** It is a good device. It is also easy to sew.
+> **{captain}:** I have served {lord} for thirty years. He says that I am lent. I say that I have been stolen.
+> _It goes up over {held}, and the wind takes it. You are the head of a house. So far the house is the three of you, and a roof that leaks._
 
 **Reward:** 700 experience · 20 renown
 
-### The Borough Charter
+### The Charter
 
-The burgesses of {held} ask a charter of their new lord.
+The people of {held} have something to ask their new lord.
 
-1. Hear the burgesses' petition from {merchant} `talk`
-2. Let the clerk write it fair (a day) `wait`
-3. Seal the charter, or tallage the town (the Story tab) `choice`
+1. Hear the petition of {held} from {merchant} in {town} `talk`
+2. Let the clerk write it out fair (a day) `wait`
+   - Hint: Z sleeps.
+3. Seal the charter, or tax {held} `choice`
 
 > **The Burgesses**
 >
-> **the merchant:** Lord, the burgesses ask a charter of you, as King Richard sold them to half the towns of England to pay for his crusade.
-> **the merchant:** A market every week, a fair at Michaelmas, our own reeve chosen by ourselves, and the town's rent paid to you once a year instead of tolls at every gate.
-> **the merchant:** Or, they say, you could tallage us, as your father's kind did. We would pay. Once.
+> **the merchant:** The people of {held} have asked me to speak for them, lord, because I have done this before. They would like a charter. A market every week, a fair in the autumn, their own reeve chosen by themselves, and one rent paid to you once a year instead of a toll at every gate.
+> **the merchant:** Or you could simply take what you need, as they do elsewhere. They would pay. People do pay, once.
 
 > **The Charter**
 >
-> _The clerk has the charter written fair on parchment, with a space at the foot for your seal. The burgesses wait in the yard._
-> - **Choice: Seal it: let them have their market and their reeve**
->   **the merchant:** God save you, lord. The fair will bring merchants from three shires, and the rent will be paid on the nail.
->   _They ring the church bell when the charter is read in the market place. Free towns remember who freed them._
-> - **Choice: Tallage them: a heavy tax, and no charter**
->   _The burgesses pay in silence, and the silence follows you through the streets for a long time._
+> _The clerk has it written out fair, with a space at the foot for your seal. Most of {held} has found some reason to be in the yard._
+> - **Choice: Seal it**
+>   **the merchant:** God keep you, lord. The rent will be on your table the morning it is due.
+>   _They ring the church bell when it is read out. Two families who have not spoken since the old king's time are seen to nod._
+> - **Choice: Take a heavy tax instead, and give no charter**
+>   _They pay in silence. The silence follows you through the streets for a long time afterwards._
 
 **Reward:** 600 experience
-**If charter.grant:** 120d · 20 renown
-**If charter.tallage:** 450d
+**If charter.grant:** 120d · 20 renown · +25 standing at {held} (you gave them their charter)
+**If charter.tallage:** 450d · −25 standing at {held} (you taxed them and gave nothing)
 
-### The Black Knight
+### Captain of the March
+
+Nine lords, and not one will follow any of the others.
+
+1. Go to {lord}: he has had letters `talk`
+2. Bring your own company up to six `retinue`
+   - Hint: Press E on a tavern or an alehouse.
+3. Inspect the host with {captain} `talk`
+
+> **Nobody's Cousin**
+>
+> **{lord}:** I have had letters from nine lords of the March. They want an end to {rival}, and they agree about nothing else, except that not one of them will serve under any of the others.
+> **{lord}:** So they will serve under you. You are nobody's cousin. I had never thought of it as a strength before.
+> **{captain}:** Captain of the March. It means that when it goes wrong, they will all know where to look. Fill up your company first.
+
+> **Captain of the March**
+>
+> **{captain}:** They are ready. They are not good, but they know where to stand, and they know your name. I have seen kings with less.
+
+**Reward:** 100d · 900 experience · 20 renown
+
+### The Black Shields
 
 {rival} burns your farms. This war is yours.
 
 1. Go to {lord}: there is news from {held} `talk`
-2. Muster your own host and take {rivalSeat} (the Story tab) `own`
+2. Lead your host against {rivalSeat}, and take it `own`
+   - Hint: Give {captain} the word (E), or open the story (O).
+3. Open the iron box in {rival}'s chamber at {rivalSeat} _(with Maud)_ `reach`
 
-> **The Black Knight**
+> **Two Farms**
 >
-> **{lord}:** {rival} has burned two of your farms and hanged your reeve from his own gate. He calls himself the Black Knight now, and rides in black harness.
-> **{lord}:** I am old, and my host is spent. This war is yours, Sir {hero}. Take your banner and your men, and finish it.
-> **{captain}:** Your own host, sir. Your own levy from your own fields, and the sellswords from the taverns. They will follow your banner now, not his.
+> **{lord}:** {rival} has burned two farms at {held}. It is not war, it is spite. And it was Perrin who led them there.
+> **Maud:** He knew which ones to burn. He picked the two that you had mended yourself.
+> **{captain}:** Then we go to {rivalSeat}, all of us, and we do not come back until it is finished.
 
-> **The Black Banner Falls**
+> **The Black Shields**
 >
-> _{rivalSeat} falls. {rival}'s black banner comes down, and yours goes up in its place._
-> _You took it with your own host, under your own arms. No one gave it to you._
+> _{rivalSeat} opens its gates at noon. The black shields lie in a heap in the market place, and children are already playing with them. Perrin is not among the prisoners. He was never here for longer than a night, they say. He was always riding north._
+> _In the lord's chamber the hearth is still warm. Beside it stands an iron box, the twin of one that you have carried._
 
-**Reward:** 300d · 2600 experience · 40 renown
-
-### Camlann
-
-A usurper claims {rivalSeat} by blood.
-
-1. Hear the news from the march: {herald} `talk`
-2. Meet the usurper's host on the field by the river `fight`
-3. Fight the usurper `duel`
-4. Tell {lord} of the field `talk`
-
-> **The Usurper**
+> **The Other Half** _(if box.open)_
 >
-> **the herald:** Lord, there is news from the march. A kinsman of {rival}'s has raised his banner, gathered every man that lost a farm to you, and named himself lord of {rivalSeat} by right of blood.
-> **the herald:** The chronicles of the Welsh have one line for the last battle of Arthur: "The strife of Camlann, in which Arthur and Medraut fell."
-> **the herald:** They are camped on a field by the river. If you mean to keep what you hold, you will have to make your own Camlann, and not fall in it.
+> _Letters, and an account book. {rival} kept his copies. You have held the other half of this book in your hands, once, on the road, in a bad light._
+> _"Paid to T. Skerry and his fellowship, for the roads about {seat}, forty pence the month. By order." And another: "When {lord} grows strong, pay {rival}. When {rival} grows strong, send {lord} a knight."_
+> **Maud:** Send him a knight. {hero}. That is you.
+> _The little crown was never {rival}'s mint mark. It is the king's._
 
-> **The Field**
+> **The Twin Box**
 >
-> _The first rush breaks on your shields. Behind it, on a black horse, the usurper waits with his sword drawn and his visor down._
+> _Letters, and an account book. {rival} kept his copies. You tied the lid of the other half of this book down with your own belt, and gave it back to the man who wrote it._
+> _"Paid to T. Skerry and his fellowship, for the roads about {seat}, forty pence the month. By order." And another: "When {lord} grows strong, pay {rival}. When {rival} grows strong, send {lord} a knight."_
+> **Maud:** Send him a knight. {hero}. That is you.
+> _The little crown was never {rival}'s mint mark. It is the king's._
 
-> **The Sword of Peace**
+**Reward:** 300d · 2400 experience · 40 renown · flag `rivalFallen`
+
+### The Thinner Pack
+
+Somebody has to tell {lord}.
+
+1. Read the letters to {lord} `talk`
+2. Decide what to do about the king `choice`
+
+> **The Thinner Pack**
 >
-> _The usurper goes down at last and does not rise. His sword is a strange old blade with a golden hilt, the kind that hangs in a treasury and is carried in processions._
-> _In the old romance Mordred stole such a sword, Clarent, the sword of peace, and killed his king with it. Not this time._
+> _{lord} reads it twice, and then he asks you to read it to him, as if it might say something else aloud._
+> **{lord}:** Thirty years. I named a son for him. What was it that he said to you, about the wolves?
+> **{Hero}:** That a good forester keeps two packs, and feeds whichever is the thinner.
+> **{lord}:** How many did we bury?
+> _You do not know the number. Maud does. She has kept it, from the first day, and she says it._
 
-> **After Camlann**
+> **What Will You Do?**
 >
-> **{lord}:** Arthur fell at Camlann and was carried to Avalon. You walked off your field. That is the better story.
-> **{lord}:** No one will dispute {rivalSeat} with you now. Look higher.
+> **{lord}:** I swore to him, and I shall not break it. But you are not sworn to anybody but me, and I let you go. I let you go, do you hear? What will you do?
+> - **Choice: Go to {court} and ask him to his face**
+>   **{lord}:** He will be very reasonable. Be careful of that. He was always at his most reasonable just before.
+> - **Choice: Send him back his forty pence, in their rolls**
+>   _They come back within the week, still rolled, with a summons folded round them. "The king would be glad of a word." So you go to {court} after all._
 
-**Reward:** 3200 experience · 45 renown · myth.clarent (knight), myth.bow_of_the_fisher_king (archer), myth.knife_of_morgan_le_fay (thief)
+**Reward:** 700 experience · 5 renown
 
-### The Crown of the March
+## Act VI: The Crown
 
-A city, under your own banner.
+_One question, and a host behind it._
 
-1. Reach level 22 `level`
-2. Take {city} under your own banner (the Story tab) `own`
+### The Question
 
-> **The Keys of {city}**
+The king would be glad of a word.
+
+1. Ride to {court} _(with Maud)_ `reach`
+2. Ask {king} why `talk`
+3. Cut your way out: the horses are by the lists, outside {court} _(with Maud)_ `fight`
+
+> **The Question**
 >
-> _{city} opens its gates. The burgesses bring you the keys on a cushion, as they would to a king._
-> _A soldier's son who once carried a spear at {seat} is lord of a city. The minstrels are already making a song of it. They have got most of it wrong._
+> **{king}:** You have read my letters. I did tell you that they were dull.
+> **{Hero}:** Forty pence a month.
+> **{king}:** Do you know what a real war costs? All the great lords at once, and their cousins? I have seen one. I was nine. So I keep a small war in the March. I have kept it small for twenty years, and the rest of the realm has got its harvest in.
+> **{Hero}:** And the sheep, sire?
+> **{king}:** You remembered that. I could use a man who remembers things. No? Then you will not mind if I use somebody who wants it more.
+> _The man who steps out from behind the king's chair is wearing the king's colours and very clean boots. It is Perrin._
 
-**Reward:** 4000 experience · 60 renown · 2 skill points
-
-## Epilogue: The Grail
-
-_One question, asked or not._
-
-### The Fisher King
-
-A wounded king fishes by a river far away.
-
-1. Seek the Fisher King's hall by the river, far from {seat} `reach`
-2. In the Fisher King's hall (the Story tab) `choice`
-
-> **The Fisher King**
+> **Wolf's Head**
 >
-> _A crippled king sits fishing by the river, because fishing is the only thing his wound allows him. He takes you up to his hall._
-> _A procession passes through the hall: a lance that bleeds from its point, a silver dish, and a maiden carrying a cup that shines brighter than all the candles._
-> _Perceval saw this once and said nothing, because he had been taught that a knight does not ask questions. The land stayed waste for his silence._
-> - **Choice: Ask: "Whom does the Grail serve?"**
->   **The Fisher King:** At last. At last someone asks.
->   _The king stands, healed. Outside, they say, the fields of his land turned green again that same night._
-> - **Choice: Say nothing, as a courteous knight should**
->   _The procession passes and the hall goes dark. In the morning the castle is gone, and you are alone by the river._
->   _Some questions have to be asked while they can be._
+> _You cut your way to the horses. Behind you they are already nailing a writ to the gate, with the nails held in somebody's teeth. It calls you a wolf's head: any man may kill you who can._
+> **Maud:** They have spelled your name wrong.
 
-**Reward:** 3000 experience
-**If grail.ask:** 30 renown · myth.scabbard_of_excalibur (any)
+**Reward:** 1300 experience · 10 renown · flag `outlawed`
 
-### The Barge to Avalon
+### Nine Lords
 
-What the lake lends, the lake takes back.
+A wolf's head needs a great many friends.
 
-1. Go down to the mere at dusk, one last time `reach`
-2. At the water's edge (the Story tab) `choice`
+1. Ask the towns for help: {merchant} `talk`
+2. Ask the Church for help: {hermit} `talk`
+3. Hear from {herald} what the lords say `talk`
+4. Bring your own company up to eight `retinue`
+   - Hint: Press E on a tavern or an alehouse.
+5. Count heads with {captain} `talk`
 
-> **The Barge to Avalon**
+> **Old Silver**
 >
-> _At dusk a black barge comes across the mere with three queens in it, hooded, and no one at the oars._
-> _When Arthur lay dying, he bade Sir Bedivere throw Excalibur into the water. Twice Bedivere hid it, because it was too fine to lose. The third time he threw it, and an arm in white samite caught it, brandished it three times and drew it under._
-> **The Queen of the Barge:** What the lake lends, the lake takes back, in the end. Will you give, sir knight, or keep?
-> - **Choice: Give your best blade to the water**
->   _An arm in white samite rises out of the mere, catches it by the hilt, brandishes it three times, and is gone._
->   **The Queen of the Barge:** Then you will be remembered as Bedivere was not: the first time.
-> - **Choice: Keep it: a lord needs his sword**
->   **The Queen of the Barge:** So said Bedivere, twice. Keep it, then, and this besides. You will need them both.
->   _Something is left on the shore where the barge touched: arms of an older make than any you have seen._
+> **the merchant:** The towns have paid for those roads twice. Once to the robbers, and once in tax to be rid of them. We can add, Sir {hero}. It is more or less all that we can do.
+> **the merchant:** You shall have silver. Old silver. We have scraped the new sort off our hands.
 
-**Reward:** 2000 experience
-**If avalon.return:** 40 renown · 2 skill points
-**If avalon.keep:** myth.pridwen (knight), legend.mantle_of_sherwood (archer), legend.eleanors_pendant (thief)
+> **Under the Lead**
+>
+> **{hermit}:** The king has been generous to us. He gave us a roof. I have been up to look at it, and every sheet of the lead has a little crown on it.
+> **{hermit}:** I shall pray for both of you. But I shall have forty beds made up, and I shall leave the gate open, and I shall not be able to remember why.
+
+> **Who Would Be King**
+>
+> **the herald:** Nine lords have read your copies. Eight of them will ride. The ninth wants to know who would be king afterwards.
+> **{Hero}:** I have not thought about it.
+> **the herald:** That is what I told him. He said that in that case he would ride, too.
+
+> **Old Sellswords**
+>
+> **{captain}:** Half of these fought against you last year. I asked one why he had come. He said he would like to be on the side that learns people's names.
+
+**Reward:** 260d · 1300 experience · 20 renown
+
+### Bread for a Host
+
+An army is a town with no fields.
+
+1. Buy sixty cartloads of bread and bacon in {town} (15s) `reach`
+2. Bring the carts to {captain} `talk`
+
+> **Bread for a Host**
+>
+> _Sixty carts. {captain} goes along the line of them with a tally stick, as happy as you have ever seen him._
+> **{captain}:** They sing about the charge. Nobody sings about the bacon. I have never met anybody who won and had not got the bacon.
+
+**Reward:** 600 experience · 8 renown
+
+### The King's Host
+
+They have been told that you are robbers.
+
+1. Meet the king's host in the open, on the road to {court} _(with Maud)_ `fight`
+
+> **The King's Host**
+>
+> _They were better armed than you, and there were more of them, and they had been told that you were robbers. By evening the king's host is a great many men walking home._
+> **{captain}:** I am perfectly all right. It is the knee. It is the other knee, now.
+> **Maud:** The bridge is held. It is Perrin. He has sent all his men away. He says that he will talk to you, and nobody else.
+
+**Reward:** 2200 experience · 30 renown · myth.clarent (knight), myth.bow_of_the_fisher_king (archer), myth.knife_of_morgan_le_fay (thief)
+
+### Whichever of Us
+
+One man is holding the bridge.
+
+1. Go and talk to Perrin at the bridge `talk`
+2. Fight Perrin `duel`
+3. Perrin is down `choice`
+
+> **Half** _(if cup.promise)_
+>
+> **Perrin:** You got on in the world first. I have been waiting for the hand up.
+> **Perrin:** Half, you said. I would have had half a village and a mill that owes money to a priest. Do you know what he offered me? He offered me the March.
+> **Perrin:** I cannot go back now, and I cannot let you by. So it will have to be staves again.
+
+> **A Friend's Wages** _(if cup.silver)_
+>
+> **Perrin:** You got on in the world first. I have been waiting for the hand up.
+> **Perrin:** You gave me your wages. Have you any idea what that is like, to be handed a friend's wages? I would have forgiven you if you had spent them on yourself.
+> **Perrin:** I cannot go back now, and I cannot let you by. So it will have to be staves again.
+
+> **Very Patient**
+>
+> **Perrin:** You got on in the world first. I have been waiting for the hand up.
+> **Perrin:** Be patient, you said. Well, I have been very patient, and you can see how far it has got me. I am at the end of a bridge.
+> **Perrin:** I cannot go back now, and I cannot let you by. So it will have to be staves again.
+
+> **Whichever of Us**
+>
+> _He sits down in the road, as he once sat down in the grass at {seat}. He is not laughing this time._
+> **Perrin:** Go on, then. A month of scouring mail, was it?
+> - **Choice: Give him your hand**
+>   _He looks at it for a long time. Then he takes it, and you pull him up after you._
+>   **Perrin:** There is a postern by the tannery. I have the keeping of the bar.
+> - **Choice: Finish it**
+>   _It is quick. You were both taught to be quick, by the same people. Maud takes off her cloak and puts it over him._
+>   **Maud:** He was always cold in the mornings.
+
+**Reward:** 1800 experience · 15 renown
+
+### The Walls of {court}
+
+There is only the city left.
+
+1. Lead your host against {court}, and take it `own`
+   - Hint: Give {captain} the word (E), or open the story (O).
+
+> **The Postern by the Tannery** _(if perrinEnd.spare)_
+>
+> _The postern by the tannery is open. The bar has been lifted out and laid neatly along the foot of the wall._
+> **Maud:** So he did learn something.
+> _By noon a spear on a green field is flying over {court}. Nobody in the street looks up, and then, one after another, they do._
+
+> **The Walls of {court}**
+>
+> _It takes all day, and it takes people whose names you learned at the ford. By evening a spear on a green field is flying over {court}. Nobody in the street looks up, and then, one after another, they do._
+
+**Reward:** 3500 experience · 50 renown · 2 skill points
+
+### The Crown
+
+A small room, a fire, and a chessboard.
+
+1. Find {king} in {court} _(with Maud)_ `reach`
+2. The crown `choice`
+
+> **The Small Room**
+>
+> _{king} is in the small room. There is a fire, and a chessboard, and nobody else._
+> **{king}:** Two packs. I always did forget the shepherd.
+> **{king}:** There it is, on the chair. You had better pick it up. It is a ridiculous object, but people become upset when nobody is wearing it.
+
+> **The Crown**
+>
+> _The doors are open. Nine lords are in the hall, and the towns, and the abbey, and a woman from {rivalSeat} who has brought her hay fork. They are all looking at you._
+> - **Choice: Put it on**
+>   _It is heavier than the box was. {lord} comes up the hall on his bad leg and begins, with some difficulty, to kneel._
+>   **{Hero}:** Not you, my lord.
+>   **{lord}:** Why not? The floor is dry, at least.
+> - **Choice: Leave it on the chair, and rule until the lords can choose**
+>   **{Hero}:** I will sit next to it. When there is nobody left who is hungry on somebody's orders, you can decide who wears it.
+>   **the herald:** The ninth lord says that he knew you would say that. He says that this is why it will be you.
+>   _It stays on the chair for a year, and then one morning they put it on you while you are busy with the accounts._
+
+**Reward:** 2000 experience · 60 renown · the crown of the realm
+
+## Epilogue: The Yard
+
+_Spring again._
+
+### The Yard
+
+Spring, at {seat}.
+
+1. Go home to {seat} _(with Maud)_ `reach`
+
+> **The Yard** _(if perrinEnd.spare)_
+>
+> _Spring. Four of them stand in the mud of the yard at {seat}: two farm boys, a carter's daughter, and a very small one with a borrowed spear._
+> **{captain}:** You are not soldiers. You are four mouths the kitchen did not ask for.
+> **Perrin:** He says that every year. Staves, on the green, the two of you. And whichever of you gets on in the world first, remember the other one.
+> _The very small one is staring at you. He asks whether it is true that you began here._
+> **{Hero}:** You see that field? I weeded it.
+> **Maud:** He cried. I saw him.
+
+> **The Yard**
+>
+> _Spring. Four of them stand in the mud of the yard at {seat}: two farm boys, a carter's daughter, and a very small one with a borrowed spear._
+> **{captain}:** You are not soldiers. You are four mouths the kitchen did not ask for.
+> _The very small one is staring at you. He asks whether it is true that you began here._
+> **{Hero}:** You see that field? I weeded it.
+> **Maud:** He cried. I saw him.
+
+**Reward:** 1000 experience · 1 skill point
 
 > **Here Ends the Tale**
 >
-> _Here ends the tale of {Hero}: spearman of {seat}, knight of {lord}, of the Round Table, lord of {heldList}._
-> _The world goes on. There are always more wars, and more wolves._
+> _Here ends the tale of {Hero}, who came to {seat} with a borrowed spear, and kept a realm as one keeps a field._
+> _The world goes on. There are always more wolves, and somebody has to sit up with the sheep._
 
 ## Side quests
 
@@ -661,7 +1108,7 @@ A penny on the capstone of the old barrow, and a better blade by morning. Told b
 > **the smith:** Leave your horse and a silver penny on the capstone at night, and by morning it is shod better than I could do it. Leave a blade, and the same.
 > **the smith:** I don't believe it, mind. But I have never had the nerve to try.
 
-1. Leave a silver penny (1s) on the capstone of the barrow at night `reach`
+1. Leave a silver penny (1s) on the capstone of the barrow at night _(between 20:00 and 5:00)_ `reach`
 2. Leave it until another day `wait`
 3. Go back to the barrow `reach`
 
@@ -704,7 +1151,7 @@ A black dog as big as a calf haunts the moor by night. Told by the tavern keeper
 > **the tavern keeper:** In the east country they call it Black Shuck. They say it once burst into a church in a storm and killed two men at their prayers.
 > **the tavern keeper:** It's only a wolf, I tell them. A big one. I would stand you ale for a month if you proved it.
 
-1. Hunt the black dog on the moor after dark `fight`
+1. Hunt the black dog on the moor after dark _(between 20:00 and 5:00)_ `fight`
 2. Tell {tavern} what you found `talk`
 
 > **Only a Wolf**
@@ -727,7 +1174,7 @@ A merchant wants his silver back from an archer in Lincoln green. Told by the me
 > **the merchant:** They say he robs only the rich. I am rich. Bring me his head, or at least my silver.
 
 1. Find the outlaw archers in the greenwood `reach`
-2. The archer in green (the Story tab) `choice`
+2. The archer in green `choice`
 3. Fight the outlaw archers _(only if robinMeet.fight)_ `fight`
 4. Go back to {merchant} `talk`
 
@@ -805,7 +1252,7 @@ An old woman of {town} has a riddle. Told by the old woman, from level 10. _Sour
 > **the old woman:** Sir knight! Yes, you. Answer me a riddle, and I will give you a gift fit for a king.
 > **the old woman:** In the old tale King Arthur had a year to find the answer or lose his head. Dame Ragnelle gave it to him, and Sir Gawain married her for it.
 
-1. Answer the riddle (the Story tab) `choice`
+1. Answer the riddle `choice`
 
 > **The Riddle**
 >
@@ -832,7 +1279,7 @@ Something hunts the old forest by night. Told by {priest}, from level 11. _Sourc
 > **{priest}:** The verderers will not go into the old forest by night. They say Herne the Hunter rides there, with antlers on his head and a chain in his hand and his hounds behind him.
 > **{priest}:** I am a priest, sir, and I don't believe in ghosts. I believe in wolves. Something is killing the forest folk.
 
-1. Go into the old forest after dark and face the Wild Hunt `fight`
+1. Go into the old forest after dark and face the Wild Hunt _(between 21:00 and 4:00)_ `fight`
 
 > **The Wild Hunt**
 >
@@ -843,14 +1290,14 @@ Something hunts the old forest by night. Told by {priest}, from level 11. _Sourc
 
 ### Merlin at the Stone
 
-An old man at the standing stone asks for you by name. Told by {hermit}, from level 12, in act 3. _Source: Geoffrey of Monmouth: Vortigern's tower and the red and white dragons._
+An old man at the standing stone asks for you by name. Told by {hermit}, from level 12, from act 4. _Source: Geoffrey of Monmouth: Vortigern's tower and the red and white dragons._
 
 > **The Old Man at the Stone**
 >
 > **{hermit}:** There is an old man who sits at the standing stone on the hill on clear nights. He says his name is Myrddin: Merlin. He is either mad or he isn't.
 > **{hermit}:** Either way, he asked for you by name.
 
-1. Climb to the standing stone on the hill at night `reach`
+1. Climb to the standing stone on the hill at night _(between 21:00 and 4:00)_ `reach`
 
 > **Merlin**
 >
@@ -916,7 +1363,7 @@ An iron-bound chest on the river flats at low tide. Told by the tavern keeper, f
 > **the tavern keeper:** Wagons, horses, the crown jewels of England and his grandmother's regalia: all in the sand. He died at Newark a week later, of dysentery and, they said, grief.
 > **the tavern keeper:** A fisher swears he saw an iron-bound chest on the river flats at the lowest tide. Go at dawn, when the water is out. And do not go alone, if you can help it: the fisher has been talking in every alehouse.
 
-1. Go out on the river flats at dawn, at low water `reach`
+1. Go out on the river flats at dawn, at low water _(between 4:00 and 8:00)_ `reach`
 2. Keep the chest from the men who followed you `fight`
 
 > **On the Flats**
@@ -940,7 +1387,7 @@ A spring in the forest that calls up a storm, and a knight. Told by {captain}, f
 > **{captain}:** Calogrenant told the same tale at Arthur's court, and Yvain went and did better. Go and do better.
 
 1. Find the spring under the pine in the forest `reach`
-2. The stone by the spring (the Story tab) `choice`
+2. The stone by the spring `choice`
 3. Fight the knight of the fountain _(only if fountainBasin.pour)_ `duel`
 
 > **The Spring under the Pine**
@@ -971,7 +1418,7 @@ The villeins of the march are camped on the common. Told by {lord}, from level 1
 > **{lord}:** Ride to the common. Disperse them, or talk them home. I do not much care which, so long as the fields are worked on Monday.
 
 1. Ride to the common where the villeins are camped `reach`
-2. The commons' captain (the Story tab) `choice`
+2. The commons' captain `choice`
 3. Break the commons on the field _(only if commonsMeet.charge)_ `fight`
 4. Report to {lord} `talk`
 
@@ -1018,7 +1465,7 @@ The sheriff's men hunt an old fenman on the marsh. Told by {hermit}, from level 
 
 ### The Questing Beast
 
-Thirty couple of hounds, baying in the deep forest. Told by the herald, from level 14, in act 3. _Source: Malory, Le Morte d'Arthur: King Pellinore and the Beast Glatisant._
+Thirty couple of hounds, baying in the deep forest. Told by the herald, from level 14, from act 4. _Source: Malory, Le Morte d'Arthur: King Pellinore and the Beast Glatisant._
 
 > **The Questing Beast**
 >
@@ -1026,7 +1473,7 @@ Thirty couple of hounds, baying in the deep forest. Told by the herald, from lev
 > **the herald:** From its belly came a noise like thirty couple of hounds giving tongue. Pellinore never caught it. Sir Palamedes took up the quest after him and never caught it either.
 > **the herald:** The foresters swear they have heard the hounds in the deep forest. It will be boars, I expect. Big ones.
 
-1. Hunt the Questing Beast in the deep forest at dusk `fight`
+1. Hunt the Questing Beast in the deep forest at dusk _(between 17:00 and 21:00)_ `fight`
 
 > **Thirty Couple of Hounds**
 >
@@ -1036,7 +1483,7 @@ Thirty couple of hounds, baying in the deep forest. Told by the herald, from lev
 
 ### The Knight with Two Swords
 
-An island where a knight must fight all comers. Told by {hermit}, from level 15, in act 3. _Source: Malory, Le Morte d'Arthur, Book II: Balin and Balan._
+An island where a knight must fight all comers. Told by {hermit}, from level 15, from act 4. _Source: Malory, Le Morte d'Arthur, Book II: Balin and Balan._
 
 > **The Knight with Two Swords**
 >
@@ -1046,7 +1493,7 @@ An island where a knight must fight all comers. Told by {hermit}, from level 15,
 
 1. Ride to the isle in the river `reach`
 2. Joust with the knight of the isle `duel`
-3. The fallen knight (the Story tab) `choice`
+3. The fallen knight `choice`
 
 > **The Custom of the Isle**
 >
@@ -1060,3 +1507,271 @@ An island where a knight must fight all comers. Told by {hermit}, from level 15,
 **Reward:** 1200 experience · a great-quest drop
 **If balinHelm.unlace:** 10 renown · 1 skill point
 **If balinHelm.strike:** 2 renown
+
+### The Hue and Cry
+
+Thieves have robbed the church of {seat}. Told by {priest}, from level 3. _Source: The Statute of Winchester, 1285: the hue and cry._
+
+> **The Hue and Cry**
+>
+> **{priest}:** The plate of the altar! The silver cup and the paten, gone in the night, and the poor-box with them.
+> **{priest}:** I have raised the hue and cry. By the Statute of Winchester every man who hears it must follow, horn to horn and town to town, and if the thieves are not taken the whole hundred pays for what they stole.
+> **{priest}:** The miller saw two men with a sack wading the ford at dusk. Follow them, for God's sake and the hundred's purse.
+
+1. Run the church thieves down at the ford `fight`
+2. Bring the altar plate back to {priest} `talk`
+
+> **At the Ford**
+>
+> _The thieves made their stand in the reeds of the ford, the sack between them. The cup is dented. The paten is not._
+
+> **The Plate Restored**
+>
+> **{priest}:** Bless you. The hundred will not pay twice for the same cup, and I will not have to say Mass out of a wooden bowl.
+> **{priest}:** I shall mention your name at the altar. God hears; so, more usefully, does your lord.
+
+**Reward:** 30d · 220 experience · 5 renown · a quest drop
+
+### The Judgement of God
+
+A widow of {seat} needs a champion. Told by {priest}, from level 6 (knighted), until rivalFallen. _Source: Trial by combat in English law, from 1066._
+
+> **The Judgement of God**
+>
+> **{priest}:** A widow of this parish is accused, by a man of {rivalSeat}, of moving a boundary stone. He demands the judgement of God: trial by combat.
+> **{priest}:** She cannot fight. The law lets a champion stand for her, and God, they say, strengthens the arm that is in the right.
+> **{priest}:** His champion is already waiting on the green. Will you stand for her?
+
+1. Fight {rival}'s champion on the green of {seat} `duel`
+2. Tell {lord} the verdict `talk`
+
+> **The Verdict**
+>
+> _The champion yields with your blade at his throat. The crowd on the green roars and the widow weeps._
+> _Whether God gave the verdict or your sword did, the boundary stone stays where it is._
+
+> **Mark It**
+>
+> **{lord}:** {rival} sends hired champions to steal widows' fields. Mark that, Sir {hero}. A man who will do that will do anything.
+
+**Reward:** 80d · 400 experience · 12 renown
+
+### The Honourable Pass
+
+A knight holds the bridge on the pilgrims' road against all comers. Told by the herald, from level 7 (knighted). _Source: Suero de Quiñones and the Paso Honroso, 1434._
+
+> **The Honourable Pass**
+>
+> **the herald:** Hear the challenge! A knight of the march holds the bridge on the pilgrims' road, and no knight may cross it without breaking lances with him or leaving a glove.
+> **the herald:** In Spain, Suero de Quiñones held the bridge of Órbigo for a month with nine companions, to be quit of the iron collar he wore every Thursday for his lady. Three hundred lances, he vowed.
+> **the herald:** This one vows fewer. Two bouts, sir knight. Win both, and the pass is yours, and the tale of it.
+
+1. Break lances on the bridge: the first bout `duel`
+2. The second bout, against the keeper of the pass `duel`
+
+> **The Pass Is Won**
+>
+> _The second knight yields on the planks of the bridge, and the heralds cry your name to the pilgrims on the road._
+> **the herald:** The keeper of the pass leaves his glove on the parapet, and his collar with it. He says it is lighter to lose than to wear.
+
+**Reward:** 90d · 550 experience · 14 renown · a great-quest drop
+
+### The Green Knight
+
+A stranger in green asks a game of the season. Told by {priest}, from level 8 (knighted). _Source: Sir Gawain and the Green Knight (late 14th century)._
+
+> **The Green Knight**
+>
+> _The feast is half eaten when the doors of the hall bang open. A knight rides in on a green horse. His skin is green and his beard is green. In one hand he carries a holly bough, and in the other an axe._
+> **The Green Knight:** I come in peace, as the holly shows. I ask a game for the season. Let one of you strike me a single blow with this axe, and when the season turns I will return it.
+> _No one moves. {lord} looks at you._
+> **{Hero}:** I'll play your game.
+> _Your blow takes his head clean off. It rolls among the rushes. The body walks over, picks it up by the hair, and the head opens its eyes._
+> **The Green Knight:** The Green Chapel, Sir {hero}. When the season turns. Do not make me come looking for you.
+
+1. Wait for the season to turn (2 days) `wait`
+2. On the road: the lady's gift `choice`
+3. Seek the Green Chapel and keep your bargain `duel`
+
+> **The Green Girdle**
+>
+> _On the road you lodge at a castle whose lord is out hunting. In the morning his lady comes to you with a gift: a girdle of green silk worked with gold._
+> **The Lady of the Castle:** Whoever wears this cannot be slain by any blow. Take it. Tell no one; least of all my husband.
+> - **Choice: Take the girdle, and keep it secret**
+>   _You knot it under your surcoat. It is very light. It does not feel like cheating, quite._
+> - **Choice: Refuse it: you will face the axe as you are**
+>   **The Lady of the Castle:** Then you are either very brave or very foolish. My husband will be pleased with you either way.
+
+> **The Green Chapel** _(if girdle.refuse)_
+>
+> **The Green Knight:** Enough. You have paid your blow. And you refused my wife's girdle: oh yes, I sent her.
+> **The Green Knight:** I have tested many knights. You are the truest of them. Take this instead.
+> _He laughs, and goes back into the hill as if it were a door._
+
+> **The Green Chapel**
+>
+> **The Green Knight:** Enough. You have paid your blow, and you wore the girdle my wife gave you. I sent her to test you.
+> **The Green Knight:** You loved your life a little too well to be honest about it. That is a small fault in a knight. Keep the girdle, and let it remind you.
+> _He laughs, and goes back into the hill as if it were a door._
+
+**Reward:** 600 experience · 20 renown · myth.galatine (knight), legend.bow_of_the_grey_goose (archer), legend.cloak_of_eustace_the_monk (thief)
+
+### The King of Boars
+
+A holy man of {abbey} has a tale of a round table, and it begins with a boar. Told by {hermit}, from level 10 (knighted). _Source: Culhwch and Olwen: Arthur hunts the boar Twrch Trwyth._
+
+> **The Hermit**
+>
+> **{hermit}:** You have the look of a man who has heard of the Round Table and doesn't believe in it.
+> **{hermit}:** It stands in the High King's hall at {court}. Merlin made it round so that no knight should sit at its head, and none below the salt.
+> **{hermit}:** One seat is always empty: the Siege Perilous. An unworthy man who sits in it dies. A worthy one finds his name written on it in letters of gold.
+> **{hermit}:** Three things are asked of a knight first. Hunt the king of boars, as Arthur did. Take a sword from the Lady of the Lake, if she will give you one. And come out of the Chapel Perilous alive.
+> **{Hero}:** And then?
+> **{hermit}:** Then go to {court} and sit down, and find out.
+
+1. Hunt Twrch Trwyth, the king of boars, and his young in the forest `fight`
+
+> **The King of Boars**
+>
+> _In the old Welsh tale, Arthur hunted the boar Twrch Trwyth from Ireland across all Wales to the Severn, to take the comb and shears that lay between its ears._
+> _Your boar has no comb between its ears, only an old spear-head grown over with bristle. You take its tusks for the hermit, and something else, carved bone, tangled in its mane._
+
+**Reward:** 900 experience · 12 renown · myth.horn_of_bran_galed (any) · flag `twrch`
+
+### The Lady of the Lake
+
+Go to the water at dusk or dawn. Told by {hermit}, from level 10 (twrch), after "The King of Boars". _Source: Malory, Le Morte d'Arthur, Book I: the sword from the lake._
+
+> **The Water at Dusk**
+>
+> **{hermit}:** The boar's tusks, and the king's comb. Good. That is the hunt done. Now you must be given something, and that is harder than taking it.
+> **{hermit}:** Go to the shore of the mere between dusk and dawn, and wait. If she comes, do not talk. You are not at your best when you talk.
+
+1. Go to the shore of the mere between dusk and dawn _(between 18:00 and 7:00)_ `reach`
+
+> **The Lady of the Lake**
+>
+> _Mist lies on the water. Out in the middle the surface stirs, and an arm rises from it, clothed in white samite._
+> _In its hand is a weapon. You wade out, though the water is cold enough to stop your heart, and take it. The arm sinks without a ripple._
+> **The Lady of the Lake:** Take it, and use it well. When you can use it no longer, give it back to the water.
+
+**Reward:** 900 experience · myth.excalibur (knight), myth.quiver_of_avalon (archer), myth.carnwennan (thief) · flag `lady`
+
+### The Chapel Perilous
+
+Come out of the Chapel Perilous alive. Told by {hermit}, from level 13 (lady), after "The Lady of the Lake". _Source: Malory, Book VI: Lancelot in the Chapel Perilous._
+
+> **The Third Thing**
+>
+> **{hermit}:** A sword from the water. Then there is only the chapel left. Black knights keep it, and what they keep it from I have never been able to learn.
+
+1. Fight your way into {site}, the Chapel Perilous `clear`
+
+> **The Chapel Perilous**
+>
+> _In the old book, Lancelot found a chapel guarded by thirty knights in black, who gave way before him; inside, a dead knight lay under a silk cloth._
+> _Here the black knights did not give way. You had to cut a road through them. In the chapel there is only cold ash on the altar, and a smell of old blood._
+
+**Reward:** 1400 experience · 20 renown · flag `perilous`
+
+### The Siege Perilous
+
+One seat at the table is always empty. Told by {hermit}, from level 13 (perilous), after "The Chapel Perilous". _Source: The Siege Perilous of the Round Table (Robert de Boron, c. 1200)._
+
+> **An Empty Seat**
+>
+> **{hermit}:** The boar, the lake and the chapel. There is a hall at {court} with a round table in it that nobody has sat at for a hundred years. Go in and look at the seats.
+
+1. Find the hall of the round table at {court} `reach`
+
+> **The Siege Perilous**
+>
+> _The hall is locked, and the key is in the lock. The table fills half of it: oak, painted in segments like a wheel, with a name in gold on every seat. One seat is blank._
+> _You sit down in it. Nothing happens. Then letters of gold rise in the wood under your hand, one at a time, and spell your name._
+> **A Voice at the Door:** There you are. We had begun to think that nobody would dare to look.
+
+**Reward:** 2000 experience · 30 renown · 2 skill points · myth.shield_of_galahad (knight), myth.failnaught (archer), myth.mantle_of_arthur (thief) · flag `roundTable`
+
+### Camlann
+
+A usurper claims {rivalSeat} by blood. Told by the herald, from level 14 (rivalFallen), after "The Black Shields". _Source: The Annales Cambriae: the strife of Camlann, in which Arthur and Medraut fell._
+
+> **The Usurper**
+>
+> **the herald:** Lord, there is news from the march. A kinsman of {rival}'s has raised his banner, gathered every man that lost a farm to you, and named himself lord of {rivalSeat} by right of blood.
+> **the herald:** The chronicles of the Welsh have one line for the last battle of Arthur: "The strife of Camlann, in which Arthur and Medraut fell."
+> **the herald:** They are camped on a field by the river. If you mean to keep what you hold, you will have to make your own Camlann, and not fall in it.
+
+1. Meet the usurper's host on the field by the river _(with Maud)_ `fight`
+2. Fight the usurper `duel`
+3. Tell {lord} of the field `talk`
+
+> **The Field**
+>
+> _The first rush breaks on your shields. Behind it, on a black horse, the usurper waits with his sword drawn and his visor down._
+
+> **The Sword of Peace**
+>
+> _The usurper goes down at last and does not rise. His sword is a strange old blade with a golden hilt, the kind that hangs in a treasury and is carried in processions._
+> _In the old romance Mordred stole such a sword, Clarent, the sword of peace, and killed his king with it. Not this time._
+
+> **After Camlann**
+>
+> **{lord}:** Arthur fell at Camlann and was carried to Avalon. You walked off your field. That is the better story.
+> **{lord}:** No one will dispute {rivalSeat} with you now. Look higher.
+
+**Reward:** 2400 experience · 30 renown · a great-quest drop
+
+### The Fisher King
+
+A wounded king fishes by a river far away. Told by {hermit}, from level 15 (roundTable), after "The Siege Perilous". _Source: Chrétien de Troyes, Perceval, the Story of the Grail (c. 1190)._
+
+> **One Question**
+>
+> **{hermit}:** You have sat at the table, so I may tell you this. Far from here a king with a wound fishes in a river, because it is the only thing he can do. His land is as sick as he is.
+> **{hermit}:** You will see something pass through his hall. When you do, ask about it. Perceval did not, and he was sorry for the rest of his life.
+
+1. Seek the Fisher King's hall by the river, far from {seat} `reach`
+2. In the Fisher King's hall `choice`
+
+> **The Fisher King**
+>
+> _A crippled king sits fishing by the river, because fishing is the only thing his wound allows him. He takes you up to his hall._
+> _A procession passes through the hall: a lance that bleeds from its point, a silver dish, and a maiden carrying a cup that shines brighter than all the candles._
+> _Perceval saw this once and said nothing, because he had been taught that a knight does not ask questions. The land stayed waste for his silence._
+> - **Choice: Ask: "Whom does the Grail serve?"**
+>   **The Fisher King:** At last. At last someone asks.
+>   _The king stands, healed. Outside, they say, the fields of his land turned green again that same night._
+> - **Choice: Say nothing, as a courteous knight should**
+>   _The procession passes and the hall goes dark. In the morning the castle is gone, and you are alone by the river._
+>   _Some questions have to be asked while they can be._
+
+**Reward:** 2200 experience · flag `grail`
+**If grail.ask:** 30 renown · myth.scabbard_of_excalibur (any)
+
+### The Barge to Avalon
+
+What the lake lends, the lake takes back. Told by {hermit}, from level 15 (grail), after "The Fisher King". _Source: Malory, Book XXI: Bedivere and the sword._
+
+> **What the Lake Lends**
+>
+> **{hermit}:** There was a light on the mere last night, and a boat with nobody rowing it. I think that somebody has come for something she lent you.
+
+1. Go down to the mere at dusk, one last time _(between 18:00 and 7:00)_ `reach`
+2. At the water's edge `choice`
+
+> **The Barge to Avalon**
+>
+> _At dusk a black barge comes across the mere with three queens in it, hooded, and no one at the oars._
+> _When Arthur lay dying, he bade Sir Bedivere throw Excalibur into the water. Twice Bedivere hid it, because it was too fine to lose. The third time he threw it, and an arm in white samite caught it, brandished it three times and drew it under._
+> **The Queen of the Barge:** What the lake lends, the lake takes back, in the end. Will you give, sir knight, or keep?
+> - **Choice: Give your best blade to the water**
+>   _An arm in white samite rises out of the mere, catches it by the hilt, brandishes it three times, and is gone._
+>   **The Queen of the Barge:** Then you will be remembered as Bedivere was not: the first time.
+> - **Choice: Keep it: a lord needs his sword**
+>   **The Queen of the Barge:** So said Bedivere, twice. Keep it, then, and this besides. You will need them both.
+>   _Something is left on the shore where the barge touched: arms of an older make than any you have seen._
+
+**Reward:** 2000 experience
+**If avalon.return:** 40 renown · 2 skill points
+**If avalon.keep:** myth.pridwen (knight), legend.mantle_of_sherwood (archer), legend.eleanors_pendant (thief)

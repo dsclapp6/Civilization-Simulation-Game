@@ -30,6 +30,8 @@ import { installRaids } from '../sim/raids';
 import { installImports } from '../sim/imports';
 import { installHero } from '../sim/hero';
 import { installConquestLore } from '../sim/military/spoils';
+import { installStanding } from '../sim/standing';
+import { installWilds } from '../sim/wilds';
 import type { CampaignApi, GameServices, QualitySetting, UiRendererControls } from '../ui/types';
 import { wrapWithDevZone } from './devZone';
 import { MockObjectives } from '../ui/dev/mockObjectives';
@@ -75,6 +77,7 @@ export async function buildSession(sim: Simulation, o: SessionOptions): Promise<
   const assets = createAssetLibrary();
   const t1 = performance.now();
   const renderer = createRenderer(o.container, sim.world, assets, {
+    autoMapZoom: false, // the wheel only moves the camera: the map is M
     quality: o.quality, adaptive: o.adaptive, profile: o.profile, labels: o.labels, preserveDrawingBuffer: o.preserveDrawingBuffer,
   });
   const t2 = performance.now();
@@ -142,12 +145,14 @@ export async function buildSession(sim: Simulation, o: SessionOptions): Promise<
   const hero = installHero(sim, w3, {
     march: (lord, target) => planAttack(sim, campaign, lord, target),
     // the story's last act: the hero's own house marches under his banner (docs/STORY.md)
+    inField: () => campaign.phase !== null,
     marchOwn: (lord, target, size) => planAttack(sim, campaign, lord, target, { armyTo: size }),
-    pin: (t) => {
-      if (t?.person) { objectives.trackPlace?.(null); objectives.trackPerson(t.person); }
-      else { objectives.trackPerson(0); objectives.trackPlace?.(t ? { kind: 'place', id: -1, x: t.x, z: t.z, label: t.label } : null); }
-    },
   });
+  // owner's pass (Dec 2026): what each place thinks of the player, and the open country: berries, game, travellers, gate tolls
+  const standing = installStanding(sim, { mounted: () => player.mounted?.() ?? false });
+  const wilds = installWilds(sim, w3, standing);
+  wilds.hush(() => campaign.phase !== null || player.travel() !== null);
+  offs.push(() => { wilds.dispose(); standing.dispose(); });
   // a fallen place's know-how passes to its conqueror (sim/military/spoils.ts)
   const lore = installConquestLore(sim);
   offs.push(() => lore.dispose());

@@ -4,8 +4,11 @@
 // with their pivots (the renderer turns or slides them by the draw item's `swing`). Charred variants for burning works.
 import { F, Layer, Mat, MeshBuilder, shade, type V3 } from './core/builder';
 import { COL } from './buildings/style';
+import { coachModel, wagonModel } from './roadWorks';
 
-export type SiegeKind = 'ladder' | 'ram' | 'mantlet' | 'trebuchet' | 'mangonel';
+export type SiegeKind = 'ladder' | 'ram' | 'mantlet' | 'trebuchet' | 'mangonel'
+  /** Owner's pass (Dec 2026): what rolls along the roads (roadWorks.ts), drawn by the same layer. */
+  | 'wagon' | 'coach';
 
 export interface SiegeModel {
   body: MeshBuilder;
@@ -14,6 +17,8 @@ export interface SiegeModel {
   pivot: V3;
   /** Where fire FX go when the work burns (local space). */
   fire: V3[];
+  /** Wheels that turn about their own axle (local x) as the thing rolls. */
+  wheels?: Array<{ b: MeshBuilder; pivot: V3; r: number }>;
 }
 
 const WOOD = 0x7a5c3c, WOOD_D = 0x5a422a, WOOD_L = 0x9a7a52, HIDE = 0x8a6448, HIDE_D = 0x6e4e36, ROPE = COL.rope, IRON = COL.iron;
@@ -163,8 +168,10 @@ function mangonel(lod: 0 | 1): SiegeModel {
 }
 
 /** The model of a siege work (`length` for ladders, m). */
-export function buildSiegeWork(kind: SiegeKind, lod: 0 | 1, length = 6): SiegeModel {
+export function buildSiegeWork(kind: SiegeKind, lod: 0 | 1, length = 6, variant = 0): SiegeModel {
   switch (kind) {
+    case 'wagon': return wagonModel(lod);
+    case 'coach': return coachModel(lod, variant);
     case 'ladder': return ladder(length, lod);
     case 'ram': return ram(lod);
     case 'mantlet': return mantlet(lod);

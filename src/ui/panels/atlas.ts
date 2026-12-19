@@ -1,5 +1,7 @@
-// The big map (owner's pass, Dec 2026): N, or a click on the corner minimap. One north-up chart you zoom from the street you
-// stand in out to the whole continent (the wheel, + and −, the buttons; drag to move it).
+// The map (owner's pass, Dec 2026): M. The only map there is: one north-up chart you zoom from the street you stand in out to the
+// whole continent (the wheel, + and −; drag or the arrows to move it). A click sets your marker: it stands on the compass and in the
+// world until you get there, and the card under the map walks you to it along the roads, or travels there when it is a place. The
+// drawer at the left edge (panels/mapDrawer.ts: the places, travel, layers) is shut until you pull it out.
 //
 // Far out it is a sketch, not a live picture: the land drawn once from the world's coarse grid (sea, lakes, the lie of the land
 // by its biome, woods, hill shading, the kingdoms' borders), the rivers and roads over it, and the places by their kind with their
@@ -7,16 +9,24 @@
 // the people about (your kin gold, your household amber, the rest grey), the buildings named (church, smithy, inn, stable, market…),
 // your home in gold, the places the HUD points at and the people who want something of you, and you with the way you look.
 import { BUILDINGS, type BuildingCategory, type BuildingKind } from '../../content/types';
+import type { P2 } from '../../core/math';
+import { planWay } from '../../player/route';
+import { doorPoint } from '../../sim/view-impl';
 import type { SettlementKind } from '../../core/domain';
 import { familyOf } from '../../sim/kin';
 import type { PersonId } from '../../sim/state';
 import { Biome, type Settlement, type WorldModel } from '../../world/types';
-import { h } from '../core/dom';
+import { h, replace } from '../core/dom';
+import { mapMarker, setMapMarker, type Spot } from '../core/finder';
+import { distanceText } from '../core/format';
+import { icon } from '../core/icons';
+import { DEPOSIT_COLOR, DEPOSIT_NAME, compassWord, cssColor, depositShown, rgba, type DepositKind } from '../core/mapModel';
 import { hex } from '../core/nav';
 import { MARK_COLOR, MARK_GLYPH } from '../core/questMarks';
 import { button } from '../components/widgets';
 import type { PanelCtx, UiPanel } from '../app/panel';
 import { COLOR } from '../hud/navstate';
+import { mapDrawer } from './mapDrawer';
 
 /** Metres per screen pixel: the closest look (a street) and the step of a wheel notch. */
 const MIN_MPP = 0.18;
@@ -158,7 +168,7 @@ function sketchOf(world: WorldModel): Sketch {
 // the panel
 // ---------------------------------------------------------------------------------------------
 
-export function atlasPanel(ctx: PanelCtx): UiPanel {
+export function mapPanel(ctx: PanelCtx): UiPanel {
   const sim = ctx.sim;
   const world = sim.world;
   const sk = sketchOf(world);
@@ -169,10 +179,18 @@ export function atlasPanel(ctx: PanelCtx): UiPanel {
   const sub = h('span.mu-atlas-sub');
   const scaleEl = h('div.mu-atlas-scale');
   const legend = h('div.mu-atlas-legend');
-  const hint = h('div.mu-atlas-hint', null, 'Wheel or + − zoom · drag to move · double-click a place to go close');
-  const stage = h('div.mu-atlas-stage', null, canvas, legend, scaleEl, hint);
+  const hint = h('div.mu-atlas-hint', null, 'Click to set your marker · drag to move · wheel to zoom');
   const view = { cx: nav.x, cz: nav.z, mpp: 0.9, follow: true };
   let dirty = true;
+  const card = h('div.mu-atlas-card.mu-hide');
+  const stageEl = (): HTMLElement | null => card.parentElement;
+  const drawer = mapDrawer(ctx, {
+    focus: (x, z) => { view.follow = false; view.cx = x; view.cz = z; view.mpp = Math.min(view.mpp, 12); clampView(); dirty = true; },
+    redraw: () => { dirty = true; },
+    opened: (on) => { stageEl()?.classList.toggle('drawer-out', on); },
+    mark: (x, z, label) => setMarker({ x, z, label }),
+  });
+  const stage: HTMLElement = h('div.mu-atlas-stage', null, canvas, legend, scaleEl, hint, card, drawer.el);
   let lastLive = -10;
   let lastNow = 0;
   let cw = 0, ch = 0, dpr = 1;
@@ -214,14 +232,96 @@ export function atlasPanel(ctx: PanelCtx): UiPanel {
 
   const bar = h('div.mu-atlas-bar', null,
     title, sub, h('span.mu-grow'),
-    button('Your town', { size: 'small', icon: 'pin', tip: 'Close in on where you stand (the live plan)', onClick: myTown }),
+    button('Where I am', { size: 'small', icon: 'pin', tip: 'Close in on where you stand (the live plan)', onClick: myTown }),
     button('The kingdom', { size: 'small', icon: 'crown', tip: 'The whole of the kingdom you are in', onClick: theKingdom }),
     button('All the lands', { size: 'small', icon: 'map', tip: 'The whole continent', onClick: () => fit(0, 0, world.size, world.size) }),
-    button('+', { size: 'small', tip: 'Zoom in (+)', onClick: () => zoomBy(1 / ZOOM_STEP / ZOOM_STEP) }),
-    button('−', { size: 'small', tip: 'Zoom out (−)', onClick: () => zoomBy(ZOOM_STEP * ZOOM_STEP) }),
-    button('Close', { size: 'small', icon: 'cross', tip: 'Close the map (N or Esc)', onClick: () => ctx.close() }),
+    button('Close', { size: 'small', icon: 'cross', tip: 'Close the map (M or Esc)', onClick: () => ctx.close() }),
   );
-  const el = h('div.mu-atlas', { role: 'dialog', 'aria-label': 'The big map' }, bar, stage);
+  const el = h('div.mu-atlas', { role: 'dialog', 'aria-label': 'The map' }, bar, stage);
+
+  // ---- your marker: one spot to make for, on the compass and in the world until you get there ----
+  let way: { x: number; z: number; fx: number; fz: number; points: readonly P2[]; total: number } | null = null;
+  let cardKey = '';
+  const marker = (): Spot | null => mapMarker(ctx.game, ctx.pins);
+
+  function setMarker(s: Spot): void {
+    setMapMarker(ctx.game, ctx.pins, s);
+    way = null; cardKey = ''; dirty = true;
+  }
+
+  function clearMarker(): void {
+    setMapMarker(ctx.game, ctx.pins, null);
+    drawer.select(-1);
+    way = null; cardKey = ''; dirty = true;
+  }
+
+  /** What was clicked: a place by its mark, a building of a plan by its door, else the bare ground. */
+  function pickSpot(px: number, py: number): void {
+    const mpp = view.mpp;
+    const x = view.cx + (px - cw / 2) * mpp, z = view.cz + (py - ch / 2) * mpp;
+    if (x < 0 || z < 0 || x > world.size || z > world.size) return;
+    if (drawer.layers().deposits) {
+      for (const d of world.deposits ?? []) {
+        if (!depositShown(drawer.layers(), d.kind as DepositKind) || Math.hypot(d.x - x, d.z - z) > 10 * mpp) continue;
+        drawer.selectDeposit(d.id);
+        setMarker({ x: d.x, z: d.z, label: `${DEPOSIT_NAME[d.kind as DepositKind]} deposit` });
+        return;
+      }
+    }
+    if (mpp < PLAN_MPP) {
+      const s = world.settlementAt(x, z);
+      let best: { x: number; z: number; label: string; id: number } | null = null, bd = Math.max(9, 8 * mpp);
+      if (s) for (const b of sim.state.buildingsAt.get(s.id) ?? []) {
+        const def = BUILDINGS[b.kind];
+        const d = Math.hypot(b.x - x, b.z - z);
+        if (!def || def.segment || d >= bd) continue;
+        bd = d;
+        const at = doorPoint(b, 1.6);
+        best = { x: at.x, z: at.z, label: b.id === home() ? 'Your home' : def.name, id: b.id };
+      }
+      drawer.select(s ? s.id : -1);
+      if (best) setMarker({ x: best.x, z: best.z, label: best.label, kind: 'building', id: best.id });
+      else setMarker({ x, z, label: 'Your marker' });
+      return;
+    }
+    const p = nearestPlace(world, x, z, 16 * mpp);
+    drawer.select(p ? p.id : -1);
+    if (p) {
+      const node = world.roadGraph.nodes.find((n) => n.settlement === p.id);
+      setMarker({ x: node ? node.x : p.x, z: node ? node.z : p.z, label: p.name });
+    } else setMarker({ x, z, label: 'Your marker' });
+  }
+
+  function walkThere(): void {
+    const m = marker();
+    if (!m) return;
+    const r = ctx.player.goTo?.({ target: { kind: 'ground', x: m.x, z: m.z }, x: m.x, z: m.z, label: m.label, far: true });
+    if (!r || !r.ok) { ctx.say('warn', r?.reason ?? 'You cannot walk there now.'); return; }
+    ctx.say('info', 'You set off. Any step of your own stops the walk; the marker stays.');
+    ctx.close();
+  }
+
+  /** The card of the marker: what it is, how far, and the ways to get there. */
+  function renderCard(): void {
+    const m = marker();
+    if (!m) { if (cardKey !== '-') { cardKey = '-'; card.classList.add('mu-hide'); } return; }
+    const d = Math.hypot(m.x - nav.x, m.z - nav.z);
+    const s = drawer.selected() >= 0 ? world.settlements[drawer.selected()] : null;
+    const place = s && Math.hypot(s.x - m.x, s.z - m.z) < s.radius + 60 ? s : null;
+    const key = `${m.x | 0}|${m.z | 0}|${m.label}|${distanceText(d)}|${place?.id ?? -1}`;
+    if (key === cardKey) return;
+    cardKey = key;
+    card.classList.remove('mu-hide');
+    const there = place !== null && nav.settlementId === place.id;
+    replace(card,
+      h('span.mu-atlas-card-icon', null, icon('flag', 20)),
+      h('div.mu-atlas-card-text', null, h('b', null, m.label),
+        h('span', null, `${distanceText(d)} ${compassWord(m.x - nav.x, m.z - nav.z)}${place && place.name !== m.label ? ` · ${place.name}` : ''}`)),
+      button('Walk there', { variant: 'primary', icon: 'boot', tip: 'You run there by the roads (Enter). Any step of your own stops it.', onClick: walkThere }),
+      place && !there ? button('Travel by road', { icon: 'signpost', tip: `The journey to ${place.name}, made quickly; what happens on the way may stop you`, onClick: () => drawer.travel(place.id) }) : null,
+      place ? button('About', { icon: 'book', tip: `${place.name}: its lord, its people, its fortunes`, onClick: () => drawer.toggle(true) }) : null,
+      button('Remove', { icon: 'cross', onClick: clearMarker }));
+  }
 
   // ---- the mouse: drag to move, the wheel to zoom, a double click to go close ----
   let drag: { x: number; y: number; cx: number; cz: number } | null = null;
@@ -234,7 +334,13 @@ export function atlasPanel(ctx: PanelCtx): UiPanel {
     if (Math.hypot(p.x - drag.x, p.y - drag.y) > 3) view.follow = false;
     clampView(); dirty = true;
   };
-  const onUp = (): void => { drag = null; canvas.classList.remove('drag'); };
+  const onUp = (e: MouseEvent): void => {
+    const d = drag;
+    drag = null; canvas.classList.remove('drag');
+    if (!d || e.button !== 0) return;
+    const p = local(e);
+    if (Math.hypot(p.x - d.x, p.y - d.y) <= 4) pickSpot(p.x, p.y);
+  };
   window.addEventListener('mousemove', onMove);
   window.addEventListener('mouseup', onUp);
   canvas.addEventListener('wheel', (e) => {
@@ -244,15 +350,8 @@ export function atlasPanel(ctx: PanelCtx): UiPanel {
     const px = e.deltaMode === 1 ? e.deltaY * 30 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
     zoomBy(Math.pow(ZOOM_STEP, Math.max(-4, Math.min(4, px / 100))), p.x, p.y);
   }, { passive: false });
-  canvas.addEventListener('dblclick', (e) => {
-    const p = local(e);
-    const wx = view.cx + (p.x - cw / 2) * view.mpp, wz = view.cz + (p.y - ch / 2) * view.mpp;
-    const s = nearestPlace(world, wx, wz, 18 * view.mpp);
-    view.follow = false;
-    if (s) { view.cx = s.x; view.cz = s.z; view.mpp = Math.min(view.mpp, Math.max(0.7, s.radius / 160)); clampView(); dirty = true; }
-    else zoomBy(1 / (ZOOM_STEP * ZOOM_STEP * ZOOM_STEP), p.x, p.y);
-  });
   const onKey = (e: KeyboardEvent): void => {
+    if ((e.target as HTMLElement | null)?.tagName === 'INPUT') return;
     if (e.key === '+' || e.key === '=') { zoomBy(1 / ZOOM_STEP / ZOOM_STEP); e.preventDefault(); }
     else if (e.key === '-' || e.key === '_') { zoomBy(ZOOM_STEP * ZOOM_STEP); e.preventDefault(); }
   };
@@ -278,6 +377,60 @@ export function atlasPanel(ctx: PanelCtx): UiPanel {
       kin = new Set(familyOf(sim.state, p, 3).keys());
       household = new Set(sim.state.households.get(p.household)?.members ?? []);
     }
+  }
+
+  const home = (): number => sim.state.households.get(sim.state.persons.get(sim.state.run.playerId)?.household ?? 0)?.home ?? -1;
+
+  /** The layers of the drawer: whose lands are whose, the outposts and what the ground holds. */
+  function drawLayers(c: CanvasRenderingContext2D, sx: (x: number) => number, sy: (z: number) => number, inView: (a: number, b: number, c: number, d: number, pad?: number) => boolean): void {
+    const L = drawer.layers();
+    const terr = ctx.game.territory;
+    const shape = (poly: readonly P2[]): boolean => {
+      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+      for (const p of poly) { if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.z < z0) z0 = p.z; if (p.z > z1) z1 = p.z; }
+      if (!inView(x0, z0, x1, z1)) return false;
+      c.beginPath();
+      poly.forEach((p, i) => (i ? c.lineTo(sx(p.x), sy(p.z)) : c.moveTo(sx(p.x), sy(p.z))));
+      c.closePath();
+      return true;
+    };
+    if (L.borders && terr?.landsPolygon) {
+      const seen = new Set<readonly P2[]>();
+      for (const s of world.settlements) {
+        const poly = terr.landsPolygon(s.id);
+        if (!poly || poly.length < 3 || seen.has(poly) || !shape(poly)) continue;
+        seen.add(poly);
+        const col = drawer.colourOf(s.id), on = s.id === drawer.selected();
+        c.fillStyle = rgba(col, on ? 0.26 : 0.13); c.fill();
+        c.strokeStyle = rgba(col, 0.85); c.lineWidth = on ? 2.6 : 1.3; c.stroke();
+      }
+    }
+    if (L.outposts) {
+      for (const o of terr?.outpostPolygons?.() ?? []) {
+        if (o.poly.length < 3 || !shape(o.poly)) continue;
+        c.fillStyle = 'rgba(227, 154, 69, 0.2)'; c.fill();
+        c.strokeStyle = 'rgba(176, 100, 30, 0.95)'; c.lineWidth = 1.4; c.setLineDash([6, 4]); c.stroke(); c.setLineDash([]);
+      }
+    }
+    if (L.deposits) {
+      c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `700 10px ${SERIF}`;
+      for (const d of world.deposits ?? []) {
+        const kind = d.kind as DepositKind;
+        if (!depositShown(L, kind) || !inView(d.x, d.z, d.x, d.z, 10 * view.mpp)) continue;
+        c.beginPath(); c.arc(sx(d.x), sy(d.z), 7, 0, Math.PI * 2);
+        c.fillStyle = cssColor(DEPOSIT_COLOR[kind]); c.fill();
+        c.strokeStyle = d.id === drawer.deposit() ? '#fff3c4' : '#2a1b0f'; c.lineWidth = d.id === drawer.deposit() ? 2.4 : 1.2; c.stroke();
+        c.fillStyle = '#1d120a'; c.fillText(DEPOSIT_NAME[kind][0], sx(d.x), sy(d.z) + 0.5);
+      }
+    }
+  }
+
+  /** The way to the marker: by the roads where they are the better way. */
+  function wayTo(m: Spot): NonNullable<typeof way> {
+    if (way && Math.hypot(way.x - m.x, way.z - m.z) < 1 && Math.hypot(way.fx - nav.x, way.fz - nav.z) < 40) return way;
+    const plan = planWay(world, { x: nav.x, z: nav.z }, { x: m.x, z: m.z });
+    way = { x: m.x, z: m.z, fx: nav.x, fz: nav.z, points: plan.points, total: plan.total };
+    return way;
   }
 
   function draw(now: number): void {
@@ -354,11 +507,24 @@ export function atlasPanel(ctx: PanelCtx): UiPanel {
       c.stroke();
     });
 
+    drawLayers(c, sx, sy, inView);
+
+    // the way to your marker
+    const mk = marker();
+    if (mk) {
+      const w = wayTo(mk);
+      c.beginPath();
+      w.points.forEach((p, i) => (i ? c.lineTo(sx(p.x), sy(p.z)) : c.moveTo(sx(nav.x), sy(nav.z))));
+      c.strokeStyle = 'rgba(42, 27, 15, 0.55)'; c.lineWidth = 5; c.stroke();
+      c.setLineDash([9, 7]);
+      c.strokeStyle = '#f7d774'; c.lineWidth = 2.6; c.stroke();
+      c.setLineDash([]);
+    }
+
     // close in: every place's buildings as a plan; your town's named and alive
     const plan = mpp < PLAN_MPP;
     const here = nav.settlementId;
-    const holder = sim.state.persons.get(sim.state.run.playerId)?.household ?? 0;
-    const home = sim.state.households.get(holder)?.home ?? -1;
+    const homeId = home();
     const labels: Array<{ x: number; y: number; text: string; off: number; rank: number }> = [];
     if (plan) {
       for (const s of world.settlements) {
@@ -380,7 +546,7 @@ export function atlasPanel(ctx: PanelCtx): UiPanel {
           c.save();
           c.translate(sx(b.x), sy(b.z));
           c.rotate(-b.rot);
-          const mine = b.id === home;
+          const mine = b.id === homeId;
           c.fillStyle = mine ? '#e8b92c' : BUILDING_FILL[def.cat];
           c.fillRect(-w / 2, -d / 2, w, d);
           c.strokeStyle = mine ? '#2a1b0f' : 'rgba(42, 27, 15, 0.6)';
@@ -507,6 +673,20 @@ export function atlasPanel(ctx: PanelCtx): UiPanel {
       }
     }
 
+    // your marker: a flag on the spot
+    if (mk) {
+      const fx = sx(mk.x), fy = sy(mk.z);
+      c.save();
+      c.translate(fx, fy);
+      c.strokeStyle = '#2a1b0f'; c.lineWidth = 2.4;
+      c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -24); c.stroke();
+      c.fillStyle = '#d8332a';
+      c.beginPath(); c.moveTo(0, -24); c.lineTo(17, -18.5); c.lineTo(0, -12.5); c.closePath();
+      c.fill(); c.lineWidth = 1.3; c.stroke();
+      c.beginPath(); c.ellipse(0, 0, 5, 2.4, 0, 0, Math.PI * 2); c.fillStyle = 'rgba(42, 27, 15, 0.75)'; c.fill();
+      c.restore();
+    }
+
     // you: the way you face and the way you look
     const ux = sx(nav.x), uy = sy(nav.z);
     c.fillStyle = 'rgba(255, 244, 205, 0.4)';
@@ -545,9 +725,9 @@ export function atlasPanel(ctx: PanelCtx): UiPanel {
       legend.replaceChildren(...(plan
         ? [h('span', null, h('i', { style: { background: '#e8b92c' } }), 'your home', h('i', { style: { background: '#f0b82a' } }), 'kin',
             h('i', { style: { background: '#e08a2a' } }), 'household', h('i', { style: { background: 'rgba(70,62,56,.85)' } }), 'others'),
-          h('div', null, 'Your town is live: people move as they do. Other places: their buildings as drawn.')]
-        : [h('div', null, 'A sketch of the lands: towns, roads, rivers, woods and the borders of the kingdoms.'),
-          h('div', null, 'Close in on a place to see it as a plan; your own town is live.')]));
+        ]
+        : []));
+      legend.classList.toggle('mu-hide', !plan);
     }
   }
 
@@ -566,13 +746,13 @@ export function atlasPanel(ctx: PanelCtx): UiPanel {
   }
 
   return {
-    id: 'atlas',
+    id: 'map',
     captures: true,
     pauses: 'never',
     escape: 'close',
     hidesHud: true,
     el,
-    mount() { size(); theKingdomOrTown(); dirty = true; },
+    mount() { size(); myTown(); stage.classList.toggle('drawer-out', drawer.isOpen()); dirty = true; },
     tick(now: number) {
       lastNow = now;
       if (view.follow) {
@@ -580,11 +760,14 @@ export function atlasPanel(ctx: PanelCtx): UiPanel {
       }
       // the live plan moves with the town; the sketch only when it is moved
       if (view.mpp < PLAN_MPP && now - lastLive > LIVE_EVERY) { lastLive = now; dirty = true; }
+      drawer.tick(now);
+      renderCard();
       if (!dirty) return;
       dirty = false;
       draw(now);
     },
     key(intent) {
+      if (intent.type === 'enter' && marker()) { walkThere(); return true; }
       if (intent.type !== 'arrow') return false;
       const step = 120 * view.mpp;
       view.follow = false;
@@ -601,9 +784,6 @@ export function atlasPanel(ctx: PanelCtx): UiPanel {
       void lastNow;
     },
   };
-
-  /** It opens on your town, close enough to find your way about it. */
-  function theKingdomOrTown(): void { myTown(); }
 }
 
 /** The place nearest a point within `reach` metres, the greater kinds first. */

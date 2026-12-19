@@ -46,6 +46,11 @@ export interface ObjectivesRuntime extends ObjectivesApi {
 
 const installed = new WeakMap<Simulation, ObjectivesRuntime>();
 
+/** The card of a hero run is not one of this module's own tasks: it is made from the tale's step (hero.tale), under an id of its own. */
+const TALE_ID = -100;
+/** What a hero is not asked: a first day's lessons, chores, week-work, the goals of a village life. */
+const VILLAGE_WORK: ReadonlySet<string> = new Set(['tutorial', 'chore', 'job', 'goal', 'career', 'charge', 'story']);
+
 export function objectivesOf(sim: Simulation): ObjectivesRuntime | undefined { return installed.get(sim); }
 
 /** Sub-steps between two looks at the state (20 per second of play). */
@@ -57,7 +62,13 @@ export function installObjectives(sim: Simulation, deps: Wave3Deps): ObjectivesR
   const existing = installed.get(sim);
   if (existing) return existing;
   const O = new Obj(sim, deps);
-  const markers = installMarkers(O);
+  const heroRun = (): boolean => !!sim.state.run.hero;
+  const taleCard = (): Objective | null => {
+    const c = heroRun() ? sim.services.hero?.tale?.() : null;
+    if (!c) return null;
+    return { id: TALE_ID, source: 'story', title: c.title, why: c.why, steps: c.steps, reward: c.reward, state: 'active', tracked: true };
+  };
+  const markers = installMarkers(O, taleCard);
   const offs: Array<() => void> = [];
 
   // ---- starting (or carrying on) ----
@@ -68,6 +79,7 @@ export function installObjectives(sim: Simulation, deps: Wave3Deps): ObjectivesR
     O.save.person = O.playerId;
     startLog(O);
     O.save.jobsDay = O.dayNo;
+    if (heroRun()) { O.save.choresDay = O.dayNo; O.save.tut.done = true; O.touch(); return; }
     if (newRun) {
       O.save.choresDay = O.dayNo;
       startTutorial(O);
@@ -82,7 +94,7 @@ export function installObjectives(sim: Simulation, deps: Wave3Deps): ObjectivesR
 
   const dawn = (): void => {
     const me = O.me;
-    if (!me) return;
+    if (!me || heroRun()) return;
     makeJobs(O);
     makeChores(O);
     refreshGoals(O);
@@ -106,6 +118,13 @@ export function installObjectives(sim: Simulation, deps: Wave3Deps): ObjectivesR
     follow();
   };
 
+  // a hero run begun before the tale took the card over: the village's errands are dropped, and the "Find" the tale used to hold is let go
+  if (heroRun() && O.save.list.some((o) => o.state === 'active' && VILLAGE_WORK.has(o.source))) {
+    O.save.list = O.save.list.filter((o) => o.state !== 'active' || !VILLAGE_WORK.has(o.source));
+    O.save.foundPerson = 0;
+    O.save.foundPlace = null;
+    O.touch();
+  }
   if (O.me) {
     if (O.save.person === 0) begin(O.day < 1.5);
     else if (O.save.person !== O.playerId) { O.reset(); begin(false); }
@@ -172,6 +191,7 @@ export function installObjectives(sim: Simulation, deps: Wave3Deps): ObjectivesR
     const me = O.me;
     if (!me) return;
     if (O.save.person !== O.playerId) { O.reset(); begin(false); }
+    if (heroRun()) { markers.refresh(); return; }
     expireOverdue(O);
     advanceTutorial(O);
     if (info.day > O.save.choresDay && info.hour >= O.dawnHour(info.day) && info.hour <= 20) dawn();
@@ -225,17 +245,19 @@ export function installObjectives(sim: Simulation, deps: Wave3Deps): ObjectivesR
     obj: O,
     dawn,
     poll,
-    list: () => O.list(),
-    tracked: (): Objective | null => O.save.list.find((o) => o.id === O.save.tracked && o.state === 'active') ?? null,
+    list: () => { const c = taleCard(); return c ? [c, ...O.list()] : O.list(); },
+    tracked: (): Objective | null => taleCard() ?? O.save.list.find((o) => o.id === O.save.tracked && o.state === 'active') ?? null,
     track: (id) => { O.track(id); follow(); },
     suggestions: (limit) => suggest(O, limit),
     daySummary: (day) => summaryOf(O, day),
     trackPerson: (person) => { O.save.foundPerson = person > 0 ? person : 0; O.touch(); markers.invalidate(); follow(); },
     trackPlace: (target: ObjectiveTarget | null) => { O.save.foundPlace = target ? { ...target } : null; O.touch(); follow(); },
+    setMarker: (target: ObjectiveTarget | null) => { O.save.marker = target ? { ...target } : null; O.touch(); },
+    marker: () => O.save.marker ?? null,
     found: () => ({ person: O.save.foundPerson, place: O.save.foundPlace }),
     marks: () => markers.marks(),
     places: () => { const me = O.me; return me ? notablePlaces(O, me) : []; },
-    version: () => O.version,
+    version: () => O.version + (heroRun() ? (sim.services.hero?.version() ?? 0) * 4096 : 0),
     intro: () => introText(O),
     dispose() {
       for (const off of offs.splice(0)) off();

@@ -174,7 +174,7 @@ export function journalPanel(ctx: PanelCtx, start: JournalTab | undefined): UiPa
 
   const find = (spot: Spot): void => {
     const inWorld = showPlace(game, ctx.pins, spot);
-    ctx.say('info', `${spot.label}: ${dist(spot.x, spot.z)}. Look for the marker on the compass and the minimap${inWorld ? ' and in the world' : ''}.`);
+    ctx.say('info', `${spot.label}: ${dist(spot.x, spot.z)}. Look for the marker on the compass and the map${inWorld ? ' and in the world' : ''}.`);
     render();
   };
 
@@ -188,7 +188,7 @@ export function journalPanel(ctx: PanelCtx, start: JournalTab | undefined): UiPa
   const showStep = (o: Objective, current: boolean, t: ObjectiveTarget): void => {
     if (current && o.state === 'active') {
       if (!o.tracked) { api?.track(o.id); ctx.say('quest', `Now tracking: ${o.title}.`); }
-      else ctx.say('info', `${t.label}: ${dist(t.x, t.z)}. Look for the gold marker on the compass and the minimap.`);
+      else ctx.say('info', `${t.label}: ${dist(t.x, t.z)}. Look for the gold marker on the compass and the map.`);
       render();
       return;
     }

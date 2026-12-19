@@ -4,10 +4,12 @@ A new kind of run: you are one fighting man in a lord's service and you advance 
 household or live as anyone else. New run now goes straight to the class choice (Records and Scenario are gone from the
 menu): pick a class and a difficulty, and whether to play it with the story.
 
-**The story.** "From Spear to Crown" runs through the hero run unless you choose "Open world only": twenty-seven chapters in
-five acts, from spearman to knight, to a knight of the Round Table, to a lord who conquers a city under his own banner, with
-twenty side quests from myth and history. It is the first tab of the Hero page. See docs/STORY.md, and docs/STORY-SCRIPT.md
-for the full script.
+**The story.** "From Spear to Crown" runs through the hero run unless you choose "Open world only": thirty-nine chapters in
+seven acts, from a trainee in your lord's yard to the leader of a host who takes the realm, with thirty-one side quests from
+myth and history. It is the first tab of the Hero page. See docs/STORY.md, and docs/STORY-SCRIPT.md for the full script.
+
+**The open road.** Running, riding, hunting, the traffic of the roads, what a place thinks of you and the levy at the gates are in
+docs/ROADS.md.
 
 ## Classes
 
@@ -136,7 +138,7 @@ What you wear shows on your man, in the world and on the Gear tab (`src/sim/hero
   folk shop. Evenings: soldiers dice by the barracks, townsfolk stroll the square, neighbours gather on the green.
 - **The livery stable.** Your home town keeps a public stable (built on your first steps if the town has none, on a spot the
   builders choose for your lord). Three horses stand tied at its rail day and night: **E** on one hires her for 8d for two
-  days; **F** beside her starts the swing up and **F** again in the gold band puts you in the saddle. When the hire runs out she is the stable's again (you may finish the ride you are on).
+  days; **F** beside her puts you in the saddle. When the hire runs out she is the stable's again (you may finish the ride you are on).
   (`src/sim/hero/index.ts` `ensureLivery`, `src/agents/animals.ts` `liveryOf`, `src/player/controller.ts` `hireHorse`)
 
 ## Fighting
@@ -165,6 +167,12 @@ What you wear shows on your man, in the world and on the Gear tab (`src/sim/hero
   - men-at-arms, and levy spearmen.
   Outlaw bands carry a bow in every third man, and knights can be hired at a tavern from level 20 (or once you hold a place).
 
+- **From the saddle.** Every weapon works on horseback: a cut reaches further and comes down harder the faster you ride, a lance is
+  couched at anything above a walk, and a bow can be drawn at a gallop. Your hired men and the knights you meet ride too.
+- **Anyone can be struck**, in a fight or out of one, and any animal. What follows is in docs/ROADS.md.
+- **Coming up late.** A man who joins a battle under way takes his place in it, and nobody else is moved.
+- **At a storm** your own men go in by the plan until you give them an order yourself. When the walls are lost and only a handful
+  of the garrison is left up there, they throw down their arms. (`src/combat/commander.ts`, `src/combat/scene.ts`)
 - **Combos.** Strike again as a blow ends (within about half a second) and the next blow chains on, up to three:
   - each chained blow is a different form: a forehand cut, then a backhand, then a diagonal finisher; an overhead
     alternates its diagonals; a thrust goes straight, then rising;
@@ -186,7 +194,8 @@ What you wear shows on your man, in the world and on the Gear tab (`src/sim/hero
 ## The screen
 
 The clock (top right) is one small line (time, part of the day, date) over a round-cornered minimap; a click on the minimap or
-**N** opens the big map (see PLAYING.md). Your plate and the task card (top left), the button bar (bottom right) and the fight
+**M** opens the map (see PLAYING.md). The button bar (bottom right) has four buttons: Hero, Bag, Map, Story. Everything else is in
+the menu (**Esc**, *More pages*). Your plate and the task card (top left), the button bar and the fight
 cards are drawn smaller: about three quarters of their old size. **Settings → HUD size** sets them from 60% to 120% (the
 `hudScale` setting); the rest of the interface keeps its own **Interface size**.
 
@@ -200,8 +209,26 @@ cards are drawn smaller: about three quarters of their old size. **Settings → 
 
 ## Keys
 
-U Hero page · F or G draw your weapon (and shield) · Q class skill · V peak skill · E talk / ask for a mission.
-B (builder), the ruler page and "live as" say a knight in service has no use for them.
+A hero run has one short set of keys, listed under **F1** too:
+
+| Key | What it does |
+|---|---|
+| **W S** | Forward and back |
+| **A D** | Turn left and right: with **W** held you bend round to that side, alone you turn where you stand. With the weapon drawn on foot they step aside |
+| Mouse, or **← →** | Turn the view |
+| **Shift** | Hold to run (gallop on a horse) |
+| **F** | Mount or dismount |
+| **E** | Do, talk, take; hold it for every choice |
+| **G** | Draw or put away your weapon |
+| Left button or **J** | Strike; hold for a heavy blow |
+| Right button or **K** | Guard (with a bow: draw) |
+| **Space** | Roll out of the way |
+| **Q** / **V** | Your two skills |
+| **M** · **O** · **U** · **I** · **Z** | Map · story · hero · bag · sleep or wait |
+| **Alt** / **Esc** | Free the cursor / close a page, or open the menu |
+
+In a battle where you command men, **4 to 8** and **C** give orders (PLAYING.md). The keys of the other books (ledger, family,
+realm, builder, ruler, *live as*) do nothing in a hero run; the books that make sense for a hero are in the menu.
 
 ## Code
 
@@ -214,4 +241,5 @@ B (builder), the ruler page and "live as" say a knight in service has no use for
 - `src/sim/run.ts` `rollHero`: picks a soldier aged 17 to 34 in a lord's settlement.
 - `src/sim/hero/visual.ts`: what the worn gear looks like on the body; `src/render/portrait.ts`: the Gear tab's figure.
 - Tests: `tests/sim/hero/rules.test.ts`, `tests/sim/hero/campaign.test.ts`, `tests/sim/hero/story.test.ts`, `tests/combat/parts.test.ts`,
-  `tests/world/highland.test.ts`, `tests/sim/hero/fall.test.ts`, `tests/combat/combo.test.ts`.
+  `tests/world/highland.test.ts`, `tests/sim/hero/fall.test.ts`, `tests/combat/combo.test.ts`, `tests/app/heroHost.test.ts`,
+  `tests/combat/openGate.test.ts`.

@@ -1,0 +1,840 @@
+// The traffic of the roads (owner's pass, Dec 2026; docs/ROADS.md): traders with a laden wagon, nobles in a carriage with mounted
+// knights about it, plain folk walking to market, highwaymen who step out of the trees and ask for your purse — and, now and then,
+// highwaymen who have already stopped somebody else. They travel in step along a real road from one real place to another, as people
+// of the detail zone the module moves itself; a fight is the combat module's business, and what is done to them is remembered where
+// they come from (sim/standing).
+import { rideClips } from '../../agents/pace';
+import type { ZoneAgent } from '../../agents/types';
+import { clamp, hash01, hash3 } from '../../core/math';
+import { isNight } from '../../core/time';
+import type { AnimalDrawItem, HeldItem, SiegeWorkDrawItem } from '../../core/view';
+import type { CareerId } from '../careers';
+import { itemKey } from '../economy/types';
+import { formatMoney } from '../money';
+import { createPerson, type PersonSpec } from '../people';
+import type { Simulation } from '../sim';
+import { fullName, NONE, type Person, type PersonId } from '../state';
+import type { CombatApi } from '../wave3';
+import type { Wave3Deps } from '../wave3deps';
+import { nearestRoad, reversed, sample, turnTowards, wayThrough, type Way, type WaySample } from './roads';
+
+export type PartyKind = 'traders' | 'noble' | 'folk' | 'highwaymen' | 'ambush';
+export type PartyState = 'travel' | 'lurk' | 'demand' | 'fight' | 'broken' | 'leaving';
+
+interface Member {
+  id: PersonId;
+  /** Metres right of the middle of the road, and ahead of the party's point. */
+  side: number;
+  along: number;
+  mounted: boolean;
+  coat: number;
+  main: HeldItem;
+  off: HeldItem;
+  /** Sits on the box of the wagon or the coach. */
+  box: boolean;
+  guard: boolean;
+  /** Runs his own way now (the zone moves him, not we). */
+  loose: boolean;
+  x: number; z: number; yaw: number; v: number; clock: number;
+  /** Height of the feet of the one on the box. */
+  boxY: number;
+}
+
+interface Wagon { kind: 'wagon' | 'coach'; x: number; z: number; y: number; yaw: number; pitch: number; roll: number; dx: number; dz: number }
+
+export interface Party {
+  id: number;
+  kind: PartyKind;
+  label: string;
+  /** The tale asked for it: what it was about is told there, not by the place it was bound for. */
+  tale?: boolean;
+  way: Way;
+  /** Where the party's point (the wagon's middle, or the first walker) is along the way. */
+  s: number;
+  v: number;
+  pace: number;
+  state: PartyState;
+  /** Seconds in this state. */
+  st: number;
+  members: Member[];
+  robbers: Member[];
+  wagon: Wagon | null;
+  horses: AnimalDrawItem[];
+  /** The noble inside the coach: steps down when the guard is beaten. */
+  inside: PersonId;
+  goods: Array<{ good: string; n: number }>;
+  coin: number;
+  robbed: boolean;
+  /** The player raised his hand against them. */
+  wronged: boolean;
+  fight: number;
+  hailed: boolean;
+  thanked: boolean;
+  /** Highwaymen: what they ask. */
+  demand: number;
+  spot: { x: number; z: number; yaw: number };
+  level: number;
+}
+
+/** A question put to the player on the road or at a gate (the 'meet' card of the UI). */
+export interface Meeting {
+  key: string;
+  title: string;
+  who: string;
+  line: string;
+  icon: string;
+  options: Array<{ id: string; label: string; detail?: string; enabled: boolean; reason?: string; tone?: 'primary' | 'danger' }>;
+}
+
+const WAGON_ID = 31_000_000, HORSE_ID = 32_000_000, COACH_BOX_Y = 1.18, WAGON_BOX_Y = 1.02;
+/** How far ahead a party comes onto the road, and how far off it is forgotten (m). */
+const NEAR_MIN = 120, NEAR_MAX = 210, FORGET = 420;
+/** Seconds between one meeting and the next, on the road. */
+const GAP_MIN = 34, GAP_MAX = 70;
+const MAX_PARTIES = 3;
+/** What comes along the road, in turn (a shuffled bag after the first round, so nothing is missing for long). */
+const BAG: readonly PartyKind[] = ['traders', 'folk', 'highwaymen', 'noble', 'folk', 'ambush', 'traders', 'noble', 'highwaymen', 'folk'];
+
+const CARGO: ReadonlyArray<{ good: string; n: [number, number]; name: string }> = [
+  { good: 'cloth', n: [5, 10], name: 'cloth' }, { good: 'wool', n: [14, 26], name: 'wool' }, { good: 'salt', n: [20, 40], name: 'salt' },
+  { good: 'iron', n: [4, 8], name: 'iron' }, { good: 'ale', n: [5, 9], name: 'ale' }, { good: 'hide', n: [2, 4], name: 'hides' },
+  { good: 'cheese', n: [10, 20], name: 'cheese' }, { good: 'honey', n: [8, 14], name: 'honey' }, { good: 'salt_meat', n: [12, 24], name: 'salt meat' },
+];
+
+const GREET: Record<PartyKind, readonly string[]> = {
+  traders: ['God speed you!', 'Good day. The road is long.', 'Mind the wagon, friend.', 'Have you seen robbers on the road?'],
+  noble: ['Make way for your betters!', 'Stand aside there.', 'Hands off that sword while we pass.'],
+  folk: ['Good day to you!', 'Are you for the market too?', 'God keep you on the road.', 'Fine weather for walking.'],
+  highwaymen: ['Stand and deliver!'],
+  ambush: ['Help! Robbers!', 'To us! For pity\'s sake!', 'They will kill us all!'],
+};
+
+export interface PartySave { bag: number; met: number }
+type Note = (kind: 'info' | 'gain' | 'loss' | 'warn' | 'danger' | 'quest', text: string) => void;
+
+export class Roads {
+  readonly parties: Party[] = [];
+  private nextId = 1;
+  private gap = 16;
+  private slow = 0;
+  private shout = 0;
+  private readonly tmp: WaySample = { x: 0, z: 0, yaw: 0 };
+  private readonly works: SiegeWorkDrawItem[] = [];
+  private readonly beasts: AnimalDrawItem[] = [];
+  private asked: Party | null = null;
+  rev = 1;
+  /** Peace asked for on the roads (a story scene, a campaign's march). */
+  quiet: () => boolean = () => false;
+
+  constructor(
+    private readonly sim: Simulation, private readonly deps: Wave3Deps,
+    private readonly save: () => PartySave, private readonly touched: () => void, private readonly notify: Note,
+  ) {}
+
+  private me(): Person | undefined { return this.sim.state.persons.get(this.sim.state.run.playerId); }
+  private combat(): CombatApi | undefined { return this.sim.services.combat; }
+  private rng() { return this.sim.rng('wilds'); }
+  private placeName(s: number): string { return this.sim.world.settlements[s]?.name ?? 'afar'; }
+  private heroLevel(): number { return Math.max(1, this.sim.services.hero?.levelFor(this.sim.state.run.playerId) || 1); }
+
+  // ---------------------------------------------------------------------------------------------
+  // raising
+  // ---------------------------------------------------------------------------------------------
+
+  private person(settlement: number, career: CareerId, over: Partial<PersonSpec> & { lvl?: number } = {}): Person {
+    const s = this.sim.world.settlements[settlement] ?? this.sim.world.settlements[0];
+    const rng = this.rng();
+    const { lvl, ...spec } = over;
+    const lordly = career === 'knight' || career === 'noble';
+    const p = createPerson(this.sim.state, rng, {
+      culture: s.culture, sex: 'm', age: rng.range(21, 48), day: this.sim.absDay, settlement: s.id, settlementName: s.name, house: NONE, career,
+      stage: career === 'knight' ? 2 : 1, tier: career === 'noble' ? 6 : lordly ? 5 : 3, estate: lordly ? 'noble' : 'free', ...spec,
+    } as PersonSpec);
+    p.flags.camp = true;
+    if (career !== 'outlaw') p.flags.road = true;
+    if (lvl !== undefined) p.lvl = Math.max(1, Math.round(lvl));
+    this.sim.state.touch(p);
+    return p;
+  }
+
+  private member(p: Person, side: number, along: number, o: Partial<Member> = {}): Member {
+    // what he carries is what he fights with
+    for (const it of [o.main, o.off]) {
+      const good = it === 'shield_heater' ? 'shield' : it;
+      if (o.guard && good && good !== 'none' && good !== 'staff') p.inventory[good] = Math.max(1, p.inventory[good] ?? 0);
+    }
+    return {
+      id: p.id, side, along, mounted: false, coat: hash3(p.id, 5) % 6, main: 'none', off: 'none', box: false, guard: false, loose: false,
+      x: 0, z: 0, yaw: 0, v: 0, clock: hash01(p.id, 2) * 3, boxY: 0, ...o,
+    };
+  }
+
+  /** Puts a party on the road about `ahead` metres from the player; null when there is no road near or no room on it. */
+  raise(kind: PartyKind, ahead?: number, tale?: { from: number; label: string }): Party | null {
+    const b = this.deps.player?.body();
+    const zone = this.deps.zone;
+    if (!b || !zone?.summon) return null;
+    const world = this.sim.world;
+    const near = nearestRoad(world, b.x, b.z, 260);
+    if (!near) return null;
+    const rng = this.rng();
+    const got = wayThrough(world, near, rng.int(0, 1_000_000));
+    if (!got) return null;
+    let way = got.way;
+    // from ahead of the way the player faces more often than from behind him
+    const here = sample(way, got.at, 0, this.tmp);
+    const facing = Math.cos(here.yaw - b.yaw) >= 0 ? 1 : -1;
+    const gap = ahead ?? rng.range(NEAR_MIN, NEAR_MAX);
+    const dir = rng.chance(0.82) ? facing : -facing;
+    let s = got.at + dir * gap;
+    if (s < 20 || s > way.total - 20) s = got.at - dir * gap;
+    if (s < 12 || s > way.total - 12) return null;
+    // they come towards him, or (a third of the time) go his way, slower than he does
+    const towards = s > got.at ? -1 : 1;
+    const go = kind === 'highwaymen' || kind === 'ambush' || rng.chance(0.68) ? towards : -towards;
+    if (go < 0) { way = reversed(way); s = way.total - s; }
+    if (tale) way = { ...way, from: tale.from };
+    const at = sample(way, s, 0, this.tmp);
+    const spot = { x: at.x, z: at.z, yaw: at.yaw };
+    if (kind !== 'folk' && world.waterSurfaceAt(spot.x, spot.z) !== null) return null;
+    // not in the middle of a village
+    const place = world.nearestSettlement(spot.x, spot.z);
+    if (ahead === undefined && Math.hypot(place.x - spot.x, place.z - spot.z) < place.radius * (kind === 'highwaymen' || kind === 'ambush' ? 1.3 : 0.9)) return null;
+    const lvl = this.heroLevel();
+    const p: Party = {
+      id: this.nextId++, kind, label: '', way, s, v: 0, pace: 1.45, state: 'travel', st: 0, members: [], robbers: [], wagon: null, horses: [],
+      inside: 0, goods: [], coin: 0, robbed: false, wronged: false, fight: 0, hailed: false, thanked: false, demand: 0, spot, level: lvl,
+    };
+    this.fill(p, lvl);
+    if (tale) { p.label = tale.label; p.tale = true; }
+    this.place(p);
+    for (const m of [...p.members, ...p.robbers]) {
+      zone.summon(m.id, m.x, m.z, m.yaw, { mounted: m.mounted, coat: m.coat, main: m.main, off: m.off });
+      zone.command(m.id, { kind: 'perform', anim: 'idle', seconds: 1e7 });
+      this.write(m, 0);
+    }
+    this.parties.push(p);
+    this.rev++;
+    return p;
+  }
+
+  private fill(p: Party, lvl: number): void {
+    const rng = this.rng();
+    const { way } = p;
+    const from = this.placeName(way.from), to = this.placeName(way.to);
+    switch (p.kind) {
+      case 'folk': {
+        const n = rng.int(2, 4);
+        const pilgrims = rng.chance(0.3);
+        for (let i = 0; i < n; i++) {
+          const q = this.person(way.from, rng.pick<CareerId>(['labourer', 'cottar', 'farmer', 'peddler', 'weaver']), { sex: rng.chance(0.45) ? 'f' : 'm', tier: 2 });
+          p.members.push(this.member(q, i % 2 ? 0.9 : -0.5, -1.5 * i, { main: pilgrims || i === 0 ? 'staff' : 'basket' }));
+        }
+        p.label = pilgrims ? `Pilgrims for ${to}` : `Folk of ${from}, bound for ${to}`;
+        p.pace = 1.35;
+        break;
+      }
+      case 'traders': case 'ambush': {
+        const cargo = this.pickCargo(p, 2);
+        const master = this.person(way.from, 'merchant', { age: rng.range(32, 58), tier: 4, money: 200 });
+        for (const g of p.goods) master.inventory[itemKey(g.good)] = (master.inventory[itemKey(g.good)] ?? 0) + g.n;
+        p.members.push(this.member(master, 0, 1.35, { box: true }));
+        const guards = p.kind === 'ambush' ? 2 : rng.int(1, 3);
+        for (let i = 0; i < guards; i++) {
+          const g = this.person(way.from, rng.chance(0.3) ? 'archer' : 'soldier', { lvl: lvl - 1 });
+          const bow = g.career === 'archer';
+          if (bow) g.inventory.shortbow = 1;
+          p.members.push(this.member(g, i % 2 ? 1.7 : -1.7, i === 0 ? 4.4 : -3.6 - i * 0.6, { guard: true, main: bow ? 'shortbow' : 'spear' }));
+        }
+        this.hitch(p, 'wagon', 1);
+        p.coin = Math.round(rng.range(40, 90) * (1 + lvl / 12));
+        p.label = `${fullName(master)}'s wagon: ${cargo}, from ${from} to ${to}`;
+        if (p.kind === 'ambush') this.addRobbers(p, Math.min(5, 2 + Math.floor(lvl / 4)), lvl);
+        break;
+      }
+      case 'noble': {
+        const lady = rng.chance(0.5);
+        const noble = this.person(way.from, 'noble', { sex: lady ? 'f' : 'm', age: rng.range(24, 60), noble: true, money: 600 });
+        p.inside = noble.id;
+        p.members.push(this.member(this.person(way.from, 'servant', { tier: 3 }), 0, 1.42, { box: true }));
+        const guards = Math.min(5, 2 + (lvl >= 4 ? 1 : 0) + (lvl >= 9 ? 1 : 0) + (rng.chance(0.4) ? 1 : 0));
+        const posts: ReadonlyArray<readonly [number, number]> = [[-1.3, 8.6], [1.3, 8.6], [-1.5, -5.6], [1.5, -5.6], [0, -8.4]];
+        for (let i = 0; i < guards; i++) {
+          const knight = i === 0 || i === 2;
+          const k = this.person(way.from, knight ? 'knight' : 'man_at_arms', { lvl: lvl + (i === 0 ? 2 : 1), tier: knight ? 5 : 4 });
+          p.members.push(this.member(k, posts[i][0], posts[i][1], { guard: true, mounted: true, coat: i % 2 ? 1 : 3, main: i < 2 ? 'lance' : 'sword', off: 'shield_heater' }));
+        }
+        this.hitch(p, 'coach', 2);
+        this.pickCargo(p, 1);
+        p.coin = Math.round(rng.range(260, 520) * (1 + lvl / 10));
+        p.pace = 2.3;
+        p.label = `${lady ? 'Lady' : 'Sir'} ${fullName(noble)} of ${from}, on the road to ${to}`;
+        break;
+      }
+      case 'highwaymen':
+        this.addRobbers(p, Math.min(6, 2 + Math.floor(lvl / 3)), lvl);
+        p.state = 'lurk';
+        p.label = 'Highwaymen';
+        break;
+    }
+  }
+
+  private addRobbers(p: Party, n: number, lvl: number): void {
+    const rng = this.rng();
+    const near = this.sim.world.nearestSettlement(p.spot.x, p.spot.z).id;
+    for (let i = 0; i < n; i++) {
+      const archer = i > 0 && i % 3 === 2;
+      const q = this.person(near, 'outlaw', { tier: 1, lvl: lvl - 1 + (i === 0 ? 1 : 0), age: rng.range(19, 44) });
+      if (archer) { q.inventory.shortbow = 1; q.skills.archery = Math.max(q.skills.archery, 1600); }
+      const side = (i % 2 ? 1 : -1) * rng.range(7, 11);
+      p.robbers.push(this.member(q, side, (i - n / 2) * 2.4, { guard: true, mounted: n >= 3 && i === 0, main: archer ? 'shortbow' : i % 2 ? 'war_axe' : 'sword' }));
+    }
+  }
+
+  private pickCargo(p: Party, kinds: number): string {
+    const rng = this.rng();
+    const left = [...CARGO];
+    const names: string[] = [];
+    for (let i = 0; i < kinds; i++) {
+      const c = left.splice(rng.int(0, left.length - 1), 1)[0];
+      p.goods.push({ good: c.good, n: rng.int(c.n[0], c.n[1]) });
+      names.push(c.name);
+    }
+    return names.join(' and ');
+  }
+
+  private hitch(p: Party, kind: 'wagon' | 'coach', horses: number): void {
+    p.wagon = { kind, x: p.spot.x, z: p.spot.z, y: 0, yaw: p.spot.yaw, pitch: 0, roll: 0, dx: 0, dz: 0 };
+    for (let i = 0; i < horses; i++) {
+      p.horses.push({
+        id: HORSE_ID + p.id * 4 + i, kind: 'horse', x: 0, y: 0, z: 0, yaw: 0, anim: 'idle', animTime: i * 0.4, moveSpeed: 0, scale: 1.04,
+        coat: kind === 'coach' ? 0xd8d2c6 : 0x6a4a30, highlight: 0,
+      });
+    }
+  }
+
+  /** Puts everybody of a fresh party at their posts. */
+  private place(p: Party): void {
+    const nav = this.deps.zone?.nav;
+    for (const m of p.members) { const q = sample(p.way, p.s + m.along, m.side, this.tmp); m.x = q.x; m.z = q.z; m.yaw = q.yaw; }
+    for (const m of p.robbers) {
+      const q = sample(p.way, p.s + m.along, p.kind === 'ambush' ? m.side * 0.45 : m.side, this.tmp);
+      m.x = q.x; m.z = q.z;
+      const o = { x: 0, z: 0 };
+      if (nav && !nav.walkable(m.x, m.z) && nav.nearestWalkable(m.x, m.z, 14, o)) { m.x = o.x; m.z = o.z; }
+      m.yaw = Math.atan2(p.spot.x - m.x, p.spot.z - m.z);
+    }
+    this.moveWagon(p, 0);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // the step
+  // ---------------------------------------------------------------------------------------------
+
+  step(dt: number): void {
+    const b = this.deps.player?.body();
+    for (let i = this.parties.length - 1; i >= 0; i--) {
+      const p = this.parties[i];
+      p.st += dt;
+      const d = b ? Math.hypot(p.spot.x - b.x, p.spot.z - b.z) : Infinity;
+      if (!b || d > FORGET || (p.s >= p.way.total - 10 && d > 90)) { this.parties.splice(i, 1); this.dissolve(p); continue; }
+      this.run(p, dt, b, d);
+    }
+    this.slow -= dt;
+    if (this.slow > 0 || !b) return;
+    this.slow = 0.5;
+    this.traffic(b.x, b.z, 0.5);
+  }
+
+  /** Sends the next party out when the player is on the open road and has met nobody for a while. */
+  private traffic(x: number, z: number, span: number): void {
+    const me = this.me();
+    if (!me || me.death || me.flags.captive || this.combat()?.isFighting(me.id) || this.quiet()) return;
+    const near = this.sim.world.nearestSettlement(x, z);
+    if (Math.hypot(near.x - x, near.z - z) < near.radius + 25) return;
+    if (!nearestRoad(this.sim.world, x, z, 90)) return;
+    this.gap -= span;
+    if (this.gap > 0 || this.parties.length >= MAX_PARTIES) return;
+    const sv = this.save();
+    const kind = this.next(sv);
+    // after dark the roads belong to those with no honest business on them
+    if (isNight(this.sim.absDay) && kind !== 'highwaymen' && hash01(sv.bag, 9) < 0.6) { sv.bag++; this.touched(); this.gap = 20; return; }
+    if (this.raise(kind)) { sv.bag++; sv.met++; this.touched(); this.gap = this.rng().range(GAP_MIN, GAP_MAX); } else this.gap = 5;
+  }
+
+  private next(sv: PartySave): PartyKind {
+    const round = Math.floor(sv.bag / BAG.length);
+    const order = BAG.map((k, i) => ({ k, h: round === 0 ? i : hash01(round, i, 31) })).sort((a, b) => a.h - b.h);
+    return order[sv.bag % BAG.length].k;
+  }
+
+  /** Those of them on their feet and here. */
+  private able(ids: readonly Member[]): Member[] {
+    return ids.filter((m) => {
+      const p = this.sim.state.persons.get(m.id);
+      return !!p && !p.death && !p.flags.captive && p.health.hp > 0.25 && !!this.deps.zone?.agent(m.id);
+    });
+  }
+
+  private go(p: Party, st: PartyState): void { p.state = st; p.st = 0; this.rev++; }
+
+  private run(p: Party, dt: number, b: { x: number; z: number; yaw: number }, d: number): void {
+    const combat = this.combat();
+    const zone = this.deps.zone!;
+    const everyone = [...p.members, ...p.robbers];
+    if (combat && everyone.some((m) => combat.isFighting(m.id))) {
+      this.fighting(p, combat, b, d);
+      this.moveWagon(p, dt);
+      return;
+    }
+    if (p.state === 'fight') this.after(p, b, d);
+    switch (p.state) {
+      case 'travel': this.travel(p, dt, b, d); break;
+      case 'lurk': this.lurk(p, dt, b, d); break;
+      case 'demand':
+        for (const m of p.robbers) this.face(m, b, dt);
+        if (d > 46) { this.asked = null; this.go(p, 'leaving'); } else if (p.st > 20 || d > 34) this.attack(p);
+        break;
+      case 'leaving':
+        for (const m of p.robbers) {
+          const a = Math.atan2(m.x - b.x, m.z - b.z) + (hash01(m.id, 3) - 0.5) * 0.8;
+          this.walkTo(m, m.x + Math.sin(a) * 20, m.z + Math.cos(a) * 20, m.mounted ? 7 : 3.4, dt);
+        }
+        if (p.st > 10) {
+          for (const m of p.robbers) this.sendOff(m);
+          p.robbers.length = 0;
+          if (p.members.length) this.go(p, 'travel'); else p.s = p.way.total;
+        }
+        break;
+      case 'broken': p.v = 0; for (const m of p.members) if (!m.loose) m.v = 0; break;
+      default: break;
+    }
+    void zone;
+    this.moveWagon(p, dt);
+    for (const m of everyone) this.write(m, dt);
+  }
+
+  private fighting(p: Party, combat: CombatApi, b: { x: number; z: number }, d: number): void {
+    const zone = this.deps.zone!;
+    const pid = this.sim.state.run.playerId;
+    p.v = 0;
+    // is it the player they are fighting?
+    const side = (id: PersonId): number => (combat as CombatApi & { sideOf?(p: PersonId): number }).sideOf?.(id) ?? -1;
+    const mine = combat.fightOf?.(pid) ?? 0;
+    if (mine && p.members.some((m) => combat.fightOf?.(m.id) === mine && side(m.id) !== side(pid))) p.wronged = true;
+    if (p.state !== 'fight') this.go(p, 'fight');
+    // the ones with no blade run from the one who drew on them
+    if (p.wronged) {
+      for (const m of p.members) {
+        if (m.guard || m.loose || combat.isFighting(m.id)) continue;
+        m.loose = true; m.box = false;
+        zone.command(m.id, { kind: 'flee', from: { x: b.x, z: b.z } });
+        zone.say(m.id, 'Robbers! Help!', 3);
+      }
+    }
+    // in their fight with the highwaymen, the player who comes with his blade out is taken for a friend
+    if (p.kind === 'ambush' && !mine && d < 18 && this.deps.player?.drawn?.()) {
+      const ally = p.members.find((m) => m.guard && combat.isFighting(m.id)) ?? p.members.find((m) => combat.isFighting(m.id));
+      if (ally && combat.joinAlly?.(pid, ally.id)) this.notify('warn', 'You come to their help!');
+    }
+  }
+
+  private travel(p: Party, dt: number, b: { x: number; z: number }, d: number): void {
+    const zone = this.deps.zone!;
+    // somebody stands in the road before them: they pull up and ask him to move
+    const front = p.kind === 'noble' ? 11 : p.wagon ? 6.5 : 2;
+    const at = sample(p.way, p.s + front * 0.6, 0, this.tmp);
+    const ax = b.x - at.x, az = b.z - at.z;
+    const ahead = ax * Math.sin(at.yaw) + az * Math.cos(at.yaw);
+    const aside = Math.abs(-ax * Math.cos(at.yaw) + az * Math.sin(at.yaw));
+    const blocked = ahead > -2 && ahead < front * 0.6 + 2.2 && aside < (p.wagon ? 1.9 : 0.9);
+    const want = blocked || p.s >= p.way.total - 10 ? 0 : p.pace;
+    p.v = Math.max(0, p.v + clamp(want - p.v, -2.6 * dt, 1.1 * dt));
+    p.s = Math.min(p.way.total, p.s + p.v * dt);
+    const mid = sample(p.way, p.s, 0, this.tmp);
+    p.spot.x = mid.x; p.spot.z = mid.z; p.spot.yaw = mid.yaw;
+    for (const m of p.members) {
+      if (m.box || m.loose) continue;
+      const q = sample(p.way, p.s + m.along, m.side, this.tmp);
+      this.slot(m, q.x, q.z, q.yaw, p.v, dt);
+    }
+    // the ambush is sprung when there is somebody to see it
+    if (p.kind === 'ambush' && p.robbers.length && d < 85) { this.spring(p); return; }
+    this.shout -= dt;
+    const voice = p.members.find((m) => (p.kind === 'noble' ? m.guard : true));
+    if (!voice) return;
+    if (!p.hailed && d < 15) {
+      p.hailed = true;
+      this.shout = 9;
+      const hated = (this.sim.services.standing?.of(p.way.from) ?? 0) <= -15;
+      const list = GREET[p.kind];
+      zone.say(voice.id, hated ? 'I know that face. Keep your distance.' : list[hash3(p.id, 3) % list.length], 3.4);
+    } else if (blocked && this.shout <= 0) {
+      this.shout = 9;
+      zone.say(voice.id, p.kind === 'noble' ? 'Clear the way, in my lord\'s name!' : 'Make way there, friend.', 3);
+    }
+  }
+
+  private spring(p: Party): void {
+    const combat = this.combat();
+    if (!combat) return;
+    const people = this.able(p.members).map((m) => m.id), outlaws = this.able(p.robbers);
+    const id = combat.engage(
+      [{ faction: 'travellers', people }, { faction: 'highwaymen', people: outlaws.map((m) => m.id), mounted: outlaws.filter((m) => m.mounted).map((m) => m.id) }],
+      { at: { x: p.spot.x, z: p.spot.z }, reason: 'highwaymen' });
+    if (!id) return;
+    p.fight = id;
+    this.go(p, 'fight');
+    this.deps.zone?.say(people[0], GREET.ambush[hash3(p.id, 8) % 3], 4);
+    this.notify('danger', 'Highwaymen have stopped a wagon on the road ahead. Draw your sword (G) and stand with the traders, or pass by.');
+  }
+
+  private lurk(p: Party, dt: number, b: { x: number; z: number }, d: number): void {
+    for (const m of p.robbers) this.face(m, b, dt);
+    const me = this.me();
+    if (d > 26 || !me || this.combat()?.isFighting(me.id)) return;
+    this.go(p, 'demand');
+    this.asked = p;
+    p.demand = Math.max(6, Math.round(me.money * 0.35));
+    if (p.robbers[0]) this.deps.zone?.say(p.robbers[0].id, 'Stand and deliver! Your purse or your life!', 5);
+    if (this.sim.clock.speed > 1) this.sim.dispatch({ type: 'setSpeed', speed: 1 });
+    this.sim.events.emit('ui', { panel: 'ext', name: 'meet' });
+  }
+
+  private attack(p: Party): void {
+    const combat = this.combat();
+    const men = this.able(p.robbers);
+    this.asked = null;
+    if (!combat || !men.length) { this.go(p, 'leaving'); return; }
+    const id = combat.engage(
+      [{ faction: 'player', people: [this.sim.state.run.playerId] }, { faction: 'highwaymen', people: men.map((m) => m.id), mounted: men.filter((m) => m.mounted).map((m) => m.id) }],
+      { at: { x: p.spot.x, z: p.spot.z }, reason: 'highwaymen' });
+    if (!id) { this.go(p, 'leaving'); return; }
+    p.fight = id;
+    this.go(p, 'fight');
+    this.deps.zone?.say(men[0].id, 'Then we take it off your corpse!', 3);
+  }
+
+  /** The fight is over: who is left, and what follows. */
+  private after(p: Party, b: { x: number; z: number }, d: number): void {
+    const zone = this.deps.zone!;
+    for (const m of [...this.able(p.members), ...this.able(p.robbers)]) {
+      if (m.loose) continue;
+      const a = zone.agent(m.id)!;
+      m.x = a.x; m.z = a.z; m.yaw = a.yaw; m.v = 0;
+      // a man knocked out of the saddle walks
+      if (m.mounted && !a.draw.mount) m.mounted = false;
+      zone.command(m.id, { kind: 'perform', anim: 'idle', seconds: 1e7 });
+    }
+    p.v = 0;
+    if (p.robbers.length) {
+      if (this.able(p.robbers).length) {
+        const me = this.me();
+        // beaten, not talked out of it: they take what they came for
+        if (p.kind === 'highwaymen' && me && me.health.hp < 0.35 && me.money > 0) {
+          const took = Math.min(me.money, Math.max(p.demand, Math.round(me.money * 0.5)));
+          me.money -= took;
+          this.sim.state.touch(me);
+          this.notify('loss', `They cut your purse as you lie there: ${formatMoney(took)} gone.`);
+        }
+        this.go(p, 'leaving');
+        return;
+      }
+      p.robbers.length = 0;
+      this.cleansed(p, d);
+      if (p.kind === 'highwaymen') { p.s = p.way.total; this.go(p, 'broken'); return; }
+      if (p.state === 'broken') return;
+    }
+    if (p.wronged && !this.guardsOf(p).length) this.breakUp(p, b); else this.go(p, 'travel');
+  }
+
+  /** Nobody is left to defend the wagon: the driver runs, the noble steps down and begs for his life. */
+  private breakUp(p: Party, b: { x: number; z: number }): void {
+    const zone = this.deps.zone!;
+    this.go(p, 'broken');
+    for (const m of p.members) {
+      const q = this.sim.state.persons.get(m.id);
+      if (!q || q.death || m.guard || m.loose) continue;
+      m.box = false; m.loose = true;
+      zone.command(m.id, { kind: 'flee', from: { x: b.x, z: b.z } });
+    }
+    const w = p.wagon;
+    if (p.inside && w) {
+      // by the hind wheel, out of the way of the door
+      const x = w.x - Math.cos(w.yaw) * 2.3 - Math.sin(w.yaw) * 2.4, z = w.z + Math.sin(w.yaw) * 2.3 - Math.cos(w.yaw) * 2.4;
+      zone.summon?.(p.inside, x, z, Math.atan2(b.x - x, b.z - z));
+      zone.command(p.inside, { kind: 'perform', anim: 'kneel', seconds: 1e6 });
+      zone.say(p.inside, 'Mercy! Take what you will, only let me live!', 6);
+    }
+    if (w) this.notify('quest', p.kind === 'noble' ? 'The guard is beaten. The carriage is yours to search (E beside it).' : 'The wagon stands unguarded. Search it (E beside it), or leave it be.');
+  }
+
+  /** The highwaymen are dead: the land is grateful, and so are those they had stopped. */
+  private cleansed(p: Party, d: number): void {
+    const me = this.me();
+    if (!me || p.thanked || d > 120) return;
+    p.thanked = true;
+    const st = this.sim.services.standing;
+    const near = this.sim.world.nearestSettlement(p.spot.x, p.spot.z);
+    me.rep.valour = clamp(me.rep.valour + 2, -100, 100);
+    if (p.kind !== 'ambush') { st?.change(near.id, 5, 'you rid the road of highwaymen', 0.7); return; }
+    const left = this.able(p.members);
+    if (!left.length) {
+      this.notify('warn', 'The robbers are dead, but so are those they stopped. The wagon stands without a master.');
+      st?.change(near.id, 3, 'you killed highwaymen', 0.6);
+      this.go(p, 'broken');
+      return;
+    }
+    const thanks = Math.round(p.coin * 0.45);
+    me.money += thanks;
+    this.sim.state.touch(me);
+    this.deps.zone?.say(left[0].id, 'God bless you! We were dead men. Take this, and welcome.', 6);
+    this.notify('gain', `${fullName(this.sim.state.persons.get(left[0].id)!)} gives you ${formatMoney(thanks)} for your help.`);
+    st?.change(p.way.from, 9, 'you saved their traders from highwaymen', 0.5);
+    if (p.way.to !== p.way.from) st?.change(p.way.to, 4, 'the wagon came safe to them', 0.3);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // bodies
+  // ---------------------------------------------------------------------------------------------
+
+  /** Keeps to a moving place in the line: quicker when behind it, never sliding sideways at a standstill. */
+  private slot(m: Member, x: number, z: number, yaw: number, pace: number, dt: number): void {
+    const dx = x - m.x, dz = z - m.z;
+    const off = Math.hypot(dx, dz);
+    if (off > 60) { m.x = x; m.z = z; m.yaw = yaw; m.v = pace; return; }
+    if (off < 0.35 && pace < 0.05) { m.v = 0; m.yaw = turnTowards(m.yaw, yaw, 1.6 * dt); return; }
+    const v = clamp(off > 0.35 ? pace + (off - 0.35) * 1.1 : pace, 0, m.mounted ? 8 : 3.6);
+    m.v = Math.max(0, m.v + clamp(v - m.v, -6 * dt, 3.4 * dt));
+    const step = Math.min(off, m.v * dt);
+    if (off > 1e-4) { m.x += (dx / off) * step; m.z += (dz / off) * step; }
+    m.yaw = turnTowards(m.yaw, off > 1.2 ? Math.atan2(dx, dz) : yaw, (m.mounted ? 2.2 : 4) * dt);
+  }
+
+  private walkTo(m: Member, x: number, z: number, top: number, dt: number): void {
+    m.yaw = turnTowards(m.yaw, Math.atan2(x - m.x, z - m.z), (m.mounted ? 2.4 : 5) * dt);
+    m.v = Math.max(0, m.v + clamp(top - m.v, -6 * dt, 4 * dt));
+    const nx = m.x + Math.sin(m.yaw) * m.v * dt, nz = m.z + Math.cos(m.yaw) * m.v * dt;
+    const nav = this.deps.zone?.nav;
+    if (!nav || nav.walkable(nx, nz)) { m.x = nx; m.z = nz; } else m.yaw += 1.4 * dt;
+  }
+
+  private face(m: Member, b: { x: number; z: number }, dt: number): void {
+    m.v = 0;
+    m.yaw = turnTowards(m.yaw, Math.atan2(b.x - m.x, b.z - m.z), 3 * dt);
+  }
+
+  private write(m: Member, dt: number): void {
+    const zone = this.deps.zone;
+    const a = zone?.agent(m.id) as (ZoneAgent & { dx?: number; dz?: number; dy?: number }) | null | undefined;
+    if (!a || m.loose || this.combat()?.isFighting(m.id)) return;
+    const jump = dt === 0 || Math.hypot(m.x - a.x, m.z - a.z) > 1.5;
+    a.x = m.x; a.z = m.z; a.yaw = m.yaw; a.speed = m.v;
+    a.y = m.box ? m.boxY : zone!.nav.groundY(m.x, m.z);
+    a.dx = jump ? 0 : Math.sin(m.yaw) * m.v * dt; a.dz = jump ? 0 : Math.cos(m.yaw) * m.v * dt; a.dy = 0;
+    m.clock += dt;
+    const d = a.draw;
+    d.animTime = m.clock;
+    d.mainHand = m.main; d.offHand = m.off;
+    if (m.box) { d.anim = 'sit'; d.seatHeight = 0.48; d.moveSpeed = 0; d.mount = undefined; return; }
+    d.seatHeight = undefined;
+    d.moveSpeed = m.v;
+    if (m.mounted) {
+      const c = rideClips(m.v);
+      d.anim = c.rider;
+      const mt = d.mount ?? (d.mount = { coat: m.coat, anim: c.horse, animTime: m.clock });
+      mt.anim = c.horse; mt.animTime = m.clock;
+    } else { d.mount = undefined; d.anim = m.v < 0.12 ? 'idle' : m.v < 2 ? 'walk' : 'run'; }
+  }
+
+  /** The wagon (or coach) and the horses that draw it, along the road; the one on the box goes with it. */
+  private moveWagon(p: Party, dt: number): void {
+    const w = p.wagon;
+    if (!w) return;
+    const zone = this.deps.zone;
+    const gy = (x: number, z: number): number => zone?.nav.groundY(x, z) ?? this.sim.world.heightAt(x, z);
+    const back = sample(p.way, p.s - 1.4, 0, this.tmp);
+    const bx = back.x, bz = back.z;
+    const fore = sample(p.way, p.s + 1.4, 0, this.tmp);
+    const x = (bx + fore.x) / 2, z = (bz + fore.z) / 2;
+    const y0 = gy(bx, bz), y1 = gy(fore.x, fore.z);
+    w.dx = dt > 0 ? x - w.x : 0; w.dz = dt > 0 ? z - w.z : 0;
+    w.x = x; w.z = z; w.yaw = Math.atan2(fore.x - bx, fore.z - bz);
+    w.y = (y0 + y1) / 2 + 0.02;
+    w.pitch = Math.atan2(y1 - y0, 2.8);
+    w.roll += (p.v * dt) / 0.62;
+    const lead = w.kind === 'coach' ? 4.5 : 4;
+    p.horses.forEach((h, i) => {
+      const q = sample(p.way, p.s + lead, p.horses.length === 1 ? 0 : i ? 0.62 : -0.62, this.tmp);
+      h.x = q.x; h.z = q.z; h.y = gy(q.x, q.z); h.yaw = q.yaw;
+      h.animTime += dt; h.moveSpeed = p.v;
+      h.anim = p.v < 0.12 ? 'idle' : p.v < 2.6 ? 'walk' : 'trot';
+    });
+    for (const m of p.members) {
+      if (!m.box) continue;
+      m.x = w.x + Math.sin(w.yaw) * m.along; m.z = w.z + Math.cos(w.yaw) * m.along; m.yaw = w.yaw; m.v = p.v;
+      m.boxY = w.y + (w.kind === 'coach' ? COACH_BOX_Y : WAGON_BOX_Y) + Math.sin(w.pitch) * m.along;
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // taking leave
+  // ---------------------------------------------------------------------------------------------
+
+  private forget(id: PersonId): void {
+    this.deps.zone?.dismiss?.(id);
+    const p = this.sim.state.persons.get(id);
+    if (p && !p.death && !p.flags.captive && !this.combat()?.isFighting(id)) this.sim.state.forgetPerson(p);
+  }
+  private sendOff(m: Member): void { this.forget(m.id); }
+
+  private dissolve(p: Party): void {
+    const combat = this.combat();
+    const f = [...p.members, ...p.robbers].map((m) => combat?.fightOf?.(m.id) ?? 0).find((x) => x > 0);
+    if (f) combat?.disperse?.(f);
+    for (const m of [...p.members, ...p.robbers]) this.sendOff(m);
+    if (p.inside) this.forget(p.inside);
+    if (this.asked === p) this.asked = null;
+    this.rev++;
+  }
+
+  clear(): void { for (const p of this.parties.splice(0)) this.dissolve(p); }
+
+  // ---------------------------------------------------------------------------------------------
+  // what the player does
+  // ---------------------------------------------------------------------------------------------
+
+  partyOf(id: PersonId): Party | null { return this.parties.find((p) => p.inside === id || p.members.some((m) => m.id === id) || p.robbers.some((m) => m.id === id)) ?? null; }
+  wagonOf(id: number): Party | null { return this.parties.find((p) => p.wagon && WAGON_ID + p.id === id) ?? null; }
+  wagonId(p: Party): number { return WAGON_ID + p.id; }
+  guardsOf(p: Party): PersonId[] { return this.able(p.members.filter((m) => m.guard && !m.loose)).map((m) => m.id); }
+
+  /** The player lays hands on the wagon: its guards draw on him; with none left he takes what is in it. */
+  rob(p: Party): { ok: boolean; message: string; done: boolean } {
+    const me = this.me();
+    if (!me) return { ok: false, message: 'Nobody there.', done: false };
+    const guards = this.guardsOf(p);
+    const standing = this.sim.services.standing;
+    if (guards.length && !p.robbed) {
+      p.wronged = true;
+      const men = p.members.filter((m) => guards.includes(m.id));
+      const id = this.combat()?.engage(
+        [{ faction: 'player', people: [me.id] }, { faction: 'defenders', people: guards, mounted: men.filter((m) => m.mounted).map((m) => m.id) }],
+        { at: { x: p.spot.x, z: p.spot.z }, reason: 'assault', yieldAllowed: false }) ?? 0;
+      if (id) { p.fight = id; this.go(p, 'fight'); this.deps.zone?.say(guards[0], 'Thief! Cut him down!', 3); }
+      standing?.change(p.way.from, p.kind === 'noble' ? -10 : -6, 'you drew on their travellers');
+      return { ok: true, message: 'The guards are on you!', done: false };
+    }
+    if (p.robbed) return { ok: false, message: 'There is nothing left in it.', done: false };
+    p.robbed = true;
+    const masterless = p.kind === 'ambush' && p.thanked;
+    me.money += p.coin;
+    const got = [formatMoney(p.coin)];
+    for (const g of p.goods) {
+      me.inventory[itemKey(g.good)] = (me.inventory[itemKey(g.good)] ?? 0) + g.n;
+      got.push(`${g.n} ${CARGO.find((c) => c.good === g.good)?.name ?? g.good}`);
+    }
+    this.sim.state.touch(me);
+    const hero = this.sim.services.hero;
+    if (p.kind === 'noble') hero?.loot?.('elite', p.level + 1, 'From the carriage');
+    else if (hash01(p.id, 77) < 0.4) hero?.loot?.('chest', p.level, 'From the wagon');
+    // who is left to tell of it? (the dead tell nothing, though a missing carriage is asked after)
+    const told = [...p.members.map((m) => m.id), ...(p.inside ? [p.inside] : [])].some((id) => { const q = this.sim.state.persons.get(id); return !!q && !q.death; });
+    const base = (p.kind === 'noble' ? -26 : -14) * (told ? 1 : 0.5) * (masterless ? 0.4 : 1);
+    standing?.change(p.way.from, Math.round(base), told ? `you robbed ${p.kind === 'noble' ? 'a carriage' : 'a wagon'} of theirs` : 'one of theirs never came home', 0.5);
+    if (told && p.way.to !== p.way.from && !p.tale) standing?.change(p.way.to, Math.round(base / 3), 'they waited for it in vain', 0.3);
+    me.rep.honour = clamp(me.rep.honour - (p.kind === 'noble' ? 10 : 6), -100, 100);
+    this.rev++;
+    return { ok: true, message: `You take ${got.join(', ')}.`, done: true };
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // the question put to the player
+  // ---------------------------------------------------------------------------------------------
+
+  meeting(): Meeting | null {
+    const p = this.asked;
+    const me = this.me();
+    if (!p || !me || p.state !== 'demand') return null;
+    const n = this.able(p.robbers).length;
+    const feared = this.heroLevel() >= p.level + 3 || me.rep.valour >= 45;
+    const pay = Math.min(me.money, p.demand);
+    return {
+      key: `road${p.id}`, title: 'Highwaymen', who: n === 1 ? 'One man bars the road' : `${n} men bar the road`, icon: 'swords', line: 'Stand and deliver! Your purse or your life.',
+      options: [
+        { id: 'fight', label: 'Draw your sword', detail: `${n} against you. Beat them and the road is safe again, and the land grateful.`, enabled: true, tone: 'danger' },
+        { id: 'pay', label: pay > 0 ? `Throw them ${formatMoney(pay)}` : 'Show them your empty purse', detail: 'They take it and go.', enabled: true },
+        { id: 'scare', label: 'Stare them down', detail: feared ? 'They have heard of you. One is already backing away.' : 'They do not know you. It may go badly.', enabled: true },
+      ],
+    };
+  }
+
+  answer(id: string): { ok: boolean; message: string } {
+    const p = this.asked;
+    const me = this.me();
+    if (!p || !me || p.state !== 'demand') return { ok: false, message: 'They are gone.' };
+    const lead = p.robbers[0]?.id ?? 0;
+    if (id === 'pay') {
+      const pay = Math.min(me.money, p.demand);
+      me.money -= pay;
+      this.sim.state.touch(me);
+      this.asked = null;
+      this.deps.zone?.say(lead, 'A pleasure. Good day to you!', 3);
+      this.go(p, 'leaving');
+      return { ok: true, message: pay > 0 ? `You hand over ${formatMoney(pay)}.` : 'They have wasted their time on you.' };
+    }
+    if (id === 'scare') {
+      const odds = clamp(0.18 + (this.heroLevel() - p.level) * 0.12 + me.rep.valour / 160 + (me.trained.cha - 10) * 0.03, 0.08, 0.92);
+      if (this.rng().chance(odds)) {
+        this.asked = null;
+        this.deps.zone?.say(lead, 'Not this one, lads. Away!', 3);
+        this.go(p, 'leaving');
+        this.sim.services.standing?.change(this.sim.world.nearestSettlement(p.spot.x, p.spot.z).id, 2, 'highwaymen ran from you', 0.6);
+        return { ok: true, message: 'They look at one another, and go.' };
+      }
+      this.attack(p);
+      return { ok: true, message: 'They laugh, and come at you.' };
+    }
+    this.attack(p);
+    return { ok: true, message: 'You draw.' };
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // the view
+  // ---------------------------------------------------------------------------------------------
+
+  private alpha(): number { return this.sim.clock.paused ? 0 : clamp((this.sim as { stepFraction?: number }).stepFraction ?? 0, 0, 1); }
+
+  private wrecked: SiegeWorkDrawItem | null = null;
+  /** A wagon on its back beside the road. */
+  wreck(at: { x: number; z: number } | null): void {
+    if (!at) { this.wrecked = null; return; }
+    if (this.wrecked && this.wrecked.x === at.x + 2.6 && this.wrecked.z === at.z) return;
+    const x = at.x + 2.6, z = at.z;
+    // upside down its bed is at the top: the floor of it stands a wagon's height off the grass
+    this.wrecked = { id: WAGON_ID - 1, kind: 'wagon', x, y: (this.deps.zone?.nav.groundY(x, z) ?? this.sim.world.heightAt(x, z)) + 1.35, z, yaw: 0.7, pitch: Math.PI - 0.12, roll: 0.4, variant: 2 };
+  }
+
+  wagons(): readonly SiegeWorkDrawItem[] {
+    const out = this.works;
+    out.length = 0;
+    if (this.wrecked) out.push(this.wrecked);
+    const k = this.alpha();
+    for (const p of this.parties) {
+      const w = p.wagon;
+      if (w) out.push({ id: WAGON_ID + p.id, kind: w.kind, x: w.x + w.dx * k, y: w.y, z: w.z + w.dz * k, yaw: w.yaw, pitch: -w.pitch, roll: w.roll, variant: hash3(p.way.from, 3) % 6 });
+    }
+    return out;
+  }
+
+  teams(): readonly AnimalDrawItem[] {
+    const out = this.beasts;
+    out.length = 0;
+    const k = this.alpha();
+    for (const p of this.parties) {
+      const w = p.wagon;
+      if (w) for (const h of p.horses) out.push(k > 0 ? { ...h, x: h.x + w.dx * k, z: h.z + w.dz * k } : h);
+    }
+    return out;
+  }
+}

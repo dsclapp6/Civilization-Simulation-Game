@@ -9,9 +9,9 @@ import type { NavMarker, NavState } from './navstate';
 
 /** The arrows keep clear of the plates in the corners, the compass above and the prompt below. */
 function margins(w: number, h: number, scale: number): { l: number; r: number; t: number; b: number } {
-  // the columns of plates at the sides are 292 interface pixels wide (plus a gutter), the compass 74 high
-  const side = Math.max(120, Math.min(w * 0.36, 336 * scale));
-  return { l: side, r: side, t: 94 * scale, b: Math.min(150, h * 0.2) };
+  // at the very sides, but under the plates of the corners and over the bars at the bottom
+  const side = 30 * scale;
+  return { l: side, r: side, t: Math.min(h * 0.34, 250 * scale), b: Math.min(150, h * 0.2) };
 }
 
 interface Item { el: HTMLElement; arrow: HTMLElement; label: HTMLElement; shown: boolean }
@@ -27,16 +27,23 @@ export class EdgeArrows {
     if (nav.street && r) {
       const primary = nav.primary();
       if (primary) want.push(primary);
-      for (const m of nav.markers) if (m.kind === 'pin' || m.kind === 'place' || (m.kind === 'person' && !m.primary)) want.push(m);
+      // your own marker before the people you look for
+      for (const m of nav.markers) if (m.kind === 'pin') want.push(m);
+      for (const m of nav.markers) if (m.kind === 'place') want.push(m);
+      for (const m of nav.markers) if (m.kind === 'person' && !m.primary) want.push(m);
     }
     const w = window.innerWidth, hgt = window.innerHeight;
     let n = 0;
+    let px = -1e4, py = -1e4;
     for (const m of want) {
       if (n >= 2 || !r) break;
       if (m.dist < 8) continue;
       const scr = r.project(m.x, m.y, m.z);
       const a = edgeArrow(relativeYaw(m.yaw, nav.camYaw), scr, w, hgt, margins(w, hgt, scale));
       if (!a) continue;
+      // two that point the same way stand one under the other
+      if (Math.abs(a.x - px) < 240 * scale && Math.abs(a.y - py) < 34 * scale) a.y = py + 38 * scale;
+      px = a.x; py = a.y;
       const it = this.item(n++);
       it.shown = true;
       it.el.classList.remove('mu-hide');

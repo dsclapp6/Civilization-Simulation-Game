@@ -8,8 +8,10 @@
 //     the tactical view (C, src/ui/panels/battle.ts) sets the companies to their tasks.
 // Saved in state.ext['campaign'].
 import type { ZoneApi } from '../agents/types';
+import { daylight, toDate } from '../core/time';
 import { BUILDINGS } from '../content/types';
 import type { WorldPropView } from '../core/view';
+import { seasoned } from '../sim/hero/campaign';
 import { militaryContext } from '../sim/military';
 import type { MilitaryRuntime } from '../sim/military/types';
 import type { Simulation } from '../sim/sim';
@@ -31,7 +33,7 @@ interface CampaignSave {
   stormDay?: number;
 }
 
-const NIGHT_FROM = 19.5, DAWN = 5.5;
+const NIGHT_FROM = 19.5;
 
 export class CampaignMode {
   private sitting: PersonId[] = [];
@@ -54,6 +56,11 @@ export class CampaignMode {
   private save(): CampaignSave | null { return (this.sim.state.ext[CAMPAIGN_KEY] as CampaignSave | undefined) ?? null; }
   private mil(): MilitaryRuntime | undefined { return this.sim.services.military as MilitaryRuntime | undefined; }
   get phase(): CampaignPhase | null { const s = this.save(); return s && s.phase !== 'done' ? s.phase : null; }
+  /** Are the companies the player's to place (a hero in his lord's host fights in it and orders nobody about)? */
+  private leads(): boolean {
+    const st = this.sim.state;
+    return !st.run.hero || militaryContext(this.sim).army(this.army)?.commander === st.run.playerId;
+  }
   get army(): number { return this.save()?.army ?? 0; }
   get target(): number { return this.save()?.target ?? -1; }
 
@@ -71,7 +78,11 @@ export class CampaignMode {
   }
 
   private hour(): number { return (this.sim.absDay % 1) * 24; }
-  private night(): boolean { const h = this.hour(); return h >= NIGHT_FROM || h < DAWN; }
+  /** Dark still? First light is the hour the sleeper wakes (core/time daylight): a camp that lay abed longer would sleep the day through. */
+  private night(): boolean {
+    const h = this.hour();
+    return h >= NIGHT_FROM || h < daylight(toDate(this.sim.absDay).season).sunrise * 24 - 0.02;
+  }
 
   /** The host on the road: the time passes until nightfall or the walls. */
   private marchOn(): void {
@@ -146,6 +157,20 @@ export class CampaignMode {
     this.storm();
   }
 
+  /** How much stands in the way between a gate and ground `d` metres out from it: water first, then houses (0 = an open road and a field). */
+  private inTheWay(houses: ReadonlyArray<{ x: number; z: number }>, gx: number, gz: number, ux: number, uz: number, d: number): number {
+    const w = this.sim.world;
+    const wet = (x: number, z: number): boolean => { const s = w.waterSurfaceAt(x, z); return s !== null && s !== undefined && s >= w.heightAt(x, z) - 0.05; };
+    let n = 0;
+    for (let k = 6; k <= d; k += 4) if (wet(gx + ux * k, gz + uz * k)) n += 10;
+    for (const [back, side] of [[0, 8], [0, -8], [8, 0], [8, 8], [8, -8]]) if (wet(gx + ux * (d + back) - uz * side, gz + uz * (d + back) + ux * side)) n += 4;
+    for (const b of houses) {
+      const along = (b.x - gx) * ux + (b.z - gz) * uz, side = Math.abs((b.x - gx) * -uz + (b.z - gz) * ux);
+      if (along > 4 && along < d + 16 && side < (along > d - 8 ? 15 : 8)) n++;
+    }
+    return n;
+  }
+
   private storm(): void {
     const s = this.save();
     if (!s) return;
@@ -155,20 +180,39 @@ export class CampaignMode {
     if (!a || !t) return;
     // the line forms before the gate (or before the walls, on the side the host came from)
     const gate = (this.sim.state.buildingsAt.get(t.id) ?? []).find((b) => b.kind === 'gatehouse');
-    const from = gate ?? { x: t.x, z: t.z };
+    // (a walled town with no gatehouse is entered where its road goes in: one of its open gates)
+    const gates = gate ? [gate] : t.walls ? [...(t.gates ?? [])].sort((p, q) => Math.hypot(p.x - a.x, p.z - a.z) - Math.hypot(q.x - a.x, q.z - a.z)) : [];
+    const from = gates[0] ?? { x: t.x, z: t.z };
+    let mouth = from, reach = 66;
     let dx = a.x - from.x, dz = a.z - from.z;
+    if (gates.length) {
+      // a bowshot out, or as near as it must be for the way between to be open: a host does not form up in the river, nor with
+      // a house between it and the gate. Of two ways as good, the nearer gate, and the longer run at it.
+      const houses = (this.sim.state.buildingsAt.get(t.id) ?? []).filter((b) => b.kind !== 'wall' && b.kind !== 'palisade' && b.kind !== 'tower' && b.kind !== 'gatehouse');
+      let least = Infinity;
+      for (const g of gates) {
+        const ox = g.x - t.x, oz = g.z - t.z;
+        for (const [x, z] of gate ? [[a.x - g.x, a.z - g.z], [ox, oz]] : [[ox, oz]]) {
+          const l = Math.hypot(x, z) || 1;
+          for (const d of [66, 56, 46, 38, 30]) {
+            const v = this.inTheWay(houses, g.x, g.z, x / l, z / l, d);
+            if (v < least) { least = v; mouth = g; reach = d; dx = x; dz = z; }
+          }
+        }
+      }
+    }
     if (Math.hypot(dx, dz) < 1) { dx = 0; dz = 1; }
     const d = Math.hypot(dx, dz);
     // the host draws up a bowshot before the gate
-    a.x = from.x + (dx / d) * 110; a.z = from.z + (dz / d) * 110; a.px = a.x; a.pz = a.z;
-    const at = { x: from.x + (dx / d) * 66, z: from.z + (dz / d) * 66 };
+    a.x = mouth.x + (dx / d) * (reach + 44); a.z = mouth.z + (dz / d) * (reach + 44); a.px = a.x; a.pz = a.z;
+    const at = { x: mouth.x + (dx / d) * reach, z: mouth.z + (dz / d) * reach };
     this.player.placeAt(at.x, at.z, Math.atan2(-dx, -dz));
     s.phase = 'storm';
     s.stormDay = this.sim.absDay;
     this.sim.state.touchExt(CAMPAIGN_KEY);
     const r = this.mil()?.stormNow?.(s.army);
     if (!r?.ok) { this.end(`The storm could not go in: ${r?.reason ?? ''}`); return; }
-    this.say(`The trumpets sound: the host goes against the walls of ${t.name}! (The tactical view, C, shows the companies and their tasks.)`, 'danger');
+    this.say(`The trumpets sound: the host goes against the walls of ${t.name}!${this.leads() ? ' (The tactical view, C, shows the companies and their tasks.)' : ' Go in with them.'}`, 'danger');
   }
 
   // ---- the camp ----
@@ -217,7 +261,7 @@ export class CampaignMode {
     this.player.placeAt(f0.x + 3, f0.z, -Math.PI / 2);
     const t = this.sim.world.settlements[s.target];
     this.say(beforeWalls
-      ? `Night has fallen before the walls of ${t?.name ?? 'the enemy'}. The host camps out of bowshot; we storm at first light. Sleep (Z) to wait for the dawn; the tactical view (C) sets the companies.`
+      ? `Night has fallen before the walls of ${t?.name ?? 'the enemy'}. The host camps out of bowshot; we storm at first light. Sleep (Z) to wait for the dawn${this.leads() ? '; the tactical view (C) sets the companies' : ''}.`
       : `Night falls before we reach ${t?.name ?? 'the enemy'}: the host makes camp and sleeps; at first light we march on.`, 'info');
     // riding with the host (H1): a night on the road is slept through — the days pass with the march; only the camp before the walls
     // is the player's to take over (the tactical view, sleep to the dawn)
@@ -296,6 +340,8 @@ export class CampaignMode {
     this.clearCamp();
     s.phase = 'done';
     this.sim.state.touchExt(CAMPAIGN_KEY);
+    // a hero rides where he likes once it is over: the host goes home without him
+    if (this.sim.state.run.hero) this.mil()?.discharge?.();
     this.say(text, 'gain');
   }
 
@@ -383,7 +429,10 @@ export function planAttack(sim: Simulation, camp: CampaignMode, lord: PersonId, 
   const theirs = M.realm.holderOf(target);
   if (!theirs || theirs === lp.house) return { ok: false, reason: `${t.name} is your own` };
   if (camp.phase) return { ok: false, reason: 'A campaign is already under way' };
-  const armyId = mil.raiseArmy(lp.house, 'war', { vassals: true, commander: lord });
+  if (sim.state.run.hero) mil.discharge?.(); // whatever host he last rode with
+  // (a hero calling his own host is its first man: it can be raised though his garrison is still on its way home from the last war)
+  const own = !!sim.state.run.hero && lord === sim.state.run.playerId;
+  const armyId = mil.raiseArmy(lp.house, 'war', { vassals: true, commander: lord, ...(own ? { join: lord } : {}) });
   if (!armyId) return { ok: false, reason: 'There are not enough men to raise' };
   const a = M.army(armyId)!;
   a.readyDay = sim.absDay; // the host marches at once
@@ -421,6 +470,8 @@ export function planAttack(sim: Simulation, camp: CampaignMode, lord: PersonId, 
     const j = mil.joinArmy(armyId, rider);
     if (!j.ok && !a.men.includes(rider)) return { ok: false, reason: j.reason };
   }
+  // a hero's own host is led by him, not by the first of his men
+  if (own && a.men.includes(lord)) { a.commander = lord; seasoned(sim, a.men); }
   camp.begin(armyId, target);
   return { ok: true, army: armyId };
 }

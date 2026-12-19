@@ -42,6 +42,9 @@ export interface HumanAnimState {
   blinkT: number;
   nextBlink: number;
   lookSm: number;
+  /** In the saddle: a fighting clip played from the waist up, and how far the body is turned aside (eased). */
+  saddled: boolean;
+  twistSm: number;
   aimSm: number;
   prevYaw: number;
   lean: number;
@@ -78,7 +81,7 @@ export function createAnimState(seed: number, dims: HumanDims): HumanAnimState {
     pose: Float32Array.from(NEUTRAL_POSE), from: new Float32Array(POSE_N), tmp: new Float32Array(POSE_N), tmp2: new Float32Array(POSE_N),
     loco: { phase: (seed % 97) / 97, bob: 0, seed }, idle: { t: (seed % 61) * 0.37, seed, weight: 0 },
     world: new Float32Array(HUMAN_BONES * 12), cloakAng: 0, cloakVel: 0,
-    blinkT: 0, nextBlink: 1 + (seed % 13) * 0.3, lookSm: 0, aimSm: 0, prevYaw: NaN, lean: 0, flash: 0,
+    blinkT: 0, nextBlink: 1 + (seed % 13) * 0.3, lookSm: 0, saddled: false, twistSm: 0, aimSm: 0, prevYaw: NaN, lean: 0, flash: 0,
     lastAnimTime: 0, ownTime: 0, itemFrame: new Float32Array(12), top: dims.H, cx: 0, cy: 0, cz: 0, fp: false, fpW: 0, fpDown: 0, fpYaw: 0, fpMean: new Float32Array(3), fpMeanOk: false, fpHold: 0,
     guardW: 0, guardT: (seed % 23) * 0.17,
   };
@@ -165,6 +168,31 @@ function carryPose(out: Float32Array, carry: CharacterDrawItem['carry']): void {
   }
 }
 
+/** The clips of a fighter that a rider plays from the waist up. */
+const SADDLE_ARMS = /^(attack_|block|hit|stagger|draw_bow|aim_bow|shoot_bow|aim_crossbow|shoot_crossbow|reload_crossbow|guard_)/;
+
+/** Sets a fighting pose in the saddle: the legs, the seat and the hips of the riding clip, the turn of the hips moved up into the back. */
+function seatRider(out: Float32Array, st: HumanAnimState, item: CharacterDrawItem): void {
+  const g = item.mount!.anim;
+  const ride = CLIPS[g === 'gallop' ? 'ride_gallop' : g === 'trot' ? 'ride_trot' : 'ride_walk'];
+  if (!ride) return;
+  const w = st.tmp2;
+  sampleClip(ride.clip, st.ownTime, w);
+  // how far the clip turned the whole body, and how far he looks aside from the horse's way: taken by the spine and the chest
+  const aside = Math.max(-1.9, Math.min(1.9, item.twist ?? 0));
+  st.twistSm += (aside - st.twistSm) * 0.35;
+  const turn = out[1] + st.twistSm;
+  const lean = out[0] * 0.5;
+  for (const b of LEG_BONES) { out[b * 3] = w[b * 3]; out[b * 3 + 1] = w[b * 3 + 1]; out[b * 3 + 2] = w[b * 3 + 2]; }
+  out[0] = w[0]; out[1] = w[1] + turn * 0.12; out[2] = w[2];
+  out[HB.spine * 3] += lean + w[HB.spine * 3] * 0.5;
+  out[HB.spine * 3 + 1] += turn * 0.42;
+  out[HB.chest * 3 + 1] += turn * 0.46;
+  out[CH.rootX] = w[CH.rootX]; out[CH.rootY] = w[CH.rootY]; out[CH.rootZ] = w[CH.rootZ];
+  out[CH.seat] = w[CH.seat];
+  out[CH.plant] = 0;
+}
+
 function itemDef(h: HeldItem): ItemDef | null { return h === 'none' ? null : ITEMS[h]; }
 
 // --------------------------------------------------------------------------- main update
@@ -211,6 +239,7 @@ export function evaluatePose(st: HumanAnimState, item: CharacterDrawItem, ctx: A
   else if (item.animTime > 0.25) st.flash = 0;
   st.anim = item.anim;
   st.ownTime += dt;
+  st.saddled = !!item.mount && SADDLE_ARMS.test(clipName) && !(st.clipDef?.riding ?? false);
   const out = st.tmp;
   const tempo = 0.94 + ((st.seed >>> 3) % 13) * 0.01;
   const gait = LOCO[clipName];
@@ -254,6 +283,8 @@ export function evaluatePose(st: HumanAnimState, item: CharacterDrawItem, ctx: A
       out[CH.rootY] = (seatH + 0.065 * d.H - d.hipY) / d.H;
     }
     if (def.riding && item.mount) armsFree = false;
+    // a blow, a guard or a bow in the saddle: the seat and the legs are the rider's, the clip works the body above them
+    if (st.saddled) seatRider(out, st, item);
   } else {
     idlePose(out, st.idle, d, dt, 0);
     armsFree = true;
@@ -414,7 +445,7 @@ export function poseToBones(st: HumanAnimState, item: CharacterDrawItem, ctx: An
   q[HB.chest * 3 + 2] += st.lean * 0.4;
 
   // ---- root frame ----
-  const riding = (st.clipDef?.riding ?? false) && ctx.saddle !== null;
+  const riding = ((st.clipDef?.riding ?? false) || st.saddled) && ctx.saddle !== null;
   let base: Float32Array = ctx.place;
   if (riding && ctx.saddle) {
     const seat = Math.max(0, Math.min(1, q[CH.seat]));

@@ -134,6 +134,14 @@ export function dissolveIfEmpty(state: GameState, hh: Household): boolean {
 export function killPerson(ctx: SimContext, p: Person, cause: DeathCause, now: number): void {
   const state = ctx.state;
   if (p.death) return;
+  if (p.flags.needed) {
+    // the tale still needs him (sim/hero/story.ts): at death's door, and back again
+    p.health.conditions = p.health.conditions.filter((c) => !c.fatal);
+    p.health.hp = Math.max(p.health.hp, 0.2);
+    p.pregnancy = null;
+    state.touch(p);
+    return;
+  }
   const age = ageYears(p, now);
   const hh = state.households.get(p.household);
   const wasHead = !!hh && hh.head === p.id;

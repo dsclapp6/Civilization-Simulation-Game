@@ -69,7 +69,7 @@ export interface ZoneAnimal {
 
 /**
  * How a scripted agent moves (civilization pass, wave B): on foot 'walk' (their own pace), 'jog' (a run, 2.8–3.6 m/s); on a horse
- * 'walk' 1.7, 'trot' 3.5, 'canter' 6, 'gallop' 10 m/s (docs/CIV.md §3).
+ * 'walk' 1.9, 'trot' 4.2, 'canter' 8, 'gallop' 14 m/s (pace.ts).
  */
 export type AgentGait = 'walk' | 'jog' | 'trot' | 'canter' | 'gallop';
 
@@ -208,6 +208,8 @@ export interface ZoneApi {
   /** Spawn a temporary animal (wolf pack, stray beast) at (x, z); returns its id. */
   summonAnimal?(kind: AnimalKind, x: number, z: number, hostile: boolean): number;
   dismissAnimal?(id: number): void;
+  /** A beast was killed outside the household's slaughtering (a blade, an arrow): it is out of the zone, and not put back today. */
+  slayAnimal?(id: number): void;
   /** Speech bubble over a person for `seconds`. */
   say(person: PersonId, text: string, seconds?: number): void;
   /** The player's body: position is read every step, draw item is included in the view. */

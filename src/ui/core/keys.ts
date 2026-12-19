@@ -1,10 +1,10 @@
 // Keyboard → UI intent, pure. The input layer owns movement keys; the UI owns the panel keys of
-// KEYMAP.ui (Tab, I, J, M, C, H, L, Z, K, T, R, O, N, Y, B, U, V, F1, Esc) plus menu navigation (digits, arrows, Enter).
+// KEYMAP.ui (Tab, I, J, M, C, H, L, Z, K, T, F2, O, Y, B, U, V, F1, Esc) plus menu navigation (digits, arrows, Enter).
 import { KEYMAP } from '../../player/types';
 
 export type PanelKey =
   | 'character' | 'inventory' | 'ledger' | 'map' | 'command' | 'family' | 'chronicle' | 'rest'
-  | 'politics' | 'techs' | 'requests' | 'wounds' | 'help' | 'journal' | 'minimap' | 'whatNow'
+  | 'politics' | 'techs' | 'requests' | 'wounds' | 'help' | 'journal' | 'whatNow'
   /** Civilization pass: builder mode (B), ruler mode (U), live as the person under the cursor / in front (V). */
   | 'builder' | 'ruler' | 'liveAs'
   /** Overhaul: "Send for…" (the apostrophe). */
@@ -42,7 +42,6 @@ const TOGGLES: ReadonlyArray<readonly [string, PanelKey]> = [
   [KEYMAP.ui.requests, 'requests'],
   [KEYMAP.ui.help, 'help'],
   [KEYMAP.ui.journal, 'journal'],
-  [KEYMAP.ui.minimap, 'minimap'],
   [KEYMAP.ui.whatNow, 'whatNow'],
   [KEYMAP.ui.builder, 'builder'],
   [KEYMAP.ui.ruler, 'ruler'],

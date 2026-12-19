@@ -5,6 +5,7 @@
 import { dist } from '../../core/math';
 import { DAYS_PER_YEAR } from '../../core/time';
 import { NONE, type HouseId, type Person, type PersonId } from '../state';
+import { formatMoney } from '../money';
 import type { ArmyView } from '../wave3';
 import { CFG, isMounted } from './config';
 import {
@@ -173,8 +174,8 @@ export function raise(M: Mil, house: HouseId, reason: string, opts: RaiseOptions
   M.addArmy(a);
   if (a.men.length > 0 && !a.men.includes(a.commander)) a.commander = a.men[0];
 
-  // the player is called, not conscripted silently
-  if (call.self && !M.data.player.call && M.armyOfPerson.get(playerId) === undefined) {
+  // the player is called, not conscripted silently (a hero goes to war with his lord when the tale or a mission sends him)
+  if (call.self && !M.state.run.hero && !M.data.player.call && M.armyOfPerson.get(playerId) === undefined) {
     const cu: CallUp = { house: call.house, army: a.id, muster: seat, day: now, due: a.readyDay + 1, household: householdCall, self: true };
     M.data.player.call = cu;
     M.notify(`${M.houseName(call.house)} calls the levy: report to ${M.placeName(seat)} within ${Math.max(1, Math.ceil(cu.due - now))} days.`, 'quest', playerId);
@@ -244,7 +245,7 @@ export function shareSpoils(M: Mil, a: Army): void {
     M.state.touch(p);
     if (p.id === M.playerId) {
       M.data.player.earned += share;
-      M.notify(`Your share of the spoils: ${share} pence.`, 'gain', p.id);
+      M.notify(`Your share of the spoils: ${formatMoney(share)}.`, 'gain', p.id);
     }
   }
   a.funds = 0;

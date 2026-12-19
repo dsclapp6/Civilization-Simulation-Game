@@ -166,7 +166,7 @@ class Raids {
     if (count <= 0) return [];
     const rng = this.rng();
     const folk = this.state.residentList(sid).filter((p) => {
-      if (p.death || p.flags.captive || p.flags.player || p.id === this.playerId || p.estate === 'clergy' || p.rankTier > 3) return false;
+      if (p.death || p.flags.captive || p.flags.player || p.flags.needed || p.id === this.playerId || p.estate === 'clergy' || p.rankTier > 3) return false;
       const a = ageYears(p, this.day);
       return a >= 12 && a <= 50;
     });

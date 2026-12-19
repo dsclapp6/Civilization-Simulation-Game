@@ -1,0 +1,250 @@
+// The levy at the gates (owner's pass, Dec 2026; docs/ROADS.md): two wardens stand at each gate of a walled city or town, and a stranger
+// pays to come in — once a day, twice as much with a horse, less where he is liked and nothing where he is honoured, more where he is
+// distrusted. Where he is hated the gate is shut to him until he makes amends. One who walks in without paying has the wardens on him.
+import { pointInPolygon } from '../../core/math';
+import { formatMoney } from '../money';
+import { createPerson } from '../people';
+import type { Simulation } from '../sim';
+import { amendsFor, HATED, type StandingRuntime } from '../standing';
+import { NONE, type Person, type PersonId } from '../state';
+import type { Wave3Deps } from '../wave3deps';
+import type { Meeting } from './parties';
+
+interface Post { key: string; settlement: number; x: number; z: number; yaw: number; men: PersonId[]; shown: boolean }
+type Note = (kind: 'info' | 'gain' | 'loss' | 'warn' | 'danger' | 'quest', text: string) => void;
+
+/** How near a gate its wardens are to be seen, and how near the stranger is stopped (m): sooner, the faster he comes. */
+const SHOW = 130, ASK = 11, ASK_AHEAD = 0.6;
+/** How far past the gate one gets before the wardens come after him (m), and the seconds he has to think better of it. */
+const LET = 14, GRACE = 7;
+const TICK = 0.25;
+
+export class Gates {
+  private readonly posts = new Map<string, Post>();
+  private slow = 0;
+  private last: { x: number; z: number; inside: number } | null = null;
+  /** The gate the question was asked at, and the one turned away from (no question again till he has gone off and come back). */
+  private asked: Post | null = null;
+  private refused = '';
+  private dodging: { post: Post; t: number } | null = null;
+  /** A city he has fought or slipped his way into: it is not asked again till he has left it. */
+  private slipped = -1;
+  quiet: () => boolean = () => false;
+
+  constructor(
+    private readonly sim: Simulation, private readonly deps: Wave3Deps, private readonly standing: StandingRuntime, private readonly notify: Note,
+  ) {}
+
+  private me(): Person | undefined { return this.sim.state.persons.get(this.sim.state.run.playerId); }
+
+  /** The walled place (x, z) lies inside of, or −1. */
+  insideOf(x: number, z: number): number {
+    const s = this.sim.world.nearestSettlement(x, z);
+    return s.walls && s.gates?.length && (s.kind === 'city' || s.kind === 'town') && pointInPolygon(x, z, s.walls) ? s.id : -1;
+  }
+
+  private postsNear(x: number, z: number): Post[] {
+    const out: Post[] = [];
+    for (const s of this.sim.world.settlements) {
+      if (!s.gates?.length || !s.walls || (s.kind !== 'city' && s.kind !== 'town')) continue;
+      if (Math.hypot(s.x - x, s.z - z) > s.radius + SHOW + 80) continue;
+      s.gates.forEach((g, i) => {
+        if (Math.hypot(g.x - x, g.z - z) > SHOW) return;
+        const key = `${s.id}:${i}`;
+        let p = this.posts.get(key);
+        if (!p) {
+          const yaw = Math.atan2(g.x - s.x, g.z - s.z);
+          p = { key, settlement: s.id, x: g.x + Math.sin(yaw) * 5.5, z: g.z + Math.cos(yaw) * 5.5, yaw, men: [], shown: false };
+          this.posts.set(key, p);
+        }
+        out.push(p);
+      });
+    }
+    return out.sort((p, q) => Math.hypot(p.x - x, p.z - z) - Math.hypot(q.x - x, q.z - z));
+  }
+
+  private alive(p: Post): PersonId[] { return p.men.filter((id) => { const q = this.sim.state.persons.get(id); return !!q && !q.death; }); }
+
+  private show(p: Post): void {
+    const zone = this.deps.zone;
+    if (!zone?.summon) return;
+    if (!p.men.length) {
+      const s = this.sim.world.settlements[p.settlement];
+      const rng = this.sim.rng('wilds');
+      const hero = this.sim.services.hero?.levelFor(this.sim.state.run.playerId) ?? 1;
+      for (let i = 0; i < 2; i++) {
+        const q = createPerson(this.sim.state, rng, {
+          culture: s.culture, sex: 'm', age: rng.range(24, 46), day: this.sim.absDay, settlement: s.id, settlementName: s.name, house: NONE,
+          career: i === 0 ? 'sergeant' : 'soldier', stage: 1, tier: 3, estate: 'free',
+        });
+        q.flags.camp = true; q.flags.road = true;
+        q.lvl = Math.max(3, hero + 1);
+        this.sim.state.touch(q);
+        p.men.push(q.id);
+      }
+    }
+    const o = { x: 0, z: 0 };
+    this.alive(p).forEach((id, i) => {
+      if (zone.agent(id)) return;
+      const side = i % 2 ? 2.6 : -2.6;
+      let x = p.x - Math.cos(p.yaw) * side, z = p.z + Math.sin(p.yaw) * side;
+      if (!zone.nav.walkable(x, z) && zone.nav.nearestWalkable(x, z, 6, o)) { x = o.x; z = o.z; }
+      zone.summon!(id, x, z, p.yaw, { main: 'bill', off: 'none' });
+      zone.command(id, { kind: 'perform', anim: 'idle', mainHand: 'bill', seconds: 1e7 });
+    });
+    p.shown = true;
+  }
+
+  private hide(p: Post): void {
+    for (const id of p.men) {
+      this.deps.zone?.dismiss?.(id);
+      const q = this.sim.state.persons.get(id);
+      if (q && !q.death && !q.flags.captive) this.sim.state.forgetPerson(q);
+    }
+    p.men.length = 0;
+    p.shown = false;
+  }
+
+  step(dt: number): void {
+    this.slow -= dt;
+    if (this.slow > 0) return;
+    this.slow = TICK;
+    const b = this.deps.player?.body();
+    const me = this.me();
+    if (!b || !me || me.death) return;
+    const combat = this.sim.services.combat;
+    const near = this.postsNear(b.x, b.z);
+    for (const p of this.posts.values()) if (p.shown && !near.includes(p) && !p.men.some((id) => combat?.isFighting(id))) this.hide(p);
+    for (const p of near) this.show(p);
+    const inside = this.insideOf(b.x, b.z);
+    const was = this.last;
+    this.last = { x: b.x, z: b.z, inside };
+    if (me.flags.captive || this.quiet() || combat?.isFighting(me.id)) { this.dodging = null; this.asked = null; return; }
+    if (inside < 0) this.slipped = -1;
+    // set down inside (a journey skipped, a scene of the tale): the levy was paid on the way in, if there was the money
+    if (was && inside >= 0 && was.inside !== inside && Math.hypot(b.x - was.x, b.z - was.z) > 40) { this.arrived(inside); return; }
+    const dist = (p: Post): number => Math.hypot(p.x - b.x, p.z - b.z);
+    const pace = was ? Math.min(24, Math.hypot(b.x - was.x, b.z - was.z) / TICK) : 0;
+    const gate = near[0] && dist(near[0]) < ASK + pace * ASK_AHEAD ? near[0] : null;
+    if (this.refused && (!near[0] || dist(near[0]) > 34)) this.refused = '';
+    if (gate && inside < 0 && gate.key !== this.refused && this.asked !== gate) this.ask(gate, me);
+    // (called out to from afar, a rider draws rein short of the gate: the question stands until he has gone away from it)
+    else if (!gate && this.asked && !this.dodging && dist(this.asked) > ASK + 24 * ASK_AHEAD + 6) this.asked = null;
+    if (was && was.inside < 0 && inside >= 0 && this.slipped !== inside) this.entered(inside, near);
+    if (this.dodging) this.chase(inside, dist(this.dodging.post), b, me);
+  }
+
+  private ask(gate: Post, me: Person): void {
+    const t = this.standing.toll(gate.settlement);
+    if (!t || (t.paid && !t.barred)) return;
+    this.asked = gate;
+    const w = this.alive(gate)[0];
+    if (w) {
+      this.deps.zone?.command(w, { kind: 'face', target: me.id });
+      this.deps.zone?.say(w, t.barred ? 'Not you. The gate is shut to you.' : 'Halt! The levy, before you pass.', 4);
+    }
+    this.sim.events.emit('ui', { panel: 'ext', name: 'meet' });
+  }
+
+  /** In through a gate, and nothing paid. */
+  private entered(inside: number, near: readonly Post[]): void {
+    const t = this.standing.toll(inside);
+    const post = near.find((p) => p.settlement === inside);
+    if (!t || (t.paid && !t.barred) || !post) return;
+    // he came by so fast that nobody had time to ask: they call him back first
+    if (post.key !== this.refused && this.deps.zone?.agent(this.alive(post)[0] ?? 0)) { this.ask(post, this.me()!); return; }
+    this.runIn(post, t);
+  }
+
+  private runIn(post: Post, t: { pence: number; barred: boolean }): void {
+    this.dodging = { post, t: 0 };
+    this.notify('danger', t.barred ? 'The gate was shut to you. The wardens are coming!' : `You have not paid the levy (${formatMoney(t.pence)}). Go back to the warden, or fight him.`);
+    const w = this.alive(post)[0];
+    if (w) this.deps.zone?.say(w, 'You there! Stop! The levy!', 3);
+  }
+
+  private chase(inside: number, far: number, b: { x: number; z: number }, me: Person): void {
+    const c = this.dodging!;
+    c.t += TICK;
+    const t = this.standing.toll(c.post.settlement);
+    if (inside !== c.post.settlement || !t || (t.paid && !t.barred)) { this.dodging = null; return; }
+    if (c.t < (t.barred ? 1.5 : GRACE) || far < LET) return;
+    this.dodging = null;
+    this.slipped = c.post.settlement;
+    const men = this.alive(c.post).filter((id) => !!this.deps.zone?.agent(id));
+    if (men.length) {
+      const id = this.sim.services.combat?.engage([{ faction: 'player', people: [me.id] }, { faction: 'defenders', people: men }], { at: { x: b.x, z: b.z }, reason: 'assault', yieldAllowed: true });
+      if (id) this.deps.zone?.say(men[0], 'Gate-breaker! Take him!', 3);
+    }
+    this.standing.change(c.post.settlement, -8, 'you forced the gate', 0.2);
+  }
+
+  /** Arrived within the walls without passing a gate on foot: pays what was owed, quietly. */
+  private arrived(s: number): void {
+    const t = this.standing.toll(s);
+    const me = this.me();
+    if (!t || !me || t.barred || t.paid) return;
+    if (me.money < t.pence) { this.slipped = s; return; }
+    me.money -= t.pence;
+    this.sim.state.touch(me);
+    this.standing.payToll(s);
+    this.notify('loss', `You paid ${formatMoney(t.pence)} at the gate of ${this.sim.world.settlements[s].name}.`);
+  }
+
+  meeting(): Meeting | null {
+    const g = this.asked;
+    const me = this.me();
+    if (!g || !me) return null;
+    const t = this.standing.toll(g.settlement);
+    if (!t || (t.paid && !t.barred)) return null;
+    const s = this.sim.world.settlements[g.settlement];
+    const st = this.standing.of(s.id);
+    if (t.barred) {
+      const fine = amendsFor(st);
+      return {
+        key: `gate${g.key}b`, title: `The gate of ${s.name}`, who: 'The gate is shut to you', icon: 'shield', line: 'We know what you did. You do not come in here.',
+        options: [
+          { id: 'amends', label: `Pay amends: ${formatMoney(fine)}`, detail: 'For the widows, and for the reeve. They will not love you for it, but the gate will open.', enabled: me.money >= fine, reason: 'You have not so much.', tone: 'primary' },
+          { id: 'leave', label: 'Turn away', enabled: true },
+        ],
+      };
+    }
+    const horse = this.deps.player?.mounted?.() ? ' for a man and his horse' : '';
+    return {
+      key: `gate${g.key}`, title: `The gate of ${s.name}`, who: 'The warden holds out his hand', icon: 'coin',
+      line: `The levy is ${formatMoney(t.pence)}${horse}. ${st <= -15 ? 'Double, for the likes of you.' : st >= 15 ? 'Half, since it is you.' : 'It pays for the walls.'}`,
+      options: [
+        { id: 'pay', label: `Pay ${formatMoney(t.pence)}`, detail: 'Good until the day is out, at every gate.', enabled: me.money >= t.pence, reason: 'You have not so much.', tone: 'primary' },
+        { id: 'leave', label: 'Not today', detail: 'Walk in without paying and the wardens will come after you.', enabled: true },
+      ],
+    };
+  }
+
+  answer(id: string): { ok: boolean; message: string } {
+    const g = this.asked;
+    const me = this.me();
+    if (!g || !me) return { ok: false, message: 'The warden has turned away.' };
+    const s = this.sim.world.settlements[g.settlement];
+    const t = this.standing.toll(g.settlement);
+    const w = this.alive(g)[0] ?? 0;
+    const amends = id === 'amends';
+    if (amends || (id === 'pay' && t && !t.barred)) {
+      const have = this.standing.of(s.id);
+      const price = amends ? amendsFor(have) : t!.pence;
+      if (me.money < price) return { ok: false, message: 'You have not so much.' };
+      me.money -= price;
+      this.sim.state.touch(me);
+      if (amends) this.standing.change(s.id, HATED + 15 - have, 'you paid amends', 0.4);
+      this.standing.payToll(s.id);
+      this.asked = null; this.dodging = null;
+      this.deps.zone?.say(w, amends ? 'The reeve has your silver. Go in, and go softly.' : 'Pass, and keep the peace.', 4);
+      return { ok: true, message: amends ? 'The gate opens.' : `You pay the levy of ${formatMoney(price)}. ${s.name} is open to you today.` };
+    }
+    this.refused = g.key;
+    this.asked = null;
+    if (this.last?.inside === g.settlement && t) { this.runIn(g, t); return { ok: true, message: 'You are within the walls, and have paid nothing.' }; }
+    return { ok: true, message: 'You keep your money, and stay outside.' };
+  }
+
+  clear(): void { for (const p of this.posts.values()) this.hide(p); this.posts.clear(); this.asked = null; this.dodging = null; this.last = null; }
+}

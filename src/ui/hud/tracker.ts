@@ -150,6 +150,7 @@ export class Tracker {
   private paint(o: ReturnType<NonNullable<GameServices['objectives']>['tracked']>, absDay: number): void {
     this.body.classList.toggle('mu-hide', !o);
     this.empty.classList.toggle('mu-hide', !!o || this.agendaSig !== '');
+    if (!o && this.deps.game()?.sim.state.run.hero) this.empty.replaceChildren('Nothing is asked of you just now. Your lord always has work for a sword: find him, or look at the tasks on the Hero page ', h('span.mu-key', null, 'U'), '.');
     this.lastTargetText = '';
     if (!o) return;
     const step = currentStep(o);

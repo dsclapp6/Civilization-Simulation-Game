@@ -305,7 +305,8 @@ export class Adv {
         this.sim.events.emit('notify', { kind: 'gain', text: `You have learned ${def.name}${how ? ` ${how}` : ''}.`, person: p.id });
         this.state.log(day, 'tech', `${fullName(p)} learned ${def.name}.`, [p.id]);
       } else if (!hadHouse) {
-        this.sim.events.emit('notify', { kind: 'info', text: `${p.first} has learned ${def.name}: your House commands it now.` });
+        // (what a hero's lord learns is the lord's affair)
+        if (!run.hero || house?.head === run.playerId) this.sim.events.emit('notify', { kind: 'info', text: `${p.first} has learned ${def.name}: your House commands it now.` });
         this.state.log(day, 'tech', `${fullName(p)} learned ${def.name}.`, [p.id]);
       }
       this.sim.requestSave('technique learned');

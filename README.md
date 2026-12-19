@@ -72,18 +72,18 @@ top left corner (the *tracker*), shown by a gold marker in the world, the compas
 
 | Key / mouse | Action |
 |---|---|
-| **W A S D**, **Shift**, **X**, **Space** | Move, sprint, slow walk, dodge roll |
+| **W A S D**, **Shift**, **Space** | Move and steer, run hard, dodge roll |
 | **Mouse**, **Alt** / **Option** | The mouse looks (the first click takes it); Alt frees the cursor to point and click (a click walks to the thing and does its default action); Alt again takes the mouse back. **Esc** frees it too |
 | **Wheel** | First person, over the shoulder, farther out, the map |
 | **E** (tap / hold) | The default action on what is under the crosshair / the action wheel |
 | **G** | Draw or put away your weapon; looking, with it drawn: left strikes, right guards, bow: draw and aim along the crosshair |
 | **F**, **Q** | Mount a horse, stop the work in hand |
 | **1 2 3**, **P** | Speed 1×, 3×, 8×; pause |
-| **Y**, **O**, **N** | What now? card, the journal (tasks, today, people, places), minimap on or off |
+| **Y**, **O** | What now? card, the journal (tasks, today, people, places) |
 | **Tab I H J M L Z** | Character, inventory, family and House, ledger, map and travel, chronicle, sleep or wait |
 | **V**, **B** | People of your town (live as anyone); build mode |
 | **U** | The ruler's seat: fields and labour, research, men and arms (fight as one of your knights), trade orders, rivals and news |
-| **R F2 T K C** | Requests and news, wounds, House techniques, realm and politics, command and army |
+| **F2 T K C** | Requests and news, House techniques, realm and politics, command and army |
 | **F1**, **Esc** | Help and controls; Esc leaves mouse-look, else closes a page, else the pause menu |
 
 The same list, and how to play, is in the game (**F1** or the pause menu) and in [docs/PLAYING.md](docs/PLAYING.md). In

@@ -73,6 +73,14 @@ export function planRoute(world: WorldModel, from: P2, settlementId: number): Ro
   if (!dest) return null;
   const to: P2 = { x: dest.x, z: dest.z };
   if (dist(from.x, from.z, to.x, to.z) < 25) return null;
+  return planWay(world, from, to, settlementId);
+}
+
+/**
+ * The way from one spot to another: along the roads where that is the better way, straight over the fields where it is not (the map's
+ * marker and the long walk to it). `settlementId`: the place that is being made for, when it is one.
+ */
+export function planWay(world: WorldModel, from: P2, to: P2, settlementId = -1): RoutePlan {
   const nodes = world.roadGraph.nodes;
   if (nodes.length === 0) return straight(from, to);
 
@@ -120,6 +128,8 @@ export function planRoute(world: WorldModel, from: P2, settlementId: number): Ro
     }
   }
   if (!Number.isFinite(best[G])) return straight(from, to);
+  // two spots with no road worth the walk between them
+  if (settlementId < 0 && dist(from.x, from.z, to.x, to.z) * LEG_COST.offroad <= best[G]) return straight(from, to);
 
   // walk back: G ← … ← S
   const seq: number[] = [];

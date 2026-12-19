@@ -34,8 +34,9 @@ function decide(a: Arena, fight: Fight, side: number, playerActive: boolean): vo
     if (g.count === 0) continue;
     if (g.side === side) {
       n += g.count; sx += g.cx * g.count; sz += g.cz * g.count; mor += g.morale * g.count; morN += g.count;
-      // the player's layer is the player's while he is up; the AI takes it when he is down
-      if (g.layer === 1 && playerActive) continue;
+      // the player's layer is the player's while he is up; the AI takes it when he is down. At a storm, and in a hero's host,
+      // his sergeants take the men in by the plan until he gives an order of his own: they do not stand under the arrows waiting
+      if (g.layer === 1 && playerActive && (g.byPlayer || !(fight.scene || a.env.ctx.state.run.hero))) continue;
       mine.push(g);
     } else {
       theirs += g.count;

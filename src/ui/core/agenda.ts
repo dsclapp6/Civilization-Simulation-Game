@@ -32,6 +32,8 @@ type ExtPolitics = { petitions?(person: number): readonly PetitionLike[] };
 /** Does this person rule anything (so that he has an agenda)? */
 export function rules(game: GameServices): boolean {
   const R = game.realm;
+  // a hero with a manor of his own follows the tale: his stewards see to the rest (the realm's page is under the pause menu)
+  if (game.sim.state.run.hero) return false;
   return !!R && R.canRule(game.sim.state.run.playerId);
 }
 

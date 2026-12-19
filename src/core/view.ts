@@ -150,6 +150,8 @@ export interface CharacterDrawItem {
   lookYaw?: number;
   /** Bow/crossbow aim pitch (radians, + up). */
   aimPitch?: number;
+  /** In the saddle: how far the rider's body is turned from the way the horse faces (rad), to strike or shoot to the side. */
+  twist?: number;
   mount?: MountLook;
   /** 0 none, 1 hover, 2 selected, 3 the player. */
   highlight: 0 | 1 | 2 | 3;
@@ -269,6 +271,9 @@ export interface WorldPropView {
   count?: number;
 }
 
+/** The id of the marker the player set on the map (M): red, and their own whatever the tale points at. */
+export const PLAYER_MARKER_ID = 77;
+
 /** A place to point the player at: the tracked objective, home, work, a tracked person. Drawn as a beacon in
  *  the world (renderer) and on the compass/minimap/map (UI). */
 export interface WorldMarker {
@@ -310,7 +315,8 @@ export interface MapMarker {
  *  mantlet, an engine. Fed by the military/combat modules (`ViewSources.siegeWorks`), drawn by the renderer. */
 export interface SiegeWorkDrawItem {
   id: number;
-  kind: 'ladder' | 'ram' | 'mantlet' | 'trebuchet' | 'mangonel';
+  /** 'wagon' and 'coach': what rolls along the roads (owner's pass, Dec 2026; sim/wilds). */
+  kind: 'ladder' | 'ram' | 'mantlet' | 'trebuchet' | 'mangonel' | 'wagon' | 'coach';
   x: number;
   y: number;
   z: number;
@@ -321,6 +327,10 @@ export interface SiegeWorkDrawItem {
   /** Ram: swing phase 0..1 while battering (0 = drawn back); engines: throwing-arm phase. */
   swing?: number;
   state?: 'ok' | 'burning' | 'broken';
+  /** Wagon and coach: the lie of the road under it (rad, + nose down), how far the wheels have turned (rad of the larger wheel), the colours of the house (0..5). */
+  pitch?: number;
+  roll?: number;
+  variant?: number;
 }
 
 /** Civilization pass (CIV §9): how a fortification stands right now — gate leaves and breaches — for the renderer (and the

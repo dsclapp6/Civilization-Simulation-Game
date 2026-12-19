@@ -493,7 +493,7 @@ export class Territory implements TerritoryRuntime {
     const owner = this.ownerForLand(land);
     if (p.house === owner.house) return none;
 
-    const hostile = this.hostility(p, owner);
+    const hostile = this.hostility(p, owner, land.settlement);
     if (hostile) return { level: 'hostile', land, reason: hostile.reason, cause: hostile.cause, lord: owner.lord };
 
     const kind = land.kind;
@@ -523,9 +523,13 @@ export class Territory implements TerritoryRuntime {
   }
 
   /** War, a feud, bad blood, an outlaw's flight or a lord's grudge make the land hostile. */
-  private hostility(p: Person, owner: Owner): { cause: TrespassCause; reason: string } | null {
+  private hostility(p: Person, owner: Owner, settlement = -1): { cause: TrespassCause; reason: string } | null {
     const lordName = `${this.houseName(owner.house)}`;
     if (p.flags.outlaw) return { cause: 'outlaw', reason: `lands of ${lordName}, where you are an outlaw` };
+    // a hero is hunted where he is hated (src/sim/standing), until he makes amends or the years do
+    if (this.state.run.hero && p.id === this.state.run.playerId && settlement >= 0 && this.sim.services.standing?.word(settlement) === 'hated') {
+      return { cause: 'outlaw', reason: `lands of ${this.sim.world.settlements[settlement]?.name ?? lordName}, where you are hated` };
+    }
     const lord = owner.lord ? this.state.persons.get(owner.lord) : undefined;
     if (lord && !lord.death && lord.id !== p.id) {
       const memory = lord.opinions[p.id] ?? 0;

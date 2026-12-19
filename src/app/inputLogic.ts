@@ -30,7 +30,7 @@ export interface FrameIntent {
 
 const MOVE_FORWARD = [KEYMAP.input.forward, 'ArrowUp'];
 const MOVE_BACK = [KEYMAP.input.back, 'ArrowDown'];
-// ← and → turn the view (never step aside); A and D step aside while the mouse looks, and turn while it does not
+// ← and → turn the view (never step aside); A and D steer too, except with steel out on foot (then they step aside)
 const MOVE_LEFT = [KEYMAP.input.left];
 const MOVE_RIGHT = [KEYMAP.input.right];
 const TURN_LEFT = 'ArrowLeft';
@@ -68,8 +68,6 @@ export class InteractTracker {
 }
 
 export class InputMapper {
-  /** Slow-walk toggle (X). */
-  walkToggle = false;
   private readonly tracker = new InteractTracker();
   private readonly tap = { tap: false, openWheel: false, held: 0 };
   private readonly intent: FrameIntent = { input: { ...EMPTY_INPUT }, openWheel: false, speed: null, togglePause: false, callHorse: false, turn: 0, side: 0 };
@@ -80,8 +78,8 @@ export class InputMapper {
   private mountActive = false;
 
   /**
-   * `keysTurn`: A and D turn the view instead of stepping aside (the mouse is not looking, so the keys are the only way to turn;
-   * the input layer decides). ← and → always turn.
+   * `keysTurn`: A and D steer (they turn the view, and the body with it: on the spot standing still, in a curve on the move)
+   * instead of stepping aside; the input layer decides. ← and → always turn.
    */
   map(raw: RawKeys, ctx: { cameraYaw: number; attack: boolean; block: boolean; aim?: InputState['aim']; riding?: boolean; faceCamera?: boolean; keysTurn?: boolean }, dt: number): FrameIntent {
     const { down, pressed, released } = raw;
@@ -94,8 +92,7 @@ export class InputMapper {
     this.intent.side = Math.max(-1, Math.min(1, ad + arrows));
     i.cameraYaw = ctx.cameraYaw;
     i.sprint = any(down, SPRINT);
-    if (pressed.has(KEYMAP.input.walk)) this.walkToggle = !this.walkToggle;
-    i.walk = this.walkToggle;
+    i.turn = this.intent.turn;
     this.tracker.update(down.has(KEYMAP.input.interact), pressed.has(KEYMAP.input.interact), released.has(KEYMAP.input.interact), dt, this.tap);
     i.interact = this.tap.tap;
     i.interactHeld = this.tap.held;
@@ -129,7 +126,7 @@ export class InputMapper {
     const i = this.intent.input;
     Object.assign(i, EMPTY_INPUT);
     i.aim = null;
-    i.walk = this.walkToggle;
+    i.turn = 0;
     this.intent.openWheel = false;
     this.intent.speed = null;
     this.intent.togglePause = false;

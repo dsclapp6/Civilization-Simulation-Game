@@ -97,6 +97,7 @@ export async function start(root: AppRoot, host: AppHost, request?: 'continue' |
     },
     drawn: () => !!host.session?.services.player.drawn?.(),
     mounted: () => !!host.session?.services.player.mounted?.(),
+    pace: () => host.session?.services.player.hud()?.speed ?? 0,
     // hold F: the horse comes to you (a refusal says why: no horse, it is too far…)
     callHorse: () => {
       const g = host.game();
@@ -117,7 +118,7 @@ export async function start(root: AppRoot, host: AppHost, request?: 'continue' |
   // ---- the camera follows the way you walk ----
   // Hold a direction for more than a second and the camera eases round to face it. While the keys stay the same the
   // way of walking is kept in the world (the frame it began in), so the turning camera never bends the path; new keys
-  // start a new frame. Not while the weapon is drawn (a fight wants a steady camera to sidestep in) or the map is up.
+  // start a new frame, and steering with A / D turns it with the view. Not while the weapon is drawn (a fight wants a steady camera to sidestep in) or the map is up.
   let walkFrame: number | null = null;
   let walkKey = '';
   let walkFor = 0;
@@ -125,10 +126,21 @@ export async function start(root: AppRoot, host: AppHost, request?: 'continue' |
     const moving = Math.abs(intent.forward) > 0.1 || Math.abs(intent.right) > 0.1;
     // turning the camera by hand (the mouse looking) steers as before
     const fighting = !!s.services.player.drawn?.() || s.renderer.getCameraMode() !== 'follow' || !!host.input?.pointerLocked || s.renderer.inFirstPerson(); // first person turns by hand only
-    if (!moving || fighting) { walkFrame = null; walkKey = ''; walkFor = 0; return intent; }
+    if (!moving || fighting) {
+      walkFrame = null; walkKey = ''; walkFor = 0;
+      // a walk to the map's marker: the view swings round behind you, unless the mouse has just turned it
+      const me = !moving && !s.services.player.drawn?.() && s.renderer.getCameraMode() === 'follow' && !s.renderer.inFirstPerson() && performance.now() - input.lastMouseMove > 1500
+        && s.services.player.hud()?.going?.far ? s.services.player.body() : null;
+      if (me) {
+        const diff = Math.atan2(Math.sin(me.yaw - s.renderer.getCameraYaw()), Math.cos(me.yaw - s.renderer.getCameraYaw()));
+        if (Math.abs(diff) > 0.03) s.renderer.orbit(diff * Math.min(1, dt * 1.6), 0);
+      }
+      return intent;
+    }
     const key = `${Math.sign(intent.forward)}|${Math.sign(intent.right)}`;
     if (key !== walkKey || walkFrame === null) { walkKey = key; walkFrame = intent.cameraYaw; walkFor = 0; }
-    walkFor += dt;
+    walkFrame += input.turned;
+    walkFor = input.turned ? 0 : walkFor + dt;
     const out = { ...intent, cameraYaw: walkFrame };
     if (walkFor > 1) {
       const want = walkFrame + Math.atan2(intent.right, intent.forward);

@@ -4,7 +4,8 @@ import { icon } from '../core/icons';
 import { createWindow } from '../components/window';
 import { button } from '../components/widgets';
 import type { PanelCtx, UiHooks, UiPanel } from '../app/panel';
-import type { ConfirmOptions } from '../core/requests';
+import { DOCK_ENTRIES, type ConfirmOptions } from '../core/requests';
+import { hasModule, isHeroRun } from '../core/modules';
 import { levelProfile } from '../../sim/legacy';
 import { thousands } from '../core/format';
 import { runCard } from '../../sim/api';
@@ -52,6 +53,8 @@ export function pausePanel(ctx: PanelCtx, hooks: UiHooks): UiPanel {
       }),
     });
   };
+  // a hero's bar has four pages; the other books of the world are kept here
+  const more = isHeroRun(ctx.sim) ? DOCK_ENTRIES.filter((d) => !d.heroBar && !d.notHero && d.id !== 'builder' && hasModule(ctx.sim, d.needs)) : [];
   win.body.append(
     h('div.mu-col.mu-gap-8', null,
       button('Resume', { variant: 'primary', size: 'big', icon: 'play', class: 'mu-wide', onClick: () => ctx.close() }),
@@ -60,6 +63,8 @@ export function pausePanel(ctx: PanelCtx, hooks: UiHooks): UiPanel {
       button('Save and quit to menu', { size: 'big', icon: 'door', class: 'mu-wide', onClick: () => hooks.quitToMenu() }),
       button('Abandon run', { size: 'big', icon: 'skull', variant: 'danger', class: 'mu-wide', onClick: abandon }),
     ),
+    ...(more.length ? [h('details.mu-pause-more', null, h('summary', null, 'More pages'),
+      h('div.mu-row.mu-wrap.mu-gap-6', null, more.map((d) => button(d.short ?? d.label, { size: 'small', onClick: () => ctx.open(d.request) }))))] : []),
     h('div.mu-rule'),
     h('div.mu-row.mu-between.mu-small.mu-dim', null,
       h('span', null, icon('star', 14), ` ${thousands(card.score)} points this run`),

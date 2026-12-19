@@ -106,7 +106,7 @@ export class Mil {
   }
   houseName(id: HouseId): string {
     const h = this.state.houses.get(id);
-    return h ? h.name : 'No House';
+    return h ? (h.name.startsWith('of ') ? `House ${h.name}` : h.name) : 'No House';
   }
   placeName(id: number): string { return this.settlementById.get(id)?.name ?? 'open country'; }
   get playerId(): PersonId { return this.state.run.playerId; }

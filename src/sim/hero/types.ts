@@ -282,6 +282,8 @@ export interface HeroSave {
 /** Where the story stands (story.ts). Keys are the ids of script.ts (roles, places, spots, chapters, side quests). */
 export interface StorySave {
   on: boolean;
+  /** Which telling of the story the save belongs to (story.ts retell brings older ones over). */
+  tale?: number;
   /** Index of the current chapter (CHAPTERS.length when the tale is told) and of its current step; the day that step began. */
   ch: number;
   step: number;
@@ -303,7 +305,13 @@ export interface StorySave {
   foes: Record<string, PersonId[]>;
   beasts: Record<string, { ids: number[]; slain: number }>;
   /** The duel being fought now. */
-  duel?: { key: string; fight: number };
+  duel?: { key: string; fight: number; /** Only a bout: nothing is lost by losing it. */ friendly?: boolean };
+  /** Jobs done and beasts taken for the step that counts them, by step key. */
+  count?: Record<string, number>;
+  /** Men raised for a step that is over: they walk off and are forgotten (story.ts strayStep). */
+  strays?: PersonId[];
+  /** The side quest the task card follows; absent: the main tale. */
+  follow?: string;
   /** The hero site a 'clear' step is bound to, by step key. */
   sites: Record<string, number>;
   /** Scenes waiting to be read (the Story tab), oldest first. */
@@ -312,7 +320,7 @@ export interface StorySave {
   log: Array<{ day: number; text: string }>;
   /** The place the hero's own host marches on. */
   ownTarget?: number;
-  /** What the map marker was last put on (it is put again only when the step changes). */
+  /** First and second telling: what the map marker was last put on. */
   pinned?: string;
 }
 
@@ -331,6 +339,18 @@ export interface HeroApi {
   abilityReady(id: string): string | null;
   /** Puts it on its cooldown; returns the stamina it costs. */
   spendAbility(id: string): number;
+  /** What to do now, for the task card and the map's marker: the tale's step, else a task in hand (objectives/index.ts). */
+  tale?(): import('./story').StoryCard | null;
+  /** Whom the tale marks: those it sends the hero to, those with a side quest to tell. */
+  marks?(): ReadonlyArray<{ person: PersonId; kind: 'quest' | 'turnin'; label: string; now?: boolean }>;
+  /** Someone the tale cannot lose: why the hero's hand is stayed, or null. */
+  /** One of those who go about with him (his men, the tale's companions): nobody to be in the way of what he is doing. */
+  company?(person: PersonId): boolean;
+  /** Why the hero may not take a horse of his household's yet (a trainee has not earned one), or null. */
+  noHorse?(): string | null;
+  spares?(person: PersonId): string | null;
+  /** Gear found somewhere outside the hero's own sites (a robbed carriage: sim/wilds), rolled as from this source. */
+  loot?(source: LootSource, level: number, why: string): void;
   /** Combat reports a man the hero struck down (experience, loot, tasks). */
   slew?(victim: PersonId, elite: boolean): void;
 }

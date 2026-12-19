@@ -72,6 +72,7 @@ export function think(a: Arena, f: Fighter, dt: number): void {
   f.wantYaw = yawTo(f.x, f.z, t.x, t.z);
 
   if (f.isAnimal) { beastThink(a, f, t, g, fight); return; }
+  if (fight.t < fight.beat && t.isPlayer) { f.wantSpeed = 0; return; }
   if (f.gear.ranged && f.shotsLeft > 0 && f.preferRanged) { if (rangedThink(a, f, t, g, fight)) return; }
   meleeThink(a, f, t, g, fight);
 }
@@ -88,7 +89,7 @@ function moraleBreaks(a: Arena, f: Fighter, fight: Fight): boolean {
   // nobles and wounded men of rank yield rather than run, when yielding is allowed and the foe is a man; so does anyone
   // faced with a patrol that is taking prisoners
   const taken = fight.subdueSide >= 0 && f.side !== fight.subdueSide;
-  if (p && fight.yieldAllowed && (p.rankTier >= 5 || taken) && enemiesArePeople(a, f, fight)) {
+  if (p && fight.yieldAllowed && (p.rankTier >= 5 || taken || (fight.reason === 'bout' && !f.isPlayer)) && enemiesArePeople(a, f, fight)) {
     f.yielded = true;
     f.set(S.Yield, 'kneel');
     f.wantSpeed = 0;

@@ -74,6 +74,8 @@ export interface CombatApi {
   // ---- additive (combat module); optional so other modules' fakes need not implement them ----
   /** The fight a person is in (0 = none). */
   fightOf?(person: PersonId): number;
+  /** What that fight is about ('assault': the player drew on somebody peaceful; '' = in none). */
+  reasonOf?(person: PersonId): string;
   /** Hero pass: brings a person into the fight `ally` is in, on his side; false if there is none or he is busy. */
   joinAlly?(person: PersonId, ally: PersonId): boolean;
   /** Breaks a fight off (everyone goes back to their lives, no winner). */
@@ -84,6 +86,12 @@ export interface CombatApi {
   blood?(person: PersonId): number;
   /** Binds the patient's wounds (`healer` may be the patient): the Medicine skill decides how well. */
   tend?(healer: PersonId, patient: PersonId): { ok: boolean; message: string };
+  /** Someone out hunting looses an arrow at a beast: false when it is out of reach. */
+  shootBeast?(person: PersonId, animal: number): boolean;
+  /** Whole again at once: every wound closed (a bout between friends, the tale's people after a fight). */
+  mend?(person: PersonId): void;
+  /** The carcass of a beast has been taken up (sim/wilds): nothing lies there any more. */
+  takeBeast?(animal: number): void;
   /** The player controller's hook (src/player): attack / block / aim and how the body should look and move. */
   player?: PlayerCombatPort;
 }
@@ -120,7 +128,7 @@ export interface PlayerCombatPose {
   offHand: HeldItem | null;
   /** Multiplier on walking speed (0 = rooted by a blow or a swing). */
   moveScale: number;
-  /** Turn the body to this facing (aiming, striking), or null. */
+  /** Turn the body to this facing (aiming, striking), or null. In the saddle only the rider's body turns (CharacterDrawItem.twist). */
   faceYaw: number | null;
   /** Bow aim pitch (rad, + up) for the draw item. */
   aimPitch: number | null;
@@ -319,6 +327,43 @@ export interface HappeningsApi {
   trigger?(kind: string, settlement: number): number;
 }
 
+/**
+ * Owner's pass (Dec 2026): a name is made place by place. Every settlement keeps its own opinion of the player (−100 … 100); what is
+ * done to its people, its beasts and its travellers moves it, and a part of it spreads to the rest of its land.
+ */
+export interface StandingApi {
+  /** What this place thinks of the player, −100 … 100 (its own memory and its land's together). */
+  of(settlement: number): number;
+  /** The same for the whole land (the county) the place lies in. */
+  ofLand(settlement: number): number;
+  /** A deed there, good or bad: `why` is told to the player. `land` = how much of it the rest of the land hears (default 0.4). */
+  change(settlement: number, delta: number, why: string, land?: number): void;
+  /** "hated", "distrusted", "unknown", "liked", "honoured". */
+  word(settlement: number): string;
+  /** Does this place take a toll at its gates, how much, and is it paid for today? */
+  toll(settlement: number): { pence: number; paid: boolean; barred: boolean } | null;
+  version(): number;
+}
+
+/** Something lying or growing in the open country that can be taken (src/sim/wilds), as the zone's interactables list it. */
+export interface WildThing { id: number; x: number; z: number; label: string; kind: 'berries' | 'carcass' | 'wagon'; /** Comes before the people standing by it (a wagon with nobody left to guard it). */ first?: boolean }
+export interface WildsApi {
+  /** Things within `range` of a point (for the interact scan). */
+  near(x: number, z: number, range: number): readonly WildThing[];
+  /** Travellers met on the road now (wagons and who is with them), for the HUD and the map. */
+  parties(): ReadonlyArray<{ id: number; kind: string; label: string; x: number; z: number; from: number; to: number; robbed: boolean }>;
+  /** Puts a party of this kind on the road near the player ('traders', 'noble', 'folk', 'highwaymen', 'ambush'); its id, or 0.
+   *  The tale asks for one from a certain place, under a name of its own. */
+  raise?(kind: string, tale?: { from: number; label: string }): number;
+  /** A wagon lying by the road with its wheels in the air (the tale), or none. */
+  wreck?(at: { x: number; z: number } | null): void;
+  /** The question put to the player on the road or at a gate, waiting for an answer (the 'meet' card), and the answer. */
+  meeting?(): import('./wilds/parties').Meeting | null;
+  answer?(id: string): { ok: boolean; message: string };
+  /** Handfuls of berries picked since the beginning (the tale counts them). */
+  gathered?(): number;
+}
+
 export interface Wave3Services {
   combat?: CombatApi;
   politics?: PoliticsApi;
@@ -335,6 +380,10 @@ export interface Wave3Services {
   raids?: RaidsApi;
   /** Overhaul: goods and people sent for from afar (src/sim/imports). */
   imports?: ImportsApi;
+  /** Owner's pass (Dec 2026): what each place and land thinks of the player, and the tolls at the gates (src/sim/standing). */
+  standing?: StandingApi;
+  /** Owner's pass (Dec 2026): berries, carcasses and the traffic of the roads (src/sim/wilds). */
+  wilds?: WildsApi;
   /** Hero pass: the single hero's level, gear, skills and tasks (src/sim/hero). */
   hero?: import('./hero').HeroRuntime;
 }

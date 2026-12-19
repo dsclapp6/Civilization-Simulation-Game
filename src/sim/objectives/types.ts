@@ -98,6 +98,9 @@ export interface ObjectivesApi {
   // ---- additive (objectives module): optional, so UI fakes need not implement them ----
   /** Put a marker on a place (the journal's Places "Find"), or clear it with null. */
   trackPlace?(target: ObjectiveTarget | null): void;
+  /** The marker the player set on the map: kept beside whatever "Find" and the tale point at, saved with the game; null clears it. */
+  setMarker?(target: ObjectiveTarget | null): void;
+  marker?(): ObjectiveTarget | null;
   /** The person or place currently marked by "Find", if any. */
   found?(): { person: PersonId; place: ObjectiveTarget | null };
   /** Places worth knowing, nearest first: home, the family's strips, the church, the market, the smithy, the workplace… */

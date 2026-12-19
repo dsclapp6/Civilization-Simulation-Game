@@ -20,6 +20,8 @@ export interface Services {
   player: PlayerApi | undefined;
   /** The player strikes somebody who has not drawn on them. */
   assault(actor: PersonId, victim: PersonId): ActionOutcome;
+  /** Blows and arrows that land outside a fight, and the fright they cause (freestrike.ts). */
+  free?: import('./freestrike').FreeStrike;
   /** The player challenges a fighting man to single combat, to the yield (no crime). */
   challenge(actor: PersonId, other: PersonId): ActionOutcome;
 }

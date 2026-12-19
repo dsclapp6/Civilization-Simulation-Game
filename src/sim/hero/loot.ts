@@ -137,7 +137,17 @@ export const BEAST_DROPS: Record<string, { label: string; goods: ReadonlyArray<{
   boar: { label: 'Boar', goods: [{ good: 'meat', n: [2, 4], chance: 1 }, { good: 'hide', n: [1, 1], chance: 0.6 }] },
   deer: { label: 'Deer', goods: [{ good: 'meat', n: [2, 3], chance: 1 }, { good: 'hide', n: [1, 1], chance: 0.8 }] },
   fox: { label: 'Fox', goods: [{ good: 'hide', n: [1, 1], chance: 0.7 }] },
-  hare: { label: 'Hare', goods: [{ good: 'meat', n: [1, 1], chance: 1 }] },
+  hare: { label: 'Hare', goods: [{ good: 'meat', n: [1, 2], chance: 1 }] },
+  // owner's pass (Dec 2026): any beast can be killed, and its meat taken (sim/wilds)
+  sheep: { label: 'Sheep', goods: [{ good: 'meat', n: [4, 7], chance: 1 }, { good: 'wool', n: [1, 2], chance: 1 }] },
+  goat: { label: 'Goat', goods: [{ good: 'meat', n: [3, 6], chance: 1 }, { good: 'hide', n: [1, 1], chance: 0.6 }] },
+  pig: { label: 'Pig', goods: [{ good: 'meat', n: [6, 10], chance: 1 }] },
+  cow: { label: 'Cow', goods: [{ good: 'meat', n: [12, 18], chance: 1 }, { good: 'hide', n: [1, 1], chance: 1 }] },
+  ox: { label: 'Ox', goods: [{ good: 'meat', n: [14, 20], chance: 1 }, { good: 'hide', n: [1, 1], chance: 1 }] },
+  horse: { label: 'Horse', goods: [{ good: 'meat', n: [8, 14], chance: 1 }, { good: 'hide', n: [1, 1], chance: 1 }] },
+  chicken: { label: 'Hen', goods: [{ good: 'meat', n: [1, 2], chance: 1 }] },
+  goose: { label: 'Goose', goods: [{ good: 'meat', n: [2, 3], chance: 1 }] },
+  dog: { label: 'Dog', goods: [{ good: 'hide', n: [1, 1], chance: 0.4 }] },
 };
 
 /** True for relics that exist once per run. */

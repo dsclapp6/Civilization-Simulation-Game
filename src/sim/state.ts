@@ -90,7 +90,13 @@ export interface Pregnancy { due: number; father: PersonId; conceived: number }
 
 export type FlagId = 'player' | 'captive' | 'outlaw' | 'keep' | 'bastard' | 'regent' | 'heir' | 'exile'
   /** Hero pass: lives at a camp in the wilds (a bandit, a rebel, a relic's warden): never in a village's day. */
-  | 'camp';
+  | 'camp'
+  /** Owner's pass (Dec 2026): a traveller of the roads (sim/wilds), with 'camp': in no village's day, but harm to them is a crime. */
+  | 'road'
+  /** One of the story's own people (sim/hero/story.ts), with 'camp': blows bring them down, but the tale still needs them. */
+  | 'tale'
+  /** Somebody the tale under way still needs (the lord, the king, his rival…): nothing kills them or carries them off till it is told. */
+  | 'needed';
 export type PersonFlags = Partial<Record<FlagId, true>>;
 
 export interface Person {
@@ -713,6 +719,13 @@ export class GameState {
   addChild(parent: Person, childId: PersonId): void {
     parent.children.push(childId);
     this.touch(parent);
+  }
+
+  /** Permanently forgets someone who was made for the road or a fight and is out of the story (sim/wilds): as if they had ridden on. */
+  forgetPerson(p: Person): void {
+    if (!p.death) this.unindexPerson(p);
+    this.persons.delete(p.id);
+    this.touch(p);
   }
 
   /** Permanently forgets a (dead) person. Living people may keep dangling ids to them. */

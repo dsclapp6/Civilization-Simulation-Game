@@ -163,6 +163,19 @@ export class CareerSystem {
     return { ok: true };
   }
 
+  /** His part in the war is over and he goes where he likes (a hero, once the storm is past): no leave asked, no ill will. */
+  discharge(): void {
+    const M = this.M;
+    const a = M.playerArmy();
+    const p = this.me;
+    if (!a || !p || a.engaged) return;
+    if (a.commander === p.id) { const next = a.men.find((id) => id !== p.id); if (!next) { disband(M, a, 'disbanded by its commander'); return; } a.commander = next; }
+    removeMan(M, a, p.id);
+    this.carryArmy = 0;
+    M.data.player.rank = this.role();
+    M.touch();
+  }
+
   onLeave(_a: Army): void {
     this.carryArmy = 0;
     this.M.data.player.rank = this.role();

@@ -150,7 +150,8 @@ const CSS = `
 .mu-law-msg.bad { color: var(--vermilion); }
 `;
 
-function ensureStyle(): void {
+/** The card's style, shared with the meetings on the road (panels/meet.ts). */
+export function ensureLawStyle(): void {
   if (typeof document === 'undefined' || document.getElementById(STYLE_ID)) return;
   const el = document.createElement('style');
   el.id = STYLE_ID;
@@ -159,7 +160,7 @@ function ensureStyle(): void {
 }
 
 export function lawPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
-  ensureStyle();
+  ensureLawStyle();
   const law = ctx.game.law;
   const sim = ctx.sim;
   const win = createWindow({ title: 'The law', subtitle: '', icon: 'shield', size: 'md', onClose: () => ctx.close() });

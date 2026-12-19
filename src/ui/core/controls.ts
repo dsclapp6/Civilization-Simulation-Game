@@ -26,15 +26,14 @@ export const CONTROL_GROUPS: readonly ControlGroup[] = [
   {
     title: 'Moving',
     rows: [
-      { keys: [k(K.input.forward), k(K.input.left), k(K.input.back), k(K.input.right)], what: 'Walk, relative to where you look (↑ and ↓ work too). The default gait is a jog. While the mouse is not looking, A and D turn you instead of stepping aside.' },
+      { keys: [k(K.input.forward), k(K.input.left), k(K.input.back), k(K.input.right)], what: 'Walk, relative to where you look (↑ and ↓ work too). The default gait is a jog. A and D turn you: with W held you bend round to that side, alone you turn where you stand. With your weapon drawn on foot they step aside instead (Settings → A and D turn the view).' },
       { keys: ['←', '→'], what: 'Turn the view left or right (always; hold to sweep round).' },
       { keys: [k(K.input.sprint)], what: 'Sprint; it costs stamina. On a horse: gallop.' },
-      { keys: [k(K.input.walk)], what: 'Toggle a slow walk.' },
       { keys: [k(K.input.dodge)], what: 'Dodge roll (costs stamina).' },
       { keys: ['Mouse'], what: 'Move the mouse (or a trackpad) and the view turns with it; no button needs holding. You see through your own eyes: look down for your hands, your body and what you hold. The first click in the game takes the mouse.' },
       { keys: ['Alt'], what: 'Left Alt (Option on a Mac) frees the cursor so you can point and click at the world and the buttons; the view stays still. Alt again, or a click on the hint, takes the mouse back. Esc frees it too; opening a page does.' },
       { keys: ['LMB'], what: 'Looking: a tap does what E does on the thing under the crosshair. With the cursor free: click a person, door, strip or tree to walk there (along the paths) and do its default action. Any movement key stops you.' },
-      { keys: ['Wheel'], what: 'First person, over the shoulder, farther out, the map of the land: scroll out or in to step between them. Your choice is remembered. Settings has a head-bob switch.' },
+      { keys: ['Wheel'], what: 'First person, over the shoulder, farther out: scroll out or in to step between them. Your choice is remembered. Settings has a head-bob switch.' },
       { keys: [k(K.input.mount)], what: 'Mount or dismount your household’s horse.' },
     ],
   },
@@ -52,7 +51,6 @@ export const CONTROL_GROUPS: readonly ControlGroup[] = [
       { keys: [k(K.ui.imports)], what: 'Send for…: a carter for goods, settlers and craftsmen for the places you hold, a hired hand for your household; and your people held by others (pay the ransom, send smugglers, or see where they are kept).' },
       { keys: [k(K.ui.whatNow)], what: 'What now? The next step of your task and what else is worth doing; choose one to be shown the way.' },
       { keys: [k(K.ui.journal)], what: 'The journal: your tasks, who wants something of you (a gold ! over their head), what kind of day it is, the people you know (with Live as) and the places (each with Find).' },
-      { keys: [k(K.ui.minimap)], what: 'The big map: your town live (people, buildings, where things are), the whole kingdom farther out. Wheel or + and − zoom, drag to move. A click on the corner minimap opens it too (Settings → Interface hides the minimap).' },
     ],
   },
   {
@@ -86,7 +84,7 @@ export const CONTROL_GROUPS: readonly ControlGroup[] = [
       { keys: [k(K.ui.inventory)], what: 'Inventory and equipment.' },
       { keys: [k(K.ui.family)], what: 'Family tree, household and House.' },
       { keys: [k(K.ui.ledger)], what: 'Ledger: holdings, dues, property, authority.' },
-      { keys: [k(K.ui.map)], what: 'The map: pick a place and travel there.' },
+      { keys: [k(K.ui.map)], what: 'The map: your town live, the whole land farther out. Click to set your marker: it stands on the compass and in the world, and the card walks you there by the roads (Enter) or travels there. Wheel or + and − zoom, drag or the arrows move it; the Places tab at the left edge pulls out the list of places.' },
       { keys: [k(K.ui.chronicle)], what: 'The chronicle of your House and the land.' },
       { keys: [k(K.ui.journal)], what: 'The journal: tasks, today, the people you know, places.' },
       { keys: [k(K.ui.requests)], what: 'Requests and news: favours people have asked of you.' },
@@ -107,6 +105,41 @@ export const CONTROL_GROUPS: readonly ControlGroup[] = [
       { keys: ['← →'], what: 'Switch the tab of a page (or 1–9).' },
       { keys: ['↑ ↓', 'PgUp', 'PgDn'], what: 'Move down a list or scroll.' },
       { keys: ['Enter'], what: 'Confirm; with a notice showing at the top of the screen, open the page it points to.' },
+    ],
+  },
+];
+
+/** Owner's pass (Dec 2026): all a hero run needs to know, on one page. */
+export const HERO_CONTROL_GROUPS: readonly ControlGroup[] = [
+  {
+    title: 'Moving',
+    rows: [
+      { keys: ['W', 'A', 'S', 'D'], what: 'W and S go forward and back; A and D turn you, and bend your way while you run. With your weapon drawn on foot they step aside. The mouse (or ← →) turns the view.' },
+      { keys: [k(K.input.sprint)], what: 'Hold to run. On a horse: gallop.' },
+      { keys: [k(K.input.mount)], what: 'Mount or dismount.' },
+      { keys: [k(K.input.interact)], what: 'Do, talk, take. Hold it for every choice.' },
+    ],
+  },
+  {
+    title: 'Fighting',
+    rows: [
+      { keys: [k(K.input.weapon)], what: 'Draw or put away your weapon.' },
+      { keys: ['LMB', k(K.input.strike)], what: 'Strike; hold for a heavy blow. Three quick blows make a chain. It works from the saddle, and on anyone.' },
+      { keys: ['RMB', k(K.input.guard)], what: 'Guard. With a bow: draw, then the left button looses.' },
+      { keys: [k(K.input.dodge)], what: 'Roll out of the way.' },
+      { keys: ['Q', 'V'], what: 'Your two skills, once you have learned them.' },
+    ],
+  },
+  {
+    title: 'Pages',
+    rows: [
+      { keys: [k(K.ui.map)], what: 'The map. Click to set a marker, Enter to walk to it.' },
+      { keys: [k(K.ui.journal)], what: 'The story: what to do now, and the side quests.' },
+      { keys: [k(K.ui.ruler)], what: 'Your hero: level, gear, skills, tasks.' },
+      { keys: [k(K.ui.inventory)], what: 'Your bag: food, goods, what you picked up.' },
+      { keys: [k(K.ui.rest)], what: 'Sleep, or wait for an hour.' },
+      { keys: ['Alt'], what: 'Free the cursor to click on things.' },
+      { keys: [k(K.ui.menu)], what: 'Close a page; with none open, the menu (the other books of the world are in it).' },
     ],
   },
 ];
@@ -154,6 +187,26 @@ export const BASICS: readonly HelpSection[] = [
   },
 ];
 
+export const HERO_BASICS: readonly HelpSection[] = [
+  {
+    title: 'What to do',
+    paragraphs: [
+      'You are one man with a sword in somebody else’s service. The card in the top left corner says what to do next, and a gold marker in the world and on the compass shows where. O opens the story: the chapters so far, and side quests people will tell you about.',
+      'Press E on people, doors, bushes and beasts. Press M for the map, click where you want to go, and Enter walks you there along the roads.',
+      'Eat when the bread sign under your name turns gold, sleep (Z) when the moon does. A day lasts thirty minutes.',
+    ],
+  },
+  {
+    title: 'The open road',
+    paragraphs: [
+      'Between the villages there are berries in the hedges, deer, boar and hare to hunt (kill one and E takes the meat), and people: carters with goods, pilgrims, lords in carriages with mounted knights about them, and robbers who want your purse.',
+      'You can strike anybody. A villager who is hit runs or falls on his knees, and those who see it are frightened for a while; knights and guards fight you. You can stop a carriage, kill its guard and empty it.',
+      'It is remembered. Every place has an opinion of you, and it is worst where your victims came from: dearer prices, worse words, and in the end a shut gate and men who attack you on sight. Good deeds, gifts and amends mend it.',
+      'A walled city takes a levy at the gate, once a day. The wardens stop you; pay, or turn round. Run past them and they come after you.',
+    ],
+  },
+];
+
 export const COMBAT_HELP: readonly HelpSection[] = [
   {
     title: 'Blows and guards',
@@ -195,7 +248,7 @@ export const REALM_HELP: readonly HelpSection[] = [
   {
     title: 'Requests',
     paragraphs: [
-      'People will ask you for things: a fetched sack, a quarrel settled, a debt. The Requests page (R) is your journal of them; a dot on its dock button means somebody waits. Doing right by people earns opinion, pence and points.',
+      'People will ask you for things: a fetched sack, a quarrel settled, a debt. The Requests page (F2) is your journal of them; a dot on its dock button means somebody waits. Doing right by people earns opinion, pence and points.',
     ],
   },
 ];
