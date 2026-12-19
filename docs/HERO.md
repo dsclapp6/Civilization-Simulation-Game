@@ -136,7 +136,7 @@ What you wear shows on your man, in the world and on the Gear tab (`src/sim/hero
   folk shop. Evenings: soldiers dice by the barracks, townsfolk stroll the square, neighbours gather on the green.
 - **The livery stable.** Your home town keeps a public stable (built on your first steps if the town has none, on a spot the
   builders choose for your lord). Three horses stand tied at its rail day and night: **E** on one hires her for 8d for two
-  days; **F** mounts her and rides off. When the hire runs out she is the stable's again (you may finish the ride you are on).
+  days; **F** beside her starts the swing up and **F** again in the gold band puts you in the saddle. When the hire runs out she is the stable's again (you may finish the ride you are on).
   (`src/sim/hero/index.ts` `ensureLivery`, `src/agents/animals.ts` `liveryOf`, `src/player/controller.ts` `hireHorse`)
 
 ## Fighting

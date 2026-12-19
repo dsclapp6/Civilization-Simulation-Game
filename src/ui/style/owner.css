@@ -59,4 +59,4 @@
 .mu-atlas-legend i:first-child { margin-left: 0; }
 .mu-atlas-scale { position: absolute; right: 14px; bottom: 12px; color: #2a1b0f; font-size: 12px; font-weight: 700; pointer-events: none; text-shadow: 0 0 3px #fff6dc; }
 .mu-atlas-scale b { display: block; height: 4px; margin-top: 2px; background: #2a1b0f; border: 1px solid #fff6dc; }
-.mu-atlas-hint { position: absolute; right: 14px; top: 10px; color: #2a1b0f; font-size: 12px; pointer-events: none; text-shadow: 0 0 3px #fff6dc, 0 0 6px #fff6dc; }
+.mu-atlas-hint { position: absolute; right: 12px; top: 10px; padding: 4px 9px; border-radius: 4px; background: rgba(250, 242, 220, 0.88); color: #2a1b0f; font-size: 12px; pointer-events: none; }

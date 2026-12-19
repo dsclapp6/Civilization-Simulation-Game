@@ -105,12 +105,13 @@ function sketchOf(world: WorldModel): Sketch {
         b = base[2] + (96 - base[2]) * f * 0.55;
         // hill shading, light from the north-west
         const slope = (H(i - 1, j - 1) - H(i + 1, j + 1)) / (m.cell * 2.8);
-        const k = Math.max(0.72, Math.min(1.2, 1 + slope * 3.2));
+        const k = Math.max(0.84, Math.min(1.07, 1 + slope * 1.5));
         r *= k; gg *= k; b *= k;
       }
       // a grain of parchment
-      const grain = ((i * 73856093) ^ (j * 19349663)) & 15;
-      px[o] = Math.min(255, r + grain - 7); px[o + 1] = Math.min(255, gg + grain - 7); px[o + 2] = Math.min(255, b + grain - 8); px[o + 3] = 255;
+      const n1 = Math.sin(i * 127.1 + j * 311.7) * 43758.5453;
+      const grain = (n1 - Math.floor(n1)) * 6 - 3;
+      px[o] = Math.min(255, r + grain); px[o + 1] = Math.min(255, gg + grain); px[o + 2] = Math.min(255, b + grain); px[o + 3] = 255;
     }
   }
   g.putImageData(img, 0, 0);
@@ -190,7 +191,13 @@ export function atlasPanel(ctx: PanelCtx): UiPanel {
     view.mpp = Math.max((x1 - x0) / Math.max(1, cw - 60), (z1 - z0) / Math.max(1, ch - 60));
     clampView(); dirty = true;
   };
-  const myTown = (): void => { view.follow = true; view.cx = nav.x; view.cz = nav.z; view.mpp = 0.9; clampView(); dirty = true; };
+  const myTown = (): void => {
+    view.follow = true; view.cx = nav.x; view.cz = nav.z;
+    // close enough that the place you are in fills the map (in the open: the country about)
+    const s = nav.settlementId >= 0 ? world.settlements[nav.settlementId] : null;
+    view.mpp = s ? Math.max(0.28, Math.min(1.1, (s.radius * 2.7) / Math.max(200, Math.min(cw, ch)))) : 0.9;
+    clampView(); dirty = true;
+  };
   const theKingdom = (): void => {
     const r = sk.realms.get(myKingdom());
     if (r) fit(r.x0, r.z0, r.x1, r.z1); else fit(0, 0, world.size, world.size);
@@ -290,6 +297,9 @@ export function atlasPanel(ctx: PanelCtx): UiPanel {
     const cellPx = world.macro.cell / mpp;
     c.drawImage(sk.canvas, sx(0), sy(0), world.macro.res * cellPx, world.macro.res * cellPx);
 
+    // close in the coarse grid behind is only a blur: a wash of parchment over it, so the plan reads
+    if (mpp < PLAN_MPP) { c.fillStyle = `rgba(232, 221, 182, ${(0.62 * Math.min(1, (PLAN_MPP - mpp) / 1.6)).toFixed(3)})`; c.fillRect(0, 0, cw, ch); }
+
     // the kingdoms' borders (far out)
     if (mpp > 5) {
       c.strokeStyle = 'rgba(120, 30, 20, 0.55)';
@@ -349,7 +359,7 @@ export function atlasPanel(ctx: PanelCtx): UiPanel {
     const here = nav.settlementId;
     const holder = sim.state.persons.get(sim.state.run.playerId)?.household ?? 0;
     const home = sim.state.households.get(holder)?.home ?? -1;
-    const labels: Array<{ x: number; y: number; text: string }> = [];
+    const labels: Array<{ x: number; y: number; text: string; off: number; rank: number }> = [];
     if (plan) {
       for (const s of world.settlements) {
         if (!inView(s.x - s.radius, s.z - s.radius, s.x + s.radius, s.z + s.radius, 200)) continue;
@@ -377,7 +387,7 @@ export function atlasPanel(ctx: PanelCtx): UiPanel {
           c.lineWidth = mine ? 1.6 : 0.8;
           c.strokeRect(-w / 2, -d / 2, w, d);
           c.restore();
-          if (s.id === here && mpp < NAMES_MPP && (NAMED.has(b.kind) || mine)) labels.push({ x: sx(b.x), y: sy(b.z), text: mine ? 'Your home' : def.name });
+          if (s.id === here && mpp < NAMES_MPP && (NAMED.has(b.kind) || mine)) labels.push({ x: sx(b.x), y: sy(b.z), text: mine ? 'Your home' : def.name, off: Math.hypot(w, d) / 2 + 9, rank: mine ? 0 : b.kind === 'stable' ? 1 : def.cat === 'church' || def.cat === 'trade' || def.cat === 'social' ? 2 : 3 });
         }
       }
     }
@@ -389,8 +399,12 @@ export function atlasPanel(ctx: PanelCtx): UiPanel {
       taken.push([bx, by, bw, bh]);
       return true;
     };
-    const places = world.settlements.filter((s) => mpp <= PLACE[s.kind].upTo && inView(s.x, s.z, s.x, s.z, 60 * mpp))
-      .sort((a, b) => PLACE[a.kind].rank - PLACE[b.kind].rank || b.population - a.population);
+    // nothing is lettered over you or over the marks
+    taken.push([sx(nav.x) - 10, sy(nav.z) - 10, 20, 20]);
+    const shown = (m: (typeof nav.markers)[number]): boolean => m.kind !== 'quest' && m.kind !== 'turnin' && (plan || m.primary || m.kind === 'pin') && inView(m.x, m.z, m.x, m.z);
+    for (const m of nav.markers) if (shown(m)) taken.push([sx(m.x) - 8, sy(m.z) - 8, 16, 16]);
+    const places = world.settlements.filter((s) => (mpp <= PLACE[s.kind].upTo || s.id === here) && inView(s.x, s.z, s.x, s.z, 60 * mpp))
+      .sort((a, b) => Number(b.id === here) - Number(a.id === here) || PLACE[a.kind].rank - PLACE[b.kind].rank || b.population - a.population);
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     for (const s of places) {
@@ -401,13 +415,17 @@ export function atlasPanel(ctx: PanelCtx): UiPanel {
       const font = `${s.kind === 'city' || s.kind === 'town' ? 700 : 600} ${P.font}px ${SERIF}`;
       c.font = font;
       const tw = c.measureText(s.name).width;
-      const ly = plan ? py - Math.min(60, s.radius / mpp) - 10 : py - P.r - 9;
-      if (!free(px - tw / 2 - 3, ly - P.font / 2 - 2, tw + 6, P.font + 4)) continue;
+      const over = plan ? -Math.min(60, s.radius / mpp) - 10 : -P.r - 9;
+      // the place you are in always has its name: beside you or under you when your own mark stands over it
+      const spots: ReadonlyArray<readonly [number, number]> = mineHere && !plan ? [[0, over - 10], [0, 22], [-tw / 2 - 16, 0], [tw / 2 + 16, 0]] : [[0, over]];
+      const at = spots.find(([ox, oy]) => free(px + ox - tw / 2 - 3, py + oy - P.font / 2 - 2, tw + 6, P.font + 4));
+      if (!at) continue;
+      const lx = px + at[0], ly = py + at[1];
       c.lineWidth = 3.2;
       c.strokeStyle = 'rgba(250, 242, 220, 0.92)';
-      c.strokeText(s.name, px, ly);
+      c.strokeText(s.name, lx, ly);
       c.fillStyle = mineHere ? '#7a1d10' : '#2a1b0f';
-      c.fillText(s.name, px, ly);
+      c.fillText(s.name, lx, ly);
     }
 
     // the kingdoms' and the counties' names
@@ -444,11 +462,16 @@ export function atlasPanel(ctx: PanelCtx): UiPanel {
         if (k || hh) { c.strokeStyle = 'rgba(42, 27, 15, 0.85)'; c.lineWidth = 0.9; c.stroke(); }
       }
       c.font = `600 11.5px ${SERIF}`;
+      labels.sort((a, b) => a.rank - b.rank);
       for (const l of labels) {
+        // under the building, else over it, else beside it
         const tw = c.measureText(l.text).width;
-        if (!free(l.x - tw / 2 - 2, l.y - 7, tw + 4, 14)) continue;
-        c.lineWidth = 3; c.strokeStyle = 'rgba(250, 242, 220, 0.9)'; c.strokeText(l.text, l.x, l.y);
-        c.fillStyle = l.text === 'Your home' ? '#7a4a00' : '#2a1b0f'; c.fillText(l.text, l.x, l.y);
+        const at = ([[0, l.off], [0, -l.off], [l.off + tw / 2, 0], [-l.off - tw / 2, 0], [0, l.off + 14], [0, -l.off - 14]] as const)
+          .find(([ox, oy]) => free(l.x + ox - tw / 2 - 2, l.y + oy - 7, tw + 4, 14));
+        if (!at) continue;
+        const lx = l.x + at[0], ly = l.y + at[1];
+        c.lineWidth = 3; c.strokeStyle = 'rgba(250, 242, 220, 0.9)'; c.strokeText(l.text, lx, ly);
+        c.fillStyle = l.text === 'Your home' ? '#7a4a00' : '#2a1b0f'; c.fillText(l.text, lx, ly);
       }
       for (const q of nav.quest.rows) {
         if (!Number.isFinite(q.x) || !inView(q.x, q.z, q.x, q.z)) continue;
@@ -463,7 +486,7 @@ export function atlasPanel(ctx: PanelCtx): UiPanel {
     }
     // the places the HUD points at, near or far
     for (const m of nav.markers) {
-      if (m.kind === 'quest' || m.kind === 'turnin' || !inView(m.x, m.z, m.x, m.z)) continue;
+      if (!shown(m)) continue;
       const mx = sx(m.x), my = sy(m.z);
       c.save();
       c.translate(mx, my);
@@ -476,8 +499,9 @@ export function atlasPanel(ctx: PanelCtx): UiPanel {
       c.fillStyle = m.primary ? hex(COLOR.objective) : hex(m.color); c.strokeStyle = '#2a1b0f'; c.lineWidth = 1.4;
       c.fillRect(-r, -r, r * 2, r * 2); c.strokeRect(-r, -r, r * 2, r * 2);
       c.restore();
-      if (m.primary && m.label) {
-        c.font = `700 12px ${SERIF}`;
+      c.font = `700 12px ${SERIF}`;
+      const mw = m.primary && m.label ? c.measureText(m.label).width : 0;
+      if (mw > 0 && free(mx - mw / 2 - 2, my + 11, mw + 4, 14)) {
         c.lineWidth = 3; c.strokeStyle = 'rgba(250, 242, 220, 0.92)'; c.strokeText(m.label, mx, my + 18);
         c.fillStyle = '#5a3a00'; c.fillText(m.label, mx, my + 18);
       }

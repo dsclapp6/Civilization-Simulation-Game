@@ -194,7 +194,8 @@ strokes of the rhythmic ones while the step lasts. The
   trunks, flour at the mill, wool, milk, manure, joints of meat.
 - **Riding.** Stand near a horse your household owns and press **F**: walk 1.7, trot 4 (default), gallop
   11 m/s. A hero's home town keeps a **livery stable** (raised on the first morning if it has none): three horses stand
-  tied at its rail; **E** on one hires her for 8d for two days, then **F** mounts her. A horse cannot strafe and turns on a wide circle. Crossing the continent takes about 25 minutes
+  tied at its rail; **E** on one hires her for 8d for two days. To get up: **F**
+  starts the swing, **F** again while the needle is in the gold band finishes it; **F** once more gets you down, and she waits there. A horse cannot strafe and turns on a wide circle. Crossing the continent takes about 25 minutes
   at 1× gallop.
 - **Following.** The wheel offers *Follow* on a person: you walk after them until you move yourself.
 - **Sleep.** At your home door the wheel offers *Sleep until dawn*; **Z** opens the sleep/wait menu anywhere.

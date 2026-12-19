@@ -989,7 +989,7 @@ export class PlayerController implements PlayerApi {
     this.sim.state.touch(p);
     this.hired = { animal: a.id, until: this.sim.absDay + LIVERY_DAYS };
     this.interaction.invalidate();
-    return { ok: true, message: `You pay the ostler ${LIVERY_PRICE}d: the horse is yours for two days. Press F beside her to mount.` };
+    return { ok: true, message: `You pay the ostler ${LIVERY_PRICE}d: the horse is yours for two days. Press F beside her, then F again in the gold band, to mount.` };
   }
 
   private nearestOwnedHorse(): number | null {

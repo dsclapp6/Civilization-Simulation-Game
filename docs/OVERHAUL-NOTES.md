@@ -151,9 +151,9 @@ Anyone who heads a household or holds land gets these. Each one is a task with a
   (`src/ui/panels/atlas.ts`; the old *Realm* map with travel stays on **M**)
 - **Smoother motion.** The people, beasts and your own body are now placed between the world's 20-a-second steps by the sim's
   own carry-over (`Simulation.stepFraction`), not by a wall-clock guess that wobbled by up to a frame.
-- **Rust: assessed, not done.** Rewriting in Rust (compiled to WebAssembly for the browser) would not cure the jitter: the
-  picture is drawn by the GPU through WebGL either way, and the jitter came from timing, not from slow code. It would mean
-  rewriting some 600 source files and 2,200 tests and adding a new toolchain. Not started; see the report in the chat.
+- **Rust.** A rewrite of the whole game in Rust was looked at and not done. The browser engine merged from the main branch
+  (`docs/BROWSER-ENGINE.md`) moves only the heavy number work (terrain, path searches, textures) to Rust/Wasm, with the
+  TypeScript versions kept as a fallback; this pass sits on top of it.
 
 ## Flagged: hard, partly done, or needs a decision from you
 
@@ -180,9 +180,10 @@ Anyone who heads a household or holds land gets these. Each one is a task with a
 
 ## Tests
 
-- After the owner's pass (keys, stable, big map, smoothing): 2,238 passed, 4 skipped, none failed (tests in two runs plus the
-  new `tests/sim/hero/livery.test.ts`). Not yet checked by eye in the game: the browser pane only builds the world while it is
-  on screen.
+- After the owner's pass (keys, stable, big map, smoothing), merged with the browser engine from the main branch: 2,204
+  passed, 4 skipped, none failed. Played in the merged game through the debug hooks: turning with the keys, hiring, mounting
+  and riding a livery horse, the corner clock and minimap, and the big map near and far. Smoothness at full frame rate was
+  not measured.
 
 - After the fall, gear, combos, HUD and shading pass: 2,193 passed, 4 skipped, 3 failed. All three failures were 30-second
   timeouts in long world simulations run beside the whole suite (`prices.test.ts` "prices over a hundred years",

@@ -97,6 +97,32 @@ export const MAX_LED = 4;
 const LIVERY_HORSES = 3;
 const LIVERY_ID = 7_000_000;
 
+/** Between two horses at the rail (m), and from the stable's wall to where they stand. */
+const LIVERY_GAP = 2.2;
+const LIVERY_OUT = 2.6;
+
+/**
+ * Where a livery stable's horses stand: in a row along the first side with room for all of them (the front, then the two ends, then the
+ * back), each facing the wall it is tied to. Where no side has room for the whole row, the clear places there are, never two on one spot.
+ */
+export function liverySpots(b: { x: number; z: number; rot: number }, clear: (x: number, z: number) => boolean): Array<{ x: number; z: number; yaw: number }> {
+  const w = BUILDINGS.stable.w / 2, d = BUILDINGS.stable.d / 2;
+  const single: Array<{ x: number; z: number; yaw: number }> = [];
+  for (const turn of [0, Math.PI / 2, -Math.PI / 2, Math.PI]) {
+    const side = { kind: 'stable' as const, x: b.x, z: b.z, rot: b.rot + turn };
+    const out = (turn === 0 || turn === Math.PI ? d : w) + LIVERY_OUT;
+    const row: Array<{ x: number; z: number; yaw: number }> = [];
+    for (let i = 0; i < LIVERY_HORSES; i++) {
+      const o = { x: 0, z: 0, yaw: 0 };
+      frontPoint(side, (i - (LIVERY_HORSES - 1) / 2) * LIVERY_GAP, out, o, Math.PI);
+      if (clear(o.x, o.z)) row.push(o);
+    }
+    if (row.length === LIVERY_HORSES) return row;
+    for (const o of row) if (single.every((q) => Math.hypot(q.x - o.x, q.z - o.z) >= LIVERY_GAP * 0.9)) single.push(o);
+  }
+  return single.slice(0, LIVERY_HORSES);
+}
+
 /** A called horse: heard up to this far (m), and it appears at the edge of sight this far from the caller. */
 export const CALL_REACH = 900;
 export const CALL_EDGE = 170;
@@ -190,8 +216,10 @@ interface Spec {
   pack: number;
   /** A horse of a public livery stable: the stable's building id. */
   livery?: number;
-  /** Tied at a rail outside: drawn day and night, never steps aside. */
+  /** Tied at a rail outside: drawn day and night, stands where it is tied and never steps aside. */
   tethered?: boolean;
+  /** The way it faces at the rail. */
+  yaw?: number;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -377,9 +405,10 @@ export class AnimalSystem {
     if (a.leader) this.led(a, dt);
     else if (a.callee) this.coming(a, dt);
     else if (a.hostile && (a.kind === 'wolf' || a.summoned)) this.wolf(a, dt);
+    else if (a.tethered) a.st = A.Idle; // tied up: stands where it is, or where its rider left it
     else {
       // people near? shy animals move off; others carry on
-      if (a.counter % 3 === 0 && !a.tethered) this.threat(a);
+      if (a.counter % 3 === 0) this.threat(a);
       if (a.flee > 0) this.fleeing(a, dt);
       else if (a.st === A.Home) this.goHome(a, dt);
       else this.routine(a, dt, night);
@@ -873,7 +902,7 @@ export class AnimalSystem {
     let added = 0;
     for (const f of found) {
       if (this.items.reduce((n, q) => n + (q.summoned ? 0 : 1), 0) >= MAX_ANIMALS) break;
-      this.spawn(f.s, f.x, f.z, false);
+      this.spawn(f.s, f.x, f.z, !!f.s.tethered);
       if (!full && ++added >= 24) break;
     }
   }
@@ -905,7 +934,7 @@ export class AnimalSystem {
     const season = toDate(z.now).season;
     const young = !spec.wild ? (season <= 1 && h(1) < 0.25 && spec.kind !== 'dog' && spec.kind !== 'cat') || (spec.kind === 'dog' && h(1) < 0.1) : season <= 1 && h(1) < 0.18 && spec.kind !== 'wolf';
     const draw: AnimalDrawItem = {
-      id: spec.id, kind: spec.kind, x: out.x, y: z.nav.groundY(out.x, out.z), z: out.z, yaw: h(2) * Math.PI * 2, anim: 'idle',
+      id: spec.id, kind: spec.kind, x: out.x, y: z.nav.groundY(out.x, out.z), z: out.z, yaw: spec.yaw ?? h(2) * Math.PI * 2, anim: 'idle',
       animTime: h(3) * 5, moveSpeed: 0, scale: 0.94 + 0.12 * h(4), coat: info.coats[Math.floor(h(5) * info.coats.length) % info.coats.length],
       young, male: h(6) < 0.5, highlight: 0,
     };
@@ -928,6 +957,7 @@ export class AnimalSystem {
     a.timer = h(8) * 6;
     a.counter = Math.floor(h(9) * 1000);
     a.st = this.isNight() && !spec.wild ? A.Sleep : hash01(spec.id, 77) < 0.5 ? A.Graze : A.Idle;
+    if (spec.tethered) a.st = A.Idle;
     if (spec.kind === 'cat') a.st = hash01(spec.id, 78) < 0.6 ? A.Lie : A.Idle;
     this.items.push(a);
     this.byId.set(a.id, a);
@@ -1036,16 +1066,17 @@ export class AnimalSystem {
     const out: Spec[] = [];
     const list = z.state.buildingsAt.get(settlement);
     if (!list) return out;
-    const o = { x: 0, z: 0, yaw: 0 };
     for (const b of list) {
       if (b.kind !== 'stable' || b.household !== NONE || b.owner !== NONE || b.construction < 1) continue;
-      const front = BUILDINGS.stable.d / 2 + 2.6;
-      for (let i = 0; i < LIVERY_HORSES; i++) {
-        frontPoint(b, (i - (LIVERY_HORSES - 1) / 2) * 2.4, front, o, 0);
+      let first = -1;
+      for (let i = 0; i < LIVERY_HORSES; i++) if (!this.byId.has(LIVERY_ID + b.id * 4 + i)) { first = i; break; }
+      if (first < 0) continue;
+      const spots = liverySpots(b, (x, zz) => z.nav.walkable(x, zz));
+      for (let i = first; i < spots.length; i++) {
         out.push({
           id: LIVERY_ID + b.id * 4 + i, kind: 'horse', household: 0, owner: 0, settlement, head: 0, shepherd: 0,
-          homeX: o.x, homeZ: o.z, yardR: 0.8, grazeX: 0, grazeZ: 0, grazeR: 0, hasGraze: false, wild: false, hostile: false, pack: -1,
-          livery: b.id, tethered: true,
+          homeX: spots[i].x, homeZ: spots[i].z, yardR: 0, grazeX: 0, grazeZ: 0, grazeR: 0, hasGraze: false, wild: false, hostile: false, pack: -1,
+          livery: b.id, tethered: true, yaw: spots[i].yaw,
         });
       }
     }
