@@ -6,6 +6,9 @@ import { type Bind, type GeometryData, MAT, MeshBuilder, type Ring, mix, shade }
 import { addBandages } from './bandages'; // J3: bound wounds show on the body (docs/WORK.md)
 import { buildHead } from './head';
 import { designPolys, emitPolys } from './heraldry';
+import { isFur, type Outfit, outfitOf, wearsTabard } from '../outfit/choose';
+import { dressBody } from '../outfit/dress';
+import { WEAR } from '../outfit/layout';
 import { HB, type HumanDims } from './skeleton';
 
 const TAU = Math.PI * 2;
@@ -25,9 +28,10 @@ function torsoProfile(d: HumanDims): TRing[] {
   return [
     { y: d.hipY - 0.05 * H, rx: 0.074 * H * tw, rz: 0.058 * H * tw, z: 0, front: 0, back: 0, b: HB.root },
     { y: d.hipY + 0.015 * H, rx: 0.083 * H * tw * (f ? 1.08 : 1), rz: 0.064 * H * tw + d.belly * 0.3, z: 0, front: 0, back: 0.01 * H, b: HB.root },
-    { y: d.waistY, rx: 0.077 * H * tw * (f ? 0.9 : 1), rz: 0.06 * H * tw + d.belly, z: 0, front: d.belly * 0.6, back: 0, b: HB.spine },
-    { y: (d.waistY + d.chestY) / 2, rx: 0.084 * H * tw * (f ? 0.92 : 1), rz: 0.063 * H * tw + d.belly * 0.7, z: 0, front: d.belly * 0.4, back: 0, b: [HB.spine, HB.chest, 0.5] },
-    { y: d.chestY + 0.02 * H, rx: 0.092 * H * tw * (f ? 0.95 : 1.05), rz: 0.066 * H * tw, z: 0, front: f ? 0.022 * H * (1 - d.child) : 0.006 * H, back: 0, b: HB.chest },
+    // sculpt pass: a belted waist under a deep chest (the V), a little more marked on men
+    { y: d.waistY, rx: 0.077 * H * tw * (f ? 0.9 : 0.94) + d.belly * 0.4, rz: 0.06 * H * tw + d.belly, z: 0, front: d.belly * 0.6, back: 0, b: HB.spine },
+    { y: (d.waistY + d.chestY) / 2, rx: 0.085 * H * tw * (f ? 0.92 : 1.01), rz: 0.064 * H * tw + d.belly * 0.7, z: 0, front: d.belly * 0.4, back: 0.003 * H, b: [HB.spine, HB.chest, 0.5] },
+    { y: d.chestY + 0.02 * H, rx: 0.092 * H * tw * (f ? 0.95 : 1.1), rz: 0.068 * H * tw, z: 0, front: f ? 0.022 * H * (1 - d.child) : 0.011 * H * (1 - d.child), back: 0.004 * H, b: HB.chest },
     { y: d.shoulderY - 0.024 * H, rx: d.shoulderX + 0.01 * H, rz: 0.06 * H * tw, z: -0.004 * H, front: 0, back: 0.004 * H, b: HB.chest },
     { y: d.shoulderY + 0.012 * H, rx: d.shoulderX * 0.74, rz: 0.048 * H * tw, z: -0.006 * H, front: 0, back: 0, b: HB.chest },
     { y: d.neckY + 0.012 * H, rx: 0.044 * H, rz: 0.038 * H, z: -0.006 * H, front: 0, back: 0, b: [HB.chest, HB.neck, 0.4] },
@@ -147,6 +151,18 @@ function layersFor(look: CharacterLook, d: HumanDims): Layers {
   return L;
 }
 
+/**
+ * In an outfit (outfit/): the picture paints the mail, plate and cloth, so each part keeps only its shape and its dye as the
+ * vertex colour, in one tone (no rows of rings or quilting in the mesh), and steel shines by the picture's own mask.
+ */
+function wearOutfit(L: Layers, look: CharacterLook, o: Outfit): void {
+  L.torso = o.dyeA; L.torsoAlt = undefined; L.torsoFlag = MAT.cloth;
+  L.sleeve = look.armour === 'none' && look.clothing.tunicStyle === 'surcoat' ? look.clothing.legs : o.dyeA; L.sleeveAlt = undefined; L.sleeveFlag = MAT.cloth;
+  L.skirt = o.dyeA; L.skirtAlt = undefined; L.skirtFlag = MAT.cloth; L.skirtJag = look.clothing.tunicStyle === 'rags' ? L.skirtJag : 0;
+  if (look.armour !== 'none') L.leg = look.clothing.legs === look.skin ? 0x5a4a38 : look.clothing.legs;
+  L.legFlag = MAT.cloth;
+}
+
 /** lod 0 = full detail, 1 = far (fewer segments, no sub-pixel details). */
 export function buildHumanBody(look: CharacterLook, d: HumanDims, lod: 0 | 1 = 0): GeometryData {
   const b = new MeshBuilder();
@@ -155,8 +171,14 @@ export function buildHumanBody(look: CharacterLook, d: HumanDims, lod: 0 | 1 = 0
   const H = d.H;
   const c = look.clothing;
   const L = layersFor(look, d);
+  const O = outfitOf(look);
+  if (O) wearOutfit(L, look, O);
+  const mark = (part: number): number => (O ? part : 0);
   const prof = torsoProfile(d);
   const surcoat = c.tunicStyle === 'surcoat';
+  // over the armour: a knight's long surcoat, or the short tabard of a lord's man that lets the mail show below
+  const tabard = wearsTabard(look), over = surcoat || tabard;
+  const hemS = tabard ? { hem: Math.max(L.skirtHem + 0.05 * H, d.hipY - 0.155 * H), flare: L.skirtFlare * 0.8 + 0.004 * H } : hemFor('surcoat', d);
   const fieldColor = look.heraldry?.field ?? c.tunic;
 
   // ---------------- torso ----------------
@@ -175,21 +197,21 @@ export function buildHumanBody(look: CharacterLook, d: HumanDims, lod: 0 | 1 = 0
     } else {
       for (const r of prof) rings.push(toRing(r, 0, L.torso));
     }
-    b.flag(L.torsoFlag).color(L.torso).loft(rings, { seg: 10, phase: Math.PI / 10, capStart: true });
-    b.flag(MAT.cloth);
+    b.flag(L.torsoFlag).color(L.torso).wear(mark(WEAR.body)).loft(rings, { seg: 10, phase: Math.PI / 10, capStart: true });
+    b.flag(MAT.cloth).wear(0);
   }
 
   // ---------------- armour shells on the torso ----------------
   if (look.armour === 'coat_of_plates') {
-    const cop = look.heraldry ? shade(look.heraldry.field, 0.85) : 0x6b2b22;
+    const cop = O ? O.dyeA : look.heraldry ? shade(look.heraldry.field, 0.85) : 0x6b2b22;
     const rs: Ring[] = [];
     for (const y of [d.waistY - 0.02 * H, d.waistY + 0.04 * H, (d.waistY + d.chestY) / 2, d.chestY + 0.02 * H, d.shoulderY - 0.03 * H]) {
       rs.push(toRing(sampleTorso(prof, y), 0.012 * H, cop));
     }
-    b.flag(MAT.leather).loft(rs, { seg: 10, phase: Math.PI / 10 });
+    b.flag(MAT.leather).wear(mark(WEAR.body)).loft(rs, { seg: 10, phase: Math.PI / 10 }).wear(0);
     // rivets in rows
     b.color(0xd2b25a).flag(MAT.gold);
-    for (let row = 0; row < (LOD ? 0 : 4); row++) {
+    for (let row = 0; row < (LOD || O ? 0 : 4); row++) {
       const y = d.waistY + (row + 0.3) * ((d.shoulderY - 0.04 * H - d.waistY) / 4);
       const t = sampleTorso(prof, y);
       for (let k = -3; k <= 3; k++) {
@@ -203,7 +225,8 @@ export function buildHumanBody(look: CharacterLook, d: HumanDims, lod: 0 | 1 = 0
     // breastplate ridge and fauld lames
     const t = sampleTorso(prof, d.chestY);
     b.color(shade(STEEL, 1.08)).flag(MAT.steel);
-    b.box(0, d.chestY - 0.02 * H, t.z + t.rz + t.front + 0.004 * H, 0.012 * H, 0.16 * H, 0.012 * H);
+    if (!O) b.box(0, d.chestY - 0.02 * H, t.z + t.rz + t.front + 0.004 * H, 0.012 * H, 0.16 * H, 0.012 * H);
+    b.wear(mark(WEAR.body));
     const lames = surcoat ? 0 : 3;
     for (let i = 0; i < lames; i++) {
       const y = d.waistY - 0.02 * H - i * 0.032 * H;
@@ -213,12 +236,12 @@ export function buildHumanBody(look: CharacterLook, d: HumanDims, lod: 0 | 1 = 0
         { y: y - 0.03 * H, rx: r.rx + 0.022 * H + i * 0.006 * H, rz: r.rz + 0.02 * H + i * 0.006 * H, z: r.z, b: HB.root },
       ], { seg: 10, phase: Math.PI / 10 });
     }
-    b.flag(MAT.cloth);
+    b.flag(MAT.cloth).wear(0);
   }
 
   // ---------------- skirt (tunic below the waist) ----------------
   const skirtTop = d.hipY - 0.01 * H;
-  const buildSkirt = (hem: number, flare: number, color: number, alt: number | undefined, flag: number, jag: number, grow: number, arc?: readonly [number, number]): void => {
+  const buildSkirt = (hem: number, flare: number, color: number, alt: number | undefined, flag: number, jag: number, grow: number, part: number, arc?: readonly [number, number]): void => {
     const top = sampleTorso(prof, d.waistY);
     const hip = prof[1];
     const rings: Ring[] = [];
@@ -234,31 +257,30 @@ export function buildHumanBody(look: CharacterLook, d: HumanDims, lod: 0 | 1 = 0
         back: hip.back * (1 - k), z: -0.004 * H * k, c: col, jag: i === steps ? jag : 0,
       });
     }
-    b.flag(flag).color(color);
+    b.flag(flag).color(color).wear(mark(part));
     b.skinFn = skirtSkin(d, skirtTop);
     b.loft(rings, arc ? { seg: 12, arc } : { seg: 12, phase: Math.PI / 12 });
     b.skinFn = null;
-    b.flag(MAT.cloth);
+    b.flag(MAT.cloth).wear(0);
   };
 
   const skirtVisible = !(look.armour === 'plate' && surcoat);
-  if (skirtVisible) buildSkirt(L.skirtHem, L.skirtFlare, L.skirt, L.skirtAlt, L.skirtFlag, L.skirtJag, 0);
+  if (skirtVisible) buildSkirt(L.skirtHem, L.skirtFlare, L.skirt, L.skirtAlt, L.skirtFlag, L.skirtJag, 0, WEAR.body);
 
   // ---------------- surcoat (over armour) ----------------
-  if (surcoat) {
+  if (over) {
     const rs: Ring[] = [];
     for (const y of [d.waistY - 0.01 * H, d.waistY + 0.05 * H, d.chestY - 0.02 * H, d.chestY + 0.03 * H, d.shoulderY - 0.03 * H, d.shoulderY + 0.004 * H]) {
       rs.push(toRing(sampleTorso(prof, y), look.armour === 'none' ? 0.008 * H : 0.016 * H, fieldColor));
     }
     // sleeveless: tapered in at the shoulders
     rs[rs.length - 1].rx = d.shoulderX * 0.85;
-    b.color(fieldColor).loft(rs, { seg: 10, phase: Math.PI / 10 });
-    const hemS = hemFor('surcoat', d);
+    b.color(fieldColor).wear(mark(WEAR.over)).loft(rs, { seg: 10, phase: Math.PI / 10 }).wear(0);
     const grow = look.armour === 'none' ? 0.01 * H : look.armour === 'padded' ? 0.026 * H : 0.02 * H;
     // front and back panels (slit at the sides for riding)
-    buildSkirt(hemS.hem, hemS.flare, fieldColor, undefined, MAT.cloth, 0, grow, [-1.25, 1.25]);
-    buildSkirt(hemS.hem, hemS.flare, fieldColor, undefined, MAT.cloth, 0, grow, [Math.PI - 1.25, Math.PI + 1.25]);
-    if (look.heraldry) {
+    buildSkirt(hemS.hem, hemS.flare, fieldColor, undefined, MAT.cloth, 0, grow, WEAR.over, [-1.25, 1.25]);
+    buildSkirt(hemS.hem, hemS.flare, fieldColor, undefined, MAT.cloth, 0, grow, WEAR.over, [Math.PI - 1.25, Math.PI + 1.25]);
+    if (look.heraldry && !O) {
       const hr = look.heraldry;
       const polys = designPolys(hr.pattern);
       const yA = d.waistY + 0.03 * H, yB = d.shoulderY - 0.035 * H;
@@ -280,7 +302,8 @@ export function buildHumanBody(look: CharacterLook, d: HumanDims, lod: 0 | 1 = 0
 
   // ---------------- habit scapular ----------------
   if (c.tunicStyle === 'habit') {
-    const sc = shade(c.tunic, 0.82);
+    const sc = shade(c.tunic, 0.78);
+    b.wear(mark(WEAR.over));
     for (const back of [0, Math.PI]) {
       b.color(sc);
       const rs: Ring[] = [];
@@ -296,14 +319,15 @@ export function buildHumanBody(look: CharacterLook, d: HumanDims, lod: 0 | 1 = 0
       ], { seg: 4, arc: [back - 0.4, back + 0.4] });
       b.skinFn = null;
     }
+    b.wear(0);
   }
 
   // ---------------- apron ----------------
+  const apronHem = Math.max(L.skirtHem + 0.03 * H, d.kneeY - 0.02 * H);
   if (c.apron !== undefined) {
     const hip = prof[1];
-    b.color(c.apron);
+    b.color(c.apron).wear(mark(WEAR.apron));
     b.skinFn = skirtSkin(d, skirtTop);
-    const apronHem = Math.max(L.skirtHem + 0.03 * H, d.kneeY - 0.02 * H);
     b.loft([
       { y: d.waistY + 0.005 * H, rx: prof[2].rx + 0.012 * H, rz: prof[2].rz + 0.012 * H + prof[2].front },
       { y: d.hipY, rx: hip.rx + 0.02 * H, rz: hip.rz + 0.024 * H },
@@ -319,13 +343,14 @@ export function buildHumanBody(look: CharacterLook, d: HumanDims, lod: 0 | 1 = 0
       b.loft(rs, { seg: 3, arc: [-0.62, 0.62] });
       b.bind(HB.root);
     }
+    b.wear(0);
   }
 
   // ---------------- belt ----------------
-  const beltColor = c.belt ?? (c.tunicStyle === 'rags' ? 0x9a8460 : c.tunicStyle === 'habit' ? 0xd8cfb4 : undefined);
-  if (beltColor !== undefined && !(look.armour === 'plate' && !surcoat)) {
+  const beltColor = c.belt ?? (c.tunicStyle === 'rags' ? 0x9a8460 : c.tunicStyle === 'habit' ? 0xd8cfb4 : tabard ? 0x4a3420 : undefined);
+  if (beltColor !== undefined && !(look.armour === 'plate' && !over)) {
     const w = sampleTorso(prof, d.waistY);
-    const grow = surcoat ? (look.armour === 'none' ? 0.016 * H : 0.026 * H) : 0.008 * H;
+    const grow = over ? (look.armour === 'none' ? 0.016 * H : 0.026 * H) : 0.008 * H;
     const rope = c.tunicStyle === 'rags' || c.tunicStyle === 'habit';
     b.bind(HB.root).color(beltColor).flag(rope ? MAT.cloth : MAT.leather);
     const by = d.waistY - 0.005 * H;
@@ -350,12 +375,13 @@ export function buildHumanBody(look: CharacterLook, d: HumanDims, lod: 0 | 1 = 0
   }
 
   // ---------------- trim (hem, neckline) ----------------
-  if (c.trim !== undefined && !surcoat && look.armour === 'none') {
+  // (an outfit paints its own bands; only fur stands out from it)
+  if (c.trim !== undefined && !surcoat && look.armour === 'none' && (!O || isFur(c.trim))) {
     const hip = prof[1];
     const k = 1;
     const fur = c.trim === 0xf4f1ea || (((c.trim >> 16) & 255) > 225 && ((c.trim >> 8) & 255) > 220 && (c.trim & 255) > 205);
     const th = (fur ? 0.022 : 0.012) * H;
-    b.color(c.trim).flag(fur ? MAT.hair : MAT.cloth);
+    b.color(c.trim).flag(fur ? MAT.hair : MAT.cloth).wear(mark(WEAR.fur));
     b.skinFn = skirtSkin(d, skirtTop);
     b.loft([
       { y: L.skirtHem + th, rx: hip.rx + 0.016 * H + L.skirtFlare * k * 0.97 + 0.003 * H, rz: hip.rz + 0.018 * H + L.skirtFlare * 0.85 * k * 0.97 + 0.003 * H },
@@ -367,11 +393,11 @@ export function buildHumanBody(look: CharacterLook, d: HumanDims, lod: 0 | 1 = 0
       { y: nk.y - 0.012 * H, rx: nk.rx + 0.012 * H, rz: nk.rz + 0.01 * H, z: nk.z },
       { y: prof[7].y + 0.004 * H, rx: prof[7].rx + 0.01 * H, rz: prof[7].rz + 0.01 * H, z: prof[7].z },
     ], { seg: 10, phase: Math.PI / 10 });
-    b.bind(HB.root).flag(MAT.cloth);
+    b.bind(HB.root).flag(MAT.cloth).wear(0);
   }
 
   // ---------------- rag patches ----------------
-  if (c.tunicStyle === 'rags') {
+  if (c.tunicStyle === 'rags' && !O) {
     const pc = [shade(c.tunic, 0.78), mix(c.tunic, 0x8a7a5a, 0.5)];
     const t = sampleTorso(prof, d.chestY - 0.03 * H);
     b.bind(HB.chest).color(pc[0]);
@@ -386,23 +412,109 @@ export function buildHumanBody(look: CharacterLook, d: HumanDims, lod: 0 | 1 = 0
     b.bind(HB.root);
   }
 
+  // ---------------- soldier's harness: spaulders and a baldric (sculpt pass) ----------------
+  // (in an outfit only the steel ones: the pictures have their own shoulders and straps)
+  if (((look.armour === 'padded' || look.armour === 'mail') && !O) || look.armour === 'coat_of_plates') {
+    const steel = look.armour === 'coat_of_plates';
+    const sp = steel ? shade(STEEL, 0.92) : look.armour === 'mail' ? 0x6a4a30 : 0x7a5a3a;
+    b.color(sp).flag(steel ? MAT.steel : MAT.leather).wear(steel ? mark(WEAR.armPlate) : 0);
+    for (const s of [1, -1]) {
+      const ua = s > 0 ? HB.uaL : HB.uaR;
+      const x = s * d.shoulderX;
+      // a two-lame shoulder guard over the deltoid
+      b.bind([HB.chest, ua, 0.7]).loft([
+        { y: d.shoulderY + 0.035 * H, rx: 0.02 * H, rz: 0.03 * H, x: x * 0.92, z: -0.004 * H },
+        { y: d.shoulderY + 0.012 * H, rx: 0.05 * H * d.girth, rz: 0.052 * H * d.girth, x: x * 0.98, z: -0.004 * H },
+        { y: d.shoulderY - 0.045 * H, rx: 0.054 * H * d.girth, rz: 0.054 * H * d.girth, x: x * 1.03, z: -0.004 * H, c: shade(sp, 0.86) },
+        { y: d.shoulderY - 0.075 * H, rx: 0.05 * H * d.girth, rz: 0.05 * H * d.girth, x: x * 1.04, z: -0.004 * H },
+      ], { seg: 8, capStart: true, arc: s > 0 ? [-0.2, Math.PI + 0.2] : [Math.PI - 0.2, 2 * Math.PI + 0.2] });
+    }
+    b.wear(0);
+    if (!LOD && !O) {
+      // a baldric from the right shoulder to the left hip, front and back
+      b.color(0x4a3020).flag(MAT.leather);
+      const N = 7;
+      for (const side of [1, -1]) {
+        for (let i = 0; i < N; i++) {
+          const t0 = i / N, t1 = (i + 1) / N;
+          const p = (t: number): [number, number, number] => {
+            const y = d.shoulderY - 0.012 * H + (d.waistY - 0.03 * H - (d.shoulderY - 0.012 * H)) * t;
+            const r = sampleTorso(prof, y);
+            const x = (-0.75 + 1.55 * t) * r.rx;
+            const k = Math.sqrt(Math.max(0.05, 1 - (x / (r.rx + 0.004 * H)) ** 2));
+            const z = r.z + side * k * (r.rz + (side > 0 ? r.front : r.back) + 0.006 * H);
+            return [x, y, z];
+          };
+          const [x0, y0, z0] = p(t0), [x1, y1, z1] = p(t1);
+          b.bind(y0 > d.chestY ? HB.chest : HB.spine);
+          b.push().translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2).rotate(0, 0, Math.atan2(y1 - y0, x1 - x0));
+          b.box(0, 0, 0, Math.hypot(x1 - x0, y1 - y0) * 1.08, 0.028 * H, 0.006 * H);
+          b.pop();
+        }
+      }
+    }
+    b.bind(HB.root).flag(MAT.cloth);
+  }
+
   // ---------------- arms ----------------
-  for (const s of [1, -1]) buildArm(b, look, d, L, s);
+  for (const s of [1, -1]) buildArm(b, look, d, L, s, O);
 
   // ---------------- legs ----------------
-  for (const s of [1, -1]) buildLeg(b, look, d, L, s);
+  for (const s of [1, -1]) buildLeg(b, look, d, L, s, O);
 
   // ---------------- cloak ----------------
-  if (c.cloak !== undefined) buildCloak(b, look, d, prof);
+  if (c.cloak !== undefined) buildCloak(b, look, d, prof, O);
 
   // ---------------- head ----------------
   addBandages(b, look, d, (y) => toRing(sampleTorso(prof, y), 0.006 * H)); // J3
-  buildHead(b, look, d, lod);
+  buildHead(b, look, d, lod, O);
 
-  return b.finish();
+  let g = b.finish();
+  if (O) g = dressBody(g, d, O, { skirt: L.skirtHem, over: c.tunicStyle === 'habit' ? d.ankleY + 0.08 * H : hemS.hem, cloak: cloakHem(look, d), apron: apronHem, skin: look.skin, boot: BOOT });
+  bakeHumanAO(g, d);
+  return g;
 }
 
-function buildArm(b: MeshBuilder, look: CharacterLook, d: HumanDims, L: Layers, s: number): void {
+/**
+ * Sculpt pass: ambient occlusion baked into the vertex colours (bind pose), so the creases read at any light: under the chin,
+ * in the armpits, the band below the belt, between the thighs and where the boots meet the ground. Glow, rings and eyes untouched.
+ */
+export function bakeHumanAO(g: GeometryData, d: HumanDims): void {
+  const H = d.H;
+  const chinY = d.crownY - d.headH;
+  const pitX = d.shoulderX - 0.035 * H, pitY = d.shoulderY - 0.075 * H, pitR = 0.055 * H;
+  const crotchY = d.hipY - 0.03 * H, crotchR = 0.065 * H;
+  const footTop = d.ankleY + 0.035 * H;
+  const P = g.position, C = g.color, S = g.skin, W = g.outfit;
+  for (let i = 0; i < g.vertexCount; i++) {
+    const flag = S[i * 4 + 3];
+    if (flag === MAT.glow || flag === MAT.ring || flag === MAT.glossy) continue;
+    const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2];
+    let k = 1;
+    // under the chin: the neck in the jaw's shade
+    if (y < chinY + 0.02 * d.headH && y > d.shoulderY - 0.015 * H && x * x + z * z < (0.07 * H) ** 2) {
+      k *= 0.7 + 0.3 * Math.min(1, Math.max(0, (chinY - y) / Math.max(1e-3, chinY - d.shoulderY)));
+    }
+    // armpits
+    for (const s of [1, -1]) {
+      const dd = Math.hypot(x - s * pitX, (y - pitY) * 0.8, z + 0.005 * H);
+      if (dd < pitR) { const q = 1 - dd / pitR; k *= 1 - 0.38 * q * q; }
+    }
+    // just under the belt (the tunic's fold) and between the thighs
+    if (y < d.waistY - 0.012 * H && y > d.waistY - 0.05 * H && Math.abs(x) < 0.13 * H) k *= 0.86;
+    const dc = Math.hypot(x, (y - crotchY) * 0.7, z * 0.8);
+    if (dc < crotchR) { const q = 1 - dc / crotchR; k *= 1 - 0.4 * q; }
+    // the feet: darker towards the ground
+    if (y < footTop) k *= 0.74 + 0.26 * Math.max(0, y / footTop);
+    if (k < 0.999) {
+      C[i * 3] = Math.round(C[i * 3] * k); C[i * 3 + 1] = Math.round(C[i * 3 + 1] * k); C[i * 3 + 2] = Math.round(C[i * 3 + 2] * k);
+      // an outfit's undyed parts take the shade from here (outfit/dress.ts)
+      if (W && W[i * 4 + 2]) W[i * 4 + 2] = (W[i * 4 + 2] & 255) + Math.round(255 * k) * 256;
+    }
+  }
+}
+
+function buildArm(b: MeshBuilder, look: CharacterLook, d: HumanDims, L: Layers, s: number, O: Outfit | null): void {
   const H = d.H, g = d.girth;
   const ua = s > 0 ? HB.uaL : HB.uaR, fa = s > 0 ? HB.faL : HB.faR, hd = s > 0 ? HB.handL : HB.handR;
   const x = s * d.shoulderX;
@@ -413,11 +525,14 @@ function buildArm(b: MeshBuilder, look: CharacterLook, d: HumanDims, L: Layers, 
   const fore = L.shortSleeves ? look.skin : sleeve;
   const cuffR = L.wideSleeves ? 0.044 * H : 0.025 * H * g;
   const alt = L.sleeveAlt;
-  b.flag(L.sleeveFlag);
+  b.flag(L.sleeveFlag).wear(O ? WEAR.arm : 0);
   // deltoid: a soft cap that continues the shoulder line into the sleeve
   b.bind([HB.chest, ua, 0.65]).color(sleeve).sphere(x * 0.93, sy - 0.024 * H, z, 0.035 * H * g, 0.038 * H, 0.036 * H * g, 7, 4);
   const rings: Ring[] = [
-    { y: sy + 0.01 * H, rx: 0.035 * H * g, rz: 0.035 * H * g, x, z, b: ua, c: sleeve },
+    // (the sleeve head rounds over into the shoulder: an open tube stood off it like a box)
+    { y: sy + 0.013 * H, rx: 0.012 * H * g, rz: 0.016 * H * g, x: x * 0.9, z, b: [HB.chest, ua, 0.6], c: sleeve },
+    { y: sy + 0.002 * H, rx: 0.028 * H * g, rz: 0.031 * H * g, x: x * 0.965, z, b: [HB.chest, ua, 0.8], c: sleeve },
+    { y: sy - 0.018 * H, rx: 0.0355 * H * g, rz: 0.0355 * H * g, x, z, b: ua, c: sleeve },
     { y: sy - 0.045 * H, rx: 0.036 * H * g, rz: 0.035 * H * g, x, z, b: ua, c: alt ?? sleeve },
     { y: ey + 0.06 * H, rx: 0.031 * H * g, rz: 0.031 * H * g, x, z, b: ua, c: sleeve },
     { y: ey + 0.015 * H, rx: 0.029 * H * g, rz: 0.029 * H * g, x, z, b: ua, c: L.shortSleeves ? look.skin : sleeve },
@@ -426,17 +541,26 @@ function buildArm(b: MeshBuilder, look: CharacterLook, d: HumanDims, L: Layers, 
     { y: wy + 0.05 * H, rx: 0.025 * H * g, rz: 0.025 * H * g, x, z, b: fa, c: fore },
     { y: wy + 0.012 * H, rx: L.wideSleeves ? cuffR : 0.022 * H * g, rz: L.wideSleeves ? cuffR : 0.022 * H * g, x, z: L.wideSleeves ? z - 0.012 * H : z, b: fa, c: fore },
   ];
-  b.loft(rings, { seg: 7, capEnd: !L.wideSleeves });
-  b.flag(MAT.cloth);
+  b.loft(rings, { seg: 7, capStart: true, capEnd: !L.wideSleeves });
+  b.flag(MAT.cloth).wear(0);
   // cuff trim
-  if (look.clothing.trim !== undefined && look.armour === 'none' && look.clothing.tunicStyle !== 'surcoat') {
-    b.color(look.clothing.trim).bind(fa).loft([
+  if (look.clothing.trim !== undefined && look.armour === 'none' && look.clothing.tunicStyle !== 'surcoat' && (!O || isFur(look.clothing.trim))) {
+    b.wear(O ? WEAR.fur : 0).color(look.clothing.trim).bind(fa).loft([
       { y: wy + 0.03 * H, rx: (L.wideSleeves ? cuffR * 0.8 : 0.024 * H * g) + 0.003 * H, rz: (L.wideSleeves ? cuffR * 0.8 : 0.024 * H * g) + 0.003 * H, x, z },
       { y: wy + 0.01 * H, rx: (L.wideSleeves ? cuffR : 0.022 * H * g) + 0.004 * H, rz: (L.wideSleeves ? cuffR : 0.022 * H * g) + 0.004 * H, x, z: L.wideSleeves ? z - 0.012 * H : z },
+    ], { seg: 7 }).wear(0);
+  }
+  // leather bracers over the sleeves of the armoured (sculpt pass)
+  if (!plate && look.armour !== 'none') {
+    b.color(0x5a3a24).flag(MAT.leather).wear(O ? WEAR.bracer : 0).bind(fa).loft([
+      { y: ey - 0.03 * H, rx: 0.031 * H * g, rz: 0.031 * H * g, x, z },
+      { y: wy + 0.05 * H, rx: 0.029 * H * g, rz: 0.029 * H * g, x, z, c: shade(0x5a3a24, 0.82) },
+      { y: wy + 0.012 * H, rx: 0.027 * H * g, rz: 0.027 * H * g, x, z },
     ], { seg: 7 });
+    b.flag(MAT.cloth).wear(0);
   }
   if (plate) {
-    b.color(STEEL).flag(MAT.steel);
+    b.color(STEEL).flag(MAT.steel).wear(O ? WEAR.armPlate : 0);
     // pauldron
     b.bind(ua).loft([
       { y: sy + 0.05 * H, rx: 0.015 * H, rz: 0.015 * H, x: x + s * 0.004 * H, z },
@@ -454,7 +578,7 @@ function buildArm(b: MeshBuilder, look: CharacterLook, d: HumanDims, L: Layers, 
       { y: ey - 0.025 * H, rx: 0.031 * H * g, rz: 0.031 * H * g, x, z },
       { y: wy + 0.025 * H, rx: 0.026 * H * g, rz: 0.026 * H * g, x, z },
     ], { seg: 7 });
-    b.flag(MAT.cloth);
+    b.flag(MAT.cloth).wear(0);
   }
   // hand (mitten with thumb), slightly curled
   const hand = d.hand;
@@ -519,7 +643,7 @@ function buildHand(b: MeshBuilder, hand: number, s: number, colour: number, gaun
   b.pop();
 }
 
-function buildLeg(b: MeshBuilder, look: CharacterLook, d: HumanDims, L: Layers, s: number): void {
+function buildLeg(b: MeshBuilder, look: CharacterLook, d: HumanDims, L: Layers, s: number, O: Outfit | null): void {
   const H = d.H, g = d.girth;
   const th = s > 0 ? HB.thL : HB.thR, sh = s > 0 ? HB.shL : HB.shR, ft = s > 0 ? HB.ftL : HB.ftR;
   const x = s * d.hipX;
@@ -530,14 +654,14 @@ function buildLeg(b: MeshBuilder, look: CharacterLook, d: HumanDims, L: Layers, 
   const plate = look.armour === 'plate';
   const lowerLeg = bare && (look.clothing.tunicStyle === 'rags' || look.clothing.legs === look.skin) ? look.skin : leg;
   const bootAdd = boots ? 0.006 * H : 0;
-  b.flag(L.legFlag);
+  b.flag(L.legFlag).wear(O ? WEAR.leg : 0);
   // band i (ring i → ring i+1) takes ring i's colour
   const rings: Ring[] = [
     { y: hy + 0.04 * H, rx: 0.05 * H * g, rz: 0.052 * H * g, x: x * 0.85, z: 0, b: th, c: leg },
     { y: hy - 0.06 * H, rx: 0.046 * H * g, rz: 0.047 * H * g, x, z: 0, b: th, c: leg },
     { y: ky + 0.06 * H, rx: 0.035 * H * g, rz: 0.035 * H * g, x, z: 0, b: th, c: leg },
     { y: ky + 0.012 * H, rx: 0.031 * H * g, rz: 0.032 * H * g, x, z: 0.002 * H, b: th, c: lowerLeg },
-    { y: ky - 0.01 * H, rx: 0.031 * H * g, rz: 0.032 * H * g, x, z: 0.002 * H, b: [th, sh, 0.6], c: lowerLeg },
+    { y: ky - 0.01 * H, rx: 0.031 * H * g, rz: 0.032 * H * g, x, z: 0.002 * H, front: 0.005 * H, b: [th, sh, 0.6], c: lowerLeg },
     { y: ky - 0.05 * H, rx: 0.033 * H * g, rz: 0.032 * H * g, x, z: -0.004 * H, back: 0.006 * H * g, b: sh, c: lowerLeg },
   ];
   if (boots) {
@@ -546,9 +670,17 @@ function buildLeg(b: MeshBuilder, look: CharacterLook, d: HumanDims, L: Layers, 
   rings.push({ y: ay + 0.045 * H, rx: 0.02 * H * g + bootAdd, rz: 0.021 * H * g + bootAdd, x, z: 0, b: sh, c: boots ? BOOT : lowerLeg });
   rings.push({ y: ay + 0.004 * H, rx: 0.019 * H * g + bootAdd, rz: 0.02 * H * g + bootAdd, x, z: 0, b: [sh, ft, 0.5], c: boots ? BOOT : lowerLeg });
   b.loft(rings, { seg: 7 });
-  b.flag(MAT.cloth);
+  b.flag(MAT.cloth).wear(0);
+  if (boots && !plate) {
+    // the boot's turned-down cuff, a lighter suede
+    b.color(shade(BOOT, 1.3)).flag(MAT.leather).bind(sh).loft([
+      { y: ky - 0.072 * H, rx: 0.033 * H * g + 0.013 * H, rz: 0.032 * H * g + 0.013 * H, x, z: -0.004 * H },
+      { y: ky - 0.108 * H, rx: 0.031 * H * g + 0.012 * H, rz: 0.03 * H * g + 0.012 * H, x, z: -0.004 * H },
+    ], { seg: 7, phase: Math.PI / 7 });
+    b.flag(MAT.cloth);
+  }
   if (plate) {
-    b.color(STEEL).flag(MAT.steel);
+    b.color(STEEL).flag(MAT.steel).wear(O ? WEAR.legPlate : 0);
     b.bind(th).loft([
       { y: hy - 0.03 * H, rx: 0.05 * H * g, rz: 0.052 * H * g, x, z: 0 },
       { y: ky + 0.03 * H, rx: 0.038 * H * g, rz: 0.04 * H * g, x, z: 0.002 * H },
@@ -559,10 +691,10 @@ function buildLeg(b: MeshBuilder, look: CharacterLook, d: HumanDims, L: Layers, 
       { y: ky - 0.07 * H, rx: 0.037 * H * g, rz: 0.038 * H * g, x, z: -0.002 * H },
       { y: ay + 0.02 * H, rx: 0.025 * H * g, rz: 0.026 * H * g, x, z: 0 },
     ], { seg: 7 });
-    b.flag(MAT.cloth);
+    b.flag(MAT.cloth).wear(0);
   }
   // foot
-  b.bind(ft).color(L.foot).flag(L.footKind === 'sabatons' ? MAT.steel : bare ? MAT.cloth : MAT.leather);
+  b.bind(ft).color(L.foot).flag(L.footKind === 'sabatons' ? MAT.steel : bare ? MAT.cloth : MAT.leather).wear(O && !bare ? WEAR.shoe : 0);
   const fl = 0.145 * H * (d.female ? 0.93 : 1), fw = 0.026 * H * Math.min(1.1, g);
   const pointed = !bare && look.culture === 'franc' && look.clothing.trim !== undefined;
   const sabaton = L.footKind === 'sabatons';
@@ -576,7 +708,7 @@ function buildLeg(b: MeshBuilder, look: CharacterLook, d: HumanDims, L: Layers, 
     { y: fl * 0.5, rx: fw * 1.02, rz: ay * 0.42, z: -ay * 0.42 },
     { y: fl * 0.68 * toe, rx: fw * (pointed ? 0.35 : 0.72), rz: ay * (pointed ? 0.2 : 0.3), z: -ay * 0.32 },
   ], { seg: 6, capStart: true, capEnd: true });
-  b.pop();
+  b.pop().wear(0);
   if (bare) {
     // toes hint
     b.color(shade(look.skin, 0.9));
@@ -585,17 +717,21 @@ function buildLeg(b: MeshBuilder, look: CharacterLook, d: HumanDims, L: Layers, 
   b.flag(MAT.cloth);
 }
 
-function buildCloak(b: MeshBuilder, look: CharacterLook, d: HumanDims, prof: readonly TRing[]): void {
+function cloakHem(look: CharacterLook, d: HumanDims): number {
+  const c = look.clothing;
+  return c.tunicStyle === 'robe' || c.tunicStyle === 'gown' || c.trim !== undefined ? d.ankleY + 0.06 * d.H : d.kneeY - 0.02 * d.H;
+}
+
+function buildCloak(b: MeshBuilder, look: CharacterLook, d: HumanDims, prof: readonly TRing[], O: Outfit | null): void {
   const H = d.H;
   const c = look.clothing;
   const col = c.cloak!;
   const trim = c.trim;
-  const long = c.tunicStyle === 'robe' || c.tunicStyle === 'gown' || c.trim !== undefined;
-  const hem = long ? d.ankleY + 0.06 * H : d.kneeY - 0.02 * H;
+  const hem = cloakHem(look, d);
   const sh = prof[5];
   const shX = d.shoulderX + 0.045 * H;
   // collar / capelet ring around the shoulders
-  b.bind(HB.chest).color(col);
+  b.bind(HB.chest).color(col).wear(O ? WEAR.cloak : 0);
   b.loft([
     { y: d.neckY + 0.02 * H, rx: 0.06 * H, rz: 0.055 * H, z: -0.008 * H },
     { y: d.shoulderY + 0.005 * H, rx: shX * 0.9, rz: sh.rz + 0.022 * H, z: -0.008 * H },
@@ -609,16 +745,17 @@ function buildCloak(b: MeshBuilder, look: CharacterLook, d: HumanDims, prof: rea
     const w: Bind = k < 0.2 ? HB.chest : [HB.chest, HB.cloak, Math.min(1, (k - 0.15) * 1.4)];
     drape.push({ y: ys[i], rx: shX * (0.98 + k * 0.3), rz: sh.rz + 0.03 * H + k * 0.05 * H, z: -0.02 * H - k * 0.04 * H, b: w, jag: i === ys.length - 1 && c.tunicStyle === 'rags' ? 0.015 * H : 0 });
   }
-  b.loft(drape, { seg: 10, arc: [Math.PI / 2 + 0.25, Math.PI * 1.5 - 0.25] });
+  b.loft(drape, { seg: 10, arc: [Math.PI / 2 + 0.25, Math.PI * 1.5 - 0.25] }).wear(0);
   if (trim !== undefined) {
     const fur = ((trim >> 16) & 255) > 225 && ((trim >> 8) & 255) > 220;
-    b.color(trim).flag(fur ? MAT.hair : MAT.cloth).bind(HB.chest);
+    b.color(trim).flag(fur ? MAT.hair : MAT.cloth).bind(HB.chest).wear(!O ? 0 : isFur(trim) ? WEAR.fur : WEAR.hood);
     b.loft([
       { y: d.neckY + 0.035 * H, rx: 0.07 * H, rz: 0.065 * H, z: -0.008 * H },
       { y: d.shoulderY + 0.012 * H, rx: shX * 0.95, rz: sh.rz + 0.03 * H, z: -0.008 * H },
       { y: d.shoulderY - 0.012 * H, rx: shX * 1.02, rz: sh.rz + 0.036 * H, z: -0.01 * H },
     ], { seg: 12, phase: Math.PI / 12 });
-    if (fur && !LOD) {
+    b.wear(0);
+    if (fur && !LOD && !O) {
       // ermine tails
       b.color(0x1a1a1a);
       for (let i = 0; i < 8; i++) {

@@ -198,6 +198,8 @@ export interface Settlement {
   port: boolean;
   /** Hero pass (docs/HERO.md): a village on a mountain top. */
   highland?: boolean;
+  /** Where a great city stands: on the water, cut into a mountainside, or on the plain (`WorldGenOptions.greatCities`). */
+  setting?: 'water' | 'mountain' | 'plain';
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -278,4 +280,16 @@ export interface WorldGenOptions {
   /** Hero pass: a countryside thick with villages (about a third more, closer together) and a few more cities (the greatest
    *  towns grow into them). Saved with the game like `highland`. */
   moreVillages?: boolean;
+  /** Great castles (docs/INTERIORS.md §The royal castle): every city's castle, and the stone castles where a great lord sits, are
+   *  built round a royal hall with a throne room. Saved with the game like `highland`: older saves keep the castles they have. */
+  greatCastles?: boolean;
+  /** The greatest city of the land, known everywhere for its shields (world/crafts.ts), is called Balgor. Saved with the game like
+   *  `highland`: older saves keep the names they have. */
+  famedCities?: boolean;
+  /** Walls without holes: a castle's and a town's wall meets its gatehouses and its corner towers, so the way in is the gate (docs/WAR.md).
+   *  Saved with the game like `highland`: older saves keep the walls they have. */
+  closedWalls?: boolean;
+  /** The great cities each in its own ground (world/greatsites.ts): a few on the water, one cut into a mountainside, the rest on the plain, and
+   *  more villages between them. Saved with the game like `highland`: older saves keep the land they have. */
+  greatCities?: boolean;
 }

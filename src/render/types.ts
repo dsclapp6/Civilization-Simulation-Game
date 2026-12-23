@@ -22,6 +22,8 @@ export interface RendererOptions {
   generationBudgetMs?: number;
   /** Zooming out past the follow range switches to the map automatically (default true). */
   autoMapZoom?: boolean;
+  /** Surface detail: 'pixel' (crisp pixel tiles and a warmer grade) or 'photo' (default). */
+  look?: 'photo' | 'pixel';
 }
 
 export interface PickResult {
@@ -196,6 +198,8 @@ export interface GameRenderer {
   // ---- lifecycle ----
   setQuality(q: QualityLevel): void;
   getQuality(): QualityLevel;
+  /** Switch the surface detail between the pixel tiles and the photos (Settings → Pixel textures). */
+  setLook?(look: 'photo' | 'pixel'): void;
   resize(): void;
   /** Finish all pending streaming work synchronously (loading screens, screenshots). */
   settle(view: SimView, maxMs?: number): void;

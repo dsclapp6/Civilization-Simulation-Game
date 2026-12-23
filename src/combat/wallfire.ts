@@ -3,6 +3,7 @@
 // garrison looses at you from the wall-walk and the towers, and at the men of a host camped before the walls. The arrows are
 // real shots: a raised shield turns them, armour blunts them, and moving targets are harder to hit. A storm has its own wall
 // archers (scene.ts): no volleys while the player fights.
+import { isDark } from '../sim/calendar';
 import type { Simulation } from '../sim/sim';
 import { militaryContext } from '../sim/military';
 import type { BuildingState, PersonId } from '../sim/state';
@@ -73,6 +74,8 @@ export function makeWallFire(sim: Simulation, arena: Arena): WallFire {
       kind: 'arrow', x: from.x, y: from.y, z: from.z,
       vx: Math.sin(yaw) * cp * SPEED, vy: Math.sin(p) * SPEED, vz: Math.cos(yaw) * cp * SPEED,
       shooter: 0, side: -1, fight: 0, dmg: (bow?.dmg ?? 30) * 0.8, ap: bow?.ap ?? 0.4, weapon: 'longbow', range: bow?.range ?? 90,
+      // (after dark there are fires on every wall)
+      fire: isDark(sim.absDay) && rng.chance(0.35),
     });
   };
 

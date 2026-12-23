@@ -432,11 +432,17 @@ interface Venue {
 
 export const MARKET_BUILDINGS: ReadonlySet<string> = new Set(['market_hall', 'market_stall', 'market_cross', 'warehouse']);
 
+/** What is sold over the board on a village green (sim/wilds/stalls.ts): food and drink, plain clothes, and the small things of the road. */
+export const VILLAGE_STALL: ReadonlySet<string> = new Set([
+  'bread', 'cheese', 'eggs', 'milk', 'meat', 'salt_meat', 'fish', 'vegetables', 'berries', 'honey', 'ale', 'flour', 'salt', 'pottage', 'roast_meat',
+  'clothes', 'cloak', 'cloth', 'linen', 'wool', 'leather', 'firewood', 'tallow', 'candle', 'bandage', 'salve', 'torch', 'arrow', 'dagger', 'pot', 'sack', 'basket',
+]);
+
 function tagsOf(E: Econ, sid: number): Set<string> {
   const tags = new Set<string>();
   const s = E.settlementById.get(sid);
   if (s?.market) tags.add('market');
-  for (const b of E.state.buildingsAt.get(sid) ?? []) if (b.construction >= 1) tags.add(b.kind);
+  for (const b of E.state.buildingsAt.get(sid) ?? []) if (b.construction >= 1) { tags.add(b.kind); if (b.kind === 'market_stall') tags.add('market'); }
   return tags;
 }
 
@@ -493,7 +499,8 @@ function venueOf(E: Econ, partner: TradePartnerRef): Venue | null {
       if (!s) return null;
       const mid = E.marketFor(s.id);
       if (mid < 0) return null;
-      return { settlement: s.id, spread: STALL_SPREAD, sells: null, buys: null, isMarket: true, payer: undefined, seller: 0, name: BUILDINGS[b.kind].name, maxQuality: 4 };
+      // (a village's stall sells what a village can spare: VILLAGE_STALL)
+      return { settlement: s.id, spread: STALL_SPREAD, sells: s.market ? null : VILLAGE_STALL, buys: null, isMarket: true, payer: undefined, seller: 0, name: BUILDINGS[b.kind].name, maxQuality: 4 };
     }
     const sells = new Set<string>();
     for (const g of GOOD_LIST) if (g.sold?.includes(b.kind)) sells.add(g.id);
@@ -611,7 +618,8 @@ function stockLine(E: Econ, v: Venue, key: ItemKey, actor: Person | null): Marke
 export function partnerLines(E: Econ, partner: TradePartnerRef, actor: Person | null): MarketLine[] {
   const v = venueOf(E, partner);
   if (!v) return [];
-  const goods = v.isMarket ? catalog(E, v.settlement) : GOOD_LIST.filter((g) => (v.sells?.has(g.id) || v.buys?.has(g.id))).map((g) => g.id);
+  // (a village's stall shows what it sells, and whatever he has that it would buy)
+  const goods = v.isMarket ? catalog(E, v.settlement).filter((g) => !v.sells || v.sells.has(g) || (!!actor && ownedQty(E, actor, g) > 0)) : GOOD_LIST.filter((g) => (v.sells?.has(g.id) || v.buys?.has(g.id))).map((g) => g.id);
   const out: MarketLine[] = [];
   for (const g of goods) {
     const def = GOODS[g];

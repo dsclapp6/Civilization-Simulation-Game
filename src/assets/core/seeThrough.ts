@@ -29,7 +29,8 @@ if (uSeeOn > 0.5 && uCutOn < 1.5) {
   if (st > 0.02 && st < sEnd) {
     float sd = length(vWPos - (uSeeEye + sab * st));
     // thin around the line of sight, whole farther out; a little more near the player than at the camera
-    float keep = smoothstep(${SEE_RADIUS.toFixed(2)} * 0.3, ${SEE_RADIUS.toFixed(2)}, sd);
+    // (a clear hole with a narrow thinning rim: a wide one turns the whole view into dots when a wall is close to the eye)
+    float keep = smoothstep(${SEE_RADIUS.toFixed(2)} * 0.74, ${SEE_RADIUS.toFixed(2)}, sd);
     vec2 sfc = mod(floor(gl_FragCoord.xy), 4.0);
     float sth = mod(sfc.x * 4.0 + sfc.y * 7.0, 16.0) / 16.0 + 1.0 / 32.0;
     if (sth > keep) discard;

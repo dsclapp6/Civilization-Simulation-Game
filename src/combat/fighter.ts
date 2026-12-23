@@ -1,6 +1,7 @@
 // One body in a fight: person or beast. The state machine (windup → blow → recover, guard, dodge, hurt,
 // down) is shared by NPCs and the player; only where the intent comes from differs (combat/ai.ts for
 // NPCs, combat/playerport.ts for the player). Pure data and small helpers: the arena does the rest.
+import type { Move } from './styles';
 import { clamp } from '../core/math';
 import type { AnimalKind } from '../core/domain';
 import type { AnimState, HeldItem } from '../core/view';
@@ -22,8 +23,8 @@ export type DirMode = (typeof D)[keyof typeof D];
 /** The task his company has in the assault plan (sim/military/plan.ts `TASK_CODE`). */
 export const T = { None: 0, Loose: 1, Ram: 2, Ladders: 3, Charge: 4, Reserve: 5 } as const;
 
-/** What a man is doing in a storm (scene.ts): nothing special, pushing a ram, carrying a ladder, climbing one, or holding a place on the wall. */
-export const R = { None: 0, Ram: 1, Ladder: 2, Climb: 3, Wall: 4, Stairs: 5 } as const;
+/** What a man is doing in a storm (scene.ts): nothing special, pushing a ram, carrying a ladder, climbing one, holding a place on the wall, keeping by the lord before his hall, or out of the gate in a sortie (siegeEvents.ts). */
+export const R = { None: 0, Ram: 1, Ladder: 2, Climb: 3, Wall: 4, Stairs: 5, Guard: 6, Sortie: 7 } as const;
 
 /** The line of a blow or a guard. */
 export type Line = 'high' | 'mid' | 'low';
@@ -70,6 +71,9 @@ export class Fighter {
   side = 0;
   fight = 0;
 
+  /** Burning arrows left to him (0: he has not thought of it; below 0: he will not), the fire he goes to, and the seconds he himself still burns. */
+  flame = 0; flameAt: { x: number; z: number } | null = null; burn = 0;
+
   // ---- body ----
   x = 0; y = 0; z = 0; yaw = 0;
   /** Position at the previous step (extrapolation for the renderer). */
@@ -105,6 +109,13 @@ export class Fighter {
   animSkew = 0;
   /** Seconds the guard has been up (a fresh guard parries). */
   guardT = 0;
+  /** What is left of his shield: points (−1 = not measured yet), and how many it had whole. */
+  shieldLeft = -1;
+  shieldMax = 0;
+  /** The blow under way is a jab: short, quick, meant to slip past a raised shield. */
+  jab = false;
+  /** His blade is springing back off a shield (in S.Recover): the swing runs backwards. */
+  rebound = false;
   /** The line of the blow being thrown (high: at the head, mid: at the body, low: at the legs). */
   line: Line = 'mid';
   /** Where the guard is held: a guard covers its own line fully, the next one partly, the far one hardly at all. */
@@ -118,12 +129,30 @@ export class Fighter {
   combo = 0;
   comboT = 0;
   variant = 0;
+  /** How his weapon throws the blow under way (styles.ts), and the chain of the player's blows so far ('LLH'). */
+  move: Move | null = null;
+  chain = '';
+  /** The player's held blow: how much harder it falls (1 = not held on). */
+  power = 1;
+  heldOn = 0;
+  /** Seconds after a dodge in which a blow is a rushing one. */
+  dashT = 0;
+  /** Blows another man means to follow this one with at once. */
+  follow = 0;
+  /** A knife man springs back out of reach after his blows (s). */
+  backT = 0;
+  /** The form of what his body does when it is struck, thrown back or slips aside (CharacterDrawItem.animVariant). */
+  react = 0;
+  /** Driven by a blow: the speed he is still carried at (m/s), dying away. */
+  pushX = 0; pushZ = 0;
   /** Seconds the guard is thrown wide (by a parry, or drawn by a feint): blows land more surely. */
   openT = 0;
   /** Feints thrown in this fight (the AI reads a habit of feinting). */
   feints = 0;
   /** Seconds of invulnerability left in a dodge. */
   dodgeI = 0;
+  /** Seconds since this dodge began (the player's): slipped at the last moment nothing reaches him, too soon and a long point may (strike.ts). */
+  dodgeAt = 0;
   dodgeDx = 0; dodgeDz = 0;
   dodgeCd = 0;
   downT = 0;
@@ -153,6 +182,8 @@ export class Fighter {
   /** Hit points of a beast (people's are Person.health.hp). */
   beastHp = 0;
   beastMax = 0;
+  /** × what it bites for: its level (hero runs; 1 = none). */
+  beastDmg = 1;
   stamina = 100;
   staminaMax = 100;
   staminaIdle = 0;
@@ -326,6 +357,9 @@ export class Fighter {
   /** Stamina fraction 0..1. */
   get breath(): number { return this.staminaMax > 0 ? clamp(this.stamina / this.staminaMax, 0, 1) : 0; }
 }
+
+/** Edge-to-edge distance between two fighters (arena.ts `gap`, for modules it imports). */
+export function gapOf(a: Fighter, b: Fighter): number { return Math.max(0, Math.hypot(a.x - b.x, a.z - b.z) - a.radius - b.radius); }
 
 export function normAngle(a: number): number {
   while (a > Math.PI) a -= Math.PI * 2;

@@ -5,7 +5,7 @@
 // dispatch need no edit. All the rules — what a key selects, what the wheel offers, what an order is — are in
 // src/sim/military/commandModel.ts; this is the DOM over them.
 import { KEYMAP } from '../../player/types';
-import type { SiegeStatus } from '../../sim/military/war';
+import type { HoldStatus, SiegeStatus } from '../../sim/military/war';
 import {
   ORDER_CHOICES, SELECT_KEYS, WHEEL_KEY, groupLine, groupsSignature, keycapOf, moraleTone, orderByDigit, orderWord, selectionAfter,
   type OrderChoice,
@@ -146,6 +146,14 @@ const CSS = `
 .mu-bt-storm .gbar { width: 70px; height: 7px; border-radius: 4px; background: rgba(246, 234, 208, 0.25); overflow: hidden; }
 .mu-bt-storm .gbar i { display: block; height: 100%; background: #b0541c; }
 .mu-bt-storm .gbar.broken i { background: #6a3b1c; }
+.mu-bt-storm.held { flex-wrap: wrap; justify-content: center; max-width: 620px; }
+.mu-bt-hold { flex-basis: 100%; display: flex; align-items: center; gap: 10px; justify-content: center; white-space: nowrap; }
+.mu-bt-hold .tbar { position: relative; width: 190px; height: 10px; border-radius: 5px; background: rgba(246, 234, 208, 0.22); }
+.mu-bt-hold .tbar i { display: block; height: 100%; border-radius: 5px; background: linear-gradient(90deg, #c49a35, #f2d27a); }
+.mu-bt-hold .tbar s { position: absolute; top: -3px; width: 2px; height: 16px; background: #f6ead0; }
+.mu-bt-hold .tbar s.with { opacity: 0.45; }
+.mu-bt-hold .no { color: #f0a08c; }
+.mu-bt-banner.lord .flag { color: #fff3cf; background: linear-gradient(180deg, #8a3fa0, #4e1c62); border-color: #2c0c3a; }
 .mu-cc { position: absolute; right: 14px; bottom: 112px; width: 292px; padding: 6px 8px 8px; border-radius: 6px; pointer-events: auto; background: rgba(26, 17, 9, 0.86); border: 1px solid #8c6b36;
   color: #f6ead0; font-size: 12px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
 .mu-cc.mu-hide { display: none; }
@@ -164,20 +172,6 @@ const CSS = `
   border: 1px solid var(--edge); background: linear-gradient(180deg, rgba(246, 234, 208, 0.96), rgba(221, 198, 144, 0.96)); color: var(--ink); }
 .mu-cc-btns button.go { background: linear-gradient(180deg, #e8a090, #c4382e); color: #fff; border-color: #6e1610; }
 .mu-cc-btns button.armed { background: linear-gradient(180deg, #e8a090, #c4382e); color: #fff; }
-.mu-duel { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); width: 300px; padding: 6px 10px 8px; pointer-events: none;
-  background: rgba(20, 13, 6, 0.72); color: #f6e7be; border-radius: 3px; font-size: 12.5px; text-align: center; }
-.mu-duel.mu-hide { display: none; }
-.mu-duel-lines { display: flex; gap: 6px; justify-content: center; margin-bottom: 4px; }
-.mu-duel-line { flex: 1; padding: 2px 0; border: 1px solid rgba(246, 231, 190, 0.35); border-radius: 2px; opacity: 0.75; }
-.mu-duel-line.guard { background: rgba(91, 154, 62, 0.55); border-color: #a8d48a; opacity: 1; }
-.mu-duel-line.threat { border-color: #ff6b5a; box-shadow: 0 0 8px rgba(255, 80, 60, 0.8); opacity: 1; font-weight: 700; }
-.mu-duel-note { min-height: 17px; }
-.mu-duel-note .warn { color: #ff9a8a; }
-.mu-duel-note .ok { color: #a8d48a; }
-.mu-duel-note .dim { opacity: 0.75; }
-.mu-duel-riposte { color: #f2d27a; text-shadow: 0 0 6px rgba(242, 210, 122, 0.9); }
-.mu-duel-breath { height: 4px; margin-top: 4px; background: rgba(246, 231, 190, 0.2); border-radius: 2px; overflow: hidden; }
-.mu-duel-breath i { display: block; height: 100%; background: linear-gradient(90deg, #5b9a3e, #c49a35); }
 `;
 
 let styled = false;
@@ -188,6 +182,23 @@ export function ensureBattleStyle(): void {
   el.id = 'mu-battle-css';
   el.textContent = CSS;
   document.head.appendChild(el);
+}
+
+/** What the meter says: how much of the garrison is broken, what takes the place, and where its lord stands. */
+export function holdLine(s: HoldStatus, attacking: boolean): { garrison: string; men: string; lord: string; short: boolean } {
+  const pc = (x: number): string => `${Math.round(x * 100)}%`;
+  const lord = s.lord === 'none' ? '' : s.lord === 'beaten' ? `${s.lordName || 'Their captain'} is beaten: ${pc(s.needWithLord)} is enough`
+    : attacking ? `or beat ${s.lordName || 'their captain'} and ${pc(s.needWithLord)}` : `${s.lordName || 'The captain'} still holds`;
+  return { garrison: `Garrison broken ${pc(s.down)} of ${pc(s.need)}`, men: attacking ? `${s.mine} of yours to ${s.theirs}` : `${s.theirs} of yours to ${s.mine}`, lord, short: s.mine <= s.theirs };
+}
+
+function holdMeter(s: HoldStatus, attacking: boolean): HTMLElement {
+  const t = holdLine(s, attacking);
+  return h('div.mu-bt-hold', null,
+    h('b', null, t.garrison),
+    h('span.tbar', null, h('i', { style: { width: `${Math.round(Math.min(1, s.down) * 100)}%` } }), h('s', { style: { left: `${Math.round(s.need * 100)}%` } }), h('s.with', { style: { left: `${Math.round(s.needWithLord * 100)}%` } })),
+    h('span', { class: attacking && t.short ? 'no' : '' }, t.men),
+    ...(t.lord ? [h('span', null, t.lord)] : []));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -203,7 +214,7 @@ export class BannerLayer {
   private groundY(x: number, z: number): number { return this.ctx.game()?.sim.world.heightAt(x, z) ?? 0; }
 
   /** Puts a banner over each group at its place on the screen; hides those behind the camera or off it. */
-  update(own: readonly BattleGroupView[], enemy: readonly BattleGroupView[], selected: GroupKey | null): void {
+  update(own: readonly BattleGroupView[], enemy: readonly BattleGroupView[], selected: GroupKey | null, hold?: HoldStatus): void {
     const r = this.ctx.host.renderer();
     const seen = new Set<string>();
     const scale = Math.max(0.5, this.ctx.scale());
@@ -243,6 +254,16 @@ export class BannerLayer {
     };
     for (const g of own) put(g, 'own');
     for (const g of enemy) put(g, 'enemy');
+    if (hold && hold.lord === 'holds') {
+      // the lord who holds the place, before his hall: he has to be gone in after
+      seen.add('lord');
+      let el = this.items.get('lord');
+      if (!el) { el = h('div.mu-bt-banner.lord', null, h('div.flag', null, icon('crown', 13), h('span', null, hold.lordName || 'Their captain')), h('div.pole')); this.items.set('lord', el); this.el.append(el); }
+      const p = r?.project(hold.x, this.groundY(hold.x, hold.z) + 2.6, hold.z) ?? null;
+      const off = !p || p.x < -80 || p.y < -80 || p.x > window.innerWidth + 80 || p.y > window.innerHeight + 80;
+      el.style.display = off ? 'none' : '';
+      if (!off) placed.push({ el, x: Math.round(p!.x / scale), y: Math.round(p!.y / scale), lift: 0 });
+    }
     // the groups of a side start with their men in one place: banners over the same spot rise one above another, on a longer pole
     placed.sort((a, b) => b.y - a.y || a.x - b.x);
     for (let i = 1; i < placed.length; i++) {
@@ -307,6 +328,9 @@ export class GroupBar {
 // The HUD part
 // ---------------------------------------------------------------------------------------------
 
+/** So many men on the field, his and theirs, make a battle he is asked to direct. */
+const MAJOR = 16;
+
 let current: BattleHud | null = null;
 
 export class BattleHud implements HudPart {
@@ -328,7 +352,7 @@ export class BattleHud implements HudPart {
     this.bar = new GroupBar((key) => this.pick(key));
     this.buildWheel();
     this.hint.append(
-      h('span', null, h('b', null, '4'), '–', h('b', null, '7'), ' choose a group  ·  ', h('b', null, '8'), ' order wheel  ·  ', h('b', null, 'C'), ' tactical view'),
+      h('span', null, h('b', null, '4'), '–', h('b', null, '7'), ' choose a group  ·  ', h('b', null, '8'), ' order wheel  ·  ', h('b', null, 'C'), ' battle mode'),
     );
     this.el.append(this.banners.el, this.storm, this.bar.el, this.hint, this.wheel);
     current = this;
@@ -345,7 +369,8 @@ export class BattleHud implements HudPart {
     if (now >= this.nextRead) {
       this.nextRead = now + 0.12;
       this.view = readBattle(this.ctx);
-      const leads = leadsHost(this.ctx.game());
+      // (in another man's host: only if he has been given men, military/career.ts)
+      const leads = leadsHost(this.ctx.game()) || this.view.own.length > 0;
       if (leads !== this.leads) { this.leads = leads; for (const el of [this.bar.el, this.hint]) el.classList.toggle('mu-hide', !leads); if (!leads) this.closeWheel(); }
       const sig = groupsSignature(this.view.own, this.view.enemy) + `|${battleBus.selected}|${battleBus.tactical}|${this.wheelOpen}`;
       if (sig !== this.sig) { this.sig = sig; this.paint(); }
@@ -353,8 +378,18 @@ export class BattleHud implements HudPart {
     }
     const active = (this.view.own.length > 0 || this.view.enemy.length > 0 || !!this.view.storm) && !battleBus.tactical;
     if (active !== this.shown) { this.shown = active; this.el.classList.toggle('mu-hide', !active); if (!active) this.closeWheel(); }
-    if (!active) return;
-    this.banners.update(this.view.own, this.view.enemy, battleBus.selected);
+    if (!active) { this.told = false; return; }
+    this.welcome();
+    this.banners.update(this.view.own, this.view.enemy, battleBus.selected, this.view.storm?.attacking ? this.view.storm.hold : undefined);
+  }
+
+  /** A great battle in which he has men to lead begins in battle mode; he leaves it with C, and comes back to it with C. */
+  private told = false;
+  private welcome(): void {
+    if (this.told || !this.leads || this.view.own.length === 0 || this.view.enemy.length === 0) return;
+    this.told = true;
+    const men = this.view.own.find((g) => g.key === 'all')?.count ?? 0, foes = this.view.enemy.reduce((n, g) => n + g.count, 0);
+    if (men + foes >= MAJOR) this.ctx.open({ panel: 'ext', name: 'battle' });
   }
 
   private paint(): void {
@@ -378,6 +413,9 @@ export class BattleHud implements HudPart {
     if (s.onWalls) bits.push(h('span', null, h('b', null, String(s.onWalls)), ' on the walls'));
     if (s.breaches) bits.push(h('span', null, h('b', null, String(s.breaches)), s.breaches === 1 ? ' breach' : ' breaches'));
     if (s.stationed) bits.push(h('span', null, h('b', null, String(s.stationed)), ' shooting from the walls'));
+    const hold = s.hold;
+    this.storm.classList.toggle('held', !!hold);
+    if (hold) bits.push(holdMeter(hold, !!s.attacking));
     this.storm.replaceChildren(...bits);
   }
 
@@ -428,49 +466,6 @@ export class BattleHud implements HudPart {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The duel's reading (steel out): the guard's line, the line of the blow coming, the riposte, breath (src/combat/playerport.ts)
-// ---------------------------------------------------------------------------------------------
-
-export function duelNote(c: { guardLine?: string | null; threat?: string | null; riposte?: number; combo?: number }): { kind: 'riposte' | 'ok' | 'warn' | 'dim'; text: string } {
-  if ((c.riposte ?? 0) > 0) return { kind: 'riposte', text: 'Riposte! (J)' };
-  // the chain of blows: strike again as the last one ends to follow on; the third is the finisher
-  if ((c.combo ?? 0) >= 3) return { kind: 'riposte', text: 'Finisher!' };
-  if ((c.combo ?? 0) === 2) return { kind: 'ok', text: 'Chain 2 of 3: strike again for the finisher' };
-  if ((c.combo ?? 0) === 1 && !c.threat) return { kind: 'ok', text: 'Strike again as the blow ends to chain it' };
-  if (c.threat) {
-    if (c.guardLine === c.threat) return { kind: 'ok', text: `Guarded: ${c.threat}` };
-    const what = c.threat === 'low' ? 'Low cut' : c.threat === 'high' ? 'Blow from above' : 'Blow at the body';
-    return { kind: 'warn', text: `${what}: guard ${c.threat === 'high' ? 'W+K' : c.threat === 'low' ? 'S+K' : 'K'}` };
-  }
-  return { kind: 'dim', text: 'W+J over · S+J low · A/D+J thrust · K mid-swing feints' };
-}
-
-export class DuelHud implements HudPart {
-  readonly el = h('div.mu-duel.mu-hide');
-  private key = '-';
-  constructor(private readonly ctx: HudPartCtx) { ensureBattleStyle(); }
-  update(): void {
-    const game = this.ctx.game();
-    const hud = game?.player.hud();
-    const c = hud?.combat;
-    const on = !!c && c.engaged && !c.ranged && c.state !== 'down' && !!hud?.drawn;
-    const key = on ? `${c.guardLine ?? ''}|${c.threat ?? ''}|${(c.riposte ?? 0) > 0 ? 'r' : ''}|${Math.round((c.breath ?? 1) * 10)}|${c.combo ?? 0}` : '';
-    if (key === this.key) return;
-    this.key = key;
-    this.el.classList.toggle('mu-hide', !on);
-    if (!on || !c) return;
-    const cell = (l: string): HTMLElement => h('span', { class: `mu-duel-line ${c.guardLine === l ? 'guard' : ''} ${c.threat === l ? 'threat' : ''}` }, l === 'high' ? 'High' : l === 'mid' ? 'Mid' : 'Low');
-    const n = duelNote(c);
-    this.el.replaceChildren(
-      h('div.mu-duel-lines', null, cell('high'), cell('mid'), cell('low')),
-      h('div.mu-duel-note', null, h(n.kind === 'riposte' ? 'b.mu-duel-riposte' : `span.${n.kind}`, null, n.text)),
-      h('div.mu-duel-breath', null, h('i', { style: { width: `${Math.round((c.breath ?? 1) * 100)}%` } })),
-    );
-  }
-}
-registerHudPart('duel', (ctx) => new DuelHud(ctx));
-
-// ---------------------------------------------------------------------------------------------
 // The host's companies (the campaign): a card on the HUD and in the tactical view. Each company of the assault plan has a task
 // and a captain; the task can be changed on the march, in the camp and in the storm itself; the storm can be sent in early and the
 // retreat sounded (two clicks).
@@ -484,7 +479,7 @@ const TASKS: ReadonlyArray<{ id: CompanyTask; label: string; tip: string }> = [
   { id: 'reserve', label: 'Hold in reserve', tip: 'Stand back, ready: fewer in the first press, but steadier' },
 ];
 const TASK_COLOR: Record<CompanyTask, string> = { loose: '#3f8f43', ram: '#a8631f', ladders: '#8a6ad8', charge: '#c4382e', reserve: '#6c7782' };
-const PHASE_WORD: Record<string, string> = { march: 'On the march', camp: 'In camp for the night', before: 'Camped before the walls', storm: 'The storm' };
+const PHASE_WORD: Record<string, string> = { march: 'On the march', camp: 'In camp for the night', before: 'Camped before the walls', storm: 'The storm', siege: 'The siege' };
 
 let cardOpen = true;
 
@@ -555,12 +550,15 @@ export class CompanyCard {
       }
       if (this.message) kids.push(h('div.mu-cc-msg', null, this.message));
       const row = h('div.mu-cc-btns');
-      if (phase === 'before' || phase === 'march') {
+      if (phase === 'before' || phase === 'march' || phase === 'siege') {
         row.append(h('button.go', { type: 'button', title: 'Before the walls in daylight: send the storm in at once', onClick: () => { const r = camp.stormNow(); this.act(r, 'The storm goes in!'); } }, icon('swords', 14), 'Storm now'));
+      }
+      if (camp.fallBack && (phase === 'storm' || phase === 'before')) {
+        row.append(h('button', { type: 'button', title: 'Break off out of bowshot and keep the siege: the place stays shut in, and loses heart by the day', onClick: () => this.act(camp.fallBack!(), 'The host falls back to its camp.') }, icon('flag', 14), 'Fall back to camp'));
       }
       if (camp.retreat) {
         const b = h('button.retreat', { type: 'button', class: this.armed ? 'armed' : '', title: phase === 'storm' ? 'Break off the storm: the rearguard holds while the host falls back; the siege is lifted' : 'Give up the attack and march home' },
-          icon('flag', 14), this.armed ? 'Click again to sound the retreat' : phase === 'march' ? 'Turn back' : 'Sound the retreat');
+          icon('flag', 14), this.armed ? 'Click again to sound the retreat' : phase === 'march' ? 'Turn back' : phase === 'siege' ? 'Give up the siege' : 'Sound the retreat');
         b.addEventListener('click', () => {
           if (!this.armed) { this.armed = true; this.sig = ''; this.next = 0; return; }
           this.armed = false;
@@ -592,18 +590,21 @@ registerHudPart('campaign', (ctx) => new CampaignHud(ctx));
 
 registerHudPart('battle', (ctx) => new BattleHud(ctx));
 
+/** In a hero run the troops are ordered from the battle's own page (C), and only there are the numbers theirs: one key, one thing. */
+const troopKeys = (ctx: HudPartCtx): boolean => battleBus.tactical || !ctx.game()?.sim.services.hero?.active();
+
 for (const code of Object.keys(SELECT_KEYS)) {
-  registerHotkey(code, () => {
+  registerHotkey(code, (_code, _e, ctx) => {
     const hud = current;
-    if (!hud || !hud.inBattle()) return false;
+    if (!hud || !hud.inBattle() || !troopKeys(ctx)) return false;
     if (hud.wheelOpen) { const k = orderByDigit(Number(code.replace('Digit', ''))); if (k) { hud.give(k); return true; } }
     hud.pick(SELECT_KEYS[code]);
     return true;
   });
 }
-registerHotkey(WHEEL_KEY, () => {
+registerHotkey(WHEEL_KEY, (_code, _e, ctx) => {
   const hud = current;
-  if (!hud || !hud.inBattle()) return false;
+  if (!hud || !hud.inBattle() || !troopKeys(ctx)) return false;
   if (hud.wheelOpen) { const k = orderByDigit(8); if (k) hud.give(k); return true; }
   hud.openWheel();
   return true;

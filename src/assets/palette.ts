@@ -1,26 +1,28 @@
 // Shared colour palette (initial art direction). The art/asset owner may tune
 // values; keys are part of the contract with the renderer and UI.
+// Dec 2026 grade: slightly desaturated medieval tones (mossy greens, weathered oak, cool slate,
+// aged plaster, warm thatch, earthy dirt and mud) for the low-poly pixel look.
 import { Ground } from '../world/types';
 import type { Palette } from './types';
 
 export const PALETTE: Palette = {
   ground: {
-    [Ground.Grass]: 0x748c4e,
-    [Ground.Meadow]: 0x91a55e,
+    [Ground.Grass]: 0x6e8749,
+    [Ground.Meadow]: 0x899d5a,
     [Ground.Heath]: 0x86745f,
     [Ground.Moor]: 0x8b8452,
-    [Ground.ForestFloor]: 0x42593d,
-    [Ground.Dirt]: 0x93734f,
-    [Ground.Mud]: 0x6b5034,
+    [Ground.ForestFloor]: 0x45553a,
+    [Ground.Dirt]: 0x8a6f50,
+    [Ground.Mud]: 0x604c36,
     [Ground.Sand]: 0xd8c48e,
     [Ground.Shingle]: 0xa49d8e,
-    [Ground.Rock]: 0x8d8a83,
+    [Ground.Rock]: 0x8a8985,
     [Ground.Snow]: 0xeef2f5,
-    [Ground.Road]: 0xa38a63,
-    [Ground.Path]: 0x9c8559,
-    [Ground.Yard]: 0x8f7a55,
-    [Ground.Field]: 0x8a6b44,
-    [Ground.Marsh]: 0x5f7048,
+    [Ground.Road]: 0x9a8566,
+    [Ground.Path]: 0x93805e,
+    [Ground.Yard]: 0x887759,
+    [Ground.Field]: 0x7d654a,
+    [Ground.Marsh]: 0x5a6a49,
     [Ground.Cobbles]: 0x8e8a80,
   } as Palette['ground'],
   water: { shallow: 0x478b87, deep: 0x19435a, foam: 0xe8f4f4 },
@@ -32,13 +34,13 @@ export const PALETTE: Palette = {
   fog: { day: 0xbbcfda, dusk: 0xefb78f, night: 0x1a2236 },
   sun: { day: 0xfff0d2, dusk: 0xffb070, moon: 0x9fb4d9 },
   ambient: { day: 0xb8c8d8, night: 0x3a4c80 },
-  foliage: { spring: 0xaac374, summer: 0x709449, autumn: 0xc7883a, winter: 0x8a8f86 },
-  thatch: 0xba925d,
-  daub: 0xe6dcc3,
-  timber: 0x553728,
-  stone: 0x9d9c97,
-  slate: 0x485767,
-  roofTile: 0x9b5a3f,
+  foliage: { spring: 0xa0bb6e, summer: 0x6b8d47, autumn: 0xbf853d, winter: 0x8a8f86 },
+  thatch: 0xb8945b,
+  daub: 0xdfd5bc,
+  timber: 0x52392a,
+  stone: 0x98989a,
+  slate: 0x495565,
+  roofTile: 0x985a41,
   dyes: [
     [],
     [0x8c7b62, 0x7a6a52, 0x9a8a70, 0x6e5f4a],            // 1 unfree: undyed wool, russet

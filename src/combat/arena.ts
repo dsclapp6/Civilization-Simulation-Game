@@ -2,6 +2,7 @@
 // authoritative while a fight lasts; the zone's agents and beasts are puppets the arena writes every step
 // (the zone is told to leave them alone with an idle order). Without a zone the same fight runs on its own,
 // which is how headless runs and the tests exercise it.
+import { CHAIN, formOf, nextMove, styleOf, type Move, type Style, type Throw } from './styles';
 import type { MoveResult, NavApi, ZoneAgent, ZoneAnimal, ZoneApi } from '../agents/types';
 import type { AnimalKind } from '../core/domain';
 import { angleDiff, clamp, dist, hash3, yawTo, type P2 } from '../core/math';
@@ -11,6 +12,7 @@ import type { SimContext } from '../sim/context';
 import type { EconomyApi } from '../sim/economy/types';
 import type { SimEvents } from '../sim/events';
 import { skillOf } from '../sim/skills';
+import { SPLIT, shieldState } from '../sim/shield';
 import type { SocialApi } from '../sim/social/types';
 import { ageYears, fullName, type Person, type PersonId } from '../sim/state';
 import type { BattleGroupView, FightIntent, FightResult, FightSide, GroupKey, GroupOrder } from '../sim/wave3';
@@ -28,7 +30,8 @@ import { CHARGE_SHOCK_LANCE, SADDLE, applyBlow, baseDamage, impact, meleeAccurac
 
 /** A couched lance at this pace (m/s, a full gallop) deals its whole shock; slower, less. */
 const LANCE_FULL_SPEED = 9.5;
-import { ARMOUR, RANGED, SHIELDS, WEAPONS, couchWeight, couchable, type ArmourDef } from './weapons';
+import { checkHold, type Hold } from './hold';
+import { ARMOUR, RANGED, SHIELDS, WEAPONS, couchWeight, couchable, type ArmourDef, type AttackKey } from './weapons';
 import { LOCATION_NAMES, WoundBook, maxHpOf, shapeWound } from './wounds';
 import type { HitLocation } from '../sim/wave3';
 
@@ -50,11 +53,15 @@ export interface Fight {
   startDay: number;
   /** The player is one of the fighters. */
   playerIn: boolean;
+  /** Fought inside a building. */
+  indoors?: boolean;
   check: number;
   /** Troop groups and orders (battles and storms); absent in a brawl, where every man is his own master. */
   cmd?: FightCommand;
   /** The storm: walls, gate, ram, ladders and the men on the wall stations; absent in the open field. */
   scene?: SiegeScene;
+  /** A place is being fought for: when it is taken (hold.ts). */
+  hold?: Hold;
   /** 'subdue': the side `subdueSide` strikes to wound and takes the downed and the yielding alive (a patrol taking a trespasser). */
   intent: FightIntent;
   subdueSide: number;
@@ -94,6 +101,16 @@ export interface ArenaEnv {
   shotBystander?(person: PersonId, shooter: Fighter): void;
   /** The player's blow or arrow found a body. */
   playerHit?(f: Fighter, victim: Fighter, ranged: boolean, killed: boolean): void;
+  /** What a blow of the player's met: his weapon is the worse for it (sim/hero/wear.ts). */
+  struck?(met: 'flesh' | 'mail' | 'guard'): void;
+  /** A fire an archer may light his arrows at (sim/flames.ts). */
+  fireNear?(x: number, z: number, range: number): { x: number; z: number } | null;
+  /** The player looses: is this arrow one of those he lit? (It is counted off.) */
+  burning?(): boolean;
+  /** A burning arrow has come down at a point, loosed by this man (0: nobody known). */
+  fireLands?(x: number, z: number, by: number, storm: boolean): void;
+  /** Men of a storming host with fire in their hands stand by a point: what is there to burn? True when something caught. */
+  torchAt?(x: number, z: number): boolean;
 }
 
 export interface KitOverride { weapon?: string; shield?: string | null; ranged?: string | null; armour?: string[] }
@@ -114,7 +131,7 @@ const MAX_FIGHT_SECONDS = 600;
 const STORM_QUIET_END = 120;
 const MAX_STORM_SECONDS = 900;
 const DISPERSE_RADIUS = 170;
-const CORPSE_SECONDS = 110;
+const CORPSE_SECONDS = 260;
 /** A carcass lies longer, so there is time to come back for the meat; its draw item's id is the beast's id above this. */
 const BEAST_CORPSE_SECONDS = 420;
 export const BEAST_CORPSE_BASE = 30_000_000;
@@ -166,6 +183,16 @@ export class Arena {
   }
 
   gearFor(p: Person): Gear {
+    const g = this.gearWith(p);
+    // the player's shield, split and not mended yet, stays on his back (sim/shield.ts)
+    if (g.shield && p.id === this.env.ctx.state.run.playerId && shieldState(this.env.ctx.state, p.id, g.shieldKey) <= SPLIT) {
+      g.worn = Math.max(0, g.worn - g.shield.weight);
+      g.shield = null;
+    }
+    return g;
+  }
+
+  private gearWith(p: Person): Gear {
     const g = gearOf(this.env.gearEnv, p);
     // the hero's gear (sim/hero) stands for a kit of the combat tables: his sword, shield, bow and armour
     const k = this.kitOverrides.get(p.id) ?? p.might?.kit;
@@ -210,15 +237,18 @@ export class Arena {
   makeBeast(an: ZoneAnimal): Fighter | null {
     const info = BEASTS[an.kind];
     if (!info) return null;
-    const gear: Gear = { weapon: WEAPONS[info.weapon], weaponQ: 1, shield: null, shieldQ: 1, ranged: null, rangedQ: 1, armour: [], ammo: 0, ammoKey: null, worn: 0, rangedMain: false };
+    const gear: Gear = { weapon: WEAPONS[info.weapon], weaponQ: 1, shield: null, shieldQ: 1, shieldKey: '', ranged: null, rangedQ: 1, armour: [], ammo: 0, ammoKey: null, worn: 0, rangedMain: false };
     const f = new Fighter({ animalId: an.id, animalKind: an.kind, gear });
     f.radius = info.radius;
     f.height = info.height;
-    f.beastMax = info.hp * (0.9 + 0.2 * ((hash3(an.id, 5) % 100) / 100));
+    // a beast of a wild far country is as much harder as the men there (hero/might.ts's numbers)
+    const lvl = Math.max(1, an.level ?? 1);
+    f.beastMax = info.hp * (0.9 + 0.2 * ((hash3(an.id, 5) % 100) / 100)) * (1 + 0.075 * (lvl - 1));
+    f.beastDmg = 1 + 0.055 * (lvl - 1);
     f.beastHp = f.beastMax;
     f.str = 10; f.agi = 11; f.end = 10; f.melee = 4; f.per = 12;
     f.staminaMax = 120; f.stamina = 120;
-    f.moraleBase = info.courage + ((hash3(an.id, 9) % 20) - 10);
+    f.moraleBase = info.courage + ((hash3(an.id, 9) % 20) - 10) + Math.min(20, lvl - 1);
     f.morale = f.moraleBase;
     f.aggression = 0.8;
     f.strafe = hash3(an.id, 3) % 2 === 0 ? 1 : -1;
@@ -307,6 +337,7 @@ export class Arena {
       for (const s of fight.sides) for (const f of s.members) { if (f.fight === fight.id) { f.fight = 0; f.side = 0; } }
       return 0;
     }
+    fight.indoors = opts.indoors ?? this.underRoof(fight);
     this.place(fight, created);
     this.fights.set(fight.id, fight);
     // a quarrel that springs up round the player opens with a beat: they draw and square up before the first blow falls
@@ -320,6 +351,13 @@ export class Arena {
     env.fightsChanged();
     return fight.id;
   }
+
+  /** A fight that breaks out where the player stands inside a building is fought inside it. */
+  private underRoof(fight: Fight): boolean {
+    const p = this.player, nav = this.nav;
+    return fight.playerIn && !!p && !p.mounted && !!nav?.interiorAt && nav.interiorAt(p.x, p.z, p.y) >= 0;
+  }
+  private get anyIndoors(): boolean { for (const f of this.fights.values()) if (f.indoors) return true; return false; }
 
   /** Hero pass (docs/HERO.md): a person comes into a fight under way on the side of `ally` (a hired man to his captain). */
   joinAlly(person: PersonId, ally: PersonId): boolean {
@@ -335,6 +373,8 @@ export class Arena {
     const fresh = !f;
     if (!f) { f = this.makePerson(p); this.addFighter(f); } else this.refreshStats(f);
     if (f.isPlayer) fight.playerIn = true;
+    // he comes as he is: from the saddle, if he was in it
+    else if (!f.mounted && this.env.zone?.agent(person)?.draw.mount) this.mountUp(f);
     f.side = af.side; f.fight = fight.id; f.faction = fight.sides[af.side].faction;
     fight.sides[af.side].members.push(f);
     if (fresh) this.placeLate(fight, f);
@@ -354,7 +394,7 @@ export class Arena {
     if (!f) { f = this.makePerson(p); this.addFighter(f); } else { this.refreshStats(f); f.gone = false; f.fled = false; if (f.st === S.Gone) this.toIdle(f); }
     f.side = side; f.fight = fight.id; f.faction = fight.sides[side].faction;
     fight.sides[side].members.push(f);
-    if (mounted) this.mountUp(f);
+    if (mounted || (!f.isPlayer && !f.mounted && this.env.zone?.agent(person)?.draw.mount)) this.mountUp(f);
     if (fresh) this.placeLate(fight, f);
     f.target = null; f.cooldown = 0.4;
     this.env.fightsChanged();
@@ -773,16 +813,26 @@ export class Arena {
     if (f.st === S.Down || f.st === S.Dead) return;
     if (f.mounted && !f.isPlayer) this.dismount(f); // unhorsed
     f.set(S.Down, 'fall', 1.3);
+    f.react = 0;
     f.riseAt = !f.person ? 99 : f.isPlayer ? 1.3 + this.rng.next() * 0.8 : 3 + this.rng.next() * 4;
     f.downT = 0;
     f.speed = 0; f.wantSpeed = 0;
     this.env.fx.add('dust', f.x, f.y + 0.1, f.z, 0.6);
   }
 
+  /** Thrown off his feet by a kick, a shield or a great blow: he goes over backwards and is up again in a moment. */
+  knockDown(f: Fighter, seconds: number): void {
+    if (f.st === S.Down || f.st === S.Dead || f.yFixed) return;
+    this.fall(f);
+    f.react = 1;
+    f.riseAt = seconds;
+  }
+
   markDead(f: Fighter, killer: Fighter | null): void {
     if (f.st === S.Dead) return;
     f.killedBy = killer ? killer.key : null;
     f.set(S.Dead, 'fall', 1.3);
+    f.react = 0;
     f.speed = 0; f.wantSpeed = 0;
     f.corpseAt = this.time;
     if (killer) killer.kills++;
@@ -890,13 +940,15 @@ export class Arena {
     f.t += dt;
     f.animT += dt;
     if (f.riposteT > 0) f.riposteT = Math.max(0, f.riposteT - dt);
-    if (f.comboT > 0 && f.st !== S.Recover && f.st !== S.Windup) { f.comboT -= dt; if (f.comboT <= 0) f.combo = 0; }
+    if (f.comboT > 0 && f.st !== S.Recover && f.st !== S.Windup) { f.comboT -= dt; if (f.comboT <= 0) { f.combo = 0; f.chain = ''; } }
     if (f.openT > 0) f.openT = Math.max(0, f.openT - dt);
     f.cooldown -= dt;
     f.dodgeI -= dt;
     f.dodgeCd -= dt;
     f.lastBlow += dt;
     f.guardT += dt;
+    if (f.dashT > 0) f.dashT = Math.max(0, f.dashT - dt);
+    if (f.backT > 0) f.backT = Math.max(0, f.backT - dt);
     if (f.rearT > 0) f.rearT -= dt;
     f.staminaIdle += dt;
     if (!f.external) this.regen(f, dt);
@@ -910,7 +962,7 @@ export class Arena {
           // the blow may have been parried or the fighter struck: only a swing still under way recovers
           if (f.st === S.Windup) {
             const a = f.attack;
-            if (a) this.toRecover(f, a.recover);
+            if (a) this.toRecover(f, (f.move?.own ? 0.36 : a.recover) * (f.move?.rest ?? 1));
             else this.toIdle(f);
           }
         }
@@ -987,35 +1039,69 @@ export class Arena {
   toIdle(f: Fighter): void {
     // a blow's recovery ends (or is cut short by the next blow): the chain stays open for a moment
     if (f.st === S.Recover) f.comboT = COMBO_WINDOW;
-    f.set(S.Idle, 'idle');
+    f.set(S.Idle, f.role === R.Climb ? 'climb' : 'idle');
     f.impacted = false;
     f.attack = null;
   }
 
   toRecover(f: Fighter, recover: number): void {
+    f.rebound = false;
     f.st = S.Recover;
     f.t = 0;
     f.dur = recover * this.speedOf(f, true);
   }
 
   /** Starts a blow. Returns false if the fighter cannot (state, breath). */
-  startAttack(f: Fighter, key: 'slash' | 'overhead' | 'thrust', rangedSidearm = false, line?: Line): boolean {
-    if (f.st !== S.Idle && f.st !== S.Block && f.st !== S.Recover) return false;
+  startAttack(f: Fighter, key: 'slash' | 'overhead' | 'thrust', rangedSidearm = false, line?: Line, jab = false, move?: Move): boolean {
     void rangedSidearm;
+    // the chain of blows: a blow thrown out of the last one's recovery, or soon after it, follows on (2nd, 3rd)
+    const chained = f.combo > 0 && (f.st === S.Recover || f.comboT > 0);
+    const combo = chained ? (f.combo % CHAIN) + 1 : 1;
+    const st = styleOf(f.gear.weapon);
+    const mv = move ?? (jab ? nextMove(st, 'jab', '', !!f.gear.shield).move : plainMove(st, key, f.mounted ? blowForm(f.gear.weapon.held, key, combo, f.serial) : formOf(st, key, combo, f.serial), f.mounted));
+    return this.launch(f, mv, combo, line, jab);
+  }
+
+  /**
+   * The player's blow: how the button was pressed and what went before choose the move (styles.ts). `named`: the keys said over, low or
+   * thrust. In the saddle there is no footwork: the plain blows, in their old forms.
+   */
+  throwBlow(f: Fighter, how: Throw, line?: Line, named?: AttackKey): boolean {
+    const st = styleOf(f.gear.weapon);
+    const open = f.combo > 0 && (f.st === S.Recover || f.comboT > 0) ? f.chain : '';
+    if (f.mounted) {
+      const key = named ?? (how === 'heavy' ? 'overhead' : how === 'jab' ? 'thrust' : st.light[0].key);
+      const place = (open.length % CHAIN) + 1;
+      if (!this.launch(f, { ...plainMove(st, key, blowForm(f.gear.weapon.held, key, place, f.serial), true), pace: place > 1 ? COMBO_FLOW : 1, dmg: place === CHAIN ? COMBO_FINISHER : 1 }, place, line, how === 'jab')) return false;
+      f.chain = open.length >= CHAIN ? 'L' : `${open}L`;
+      return true;
+    }
+    const p = nextMove(st, how, open, f.gear.shield !== null && f.gear.weapon.hands === 1, named);
+    if (!this.launch(f, p.move, Math.max(1, p.chain.length), line, how === 'jab')) return false;
+    f.chain = p.chain;
+    return true;
+  }
+
+  /** Winds up a move: breath, line, pace. Returns false if he cannot (state, breath). */
+  private launch(f: Fighter, mv: Move, combo: number, line: Line | undefined, jab: boolean): boolean {
+    if (f.st !== S.Idle && f.st !== S.Block && f.st !== S.Recover) return false;
     const w = f.gear.weapon;
+    const key = mv.key;
     const a = w.attacks[key];
-    const cost = a.stamina * (1 + f.gear.worn * 0.012);
+    const cost = (mv.own ? 6 : a.stamina) * (1 + f.gear.worn * 0.012) * (mv.breath ?? 1);
     if (f.stamina < cost * 0.25) return false;
     f.stamina = Math.max(0, f.stamina - cost);
     f.staminaIdle = 0;
-    // the chain of blows: a blow thrown out of the last one's recovery, or soon after it, follows on (2nd, 3rd: the finisher)
-    const chained = f.combo > 0 && (f.st === S.Recover || f.comboT > 0);
-    f.combo = chained ? (f.combo % 3) + 1 : 1;
+    f.combo = combo;
     f.comboT = 0;
-    f.variant = blowForm(w.held, key, f.combo, f.serial);
+    f.move = mv;
+    f.variant = mv.form;
+    f.power = 1;
+    f.heldOn = 0;
     f.attackKey = key;
     f.attack = a;
     f.heavy = key === 'overhead';
+    f.jab = jab;
     f.impacted = false;
     f.serial++;
     // the line: an overhead comes high, a thrust at the body, a cut at the body unless thrown low at the legs
@@ -1023,13 +1109,13 @@ export class Arena {
     // a tired arm is slow; a riposte off a parry is quick
     // (a fresh arm swings at the table's pace; only below half its breath does it flag, down to a third slower)
     const tired = 1 + 0.35 * clamp((0.5 - f.stamina / Math.max(1, f.staminaMax)) / 0.5, 0, 1);
-    const quick = f.riposteT > 0 ? 0.65 : 1;
-    // a blow that flows out of the last comes quicker (the blade is already moving). The player's chains only: other men vary
-    // the form of their blows (blowForm) but keep the table's pace, so the fights among them weigh as before
-    const flow = f.combo > 1 && f.isPlayer ? COMBO_FLOW : 1;
-    const sp = this.speedOf(f, true) * tired * quick * flow;
-    f.set(S.Windup, a.anim, a.windup * sp);
-    f.lunge = key === 'thrust' ? 1.7 : key === 'slash' ? 0.9 : 0.6;
+    const quick = f.riposteT > 0 && mv.pace > 0.7 ? 0.65 : 1;
+    // (the pace of a move is the style's: a blow that flows out of the last comes quicker. Other men keep the table's pace)
+    const sp = this.speedOf(f, true) * tired * quick * mv.pace;
+    // a blow at the player shows itself a little longer: there must be time to see it and answer
+    const tell = !f.isPlayer && f.target?.isPlayer ? TELL : 1;
+    f.set(S.Windup, a.anim, (mv.own ? 0.36 : a.windup) * sp * tell);
+    f.lunge = mv.step ?? (key === 'thrust' ? 1.7 : key === 'slash' ? 0.9 : 0.6);
     f.charge = 1;
     return true;
   }
@@ -1139,16 +1225,39 @@ export class Arena {
 
   // ---- movement ----
 
+  /** Under the ground nobody can go straight at his man: round the corner, by the way his feet would take (docs/INTERIORS.md §Below). */
+  private readonly rounds = new Map<number, { t: number; x: number; z: number; on: boolean }>();
+  private round(f: Fighter, out: { x: number; z: number }): boolean {
+    const nav = this.nav, t = f.target;
+    if (!nav?.beneath?.() || !t || f.isPlayer) return false;
+    const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz);
+    if (d < 1.2 || (f.wantX * dx + f.wantZ * dz) / d < 0.6) return false;
+    let r = this.rounds.get(f.key);
+    if (!r) this.rounds.set(f.key, (r = { t: -1, x: 0, z: 0, on: false }));
+    if (this.time > r.t || (r.on && Math.hypot(r.x - f.x, r.z - f.z) < 0.35)) {
+      r.t = this.time + 0.35 + (f.key % 5) * 0.03;
+      const way = nav.findPath({ x: f.x, z: f.z }, { x: t.x, z: t.z });
+      const next = way?.find((q, i) => i === way.length - 1 || Math.hypot(q.x - f.x, q.z - f.z) > 0.4);
+      r.on = !!next && !!way && way.length > 1;
+      if (next) { r.x = next.x; r.z = next.z; }
+    }
+    if (!r.on) return false;
+    const l = Math.hypot(r.x - f.x, r.z - f.z) || 1;
+    out.x = (r.x - f.x) / l; out.z = (r.z - f.z) / l;
+    return true;
+  }
+
   private integrate(f: Fighter, dt: number): void {
     let sp = f.wantSpeed;
     let dx = f.wantX, dz = f.wantZ;
     const st = f.st;
+    if (sp > 0 && this.round(f, this.tmpP)) { dx = this.tmpP.x; dz = this.tmpP.z; }
     if (st === S.Windup) {
       // lunge a short step into the blow, towards where the fighter faces
       sp = f.t < f.dur * 0.9 ? f.lunge : 0;
       dx = Math.sin(f.yaw); dz = Math.cos(f.yaw);
       const t = f.target;
-      if (t && gap(f, t) < Math.max(0.2, f.gear.weapon.reach * 0.55)) sp = 0;
+      if (t && gap(f, t) < Math.max(0.2, (f.move?.own?.reach ?? f.gear.weapon.reach) * 0.55)) sp = 0;
     } else if (st === S.Hit || st === S.Stagger || st === S.Down || st === S.Dead || st === S.Reload || st === S.Yield || st === S.Shoot) {
       sp = st === S.Stagger ? -0.8 : 0;
       if (st === S.Stagger) { dx = Math.sin(f.yaw); dz = Math.cos(f.yaw); if (f.t > 0.4) sp = 0; }
@@ -1183,9 +1292,24 @@ export class Arena {
       return;
     }
     if (Math.abs(sp) > 1e-3) this.move(f, dx * sp * dt, dz * sp * dt);
+    if (f.pushX !== 0 || f.pushZ !== 0) {
+      // carried back by the blow that struck him, his feet catching up
+      this.move(f, f.pushX * dt, f.pushZ * dt);
+      const k = Math.exp(-PUSH_FADE * dt);
+      f.pushX *= k; f.pushZ *= k;
+      if (Math.abs(f.pushX) + Math.abs(f.pushZ) < 0.08) f.pushX = f.pushZ = 0;
+    }
     this.separate(f, dt);
     f.vx = (f.x - f.px) / dt; f.vz = (f.z - f.pz) / dt;
-    f.y = this.groundY(f.x, f.z);
+    f.y = this.within(f) ? this.nav!.floorY!(f.x, f.z, f.y) : this.groundY(f.x, f.z);
+  }
+
+  /** Is he fighting under a roof? Only asked in a fight that began there (or has the player inside): the field pays nothing for it. */
+  private within(f: Fighter): boolean {
+    const nav = this.nav;
+    if (!nav?.floorY || !nav.interiorAt || f.mounted) return false;
+    const fight = this.fights.get(f.fight);
+    return !!fight?.indoors && nav.interiorAt(f.x, f.z, f.y) >= 0;
   }
 
   /** A step along the wall-walk: only along the wall, and not far from the station he came to. */
@@ -1225,7 +1349,8 @@ export class Arena {
     }
     const nav = this.nav;
     if (nav) {
-      nav.move(f.x, f.z, dx, dz, f.radius, this.mr);
+      // inside a building he goes by its walls and doors, not by its outline
+      if (this.within(f)) nav.move(f.x, f.z, dx, dz, f.radius, this.mr, f.y); else nav.move(f.x, f.z, dx, dz, f.radius, this.mr);
       f.x = this.mr.x; f.z = this.mr.z;
     } else { f.x += dx; f.z += dz; }
   }
@@ -1258,12 +1383,24 @@ export class Arena {
     this.bleedT = 0;
     const book = this.env.book;
     for (const f of this.fighters.slice()) {
+      if (f.burn > 0 && f.st !== S.Dead) this.sear(f, span);
       if (!f.person || f.st === S.Dead) continue;
       const p = f.person;
       if (p.death) continue;
       if (book.isHurt(p.id)) book.advance(p, span, f.fight ? 'battle' : 'violence');
       if (p.death) this.markDead(f, f.killedBy !== null ? this.byKey.get(f.killedBy) ?? null : this.lastAttackerOf(f));
     }
+  }
+
+  /** He burns: it hurts, and it shakes him; a roll on the ground puts it out. It takes a wound to kill, the fire alone does not. */
+  private sear(f: Fighter, span: number): void {
+    f.burn = f.st === S.Dodge ? 0 : Math.max(0, f.burn - span);
+    this.env.fx.add('fire', f.x, f.y + f.height * 0.6, f.z, 0.22);
+    const p = f.person;
+    if (!p) { f.beastHp = Math.max(1, f.beastHp - f.beastMax * 0.05 * span); f.morale -= 14 * span; return; }
+    p.health.hp = Math.max(Math.min(p.health.hp, 0.04), p.health.hp - (0.035 * span) / Math.max(1, (p.might?.hp ?? 1) * 0.6));
+    f.morale -= 9 * span;
+    this.env.ctx.state.touch(p);
   }
 
   private lastAttackerOf(f: Fighter): Fighter | null {
@@ -1278,7 +1415,7 @@ export class Arena {
     const proj = this.env.proj;
     if (proj.flying.length === 0 && proj.landed.length === 0) return;
     const nav = this.nav;
-    proj.step(dt, (x, z) => this.groundY(x, z), nav ? (x, _y, z) => !nav.walkable(x, z) : null, (s, x0, y0, z0, x1, y1, z1) => this.shotHits(s, x0, y0, z0, x1, y1, z1));
+    proj.step(dt, (x, z) => this.groundY(x, z), nav ? (x, y, z) => !nav.walkable(x, z) && !(this.anyIndoors && !!nav.interiorAt && nav.interiorAt(x, z, y - 1.2) >= 0) : null, (s, x0, y0, z0, x1, y1, z1) => this.shotHits(s, x0, y0, z0, x1, y1, z1));
   }
 
   private shotHits(s: import('./projectiles').Shot, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): boolean {
@@ -1375,7 +1512,7 @@ export class Arena {
     this.env.fx.add('blood', s.x, s.y, s.z, 0.8);
     const shooter = this.byKey.get(s.shooter);
     if (shooter?.isPlayer && this.env.shotBystander) {
-      if (p.death) this.env.ctx.events.emit('slain', { victim: p.id, killer: shooter.personId, elite: false });
+      if (p.death) this.env.ctx.events.emit('slain', { victim: p.id, killer: shooter.personId, elite: false, x: a.x, z: a.z });
       this.env.shotBystander(p.id, shooter);
     } else if (shooter?.isPlayer) {
       this.env.notify('warn', `Your arrow strikes ${fullName(p)}, who was only standing by!`, shooter.personId);
@@ -1407,6 +1544,7 @@ export class Arena {
         const b = this.env.playerBody();
         if (b && !fight.playerIn && dist(b.x, b.z, fight.at.x, fight.at.z) > DISPERSE_RADIUS) why = 'dispersed';
       }
+      if (!why && checkHold(this, fight)) why = 'taken';
       if (why) this.endFight(fight, why);
     }
   }
@@ -1439,10 +1577,13 @@ export class Arena {
     const live = fight.sides.map((s) => s.members.filter((m) => m.active && !m.gone));
     let winnerSide = -1;
     if (why === 'won') winnerSide = live.findIndex((l) => l.length > 0);
+    // the garrison gave up: the place is the besiegers'
+    if (why === 'taken' && fight.hold) winnerSide = fight.hold.attackers;
     const result: FightResult = {
       id: fight.id, winner: winnerSide >= 0 ? fight.sides[winnerSide].faction : null,
       dead: [], wounded: [], captured: [], fled: [],
     };
+    if (fight.hold && winnerSide === fight.hold.attackers) result.taken = fight.hold.taken || 'garrison';
     for (let si = 0; si < fight.sides.length; si++) {
       for (const f of fight.sides[si].members) {
         if (f.person) {
@@ -1561,7 +1702,10 @@ export class Arena {
     const d = a.draw;
     d.anim = f.anim;
     d.animTime = this.clipTime(f, dt);
-    d.animVariant = f.st === S.Windup || f.st === S.Recover ? f.variant : 0;
+    d.animVariant = f.st === S.Windup || f.st === S.Recover ? f.variant : f.st === S.Hit || f.st === S.Stagger || f.st === S.Dodge || f.st === S.Down ? f.react : 0;
+    // the way the feet go against the way he faces: a man circling steps sideways, one giving ground steps back
+    const vx = f.x - f.px, vz = f.z - f.pz;
+    d.moveYaw = !f.mounted && f.speed > 0.25 && vx * vx + vz * vz > 1e-6 ? normAngle(Math.atan2(vx, vz) - f.yaw) : 0;
     d.fightStance = f.person !== null && f.st !== S.Dead && f.st !== S.Down && f.st !== S.Flee && f.st !== S.Yield;
     d.moveSpeed = f.st === S.Idle || f.st === S.Block || f.st === S.Recover || f.st === S.Draw || f.st === S.Aim ? f.speed : 0;
     const h = f.hands();
@@ -1621,6 +1765,8 @@ export class Arena {
       const impactClip = f.attackKey === 'overhead' ? 0.5 : f.attackKey === 'thrust' ? 0.4 : 0.45;
       const clipEnd = (f.attackKey === 'thrust' ? 0.9 : 1.1) - 0.06;
       const k = clamp(f.t / Math.max(0.05, f.dur), 0, 1);
+      // off a shield the blade springs back the way it came
+      if (f.rebound && f.st === S.Recover) return (impactClip * (1 - 0.8 * (1 - (1 - k) * (1 - k))) - off) / tempo;
       const c = f.st === S.Windup ? impactClip * k : impactClip + (clipEnd - impactClip) * k;
       return (c - off) / tempo;
     }
@@ -1685,6 +1831,19 @@ export class Arena {
     this.fights.get(fight)?.scene?.retask(tasks, companies);
   }
 
+  /** Their houses burn behind them: the defenders of the place lose heart. */
+  dismay(settlement: number, by: number): void {
+    for (const f of this.fights.values()) {
+      if (!f.scene || f.ended || f.scene.sid !== settlement) continue;
+      for (const m of f.sides[f.scene.defenderSide].members) if (m.active && !m.isPlayer) m.morale = Math.max(5, m.morale - by);
+    }
+  }
+
+  ladderSide(side: number): { ok: boolean; reason?: string } {
+    for (const f of this.fights.values()) if (f.scene && !f.ended) return f.scene.ladderSide(side);
+    return { ok: false, reason: 'There is no storm' };
+  }
+
   siegeStatus(): SiegeStatus | null {
     for (const f of this.fights.values()) if (f.scene && !f.ended) return f.scene.status();
     return null;
@@ -1726,10 +1885,14 @@ export class Arena {
 
 /** Seconds after a blow's recovery in which the next blow still joins the chain. */
 export const COMBO_WINDOW = 0.55;
+/** × the windup of a blow meant for the player. */
+const TELL = 1.25;
 /** The windup of a blow that follows in a chain (×). */
 export const COMBO_FLOW = 0.85;
 /** The finisher (the third blow of a chain) strikes harder (×). */
 export const COMBO_FINISHER = 1.2;
+/** How fast the push of a blow dies away (1/s): a man pushed at v m/s is carried v / PUSH_FADE metres. */
+export const PUSH_FADE = 7;
 /** How many forms each blow has (the clips attack_*, attack_*_1, attack_*_2). */
 export const BLOW_FORMS: Record<'slash' | 'overhead' | 'thrust', number> = { slash: 3, overhead: 2, thrust: 3 };
 
@@ -1743,6 +1906,16 @@ export function blowForm(held: HeldItem, key: 'slash' | 'overhead' | 'thrust', c
   if (key === 'thrust' && held === 'dagger') return [1, 2, 0][(combo - 1) % 3];
   if (combo <= 1) return key === 'slash' && serial % 4 === 3 ? 1 : 0;
   return (combo - 1) % n;
+}
+
+/** Another man's blow: his weapon's own numbers, with what that kind of weapon does besides (at half of what a practised hand gets). */
+function plainMove(st: Style, key: AttackKey, form: number, saddle: boolean): Move {
+  const like = key === 'overhead' ? st.heavy[0] : st.light[0];
+  if (saddle || st.family === 'beast') return { key, form, pace: 1, rest: 1, dmg: 1 };
+  return {
+    key, form, pace: 1, rest: 1, dmg: 1, reel: (like.reel ?? 0) * 0.5, crush: like.crush ? 1 + (like.crush - 1) * 0.5 : undefined,
+    cleave: key === 'slash' && (st.family === 'great' || st.family === 'bill') ? 1 : undefined, unhorse: key === 'thrust' ? undefined : (like.unhorse ?? 0) * 0.5,
+  };
 }
 
 export function loopPhase(id: number): { off: number; tempo: number } {

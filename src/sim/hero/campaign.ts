@@ -1,11 +1,14 @@
 // Hero pass, second round (docs/HERO.md §War and lands): the lord's garrison and the lads who join it, the places the lord
 // can be urged to take (villages first), the places that become the hero's own from his third conquest, their rents, and
 // the men he hires at a tavern who follow him and fight at his side.
+import type { HeldItem } from '../../core/view';
 import { createPerson } from '../people';
 import type { Simulation } from '../sim';
 import { ageYears, fullName, NONE, TITLE_RANK, type Person, type PersonId, type Title } from '../state';
 import type { CareerId } from '../careers';
 import { formatMoney } from '../money';
+import { AID_MEN, aidCount, treatyDay } from './treaties';
+import { followers } from './company';
 import type { HeroSave } from './types';
 import { MAX_LEVEL } from './types';
 
@@ -47,8 +50,10 @@ export const HIRE_LEVEL = 6;
 
 export interface TargetView { sid: number; name: string; kind: string; dist: number; level: number }
 
+/** Those who serve in a place's garrison. Not the people of a tale or a camp, though the rolls have them there too: the captain with
+ *  the keys, the men in the cells and their keepers, a traveller of the roads, or one the hero has freed and taken with him. */
 export function soldiersAt(sim: Simulation, sid: number): Person[] {
-  return sim.state.residentsOf(sid).filter((p) => !p.death && !p.flags.captive && SOLDIERING.has(p.career));
+  return sim.state.residentsOf(sid).filter((p) => !p.death && !p.flags.captive && !p.flags.camp && SOLDIERING.has(p.career));
 }
 
 /** The liege's seat gets its full garrison on the first morning (men of his House, drilled). */
@@ -189,14 +194,16 @@ export function conquered(H: HeroCore, sid: number): void {
   d.conquests = (d.conquests ?? 0) + 1;
   const s = H.sim.world.settlements[sid];
   const name = s?.name ?? 'the place';
+  const t = titleOfPlace(H.sim, sid);
+  const pol = H.sim.services.politics as { bestow?(title: number, to: PersonId, liege: PersonId, why: string): { ok: boolean; reason?: string } } | undefined;
   if (d.conquests < OWN_FROM) {
+    // the lordship goes to his lord, and so do its flags (sim/heraldry.ts)
+    if (t && d.liege && t.holder !== d.liege) pol?.bestow?.(t.id, d.liege, NONE, 'won by the sword');
     const left = OWN_FROM - d.conquests;
     H.notify('gain', `${name} is your lord's. ${left === 1 ? 'Win him one more place' : `Win him ${left} more places`} and the next will be given to you.`);
     H.touch();
     return;
   }
-  const t = titleOfPlace(H.sim, sid);
-  const pol = H.sim.services.politics as { bestow?(title: number, to: PersonId, liege: PersonId, why: string): { ok: boolean; reason?: string } } | undefined;
   const r = t && pol?.bestow ? pol.bestow(t.id, me.id, d.liege, 'won by his sword') : { ok: false, reason: 'no lordship' };
   if (r.ok) {
     d.held = [...new Set([...(d.held ?? []), sid])];
@@ -226,14 +233,21 @@ export function daily(H: HeroCore): void {
   for (const sid of heldPlaces(H)) rent += H.sim.state.residentsOf(sid).length * RENT;
   rent = Math.round(rent * 100) / 100;
   if (rent > 0) { me.money += rent; d.rentTotal = (d.rentTotal ?? 0) + rent; }
+  // and what the places he has treaties with pay (treaties.ts)
+  const pay = treatyDay(H);
+  if (pay > 0) {
+    me.money += pay;
+    H.sim.state.touch(me);
+    if (today % 7 === 0) H.notify('gain', `Your treaties pay you ${formatMoney(Math.round(pay * 7))} a week.`);
+  }
   // the retinue is paid weekly
-  if (today % 7 === 0 && (d.retinue?.length ?? 0) > 0) {
+  if (today % 7 === 0 && (d.retinue ?? []).some((id) => waged(H, id))) {
     const due = retinueWage(H);
     if (me.money >= due) {
       me.money -= due;
       H.notify('info', `You pay your men their week's wage: ${formatMoney(due)}.${rent > 0 ? ` Your places paid you ${formatMoney(Math.round(rent * 7))} this week.` : ''}`);
     } else {
-      const left = (d.retinue ?? []).length;
+      const left = (d.retinue ?? []).filter((id) => waged(H, id)).length;
       dismissRetinue(H, true);
       H.notify('loss', `You could not pay your men (${formatMoney(due)}): all ${left} of them have gone.`);
     }
@@ -247,14 +261,17 @@ export function aliveRetinue(H: HeroCore): Person[] {
   return (d?.retinue ?? []).map((id) => H.sim.state.persons.get(id)).filter((p): p is Person => !!p && !p.death && !p.flags.captive);
 }
 
+const waged = (H: HeroCore, id: PersonId): boolean => !H.data()?.sworn?.includes(id) && H.data()?.terms?.[id] === undefined;
+
 export function retinueWage(H: HeroCore): number {
-  return aliveRetinue(H).reduce((sum, p) => sum + (p.career === 'knight' ? HIRE.knight.weekly : p.career === 'man_at_arms' ? HIRE.man_at_arms.weekly : p.career === 'archer' ? HIRE.archer.weekly : HIRE.levy.weekly), 0);
+  // (one who is his for good, or was paid for his week beforehand, wants no wage: companions.ts)
+  return aliveRetinue(H).filter((p) => waged(H, p.id)).reduce((sum, p) => sum + (p.career === 'knight' ? HIRE.knight.weekly : p.career === 'man_at_arms' ? HIRE.man_at_arms.weekly : p.career === 'archer' ? HIRE.archer.weekly : HIRE.levy.weekly), 0);
 }
 
 export function retinueCap(H: HeroCore): number {
   const d = H.data();
   if (!d) return 0;
-  return Math.min(24, 4 + Math.floor(d.level / 4) + 4 * heldPlaces(H).length);
+  return Math.min(24, 4 + Math.floor(d.level / 4) + 4 * heldPlaces(H).length + AID_MEN * aidCount(H));
 }
 
 /** Why the hero cannot hire now, or null. */
@@ -296,31 +313,42 @@ export function hire(H: HeroCore, kind: HireKind): { ok: boolean; reason?: strin
   return { ok: true, message: `${fullName(p)}, ${def.label}, takes your coin (${formatMoney(def.price)}, then ${formatMoney(def.weekly)} a week). He follows you.` };
 }
 
+/** Pays off his men; `quiet`: only those who want a wage he has not got. */
 export function dismissRetinue(H: HeroCore, quiet = false): void {
   const d = H.data();
   if (!d) return;
   const zone = (H.sim.services as { zone?: { dismiss?(id: PersonId): void } }).zone;
-  for (const id of d.retinue ?? []) zone?.dismiss?.(id);
-  const n = d.retinue?.length ?? 0;
-  d.retinue = [];
+  const go = (d.retinue ?? []).filter((id) => !quiet || waged(H, id)), n = go.length;
+  for (const id of go) { zone?.dismiss?.(id); if (d.posts) delete d.posts[id]; if (d.terms) delete d.terms[id]; }
+  d.retinue = (d.retinue ?? []).filter((id) => !go.includes(id));
+  d.sworn = (d.sworn ?? []).filter((id) => !go.includes(id));
   if (!quiet && n) H.notify('info', `You pay off your ${n} men and they go their ways.`);
   H.touch();
 }
 
+/** What a man who follows the hero carries: a bow, a sword and heater, a bill, or a spear and round shield. */
+export function fieldArms(p: Person): { main: HeldItem; off: HeldItem } {
+  if (p.career === 'archer') return { main: 'shortbow', off: 'none' };
+  if (p.career === 'knight') return { main: 'sword', off: 'shield_heater' };
+  if (p.career === 'man_at_arms' && p.id % 2) return { main: 'bill', off: 'none' };
+  return { main: 'spear', off: p.career === 'man_at_arms' ? 'shield_heater' : 'shield_round' };
+}
+
 /** Each second: the hired men are beside the hero (summoned and following), and in any fight he is in, they join him. */
-export function retinueStep(H: HeroCore, zone: { agent(id: PersonId): unknown; summon?(id: PersonId, x: number, z: number, yaw?: number): void; command(id: PersonId, o: { kind: 'follow'; leader: PersonId; distance?: number }): void } | undefined,
+export function retinueStep(H: HeroCore, zone: { agent(id: PersonId): unknown; summon?(id: PersonId, x: number, z: number, yaw?: number, o?: { main?: HeldItem; off?: HeldItem }): void; command(id: PersonId, o: { kind: 'follow'; leader: PersonId; distance?: number }): void } | undefined,
   at: { x: number; z: number } | null, combat: { fightOf?(id: PersonId): number; joinAlly?(id: PersonId, ally: PersonId): boolean; isFighting(id: PersonId): boolean } | undefined): void {
   const d = H.data();
   const me = H.me();
   if (!d || !me || !at || !zone) return;
-  const men = aliveRetinue(H);
-  if (men.length !== (d.retinue ?? []).length) { d.retinue = men.map((p) => p.id); H.touch(); }
+  const own = aliveRetinue(H);
+  if (own.length !== (d.retinue ?? []).length) { d.retinue = own.map((p) => p.id); H.touch(); }
+  const men = followers(H, own);
   // a duel of the tale is fought alone: the men stand and watch
   const fighting = !!combat?.fightOf?.(me.id) && !d.story?.duel;
   men.forEach((p, i) => {
     if (!zone.agent(p.id) && zone.summon) {
       const a = (i / Math.max(1, men.length)) * Math.PI * 2;
-      zone.summon(p.id, at.x - Math.sin(a) * 4, at.z - Math.cos(a) * 4);
+      zone.summon(p.id, at.x - Math.sin(a) * 4, at.z - Math.cos(a) * 4, 0, fieldArms(p));
       zone.command(p.id, { kind: 'follow', leader: me.id, distance: 2.5 + (i % 4) * 1.2 });
     }
     if (fighting && combat && !combat.isFighting(p.id)) combat.joinAlly?.(p.id, me.id);

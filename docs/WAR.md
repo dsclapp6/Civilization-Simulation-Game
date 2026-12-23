@@ -391,3 +391,198 @@ Taken with `PORT=5197 node tools/campaign-shots.mjs [duel] [camp] [wall]` (Vite 
   at the right (250 men against Château Coury, 299 within; the plan's one line; five companies with their tasks and captains; Storm now and Sound the retreat).
 - `d1-wall-walk.png` — the player on the gatehouse of Wexthwaite Castle, six metres above the ground, the gate leaves below him (`placeAt` with a
   height onto the real floor; `body().walk` is true).
+
+# Taking places, and what no one can plan (December 2026)
+
+## Taking a place
+
+A storm no longer lasts until the last man is down (`src/combat/hold.ts`). A place is **taken**:
+
+- when **nine in ten** of its garrison are down, fled or have given up, and more besiegers than defenders are on their feet; or
+- when **half** of them are, the lord who holds it (or his captain) has been found and beaten, and there are more of yours standing.
+
+The lord does not stand in the line. He keeps before his hall with two of his best men, so somebody has to go in after him. The meter in
+the battle HUD shows the share down, how much is still needed, the numbers standing on both sides and whether the lord holds. When a place
+falls the rest throw down their arms, and the flags and the men's coats change to the new lord's (docs/OUTFITS.md §Flags and livery).
+
+**A village with your own men** (`src/sim/hero/seize.ts`): come to its standard with at least four men of your own and pull the flag down
+(**E**). The men who keep it turn out, and the same rule decides.
+
+## What happens at the walls
+
+Every 13 to 24 seconds of a storm something happens that the orders did not foresee (`src/combat/siegeEvents.ts`), drawn from what
+the two sides can do just then:
+
+| event | what happens |
+|---|---|
+| A volley from the walls | A shout, 1.7 s, then a sheaf of arrows on the thick of the besiegers. Men with shields get under them; the rest take their chance. |
+| A volley at the walls | The besiegers' archers answer. The men on the wall-walk duck and stop shooting for a while. |
+| A sortie | The gate opens and up to fourteen of the best come out at the ram. They fight for about 20 s and fall back. If enough besiegers are in the gateway by then, it cannot be shut. Two at most in a storm. |
+| Stones from the gate | What is piled over the gate goes down on the ram and its men. Another ram is brought up if there is one. |
+
+The rolls come from the fight's own random stream, so the same storm happens the same way twice.
+
+**Who fights in detail.** Of a big host sixty a side are drawn and fought man by man. They are picked so that each kind of soldier has its
+own share (`takeEven`, `src/sim/military/battle.ts`): a host with one bow in five brings twelve, wherever they stand in the roster.
+
+**Who stands on the walls.** Two in five of the garrison are up with a bow, twelve at the least (`UP_SHARE`, `src/combat/scene.ts`). The rest wait in ranks
+behind the gate. Archers near a breach step back from it to shoot. A man on a ladder does not stop to duck.
+
+**When they sally.** Only when the party that would come out is at least about a fifth of the besiegers still standing (`SORTIE_ODDS`).
+
+**Which gate.** A storm goes for a gate in the town's own wall, not the one of the castle inside it: the gate with the most open ground before it, and of two as
+good the nearer (`storm`, `src/app/campaign.ts`).
+
+## Falling back to the camp
+
+- **The camp.** Before a siege the parties from each of your places march in one after another under their own banner and have their
+  own fires (`src/app/campaign.ts`).
+- **Fall back** breaks off a storm in good order. The ring stays closed. The garrison is left with the men it has lost and less heart, and it
+  loses more each day it is pressed. When nothing is left of its heart it opens the gates. So a place can be worn down.
+- A knight in his lord's host has to ask. The lord listens when the host has been hard hit, or to a man of 60 renown.
+
+## Sent to the relief
+
+From level 4 a lord may send you to a place under attack (`src/sim/hero/missions.ts`). Six riders go with you. The fight is on when you come:
+raiders in the streets, the men of the place against them. The riders keep the saddle, and join the fight once they are within 45 m of it; one left far behind is
+brought up again. You have two days. A place you have sworn aid to can send for you as well.
+
+## The king in his hall
+
+From level 12 a lord may send you, alone, against a lord who will not yield. You go in past the watch to the hall where he sits
+among his guards, and take him there. You can get away (75 m off): the guards you put down stay down, and the place loses heart for each of
+them and each time you came. In the end it sends out the keys rather than have you back. After getting away you lie low for an hour.
+Guards of the place who were about their day are called into the hall when the alarm is given. If you win, the place is held by your lord and
+its flags change. If you are beaten you are not killed: they drag you out and throw you down before the door, and you may try again after an hour.
+If you fight on until you have no health left, you fall as you would anywhere and wake at the nearest abbey or your lord's seat.
+Indoors the fighters keep to the floor of the room (`src/agents/hallSpots.ts`).
+
+## Sword and shield
+
+| what you do | what happens |
+|---|---|
+| Strike a raised shield | The blade springs back and you are held up for 0.42 s, open for part of it |
+| Raise your guard on the line of the blow, just before it lands (0.24 s) | The blow is turned aside, and you may answer |
+| Hold the strike (a heavy blow from above) | Bites deep into the shield. An axe or a mace takes much more than a sword. At nothing it **splits** |
+| Strike from behind your guard (guard, then strike) | A **jab**: quick, cheap, seven tenths of a thrust, and most of it gets past a shield, above all from another side |
+
+The bars in the fight show both shields. Yours is remembered after the fight (`src/sim/shield.ts`): a smith, a carpenter or an armoury makes it whole
+for a few pence, and rawhide binds it to 60% anywhere. A famous city's shield stands 1.4 times as much.
+
+Tests: `tests/combat/hold.test.ts`, `siegeEvents.test.ts`, `shield.test.ts`, `tests/sim/hero/seize.test.ts`, `missions.test.ts`,
+`tests/agents/hallfight.test.ts`.
+
+## Every weapon its own way
+
+Each kind of weapon has a style of its own (`src/combat/styles.ts`): a chain of three quick blows, a big hit, blows that follow one another into
+a finisher, one out of a dodge or a run, and one off a parry. The harm and reach are the weapon's own; a style bends them.
+
+| Weapon | How it fights | Click, click, hold | Click, hold |
+|---|---|---|---|
+| Sword | Even and quick; parry and answer | Leaping blow | Point after edge |
+| Two-handed sword | Slow and wide, goes through several men | Splitting blow | Half-sword thrust |
+| Axe | Hard on shields | Splitting axe | Hook his shield, then a click hews |
+| Mace, hammer | Staggers, tires a guard, mail does not help | Skull-breaker | Guard-breaker |
+| Spear | Long and quick; poor when he is close | Sweep (trips) | Low sweep |
+| Bill | Long, pulls riders down | Hewing blow | Hook and drag |
+| Staff | Knocks legs away | Head-cracker | Leg sweep |
+| Knife | Very quick; half as much again on an open guard or a back | Collarbone stab | Hamstring cut |
+| Fists | Jab, cross, hook | Boot to the chest | Hook to the jaw |
+
+- **Dodge** (Space) goes the way the keys say; running it is a roll. Nothing touches you for a moment. A blow struck out of it, or at a run, is a rushing one.
+  A dodge at the last moment leaves the other man open.
+- **Guard and Space** drives him back: the shield in his face, or a boot without one.
+- **Guard, then a click** is the jab. **S and a click** cuts low, **A or D and a click** thrusts. **W and a click** is now the next blow of the chain.
+- The card in the fight names the blow just thrown and what follows from it.
+- Other men use the same styles, and choose by what the player does with his guard.
+
+The movements are 31 motions from the free CC0 libraries of Quaternius (Universal Animation Library 1 and 2) and KayKit (Adventurers), carried over to
+the game's own figures by `tools/motions/build.mjs` (credits: `src/assets/characters/human/MOTIONS.md`). No package was added to the game: they are read as data. Hips, chest and feet
+move on their own, so a man steps round his foe while he faces him. Tests: `tests/combat/styles.test.ts`, `combo.test.ts`.
+
+## The great cities
+
+New games (`greatCities`, `src/world/greatsites.ts`) put the great cities on ground of their own: up to four on the water, with their walls down to the
+shore; one on a level shelf cut into a mountainside, the rock going up in steps behind it; the rest on the plain. The line under the clock says which. There are
+more villages as well. Games saved before this keep the world they have. Tests: `tests/world/greatcities.test.ts`.
+
+## By the drain
+
+From level 9 a lord may ask you to open the gates of a city from inside, and a hero in a siege camp can choose it there (**E**, Go in by the drain;
+`src/sim/hero/inside.ts`).
+
+1. A grating in the bank outside the wall leads down into the sewer (docs/INTERIORS.md §Below). People live there and charge a toll.
+2. The ladder at the far end comes up in a street.
+3. A sergeant and three men stand inside the nearest gate. Tell the sergeant that you are the relief (your name and the dark help), or fight. Someone
+   who only stands about near them is challenged.
+4. **E** on the gate lifts the bar. Nine of your own men run in, and the garrison comes down the street. Beat it and the city is taken. If there is a siege,
+   it ends with that.
+
+If you walk away from that fight your men are thrown out and the bar goes back; you may try again after two hours.
+
+**Beforehand**, once each. The bell and the barrel help against the lord in his hall as well: each leaves him one guard fewer.
+
+| Where | What | What it does |
+|---|---|---|
+| The church | Cut the rope of the alarm bell | Fewer of the garrison come |
+| A stable | Turn the horses loose | They come on foot, three levels worse |
+| An alehouse, tavern or brewhouse | Send the watch a barrel (45d) | They see half as far, and are easier to talk round or rob |
+
+## The keys of the inner gate
+
+A royal castle inside a city has a wall and a gate of its own. While you are after its lord that gate is kept locked. The captain of the watch stands before it
+with the keys on his belt. You can cut them from it (best from behind and in the dark, best of all as a thief), buy them, or fight him and his two men for them. Then **E** on
+the inner gate.
+
+## Their armoury
+
+The barracks, the keep and the great hall of a hostile place have an armoury: **E**, Break open the armoury. It gives a weapon of a kind you do not carry
+yet, and more off the racks. While a fight is on nobody more comes; otherwise up to three men do, those within 45 m of the noise. It fills again after 24 days.
+
+A weapon or a shield can be changed **in the middle of a fight** while no enemy is within 5 m of you (the Hero page, **U**). Armour cannot.
+
+Tests of these three: `tests/sim/hero/inside.test.ts`, `tests/sim/hero/rearm.test.ts`.
+
+## Slip or guard
+
+Each way of not being hit is good against some weapons (`src/combat/strike.ts`).
+
+| against | guard | dodge |
+|---|---|---|
+| Sword, axe, knife | stops it, but a low cut gets under the shield | best: nothing touches you while you slip it |
+| Spear, bill, lance (1.6 m and longer) | best | the point follows a man who goes too soon or straight back; go sideways, or at the last moment |
+| Arrow, bolt | the shield takes it | works if you go as it flies |
+
+A blow slipped late leaves him open: strike at once. Two dodges cannot follow each other without a breath between.
+
+## Battle mode
+
+**C** in a battle where you command men; in a battle of sixteen or more it opens by itself when the fight begins (`src/ui/panels/battle.ts`,
+`src/sim/military/report.ts`). The world runs slow, and you look down on the field.
+
+- **Who commands.** Your own men are always yours. In another man's host you lead a squad from level 7 and a company from level 13.
+- **What the scouts say**, on the left: how many they are and of what kind, how far off, in what heart, their level against yours, who leads them, and how it is
+  likely to go.
+- **Where to attack from.** In the open: head on, either flank, or from behind. Each is judged by their bowmen, their horse, the slope and the water. Before a wall: the gate,
+  a breach, or each side, by how many stand on it and whether a ladder can go up there. Point at one to see the way drawn on the ground. Click it and the chosen group goes; if you
+  choose *All*, the archers hold them from the front while the rest go round.
+
+## Fire and rebuilding
+
+- **A burning building** (`src/sim/happenings/disasters.ts`): thatch and timber burn, stone does not. A torch or a fire arrow starts it. It spreads to the houses beside it, faster in a dry spell. Those who see
+  you do it hate you for it, all over the place.
+- **In a storm** the attackers burn up to four houses, and your men do it for you.
+- **Rebuilding** (`src/sim/happenings/rebuild.ts`): a scorched roof the neighbours mend. A house burnt out is raised again by a crew, from the footings, in stages, and
+  its lord or its family pays for the stuff and the hands. A city works on four at once, a town on three, a castle on two, a village on one. Where nobody has the money the black gap stays.
+  Nothing is begun while something still burns or an enemy lies before the walls.
+
+## The tide of war
+
+`src/sim/hero/tide.ts`. The kings and lords do not wait for you.
+
+1. Every six to eleven days one of them gathers a host. Word of it reaches you.
+2. Two to four days later a letter comes: *King X has taken Y from Z.* The place and up to three villages about it are his: flags, garrison, taxes, burnt houses.
+3. If he is no friend of your lord he sends riders after you, every two to four days, for most of a month. They attack on sight.
+
+A treaty with the place, or time, calls them off. The War page lists who is after you and the letters so far. A place you hold, your home, and wherever you are standing never fall behind your back:
+those are fought for with you there.

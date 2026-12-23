@@ -367,3 +367,14 @@
 .mu-help-text p { font-size: 15.5px; line-height: 1.55; margin: 0 0 9px; }
 .mu-help-text section { margin-bottom: 8px; }
 @media (max-width: 900px) { .mu-help-controls { column-count: 1; } }
+
+/* Settings → Controls */
+.mu-binds { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 22px; }
+.mu-binds h5 { margin: 4px 0 2px; font-size: 12.5px; color: var(--ink-2); font-weight: 700; }
+.mu-bind { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 0; font-size: 13px; }
+.mu-bind-key { min-width: 58px; padding: 2px 8px; border: 1px solid var(--edge); border-radius: 4px; background: rgba(255, 250, 236, 0.75); color: var(--ink); font: inherit; font-weight: 700; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.mu-bind-key:hover, .mu-bind-key:focus-visible { border-color: #a8791e; }
+.mu-bind-key.moved { background: #f2dc9c; }
+.mu-bind-key.ask { background: #2a1b0f; color: #f6ead0; font-weight: 400; font-style: italic; }
+.mu-binds-foot { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 6px; }
+@media (max-width: 720px) { .mu-binds { grid-template-columns: 1fr; } }

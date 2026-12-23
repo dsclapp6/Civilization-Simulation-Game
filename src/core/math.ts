@@ -30,6 +30,12 @@ export function wrapAngle(a: number): number {
 }
 /** Shortest signed difference b - a between two angles. */
 export function angleDiff(a: number, b: number): number { return wrapAngle(b - a); }
+/** Which side a way (dx, dz) lies on for a body facing `yaw`: 1 its left, 2 its right, 3 behind, 4 ahead (the clips dodge_1 …). */
+export function sideOf(dx: number, dz: number, yaw: number): 1 | 2 | 3 | 4 {
+  const rel = wrapAngle(Math.atan2(dx, dz) - yaw);
+  const off = Math.abs(rel);
+  return off > 2.3 ? 3 : off < 0.8 ? 4 : rel > 0 ? 1 : 2;
+}
 /** Yaw (radians) that faces from a towards b; 0 = +z (south), PI/2 = +x (east). */
 export function yawTo(ax: number, az: number, bx: number, bz: number): number {
   return Math.atan2(bx - ax, bz - az);

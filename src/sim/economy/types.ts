@@ -42,6 +42,8 @@ export interface GoodDef {
   food?: number;
   /** A cooked dish (cooking at a hearth): it feeds better than the raw food it was made of, warms and cheers, and keeps a day or two. */
   meal?: boolean;
+  /** Uncooked flesh: half the good of it, no pleasure, and it may turn the stomach (needs.ts consume); better over a fire. */
+  raw?: boolean;
   slot?: EquipSlot;
   /** How it looks in hand (tools and weapons). */
   held?: HeldItem;

@@ -92,6 +92,11 @@ export interface Ctx {
   gate?: 'open' | 'shut' | 'broken';
   /** The request's seed bucket (0..3): which of a kind's variants this is (a wall segment with its stairs). */
   bucket?: number;
+  /**
+   * LOD0 extras of the Valheim pass, dropped where they would break the triangle budget (index.ts triBudget):
+   * 1 = deep window and door reveals and wall bands for the baked shade, 2 = also rafter tails and plinth caps.
+   */
+  rich?: number;
 }
 
 export function newOut(): RecipeOut {
@@ -131,7 +136,11 @@ export const SIDES: Side[] = ['pz', 'px', 'nz', 'nx'];
 // ---------------------------------------------------------------------------
 // Wall surfaces (in a side frame; u ∈ [-L/2, L/2], v ∈ [v0, v1], plane n = 0)
 
-export interface SurfaceOpts { kind: WallKind; color: number; lod: 0 | 1 | 2; seed?: number; }
+export interface SurfaceOpts {
+  kind: WallKind; color: number; lod: 0 | 1 | 2; seed?: number;
+  /** Split tall faces into a foot band, a body and an eave band so the baked shade (shading.ts) has rows to fall on. */
+  bands?: boolean;
+}
 
 /** Fill a rectangle or polygon outline of a wall face with the wall material. */
 export function wallSurface(b: MeshBuilder, L: number, v0: number, v1: number, o: SurfaceOpts, poly?: V2[]): void {
@@ -143,8 +152,16 @@ export function wallSurface(b: MeshBuilder, L: number, v0: number, v1: number, o
   }
   const u0 = -L / 2, u1 = L / 2;
   const H = v1 - v0;
+  // the band rows: a foot band and an eave band either side of the body (only on faces tall enough to hold them)
+  const banded = !!o.bands && H > 1.9;
+  const vf = v0 + 0.8, ve = v1 - 0.75;
   if (o.lod >= 1 || H <= 0.01) {
-    b.quadGrad([u0, v0, 0], [u1, v0, 0], [u1, v1, 0], [u0, v1, 0], shade(c, 0.93), shade(c, 0.93), c, c);
+    if (banded) {
+      const cf = mixHex(shade(c, 0.93), c, 0.8 / H), ce = mixHex(shade(c, 0.93), c, (H - 0.75) / H);
+      b.quadGrad([u0, v0, 0], [u1, v0, 0], [u1, vf, 0], [u0, vf, 0], shade(c, 0.93), shade(c, 0.93), cf, cf);
+      b.quadGrad([u0, vf, 0], [u1, vf, 0], [u1, ve, 0], [u0, ve, 0], cf, cf, ce, ce);
+      b.quadGrad([u0, ve, 0], [u1, ve, 0], [u1, v1, 0], [u0, v1, 0], ce, ce, c, c);
+    } else b.quadGrad([u0, v0, 0], [u1, v0, 0], [u1, v1, 0], [u0, v1, 0], shade(c, 0.93), shade(c, 0.93), c, c);
     return;
   }
   switch (o.kind) {
@@ -180,7 +197,12 @@ export function wallSurface(b: MeshBuilder, L: number, v0: number, v1: number, o
         for (let i = 0; i < n; i++) {
           const ua = u0 + i * w, ub = ua + w;
           const t = shade(c, i % 2 ? 0.92 : 1.04 + (hashN(i, 2) - 0.5) * 0.08);
-          b.quadGrad([ua, v0, 0], [ub, v0, 0], [ub, v1, 0], [ua, v1, 0], shade(t, 0.9), shade(t, 0.9), t, t);
+          if (banded) {
+            const tf = mixHex(shade(t, 0.9), t, 0.8 / H), te = mixHex(shade(t, 0.9), t, (H - 0.75) / H);
+            b.quadGrad([ua, v0, 0], [ub, v0, 0], [ub, vf, 0], [ua, vf, 0], shade(t, 0.9), shade(t, 0.9), tf, tf);
+            b.quadGrad([ua, vf, 0], [ub, vf, 0], [ub, ve, 0], [ua, ve, 0], tf, tf, te, te);
+            b.quadGrad([ua, ve, 0], [ub, ve, 0], [ub, v1, 0], [ua, v1, 0], te, te, t, t);
+          } else b.quadGrad([ua, v0, 0], [ub, v0, 0], [ub, v1, 0], [ua, v1, 0], shade(t, 0.9), shade(t, 0.9), t, t);
         }
         return;
       }
@@ -210,7 +232,11 @@ export function wallSurface(b: MeshBuilder, L: number, v0: number, v1: number, o
       // Daub / render / whitewash: two bands with a soft gradient (dirtier low down).
       const vm = v0 + H * 0.35;
       b.quadGrad([u0, v0, 0], [u1, v0, 0], [u1, vm, 0], [u0, vm, 0], shade(c, 0.9), shade(c, 0.9), shade(c, 0.98), shade(c, 0.98));
-      b.quadGrad([u0, vm, 0], [u1, vm, 0], [u1, v1, 0], [u0, v1, 0], shade(c, 0.98), shade(c, 0.98), c, c);
+      if (banded && ve > vm + 0.2) {
+        const cm = mixHex(shade(c, 0.98), c, (ve - vm) / (v1 - vm));
+        b.quadGrad([u0, vm, 0], [u1, vm, 0], [u1, ve, 0], [u0, ve, 0], shade(c, 0.98), shade(c, 0.98), cm, cm);
+        b.quadGrad([u0, ve, 0], [u1, ve, 0], [u1, v1, 0], [u0, v1, 0], cm, cm, c, c);
+      } else b.quadGrad([u0, vm, 0], [u1, vm, 0], [u1, v1, 0], [u0, v1, 0], shade(c, 0.98), shade(c, 0.98), c, c);
     }
   }
 }
@@ -277,19 +303,31 @@ export function opening(ctx: Ctx, o: Opening): void {
   const segs = lod === 0 && o.w > 1.3 ? 4 : 2;
   const outline = (o.kind === 'big' && shape === 'round' && Math.abs(o.w - o.h) < 0.01 ? circleShape(o.w / 2, lod === 0 ? 12 : 8, o.h / 2) : archShape(o.w, o.h, shape, segs)).map(([x, y]) => [x + u, y + o.y] as V2);
   const domestic = o.kind === 'window' || o.kind === 'shop';
+  // deep reveals (LOD0, Ctx.rich): the surround stands proud of the wall, so the pane or the door sits back in its shade
+  const deep = lod === 0 && (ctx.rich ?? 0) >= 1;
 
   b.state({ layer: Layer.Detail, flags: F.Snow | F.Burn }, () => {
     if (stoneFrame) {
       const grow = 0.15;
       const sur = (o.kind === 'big' && shape === 'round' && Math.abs(o.w - o.h) < 0.01 ? circleShape(o.w / 2 + grow, lod === 0 ? 12 : 8, o.h / 2) : archShape(o.w + grow * 2, o.h + grow, shape, segs)).map(([x, y]) => [x + u, y + o.y - (isDoor ? 0 : grow * 0.6)] as V2);
-      b.flat(sur, 0.012, trim);
-      if (!isDoor && domestic && lod === 0) b.box(u - hw - 0.12, o.y - 0.14, 0, u + hw + 0.12, o.y - 0.03, 0.1, shade(trim, 0.95), 'nz');
+      if (deep) surround(b, sur, outline, 0.11, trim);
+      else b.flat(sur, 0.012, trim);
+      if (!isDoor && domestic && lod === 0) b.box(u - hw - 0.12, o.y - 0.14, 0, u + hw + 0.12, o.y - 0.03, deep ? 0.19 : 0.1, shade(trim, 0.95), 'nz');
     } else if (lod < 2) {
       const t = 0.09, d = 0.05;
-      dq(b, u - hw - t, o.y - (isDoor ? 0 : t), u - hw, o.y + o.h, d, trim);
-      dq(b, u + hw, o.y - (isDoor ? 0 : t), u + hw + t, o.y + o.h, d, trim);
-      dq(b, u - hw - t * 1.6, o.y + o.h, u + hw + t * 1.6, o.y + o.h + t * 1.3, d + 0.006, trim);
-      if (!isDoor) b.box(u - hw - t, o.y - t * 1.1, 0, u + hw + t, o.y, 0.1, shade(trim, 1.1), 'nz');
+      if (deep) {
+        const D = isDoor ? 0.16 : 0.13, yb = o.y - (isDoor ? 0 : t);
+        const inner = shade(trim, 0.6);
+        b.box(u - hw - t, yb, 0, u - hw, o.y + o.h, D, { side: trim, px: inner }, 'nztb');
+        b.box(u + hw, yb, 0, u + hw + t, o.y + o.h, D, { side: trim, nx: inner }, 'nztb');
+        b.box(u - hw - t * 1.6, o.y + o.h, 0, u + hw + t * 1.6, o.y + o.h + t * 1.3, D + 0.04, { side: trim, top: shade(trim, 1.06), bottom: shade(trim, 0.5) }, 'nz');
+        if (!isDoor) b.box(u - hw - t * 1.4, o.y - t * 1.1, 0, u + hw + t * 1.4, o.y, 0.2, { side: shade(trim, 1.1), bottom: shade(trim, 0.6) }, 'nz');
+      } else {
+        dq(b, u - hw - t, o.y - (isDoor ? 0 : t), u - hw, o.y + o.h, d, trim);
+        dq(b, u + hw, o.y - (isDoor ? 0 : t), u + hw + t, o.y + o.h, d, trim);
+        dq(b, u - hw - t * 1.6, o.y + o.h, u + hw + t * 1.6, o.y + o.h + t * 1.3, d + 0.006, trim);
+        if (!isDoor) b.box(u - hw - t, o.y - t * 1.1, 0, u + hw + t, o.y, 0.1, shade(trim, 1.1), 'nz');
+      }
     }
   });
 
@@ -374,6 +412,30 @@ export function opening(ctx: Ctx, o: Opening): void {
         if (r() < 0.6) planks(b, u + hw + 0.1, u + hw + 0.1 + sw, o.y, o.y + o.h, 0.025, sc, 1);
       }
     });
+  }
+}
+
+/**
+ * A stone surround standing `d` proud of the wall: the front ring between the outer and the opening's outline, the
+ * reveal inside it (in shade, back to the pane) and the outer edge. Both outlines come from the same shape call, so
+ * their points pair up; anything else falls back to the flat surround.
+ */
+function surround(b: MeshBuilder, outer: V2[], inner: V2[], d: number, col: number): void {
+  const area = (p: V2[]): number => { let a = 0; for (let i = 0; i < p.length; i++) { const q = p[i], r = p[(i + 1) % p.length]; a += q[0] * r[1] - r[0] * q[1]; } return a; };
+  if (outer.length !== inner.length || outer.length < 3) { b.flat(outer, 0.012, col); return; }
+  const O = area(outer) < 0 ? [...outer].reverse() : outer;
+  const I = area(inner) < 0 ? [...inner].reverse() : inner;
+  const n = O.length, reveal = shade(col, 0.62);
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const o0 = O[i], o1 = O[j], i0 = I[i], i1 = I[j];
+    // front ring (skip the empty strip under a door, where both outlines run along the threshold)
+    const front = (i1[0] - o0[0]) * (i0[1] - o1[1]) - (i1[1] - o0[1]) * (i0[0] - o1[0]);
+    if (Math.abs(front) > 1e-4) b.quad([o0[0], o0[1], d], [o1[0], o1[1], d], [i1[0], i1[1], d], [i0[0], i0[1], d], col);
+    b.quad([i0[0], i0[1], d], [i1[0], i1[1], d], [i1[0], i1[1], 0.015], [i0[0], i0[1], 0.015], reveal);
+    // outer edge, except underneath (out of sight from above)
+    const ex = o1[0] - o0[0], ey = o1[1] - o0[1];
+    if (!(Math.abs(ey) < 1e-4 && ex > 0)) b.quad([o0[0], o0[1], 0], [o1[0], o1[1], 0], [o1[0], o1[1], d], [o0[0], o0[1], d], shade(col, 0.92));
   }
 }
 
@@ -621,9 +683,13 @@ export function chimney(ctx: Ctx, o: ChimneyOpts): void {
 }
 
 /** Stone plinth / sill wall under a building, sunk into the ground to hide terrain mismatch. */
-export function plinth(b: MeshBuilder, rc: Rect, h: number, color: number, out = 0.06): void {
+export function plinth(b: MeshBuilder, rc: Rect, h: number, color: number, out = 0.1, cap = false): void {
   b.state({ layer: Layer.Ground, flags: F.Snow }, () => {
-    b.box(rc.x0 - out, -0.8, rc.z0 - out, rc.x1 + out, h, rc.z1 + out, { side: color, top: shade(color, 1.05) });
+    const capped = cap && h > 0.12;
+    b.box(rc.x0 - out, -0.8, rc.z0 - out, rc.x1 + out, capped ? h - 0.03 : h, rc.z1 + out, { side: color, top: shade(color, 1.05) });
+    // a dressed cap course overhanging the sill wall: a hard line of light and shade at the foot of the walls
+    // (no higher than the floor within)
+    if (capped) b.box(rc.x0 - out - 0.04, h - 0.08, rc.z0 - out - 0.04, rc.x1 + out + 0.04, h, rc.z1 + out + 0.04, { side: shade(color, 1.1), top: shade(color, 1.14) }, 'b');
   });
 }
 
@@ -687,7 +753,8 @@ function expand(rc: Rect, j?: Partial<Record<Side, number>>): Rect {
 export function house(ctx: Ctx, o: HouseOpts): HouseResult {
   const { b, s, lod } = ctx;
   const ph = o.plinthH ?? 0.3;
-  if (ph > 0) plinth(b, o.rect, ph, o.plinthColor ?? s.plinth);
+  const rich = lod === 0 ? (ctx.rich ?? 0) : 0;
+  if (ph > 0) plinth(b, o.rect, ph, o.plinthColor ?? s.plinth, 0.1, rich >= 2);
   if (!o.noFloor) floor(b, o.rect, Math.max(0.05, ph));
   let rc = { ...o.rect };
   let y = ph;
@@ -717,7 +784,7 @@ export function house(ctx: Ctx, o: HouseOpts): HouseResult {
         b.pop();
         continue;
       }
-      b.state({ layer: Layer.Wall, flags: F.Snow }, () => wallSurface(b, L, 0, st.h, { kind: st.wall, color: col, lod }));
+      b.state({ layer: Layer.Wall, flags: F.Snow }, () => wallSurface(b, L, 0, st.h, { kind: st.wall, color: col, lod, bands: lod === 1 || rich >= 1 }));
       if (openSides.length) {
         // Inner face of this wall, seen through the open side (darker: interior shade).
         b.state({ layer: Layer.Wall, flags: F.NoAO }, () => {
@@ -773,7 +840,7 @@ export function house(ctx: Ctx, o: HouseOpts): HouseResult {
     return { roof: flat, top, eaveY, rects, bases };
   }
   const look = roofLook(r.mat, r.tint ?? roofTint(r.mat, s));
-  const roof = buildRoof(b, { ...r, x0: top.x0, x1: top.x1, z0: top.z0, z1: top.z1, eaveY }, look, lod);
+  const roof = buildRoof(b, { ...r, x0: top.x0, x1: top.x1, z0: top.z0, z1: top.z1, eaveY, tails: r.tails ?? rich >= 2 }, look, lod);
   shell.roof = { type: r.type, axis: roof.axis, ridgeY: roof.ridgeY, under: (x, z) => roof.underAt(x, z) };
   const topSt = o.storeys[o.storeys.length - 1];
   const gw = o.gableWall ?? topSt.wall;

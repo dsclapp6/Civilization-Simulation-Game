@@ -13,6 +13,17 @@ export const HB = {
 } as const;
 
 export const HUMAN_BONES = 32;
+
+/**
+ * The sculpt pass's named pivots, as bones of this rig: what a rig built as nested Object3Ds would call them (and what a GLB
+ * character's nodes are matched by). Animation drives the bones; these names are the stable hooks for gameplay and attachments.
+ */
+export const CHARACTER_PIVOTS = {
+  torsoPivot: HB.chest, headPivot: HB.head,
+  leftArmPivot: HB.uaL, rightArmPivot: HB.uaR, leftLegPivot: HB.thL, rightLegPivot: HB.thR,
+  weaponSocket: HB.itemR, shieldSocket: HB.itemL,
+} as const;
+export type CharacterPivot = keyof typeof CHARACTER_PIVOTS;
 /** Bones 0..16 are driven by animation poses (Euler XYZ per bone). */
 export const POSE_BONES = 17;
 /** Parent of each pose bone (-1 = character root transform). */
@@ -64,8 +75,8 @@ export function humanDims(look: CharacterLook): HumanDims {
   const child = clamp((15 - look.age) / 9, 0, 1);
   const elder = clamp((look.age - 50) / 25, 0, 1);
   const build = clamp(look.build, 0, 1);
-  // stylised: heads a touch large (≈1/6 of height for adults, 1/4.6 for small children)
-  const headFrac = lerp(0.168, 0.215, child);
+  // sculpt pass: heroic proportions, the head ≈1/6.7 of an adult's height (1/4.6 for small children)
+  const headFrac = lerp(0.15, 0.215, child);
   const legFrac = lerp(0.47, 0.42, child);
   const ankleY = 0.042 * H;
   const hipY = legFrac * H;
@@ -83,7 +94,8 @@ export function humanDims(look: CharacterLook): HumanDims {
   const torso = shoulderY - hipY;
   const waistY = hipY + torso * 0.22;
   const chestY = hipY + torso * 0.58;
-  const shoulderX = (female ? 0.081 : 0.09) * H * lerp(1, 0.95, child) * (0.96 + build * 0.1);
+  // broad shoulders over a narrower, belted waist (the V of the sculpt pass), less so for women and children
+  const shoulderX = (female ? 0.084 : 0.097) * H * lerp(1, 0.93, child) * (0.96 + build * 0.1);
   const hipX = (female ? 0.054 : 0.049) * H * (0.95 + build * 0.12);
   const armScale = lerp(1, 0.94, child);
   const upperArm = 0.158 * H * armScale;

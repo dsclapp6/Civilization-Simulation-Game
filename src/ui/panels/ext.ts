@@ -1,6 +1,8 @@
 // Wave 3 module panels register themselves here: one import line per module file, e.g.
 //   import './military';   (src/ui/panels/military.ts calls registerPanel('army', …))
 // Each wave 3 builder adds only its own line.
+// Dec 2026: the quick menu (Tab in a hero run); first, so that while it is open the numbers are its own
+import '../hud/quick';
 import './politics';
 import './combat';
 import './advancement';

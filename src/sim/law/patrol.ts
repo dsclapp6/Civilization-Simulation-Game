@@ -218,7 +218,7 @@ export class PatrolSystem {
   /** Where the lord's men come from: his hall, keep or manor in the settlement, or the settlement itself. */
   private seatOf(settlement: number): P2 | null {
     const L = this.L;
-    const b = L.finished(settlement, ['keep_stone', 'motte', 'manor_house', 'great_hall', 'barracks']);
+    const b = L.finished(settlement, ['keep_stone', 'motte', 'manor_house', 'palace', 'great_hall', 'barracks']);
     if (b) return { x: b.x, z: b.z };
     const s = L.world.settlements.find((q) => q.id === settlement);
     return s ? { x: s.x, z: s.z } : null;

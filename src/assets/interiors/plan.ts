@@ -16,7 +16,7 @@ import type { InteriorPlan, PBlock, PBox, PDoor, PFloor, PLevel, PRect, PRoom, P
 /** The most a body steps up without a stair (m); a doorway's threshold is crossed whatever the step. */
 export const STEP = 0.55;
 /** Kinds whose blocks are fortifications or towers built thick. */
-const CASTLE = new Set<string>(['keep_stone', 'tower', 'gatehouse', 'wall']);
+const CASTLE = new Set<string>(['keep_stone', 'tower', 'gatehouse', 'wall', 'palace']);
 const CHURCHLY = new Set<string>(['church', 'chapel', 'abbey_church', 'cathedral', 'cloister', 'infirmary']);
 
 export function wallThickness(wall: WallKind | string, kind: string): number {
@@ -327,6 +327,8 @@ function makeLevels(pc: PlanCtx): void {
     // the cut-away takes off what is above the storeys standing at this level
     let cut = y + 2.4;
     for (const b of pc.blocks) b.lv.forEach((l, k) => { if (l === i) cut = Math.max(cut, Math.min(b.ys[k] + b.hs[k], k + 1 < b.ys.length ? b.ys[k + 1] - 0.05 : b.ys[k] + b.hs[k])); });
+    // a royal castle's hall stands beside wings of two storeys: the cut-away goes under the wings' upper floors (the hall is seen into)
+    if (pc.kind === 'palace') for (const b of pc.blocks) b.lv.forEach((l, k) => { if (l === i && k + 1 < b.ys.length) cut = Math.min(cut, b.ys[k + 1] - 0.05); });
     return { y, cut, name: names[Math.min(i, names.length - 1)] } as PLevel;
   });
   if (pc.plan.levels.length > 1 && pc.plan.levels[0].y < 1 && pc.kind === 'keep_stone') pc.plan.levels[0].name = 'undercroft';
@@ -504,15 +506,17 @@ function joinBlocks(pc: PlanCtx): void {
             const kLo = dir > 0 ? kb : ka, kHi = dir > 0 ? ka : kb;
             const h = Math.min(lowB.hs[kLo], hiA.hs[kHi]);
             const span = s1 - s0;
-            const arch = churchly || lowB.role === 'porch' || hiA.role === 'porch' || lowB.role === 'tower' || hiA.role === 'tower' || pc.kind === 'tithe_barn' || pc.kind === 'barn';
+            // a royal castle: a great arch from the feasting hall to the throne room, good doors to the wings
+            const royal = pc.kind === 'palace';
+            const arch = (royal && (a.role === 'hall' || a.role === 'throne') && (b.role === 'hall' || b.role === 'throne')) || churchly || lowB.role === 'porch' || hiA.role === 'porch' || lowB.role === 'tower' || hiA.role === 'tower' || pc.kind === 'tithe_barn' || pc.kind === 'barn';
             // the doorway is cut through both walls: its outer face is the wall of the block it leads out of (`a` side by `dir`)
             const tt = a.t + b.t + Math.abs(dir > 0 ? bLo - aHi : aLo - bHi);
             const n = arch && span > 6 && churchly ? Math.max(2, Math.floor(span / 3.2)) : 1;
             for (let m = 0; m < n; m++) {
               const c = n === 1 ? (s0 + s1) / 2 : s0 + (span * (m + 0.5)) / n;
               const towerJoin = a.tower || b.tower;
-              const w = arch ? Math.min(n === 1 ? Math.max(1.2, Math.min(span * (towerJoin ? 0.45 : 1), h > 5 ? 3.2 : 2.4)) : span / n - 0.9, 4) : Math.min(0.95, span);
-              const hh = arch ? Math.min(h - 0.4, Math.max(2.4, w * 1.6)) : Math.min(2.0, h - 0.2);
+              const w = royal ? (arch ? 4 : 1.15) : arch ? Math.min(n === 1 ? Math.max(1.2, Math.min(span * (towerJoin ? 0.45 : 1), h > 5 ? 3.2 : 2.4)) : span / n - 0.9, 4) : Math.min(0.95, span);
+              const hh = royal ? (arch ? 5.4 : 2.2) : arch ? Math.min(h - 0.4, Math.max(2.4, w * 1.6)) : Math.min(2.0, h - 0.2);
               const yy = Math.max(a.ys[ka], b.ys[kb]);
               // the leaf side is the face in the block it opens into; the depth runs back through both walls
               const outerPlane = dir > 0 ? bLo + b.t : bHi - b.t;

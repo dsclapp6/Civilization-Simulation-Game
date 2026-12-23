@@ -179,6 +179,7 @@ smoke drift and windmill speed.
 | Any building | ≤ 3 000 | average 1 339; largest ordinary (manor L3) ≤ 2 908 |
 | Abbey church, cloister (monumental) | ≤ 6 500 | ≤ 6 400 / ≤ 5 900 |
 | Cathedral | ≤ 12 000 | 6 094–7 826 |
+| Royal castle (`palace`) | ≤ 10 500 | checked by `tests/assets/assets.test.ts` |
 | Tree LOD 0/1/2 | ≤ 300 / 60 / 12 | oak 234/48/11, spruce 96/38/11 |
 | Crop clump | ≤ 120 | 5–104 |
 | Draw calls per building | 1 body + windows (+ glow/cloth/water/animated parts/flags) | 2–4 typical |

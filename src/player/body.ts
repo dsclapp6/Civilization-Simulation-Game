@@ -11,15 +11,22 @@ import {
 
 export const MOUNT_SECONDS = 1.7;
 export const DISMOUNT_SECONDS = 1.6;
-const DODGE_SECONDS = 0.42;
+const DODGE_SECONDS = 0.44;
+/** A roll: longer, lower and further than the quick step a man facing a foe takes. */
+const ROLL_SECONDS = 0.62;
+const ROLL_SPEED = 8.8;
 const DODGE_SPEED = 8.5;
-const DODGE_COOLDOWN = 0.8;
+const DODGE_COOLDOWN = 0.6;
 
 export interface MountState {
   /** Zone animal being ridden (−1 = a horse without a zone animal, e.g. restored from a save). */
   animal: number;
   coat: number;
   barding?: number;
+  plate?: boolean;
+  /** × the paces of a good riding horse, and what she stands in a fight (the hero's own horse, hero/mounts.ts); absent = an ordinary one. */
+  pace?: number;
+  hp?: number;
   /** The zone knows the animal is ridden (`claimAnimal` succeeded). */
   claimed: boolean;
 }
@@ -44,6 +51,9 @@ export interface BodyState {
   dodgeCd: number;
   dodgeDx: number;
   dodgeDz: number;
+  /** How long this dodge lasts, and whether it is a roll (else a quick step, the face kept to the foe). */
+  dodgeDur: number;
+  dodgeRoll: boolean;
   wading: boolean;
   blocked: boolean;
   /** Metres moved since created (riding experience, persistence thresholds). */
@@ -98,6 +108,11 @@ export interface BodyEnv {
   dodge: boolean;
   /** Multiplier on the speed the gait asks for (fighting, aiming, a wound slowing the legs); default 1. */
   speedScale?: number;
+  /** In a fight: the way he keeps his face (rad). The feet then go where the keys say, sideways and back, instead of turning him round. */
+  faceTo?: number | null;
+  /** Carried besides his own steps (m/s): the step into a blow, the push of one he took. */
+  driveX?: number;
+  driveZ?: number;
 }
 
 export function createBody(x: number, z: number, yaw: number, y: number, endurance: number): BodyState {
@@ -105,7 +120,7 @@ export function createBody(x: number, z: number, yaw: number, y: number, enduran
   return {
     x, y, z, yaw, px: x, py: y, pz: z, pyaw: yaw, vx: 0, vz: 0, speed: 0, baseSpeed: 0, gait: 'idle',
     stamina: { value: max, max, exhausted: false }, sitting: false, mounted: null, lock: null,
-    dodgeT: 0, dodgeCd: 0, dodgeDx: 0, dodgeDz: 0, wading: false, blocked: false, odometer: 0, rideHeld: 0, onWalk: false, fell: 0,
+    dodgeT: 0, dodgeCd: 0, dodgeDx: 0, dodgeDz: 0, dodgeDur: DODGE_SECONDS, dodgeRoll: false, wading: false, blocked: false, odometer: 0, rideHeld: 0, onWalk: false, fell: 0,
     hx: Math.sin(yaw), hz: Math.cos(yaw), turning: false,
   };
 }
@@ -171,13 +186,17 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
   }
   if (b.sitting && mag > 0.05) b.sitting = false;
   b.turning = false;
+  // face to the foe: the keys move the feet, not the body
+  const facing = env.faceTo !== undefined && env.faceTo !== null && !mounted;
 
   // ---- dodge: a short roll along the input (or facing) direction ----
   if (!mounted && !env.frozen && b.dodgeT <= 0 && env.dodge && b.dodgeCd <= 0 && b.stamina.value >= DODGE_COST && !b.sitting) {
-    b.dodgeT = DODGE_SECONDS;
-    b.dodgeCd = DODGE_COOLDOWN;
+    b.dodgeRoll = !facing || input.sprint;
+    b.dodgeDur = b.dodgeRoll ? ROLL_SECONDS : DODGE_SECONDS;
+    b.dodgeT = b.dodgeDur;
+    b.dodgeCd = Math.max(DODGE_COOLDOWN, b.dodgeDur + 0.15);
     b.stamina.value -= DODGE_COST;
-    if (mag > 0.05) { b.dodgeDx = dirX; b.dodgeDz = dirZ; } else { b.dodgeDx = Math.sin(b.yaw); b.dodgeDz = Math.cos(b.yaw); }
+    if (mag > 0.05) { b.dodgeDx = dirX; b.dodgeDz = dirZ; } else if (facing) { b.dodgeDx = -Math.sin(b.yaw); b.dodgeDz = -Math.cos(b.yaw); } else { b.dodgeDx = Math.sin(b.yaw); b.dodgeDz = Math.cos(b.yaw); }
   }
 
   let sprinting = false;
@@ -187,10 +206,10 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
 
   if (b.dodgeT > 0) {
     b.dodgeT = Math.max(0, b.dodgeT - dt);
-    const k = Math.sqrt(b.dodgeT / DODGE_SECONDS);
-    const v = DODGE_SPEED * k;
+    const k = Math.sqrt(b.dodgeT / b.dodgeDur);
+    const v = (b.dodgeRoll ? ROLL_SPEED : DODGE_SPEED) * k;
     moveX = b.dodgeDx * v; moveZ = b.dodgeDz * v;
-    b.yaw = turnToward(b.yaw, Math.atan2(b.dodgeDx, b.dodgeDz), 20, dt);
+    if (b.dodgeRoll) b.yaw = turnToward(b.yaw, Math.atan2(b.dodgeDx, b.dodgeDz), 20, dt);
     b.gait = 'sprint';
     b.baseSpeed = v;
   } else if (b.sitting || env.frozen) {
@@ -205,7 +224,7 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
       // Shift canters; held on, the horse breaks into a gallop; let go of it and the horse comes back to a trot
       b.rideHeld = input.sprint && mag > 0.05 ? b.rideHeld + dt : 0;
       const g = pickRideGait({ ...gi, sprintHeld: b.rideHeld });
-      base = rideSpeed(g) * ridingFactor(t.ridingLevel);
+      base = rideSpeed(g) * ridingFactor(t.ridingLevel) * (g === 'walk' ? 1 : b.mounted?.pace ?? 1);
       galloping = g === 'gallop' && mag > 0.05;
       cantering = g === 'canter' && mag > 0.05;
       b.gait = mag > 0.05 ? g : 'idle';
@@ -242,7 +261,11 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
       moveX = Math.sin(b.yaw) * b.speed; moveZ = Math.cos(b.yaw) * b.speed;
     } else {
       if (input.faceCamera) b.yaw = turnToward(b.yaw, input.cameraYaw, 18, dt); // first person: the body looks where the camera does
-      if (mag > 0.05 && !input.faceCamera) {
+      if (mag > 0.05 && facing && !input.faceCamera) {
+        // sideways he is a little slower than straight at the foe, going back slower still
+        const off = Math.abs(angleDiff(b.yaw, Math.atan2(dirX, dirZ)));
+        target *= off > 2 ? 0.78 : off > 0.9 ? 0.9 : 1;
+      } else if (mag > 0.05 && !input.faceCamera) {
         // third person: the body leans round into a new way on a short arc instead of snapping to it, and a reversal is a pivot (the
         // pace drops while the body comes round, then picks up), so a change of keys reads as a person turning, not a sprite flipping
         const want = Math.atan2(dirX, dirZ);
@@ -254,7 +277,7 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
         b.yaw = turnToward(b.yaw, want, clamp(off * ease, TURN_MIN_RATE, TURN_MAX_RATE), dt);
       } else if (input.turn && mag <= 0.05) turnOnSpot(b, input.cameraYaw, TURN_MAX_RATE, dt);
       b.speed = approach(b.speed, target, (target > b.speed ? 14 : 22) * dt);
-      if (mag > 0.05 && input.faceCamera) {
+      if (mag > 0.05 && (input.faceCamera || facing)) {
         // first person: the feet go where the keys say (strafing), the way of going blends over a few hundredths of a second
         const k = 1 - Math.exp(-dt * STRAFE_EASE);
         b.hx += (dirX - b.hx) * k; b.hz += (dirZ - b.hz) * k;
@@ -266,6 +289,8 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
       }
     }
   }
+
+  if (!mounted) { moveX += env.driveX ?? 0; moveZ += env.driveZ ?? 0; }
 
   // ---- move against the world ----
   const intended = Math.hypot(moveX, moveZ) * dt;

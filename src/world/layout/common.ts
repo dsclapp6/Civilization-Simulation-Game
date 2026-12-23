@@ -236,6 +236,10 @@ export interface PlaceOpts {
   noTerrainCheck?: boolean;
   /** wall segments only ignore overlaps with walls of the same structure (group) */
   wallGroup?: number;
+  /** A wall piece may run up to, and into, the towers and gatehouses of its own group (closedWalls). */
+  joins?: boolean;
+  /** The road goes through it (a gatehouse). */
+  overRoad?: boolean;
 }
 
 export interface PlotCandidate { kind: BuildingKind; x: number; z: number; rot: number; poly: P2[]; obb: Obb; isSeg: boolean; opts: PlaceOpts; }
@@ -339,12 +343,13 @@ export class LayoutCtx {
     // cheap geometric rejections first, terrain sampling last
     const ignore = (tag: number, owner: number): boolean => {
       if (o.ignoreTags && o.ignoreTags.includes(tag)) return true;
+      if (o.joins && o.wallGroup !== undefined && owner >= 0 && this.plotGroup[owner] === o.wallGroup) return true;
       if (isSeg && tag === TAG.wall) return o.wallGroup === undefined || this.plotGroup[owner] === o.wallGroup;
       return false;
     };
     if (this.occ.overlaps(poly, gap, ignore)) return null;
     const roadMargin = o.roadMargin ?? (isSeg ? 0.2 : 1.3);
-    if (this.roadIdx.hitsObb(obb, roadMargin, -1, this.ignoreRoads)) return null;
+    if (!o.overRoad && this.roadIdx.hitsObb(obb, roadMargin, -1, this.ignoreRoads)) return null;
     if (!o.noTerrainCheck) {
       const wm = o.waterMargin ?? (def.needsRiver || def.needsWater ? 0.6 : isSeg ? 0.5 : 3);
       const range = o.maxRange ?? (isSeg ? 99 : wide > 400 ? 3.2 : wide > 120 ? 2.4 : 1.7);

@@ -8,8 +8,9 @@ import { PALETTE } from '../assets/palette';
 type Palette = typeof PALETTE;
 import type { CultureId } from '../core/domain';
 import { clamp, hash01, hash3 } from '../core/math';
-import type { ArmourLook, CharacterLook, ClothingLook, Headwear, HelmetLook, TunicStyle } from '../core/view';
+import type { ArmourLook, CharacterLook, ClothingLook, Headwear, HelmetLook, Heraldry, TunicStyle } from '../core/view';
 import { CAREERS } from './careers';
+import { liveryOf } from './heraldry';
 import { TIER_MONEY, TIER_PURSE } from './people';
 import { ageYears, type GameState, type Person } from './state';
 
@@ -70,7 +71,7 @@ function signature(state: GameState, p: Person, age: number): number {
   const widow = p.sex === 'f' && p.spouse === 0 && p.children.length > 0 ? 1 : 0;
   const a = hash3(Math.floor(age), p.rankTier, p.career.length * 31 + p.careerStage);
   const b = hash3(p.spouse ? 1 : 0, widow, wealthBand(state, p) * 7 + greyStage(p, age));
-  const c = hash3(ruler === 'king' ? 2 : ruler === 'queen' ? 3 : 0, p.estate.length, p.offices.length);
+  const c = hash3(ruler === 'king' ? 2 : ruler === 'queen' ? 3 : 0, p.estate.length, p.offices.length + (p.flags.cell ? 64 : p.flags.gaoler ? 128 : 0));
   return hash3(a, b, c);
 }
 
@@ -80,7 +81,7 @@ function signature(state: GameState, p: Person, age: number): number {
 
 const BEARD_FACTOR: Record<CultureId, number> = { anglo: 0.7, franc: 0.6, gael: 0.9, cymric: 0.8, norse: 1, teuton: 0.8 };
 
-export function buildLook(state: GameState, p: Person, absDay: number, palette: Palette = PALETTE): CharacterLook {
+export function buildLook(state: GameState, p: Person, absDay: number, palette: Palette = PALETTE, lord?: Heraldry): CharacterLook {
   const age = ageYears(p, absDay);
   const sex = p.sex;
   const tier = p.rankTier;
@@ -217,7 +218,18 @@ export function buildLook(state: GameState, p: Person, absDay: number, palette: 
   if (p.career === 'man_at_arms') { armour = h(16) < 0.35 ? 'padded' : 'mail'; helmet = 'kettle'; shoes = 'boots'; }
   else if (p.career === 'sergeant') { armour = 'mail'; helmet = 'bascinet'; shoes = 'boots'; }
   else if (p.career === 'soldier' || p.career === 'archer' || p.career === 'crossbowman') { armour = 'padded'; helmet = 'cap'; }
+  // a knight on campaign (a hired one, one of a company or a patrol) is in his harness; at home he goes in his silks
+  else if (p.career === 'knight' && p.flags.camp) { armour = h(16) < 0.4 ? 'coat_of_plates' : 'mail'; helmet = h(17) < 0.3 ? 'great_helm' : 'bascinet'; shoes = 'boots'; cloak = undefined; }
+  // out of a dungeon: what they left him
+  const cell = !!p.flags.cell;
+  if (cell) { armour = 'none'; helmet = 'none'; headwear = 'none'; style = 'rags'; shoes = 'bare'; tunic = 0x7a6c58; cloak = apron = trim = undefined; }
+  // a gaoler has a stool, a soup and a bunch of keys: he is not dressed for a siege
+  if (p.flags.gaoler) { armour = 'none'; helmet = 'none'; headwear = 'coif'; style = 'short'; shoes = 'boots'; tunic = 0x5a4636; apron = 0x33241a; cloak = trim = undefined; }
   if (helmet !== 'none') headwear = 'none';
+
+  // his lord's colours on a man who bears arms for him, unless he has arms of his own (heraldry.ts)
+  const livery = lord && !heraldry && age >= 12 && !cell && !p.flags.gaoler ? lord : undefined;
+  if (livery) { tunic = livery.field; cloak = cloak !== undefined ? livery.field : undefined; trim = undefined; }
 
   const clothing: ClothingLook = { tunic, tunicStyle: style, legs, headwear, shoes };
   if (headColor !== undefined) clothing.headColor = headColor;
@@ -231,6 +243,7 @@ export function buildLook(state: GameState, p: Person, absDay: number, palette: 
     clothing, armour, helmet,
   };
   if (heraldry) look.heraldry = heraldry;
+  else if (livery) { look.heraldry = livery; look.livery = true; }
   return look;
 }
 
@@ -247,15 +260,20 @@ export class AppearanceCache {
   /** Which parts of a person wear bandages (a bit per hit location, see CharacterLook.bandages); set by the combat module. */
   bandageOf: ((id: number) => number) | null = null;
 
+  /** The arms flown over a settlement, for the livery of its men; set by the view (heraldry.ts). */
+  armsAt: ((settlement: number) => Heraldry | undefined) | null = null;
+
   constructor(private readonly palette: Palette = PALETTE) {}
 
   get(state: GameState, p: Person, absDay: number): CachedLook {
     const age = ageYears(p, absDay);
     const bandages = this.bandageOf ? this.bandageOf(p.id) : 0;
-    const sig = bandages === 0 ? signature(state, p, age) : hash3(signature(state, p, age), bandages, 0x6a09);
+    const lord = this.armsAt ? liveryOf(state, p, this.armsAt) : undefined;
+    let sig = bandages === 0 ? signature(state, p, age) : hash3(signature(state, p, age), bandages, 0x6a09);
+    if (lord) sig = hash3(sig, lord.field * 12 + lord.pattern, lord.charge);
     const e = this.entries.get(p.id);
     if (e && e.sig === sig) return e.value;
-    const value: CachedLook = { look: buildLook(state, p, absDay, this.palette), version: e ? e.value.version + 1 : 1 };
+    const value: CachedLook = { look: buildLook(state, p, absDay, this.palette, lord), version: e ? e.value.version + 1 : 1 };
     if (bandages !== 0) value.look.bandages = bandages;
     this.entries.set(p.id, { sig, value });
     return value;

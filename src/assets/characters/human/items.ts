@@ -7,6 +7,7 @@ import type { BackLook, CarryLook, CharacterLook, Heraldry, HeldItem } from '../
 import { type GeometryData, MAT, MeshBuilder, shade } from '../engine/builder';
 import { designPolys, emitPolys } from './heraldry';
 import { humanDims } from './skeleton';
+import { glbItemGeometry, itemModel } from './glbItems';
 
 export const IB = { item: 0, string: 1, flag: 2, arrow: 3 } as const;
 
@@ -80,8 +81,8 @@ export function isBow(h: HeldItem): boolean { return h === 'longbow' || h === 's
 
 /** How fine the item being built is (0 common .. 4 mythic): from 3 the hilt, the guard and the rim are gilt; at 4 the steel is bright. */
 let tierNow = 0;
-const hiltMetal = (b: MeshBuilder, plain = IRON): MeshBuilder => (tierNow >= 3 ? b.color(GOLD).flag(MAT.gold) : b.color(plain).flag(MAT.steel));
-const bladeColor = (): number => (tierNow >= 4 ? 0xe2e9f2 : tierNow >= 2 ? 0xc8ced6 : BRIGHT);
+const hiltMetal = (b: MeshBuilder, plain = IRON): MeshBuilder => (tierNow < 0 ? b.color(0x7d5a36).flag(MAT.wood) : tierNow >= 3 ? b.color(GOLD).flag(MAT.gold) : b.color(plain).flag(MAT.steel));
+const bladeColor = (): number => (tierNow < 0 ? 0xa5794a : tierNow >= 4 ? 0xe2e9f2 : tierNow >= 2 ? 0xc8ced6 : BRIGHT);
 
 // ---------------------------------------------------------------- geometry helpers
 function shaft(b: MeshBuilder, z0: number, z1: number, r0: number, r1 = r0, seg = 6, color = WOOD): void {
@@ -89,17 +90,50 @@ function shaft(b: MeshBuilder, z0: number, z1: number, r0: number, r1 = r0, seg 
 }
 
 function blade(b: MeshBuilder, z0: number, z1: number, w0: number, w1: number, t: number, color = bladeColor()): void {
-  // flat blade along +Z, width along Y, thickness along X, pointed tip
-  b.color(color).flag(MAT.steel);
-  b.slabZY([[z0, -w0 / 2], [z1 - w1, -w1 / 2], [z1, 0], [z1 - w1, w1 / 2], [z0, w0 / 2]], t);
-  // fuller ridge
-  b.color(shade(color, 0.86)).box(0, 0, (z0 + z1 - w1) / 2, t * 1.3, w1 * 0.18, (z1 - w1 - z0) * 0.85);
+  // blade along +Z, edges along ±Y, a raised spine along ±X: a diamond cross-section that tapers to the point, so the flats
+  // catch the light on one side and fall into shade on the other (a lit edge, not a grey stick)
+  // (after Rx(+90°) the loft's y runs along +Z, ring rz spans ±Y: the width, ring rx spans ±X: the thickness)
+  const L = z1 - z0;
+  b.color(color).flag(tierNow < 0 ? MAT.wood : MAT.steel).push().rotate(Math.PI / 2, 0, 0);
+  if (tierNow < 0) t *= 1.9; // a lath, thicker than steel
+  b.loft([
+    { y: z0, rx: t * 0.55, rz: w0 / 2 },
+    { y: z0 + L * 0.5, rx: t * 0.5, rz: (w0 * 0.42 + w1 * 0.58) / 2 },
+    { y: z1 - w1 * 1.1, rx: t * 0.44, rz: w1 / 2, c: shade(color, 1.07) },
+    { y: z1, rx: t * 0.06, rz: 0.0015 },
+  ], { seg: 4, capStart: true, capEnd: true });
+  b.pop();
+  // the fuller: a dark groove down the first two thirds of each flat
+  b.color(shade(color, 0.72));
+  if (tierNow >= 0) for (const s of [1, -1]) b.box(s * t * 0.42, 0, z0 + L * 0.34, t * 0.25, Math.max(0.004, w1 * 0.16), L * 0.6);
+}
+
+/** A grip wrapped in leather bands, a wheel or scent-stopper pommel and a cross-guard with curled quillon tips. */
+function hilt(b: MeshBuilder, gripZ0: number, guardZ: number, guardW: number, wheel: boolean): void {
+  const n = Math.max(3, Math.round((guardZ - gripZ0) / 0.028));
+  for (let i = 0; i < n; i++) {
+    const za = gripZ0 + ((guardZ - 0.012 - gripZ0) * i) / n, zb = gripZ0 + ((guardZ - 0.012 - gripZ0) * (i + 1)) / n;
+    b.color(i % 2 ? shade(LEATHER, 0.78) : LEATHER).flag(MAT.leather).tube(0, 0, za, 0, 0, zb, 0.016, 0.017, 6, i === 0 || i === n - 1);
+  }
+  // pommel: a faceted wheel across the grip, or a pear
+  if (wheel) {
+    hiltMetal(b).push().translate(0, 0, gripZ0 - 0.022).rotate(0, Math.PI / 2, 0);
+    b.tube(-0.012, 0, 0, 0.012, 0, 0, 0.03, 0.03, 8, true);
+    b.pop();
+  } else hiltMetal(b).sphere(0, 0, gripZ0 - 0.02, 0.024, 0.024, 0.03, 6, 4);
+  // guard: thick at the blade, tapering to the tips, which turn towards the blade
+  hiltMetal(b);
+  b.box(0, 0, guardZ, 0.026, 0.05, 0.026);
+  for (const s of [1, -1]) {
+    b.tube(0, s * 0.02, guardZ, 0, s * guardW * 0.5, guardZ + 0.006, 0.012, 0.008, 5, false);
+    b.sphere(0, s * guardW * 0.5, guardZ + 0.014, 0.011, 0.011, 0.013, 5, 3);
+  }
 }
 
 function shieldShape(kind: HeldItem): (readonly [number, number])[] {
   if (kind === 'shield_round') {
     const pts: [number, number][] = [];
-    for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; pts.push([Math.sin(a) * 0.42, Math.cos(a) * 0.42]); }
+    for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; pts.push([Math.sin(a) * 0.42, Math.cos(a) * 0.42]); }
     return pts;
   }
   if (kind === 'shield_kite') {
@@ -122,6 +156,12 @@ function halfWidthAt(kind: HeldItem, v: number): number {
 }
 
 /**
+ * Every shield is drawn at this share of the outlines above (a round shield 60 cm across, a heater 55 cm tall): at their full
+ * size they hid the man behind them. The imported models are fitted to these, so they follow.
+ */
+export const SHIELD_SCALE = 0.72;
+
+/**
  * Shield in its own plane: face towards +X, top towards +Y (forearm frame: along the forearm towards the elbow).
  * Used both on the forearm and slung on the back.
  */
@@ -131,6 +171,7 @@ export function buildShield(b: MeshBuilder, kind: HeldItem, heraldry: Heraldry |
   const pts = shieldShape(kind);
   const round = kind === 'shield_round';
   const thick = round ? 0.025 : 0.03;
+  b.push().scale(SHIELD_SCALE, SHIELD_SCALE, SHIELD_SCALE);
   b.flag(round ? MAT.wood : MAT.cloth).color(field);
   // slab is in XY extruded along Z; rotate so the face points +X
   b.push().rotate(0, Math.PI / 2, 0);
@@ -143,6 +184,22 @@ export function buildShield(b: MeshBuilder, kind: HeldItem, heraldry: Heraldry |
     b.tube(p[0], p[1], 0, q[0], q[1], 0, gilt ? 0.017 : 0.014, gilt ? 0.017 : 0.014, 4, false);
   }
   b.pop();
+  // the boards of a round shield show as seams under the paint; a heater's or kite's leather-faced edge is a raised band
+  if (round) {
+    b.color(shade(field, 0.7)).flag(MAT.wood);
+    for (const z of [-0.28, -0.14, 0, 0.14, 0.28]) {
+      const half = Math.sqrt(Math.max(0, 0.42 * 0.42 - z * z)) * 0.96;
+      b.box(thick / 2 + 0.0012, 0, z, 0.002, half * 2, 0.006);
+    }
+  } else {
+    b.color(shade(field, 0.78)).flag(MAT.leather);
+    b.push().rotate(0, Math.PI / 2, 0);
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i], q = pts[(i + 1) % pts.length];
+      b.tube(p[0] * 0.93, p[1] * 0.93 - 0.004, thick / 2 + 0.002, q[0] * 0.93, q[1] * 0.93 - 0.004, thick / 2 + 0.002, 0.007, 0.007, 4, false);
+    }
+    b.pop();
+  }
   // a fine shield has studs round its face
   if (tier >= 2 && !round) {
     b.color(gilt ? GOLD : BRIGHT).flag(gilt ? MAT.gold : MAT.steel);
@@ -178,6 +235,7 @@ export function buildShield(b: MeshBuilder, kind: HeldItem, heraldry: Heraldry |
   }
   // straps on the back
   b.color(LEATHER).flag(MAT.leather).box(-thick / 2 - 0.012, 0.0, 0, 0.02, 0.22, 0.04);
+  b.pop();
   b.flag(MAT.cloth);
 }
 
@@ -246,9 +304,11 @@ function buildItem(kind: Exclude<HeldItem, 'none'>, look: CharacterLook | null):
       break;
     case 'axe':
       shaft(b, -0.15, 0.72, 0.017, 0.019);
-      b.color(IRON).flag(MAT.steel).push().translate(0, -0.06, 0.66);
-      b.box(0, 0, 0, 0.03, 0.08, 0.07);
-      b.box(0, -0.08, 0.0, 0.02, 0.1, 0.13, 1, 0.75);
+      b.color(IRON).flag(MAT.steel).push().translate(0, -0.02, 0.66);
+      // a woodsman's head: the socket and poll, a wedge cheek flaring to a curved, ground edge
+      b.box(0, 0.02, 0, 0.034, 0.07, 0.07, 0.9, 0.9);
+      b.color(shade(IRON, 1.05)).slabZY([[0.035, 0.0], [0.05, -0.08], [0.065, -0.14], [-0.065, -0.14], [-0.05, -0.08], [-0.035, 0.0]], 0.022);
+      b.color(BRIGHT).slabZY([[0.065, -0.135], [0.07, -0.16], [0.0, -0.17], [-0.07, -0.16], [-0.065, -0.135]], 0.008);
       b.pop();
       break;
     case 'pick':
@@ -360,31 +420,31 @@ function buildItem(kind: Exclude<HeldItem, 'none'>, look: CharacterLook | null):
       b.color(0x141210).box(0, -0.016, 0.255, 0.011, 0.024, 0.024);
       break;
     case 'dagger':
-      b.color(LEATHER).flag(MAT.leather).tube(0, 0, -0.05, 0, 0, 0.05, 0.015, 0.014, 5);
-      hiltMetal(b).box(0, 0, 0.055, 0.02, 0.09, 0.015);
-      hiltMetal(b).sphere(0, 0, -0.06, 0.018, 0.018, 0.016, 5, 3);
-      blade(b, 0.06, 0.28, 0.035, 0.025, 0.008);
+      hilt(b, -0.05, 0.055, 0.08, false);
+      blade(b, 0.066, 0.28, 0.036, 0.024, 0.009);
       break;
     case 'sword':
-      b.color(LEATHER).flag(MAT.leather).tube(0, 0, -0.06, 0, 0, 0.05, 0.016, 0.016, 5);
-      b.color(GOLD).flag(MAT.gold).sphere(0, 0, -0.075, 0.025, 0.025, 0.02, 6, 3);
-      hiltMetal(b).box(0, 0, 0.06, 0.022, 0.2, 0.02, 1, 1);
-      blade(b, 0.07, 0.86, 0.05, 0.03, 0.01);
+      hilt(b, -0.06, 0.062, 0.19, true);
+      blade(b, 0.074, 0.86, 0.052, 0.03, 0.011);
       break;
     case 'longsword':
-      b.color(LEATHER).flag(MAT.leather).tube(0, 0, -0.21, 0, 0, 0.05, 0.016, 0.016, 5);
-      hiltMetal(b).sphere(0, 0, -0.23, 0.026, 0.026, 0.022, 6, 3);
-      hiltMetal(b).box(0, 0, 0.06, 0.024, 0.24, 0.022, 1, 1);
-      blade(b, 0.07, 1.05, 0.05, 0.026, 0.011);
+      hilt(b, -0.2, 0.064, 0.23, true);
+      blade(b, 0.076, 1.05, 0.052, 0.026, 0.012);
       break;
     case 'war_axe':
       shaft(b, -0.24, 0.8, 0.018, 0.02, 6, WOOD_DARK);
       if (tierNow >= 3) b.color(GOLD).flag(MAT.gold).tube(0, 0, 0.66, 0, 0, 0.7, 0.024, 0.024, 6);
       b.color(IRON).flag(MAT.steel).push().translate(0, -0.03, 0.74);
-      b.box(0, 0.02, 0, 0.035, 0.06, 0.08);
-      // bearded head: edge faces -Y, beard sweeps back towards the grip
-      b.color(BRIGHT).slabZY([[0.04, 0.0], [0.07, -0.08], [0.08, -0.2], [-0.06, -0.19], [-0.04, -0.12], [-0.04, 0.0]], 0.012);
+      // the socket round the haft, with a spike of a poll behind it
+      b.box(0, 0.03, 0, 0.04, 0.05, 0.09, 0.85, 0.85);
+      b.box(0, 0.07, 0, 0.026, 0.035, 0.05, 0.5, 0.6);
+      // bearded head: the cheek thick at the socket, thin at the edge; edge faces -Y, beard sweeps back towards the grip
+      b.color(shade(IRON, 1.06)).slabZY([[0.04, 0.0], [0.06, -0.07], [0.075, -0.18], [-0.05, -0.17], [-0.035, -0.1], [-0.04, 0.0]], 0.02);
+      b.color(BRIGHT).slabZY([[0.075, -0.17], [0.085, -0.215], [-0.065, -0.205], [-0.05, -0.17]], 0.009);
       b.pop();
+      // leather grip and a ferrule at the butt
+      b.color(LEATHER).flag(MAT.leather).tube(0, 0, -0.2, 0, 0, 0.05, 0.022, 0.022, 6, false);
+      b.color(IRON).flag(MAT.steel).tube(0, 0, -0.25, 0, 0, -0.21, 0.023, 0.02, 6);
       break;
     case 'mace':
       shaft(b, -0.1, 0.48, 0.016, 0.018, 6, WOOD_DARK);
@@ -397,11 +457,23 @@ function buildItem(kind: Exclude<HeldItem, 'none'>, look: CharacterLook | null):
         b.pop();
       }
       break;
-    case 'spear':
+    case 'spear': {
       shaft(b, -0.95, 1.25, 0.017, 0.015, 6, WOOD_LIGHT);
-      b.color(IRON).flag(MAT.steel).tube(0, 0, 1.22, 0, 0, 1.3, 0.022, 0.018, 6);
-      blade(b, 1.28, 1.55, 0.06, 0.05, 0.012);
+      // socket, bound to the shaft with a twist of rawhide, then a leaf blade: widest a third up, a ridge down its middle
+      b.color(LEATHER).flag(MAT.leather).tube(0, 0, 1.12, 0, 0, 1.17, 0.02, 0.02, 6);
+      b.color(IRON).flag(MAT.steel).tube(0, 0, 1.17, 0, 0, 1.3, 0.021, 0.015, 6);
+      const sc = bladeColor();
+      b.color(sc).push().rotate(Math.PI / 2, 0, 0);
+      b.loft([
+        { y: 1.29, rx: 0.012, rz: 0.014 },
+        { y: 1.36, rx: 0.011, rz: 0.036 },
+        { y: 1.45, rx: 0.009, rz: 0.03, c: shade(sc, 1.06) },
+        { y: 1.56, rx: 0.002, rz: 0.002 },
+      ], { seg: 4, capEnd: true });
+      b.pop();
+      b.flag(MAT.cloth);
       break;
+    }
     case 'bill':
       shaft(b, -0.95, 1.15, 0.018, 0.016, 6, WOOD);
       b.color(IRON).flag(MAT.steel).tube(0, 0, 1.12, 0, 0, 1.2, 0.024, 0.02, 6);
@@ -544,13 +616,17 @@ const cache = new Map<string, GeometryData>();
 export function itemGeometry(kind: Exclude<HeldItem, 'none'>, look: CharacterLook | null, tier = 0): GeometryData {
   const heraldic = kind === 'banner' || kind === 'lance' || isShield(kind);
   const h = look?.heraldry;
-  const t = Math.max(0, Math.min(4, Math.round(tier)));
-  const key = `${heraldic && h ? `${kind}:${h.field}:${h.charge}:${h.pattern}` : kind}${t ? `:t${t}` : ''}`;
+  // −1: a trainee's sword or knife, of wood
+  const t = Math.max(kind === 'sword' || kind === 'dagger' ? -1 : 0, Math.min(4, Math.round(tier)));
+  // an imported model (glbItems.ts) for the plain kinds; heraldic shields and the hero's finer (gilded) gear stay procedural
+  const model = t >= 0 && t <= 1 ? itemModel(kind, heraldic && !!h) : null;
+  const key = `${heraldic && h ? `${kind}:${h.field}:${h.charge}:${h.pattern}` : kind}${t ? `:t${t}` : ''}${model ? ':glb' : ''}`;
   let g = cache.get(key);
   if (!g) {
     tierNow = t;
     g = buildItem(kind, heraldic ? look : null);
     tierNow = 0;
+    if (model) g = glbItemGeometry(kind, model, g, IB.item) ?? g;
     if (cache.size > 400) cache.clear();
     cache.set(key, g);
   }

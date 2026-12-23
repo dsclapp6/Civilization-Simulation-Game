@@ -1,6 +1,7 @@
 // The objective tracker (under the player plate): the task being tracked, which step is next and how to do it,
 // how far it is and which way, and two buttons — the journal (O) and "What now?" (Y). It is the answer to
 // "what am I supposed to be doing?" and sits where the eye already is.
+import { keyed } from '../core/controls';
 import { foldButton, isCollapsed } from '../core/collapse';
 import { h } from '../core/dom';
 import { icon } from '../core/icons';
@@ -160,7 +161,7 @@ export class Tracker {
     const due = dueLine(o, absDay);
     this.title.textContent = o.title;
     this.step.replaceChildren(h('span.mu-tracker-mark', null, icon('chev_right', 14)), step?.text ?? '');
-    this.hint.textContent = step?.hint ?? '';
+    this.hint.textContent = keyed(step?.hint ?? '');
     this.hint.classList.toggle('mu-hide', !step?.hint);
     const frac = progressFraction(step);
     this.prog.classList.toggle('mu-hide', frac === null);

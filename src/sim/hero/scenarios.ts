@@ -478,11 +478,12 @@ export function scenarioEnd(P: Pick<ScenarioPorts, 'zone'>, t: HeroTask): void {
 }
 
 /** People near the hero who have a trouble call out to him (once a day each). */
-export function callOut(w: ScenarioWorld, zone: ScenarioPorts['zone'] & { agents(): ReadonlyArray<{ personId: PersonId; x: number; z: number; visible: boolean }> }, x: number, z: number, heard: Set<string>): void {
+export function callOut(w: ScenarioWorld, zone: ScenarioPorts['zone'] & { agents(): ReadonlyArray<{ personId: PersonId; x: number; z: number; visible: boolean; control?: string }> }, x: number, z: number, heard: Set<string>): void {
   if (!zone) return;
   const day = Math.floor(w.day);
   for (const a of zone.agents()) {
-    if (!a.visible || Math.abs(a.x - x) > 12 || Math.abs(a.z - z) > 12) continue;
+    // (a man under orders, a guard in his lord's hall or a rider in a company, has something else on his mind)
+    if (!a.visible || a.control === 'script' || Math.abs(a.x - x) > 12 || Math.abs(a.z - z) > 12) continue;
     const key = `${a.personId}:${day}`;
     if (heard.has(key)) continue;
     const p = w.sim.state.persons.get(a.personId);

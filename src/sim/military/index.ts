@@ -11,7 +11,7 @@ import type { Simulation } from '../sim';
 import {
   addMan, armiesOf, detailOf, disband, giveOrder, nearestSettlementId, raise, removeMen, settlementPoint, upkeepDay, viewOf,
 } from './armies';
-import { battleInfo, checkContacts, defendersOf, onFightEnded, retaskStorm, soundRetreat, stepBattles } from './battle';
+import { battleInfo, checkContacts, defendersOf, onFightEnded, retaskStorm, fallBack, soundRetreat, stepBattles } from './battle';
 import { defaultPlan, planEffect } from './plan';
 import { fortBonus } from './siege';
 import { dailyCampaign, defendHour, hourlyArmies, queueHour, thinkHour } from './campaign';
@@ -22,6 +22,7 @@ import { AlertSystem } from './alert';
 import { battleGroupsOf, orderGroupOf } from './command';
 import { captiveOf, captiveView, freeCaptive, holdCaptive, payRansom, ransomValue, tickCaptives, adoptCaptive } from './harm';
 import { installMarkers } from './markers';
+import { RAZED } from '../happenings/rebuild';
 import { RaidSystem } from './raid';
 import { launchRaid, raidersDay } from './raiders';
 import { freshMen } from './recruits';
@@ -166,6 +167,14 @@ export function installMilitary(sim: Simulation, deps: Wave3Deps): MilitaryRunti
     levyPool: (house) => M.forces.summary(house).levyPool,
     levySize: (house, reason) => levySizeFor(M, house, reason),
     lordHouse: (settlement) => M.realm.lordHouse(settlement),
+    occupy(settlement, by) {
+      M.data.occupied[settlement] = { by, until: M.day + 28 };
+      M.touch();
+      M.sim.view?.lordsChanged?.();
+      M.log('siege', `${M.placeName(settlement)} was taken by ${M.houseName(by)}.`, []);
+    },
+    holderOf: (settlement) => M.realm.holderOf(settlement),
+    holdGate: (building, open) => M.alerts.hold(building, open),
     recruitTests(person) {
       const p = M.person(person);
       if (!p) return [];
@@ -178,6 +187,11 @@ export function installMilitary(sim: Simulation, deps: Wave3Deps): MilitaryRunti
       const a = M.army(armyId);
       return a ? soundRetreat(M, a) : { ok: false, reason: 'No such army' };
     },
+    fallBack(armyId, from) {
+      const a = M.army(armyId);
+      return a ? fallBack(M, a, from) : { ok: false, reason: 'No such army' };
+    },
+    surrender: (settlement) => M.sieges.yieldTo(settlement),
     stormNow(armyId) {
       const a = M.army(armyId);
       if (!a) return { ok: false, reason: 'No such army' };
@@ -358,7 +372,8 @@ function repairDamage(M: Mil): void {
   for (const s of M.world.settlements) {
     if ((s.id + day) % 4 !== 0 || besieged.has(s.id)) continue;
     for (const b of M.state.buildingsAt.get(s.id) ?? []) {
-      if (b.damage <= 0 || b.onFire) continue;
+      // (what is broken down altogether waits for its builders: sim/happenings/rebuild.ts)
+      if (b.damage <= 0 || b.onFire || (b.damage >= RAZED && M.sim.services.construction && M.sim.services.happenings)) continue;
       b.damage = Math.max(0, Math.round((b.damage - 0.05) * 1000) / 1000);
       M.state.touchBuilding(b);
     }

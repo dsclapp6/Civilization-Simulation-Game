@@ -75,6 +75,8 @@ export interface CharacterLook {
   armour: ArmourLook;
   helmet: HelmetLook;
   heraldry?: Heraldry;
+  /** The arms are his lord's, not his own: worn as a soldier's livery (a dyed coat, a short tabard over mail), not a knight's surcoat. */
+  livery?: boolean;
   /** Bound wounds show as linen: a bit per hit location (head 1, torso 2, left arm 4, right arm 8, left leg 16, right leg 32). */
   bandages?: number;
 }
@@ -83,6 +85,8 @@ export interface MountLook {
   coat: number;
   /** Cloth barding colour, or undefined for none. */
   barding?: number;
+  /** Steel over the cloth: a chanfron on the face and lames down the neck (the best horses). */
+  plate?: boolean;
   anim: HorseAnim;
   animTime: number;
 }
@@ -139,6 +143,11 @@ export interface CharacterDrawItem {
    * a backhand, a finisher, a low stab). Renderers without the form play the plain one.
    */
   animVariant?: number;
+  /**
+   * The way the feet go against the way the body faces (rad, + to its left; 0 or absent = straight ahead): a man circling his foe steps
+   * sideways, one giving ground steps back. Renderers without it walk everyone forward.
+   */
+  moveYaw?: number;
   /** In a fight with a blade out: idle and walking hold a guard (the weapon before the body) instead of a rest pose. */
   fightStance?: boolean;
   anim: AnimState;
@@ -206,6 +215,8 @@ export interface ProjectileDrawItem {
   vz: number;
   /** Stuck in ground/target: no longer moving. */
   stuck: boolean;
+  /** Its head burns. */
+  fire?: boolean;
 }
 
 export interface FxEvent {
@@ -237,6 +248,8 @@ export interface BuildingView {
   onFire: boolean;
   /** Banner / heraldry colour of the owner, if shown. */
   ownerColor?: number;
+  /** The whole arms on its flags (the owner's, or on a tower, a gate or a hall the lord's of the place). */
+  ownerArms?: Heraldry;
   /** Chimney/hearth smoke, lit windows at night. */
   occupied: boolean;
 }
@@ -269,6 +282,22 @@ export interface WorldPropView {
   scale: number;
   /** Stack size for piles (woodpile, sacks, stone): 1 = small … 8 = full. */
   count?: number;
+}
+
+/** A flag pole of a place: 'standard' = a tall pole whose flag streams downwind; 'gonfalon' = a banner hung from a crossbar, facing `yaw`. */
+export type BannerForm = 'standard' | 'gonfalon';
+/** A torch on its post, in a bracket on a wall, or an iron basket of fire on three legs (sim/torches.ts). Lit when it is dark. */
+export type TorchForm = 'post' | 'wall' | 'basket';
+export interface TorchView { form: TorchForm; x: number; z: number; yaw: number }
+
+/** A flag with the arms of the lord who holds the place (docs/OUTFITS.md §Flags and livery). */
+export interface BannerView {
+  form: BannerForm;
+  settlement: number;
+  x: number;
+  z: number;
+  yaw: number;
+  arms: Heraldry;
 }
 
 /** The id of the marker the player set on the map (M): red, and their own whatever the tale points at. */
@@ -412,6 +441,12 @@ export interface SimView {
   /** Floating texts since the last call (drained). */
   drainFloaters?(): readonly FloatText[];
   // ---- civilization pass (optional) ----
+  /** The lords' flags in the places round the focus; `bannersVersion` moves when any goes up, comes down or changes arms. */
+  banners?(): readonly BannerView[];
+  bannersVersion?(): number;
+  /** The torches of the places round the focus. */
+  torches?(): readonly TorchView[];
+  torchesVersion?(): number;
   /** Siege works in the detail zone (ladders, rams, mantlets, engines). */
   siegeWorks?(): readonly SiegeWorkDrawItem[];
   /** Gates and breaches that are not "open, whole"; `fortsVersion` moves when any changes. */

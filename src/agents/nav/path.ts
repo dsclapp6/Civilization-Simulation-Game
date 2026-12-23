@@ -3,6 +3,7 @@ import { route } from '../../engine/kernels';
 // request queue. All buffers are preallocated; a search is bounded to ±120 cells (240 m) around the
 // start, and to a fixed number of expansions so one request never costs more than about a millisecond.
 import { MinHeap } from '../../core/heap';
+import { pointInPolygon, type P2 } from '../../core/math';
 import { CELL } from '../config';
 import type { NavGrid } from './grid';
 import type { Obstacles } from './obstacles';
@@ -34,7 +35,18 @@ export class PathBuf {
   push(x: number, z: number): void { if (this.n < MAX_WAYPOINTS) { this.x[this.n] = x; this.z[this.n] = z; this.n++; } }
 }
 
+/** A place with a wall round it: the ring, its gates, and the box the ring lies in. */
+export interface WalledRing { walls: readonly P2[]; gates: readonly P2[]; x0: number; z0: number; x1: number; z1: number }
+
+/** How far beyond the middle of a gate the way through it is searched to (m): clear of the gatehouse's passage. */
+const THROUGH = 11;
+
 export class Pathfinder {
+  /** The walled places, for `way`: one who is on the other side of a wall goes by a gate. */
+  rings: WalledRing[] = [];
+  /** Underground (under.ts): the ways of the place he is in, instead of the country's. */
+  other: ((fx: number, fz: number, tx: number, tz: number, out: PathBuf) => boolean) | null = null;
+  private readonly leg = new PathBuf();
   private readonly open = new MinHeap(4096);
   private readonly g = new Float32Array(256 * 256);
   private readonly parent = new Int32Array(256 * 256);
@@ -96,6 +108,7 @@ export class Pathfinder {
 
   /** Straight walk a → b clear of blocked cells, with half a metre of slack either side. */
   lineClear(ax: number, az: number, bx: number, bz: number): boolean {
+    if (this.other) return false;
     const dx = bx - ax, dz = bz - az;
     const len = Math.sqrt(dx * dx + dz * dz);
     if (len < 1e-4) return !this.blockedAt(ax, az);
@@ -229,6 +242,57 @@ export class Pathfinder {
     return out.n > 0 || found;
   }
 
+  private inRing(r: WalledRing, x: number, z: number): boolean {
+    return x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1 && pointInPolygon(x, z, r.walls);
+  }
+
+  /** Do two points lie on the same side of every town's and castle's wall? */
+  sameSide(ax: number, az: number, bx: number, bz: number): boolean {
+    for (const r of this.rings) if (this.inRing(r, ax, az) !== this.inRing(r, bx, bz)) return false;
+    return true;
+  }
+
+  /**
+   * The way someone who knows the place takes: as `find`, but when a town's or a castle's wall lies between, by the gate that makes the
+   * least detour (first through the gate, then on from there). A search that only feels its way along the wall gives up before it comes to
+   * a gate on the far side of a city.
+   */
+  way(fx: number, fz: number, tx: number, tz: number, maxLength: number, out: PathBuf): boolean {
+    if (this.other) return this.other(fx, fz, tx, tz, out);
+    for (const r of this.rings) {
+      const inside = this.inRing(r, fx, fz);
+      if (inside === this.inRing(r, tx, tz)) continue;
+      let g: P2 | null = null, best = Infinity;
+      for (const q of r.gates) {
+        const d = Math.hypot(q.x - fx, q.z - fz) + Math.hypot(tx - q.x, tz - q.z);
+        if (d < best) { best = d; g = q; }
+      }
+      if (!g) continue;
+      // the far side of the gate: across the ring's side it stands in
+      let nx = 0, nz = 0, near = Infinity;
+      for (let i = 0, j = r.walls.length - 1; i < r.walls.length; j = i++) {
+        const a = r.walls[j], b = r.walls[i], ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez || 1;
+        const t = Math.max(0, Math.min(1, ((g.x - a.x) * ex + (g.z - a.z) * ez) / l2));
+        const d = Math.hypot(a.x + ex * t - g.x, a.z + ez * t - g.z);
+        if (d < near) { near = d; const l = Math.sqrt(l2); nx = -ez / l; nz = ex / l; }
+      }
+      if (this.inRing(r, g.x + nx * THROUGH, g.z + nz * THROUGH) === inside) { nx = -nx; nz = -nz; }
+      const hx = g.x + nx * THROUGH, hz = g.z + nz * THROUGH;
+      // already in the passage, all but through: straight on
+      if (Math.hypot(fx - hx, fz - hz) < 3) continue;
+      if (!this.find(fx, fz, hx, hz, maxLength, out)) return this.find(fx, fz, tx, tz, maxLength, out);
+      if (!out.complete || out.n === 0) return true;
+      const sx = out.x[out.n - 1], sz = out.z[out.n - 1];
+      if (!this.find(sx, sz, tx, tz, maxLength > 0 ? Math.max(20, maxLength - out.length) : 0, this.leg)) { out.complete = false; return true; }
+      for (let i = 0; i < this.leg.n; i++) out.push(this.leg.x[i], this.leg.z[i]);
+      out.complete = this.leg.complete && out.n < MAX_WAYPOINTS;
+      out.length += this.leg.length;
+      out.expanded += this.leg.expanded;
+      return true;
+    }
+    return this.find(fx, fz, tx, tz, maxLength, out);
+  }
+
   /** Exact test (against solids, not the coarse grid) that a short segment can be walked by a small body. */
   segmentOpen(ax: number, az: number, bx: number, bz: number): boolean {
     const dx = bx - ax, dz = bz - az;
@@ -314,7 +378,7 @@ export class PathQueue {
       const job = this.jobs[bi];
       this.jobs[bi] = this.jobs[this.jobs.length - 1];
       this.jobs.pop();
-      const ok = this.finder.find(job.fx, job.fz, job.tx, job.tz, job.maxLength, this.buf);
+      const ok = this.finder.way(job.fx, job.fz, job.tx, job.tz, job.maxLength, this.buf);
       job.done(ok, this.buf);
       done++;
       this.processed++;

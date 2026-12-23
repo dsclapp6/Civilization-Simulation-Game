@@ -9,10 +9,11 @@ import { CELL, NAV_BUILD_BUDGET_MS } from '../config';
 import { doorStand } from '../geometry';
 import type { MoveResult, NavApi } from '../types';
 import { NavGrid } from './grid';
-import { Obstacles } from './obstacles';
+import { Obstacles, type ShutGate } from './obstacles';
 import { PathBuf, PathQueue, Pathfinder } from './path';
 import { WallWalk, type WalkMove } from './walls';
-import { Interiors, type InteriorSource } from './interiors';
+import { Interiors, type InteriorSource, type Loaded } from './interiors';
+import { Under } from './under';
 
 // ---------------------------------------------------------------------------------------------
 // Bridge decks (the renderer's deck profile, src/render/water/bridges.ts)
@@ -103,9 +104,15 @@ export class Nav implements NavApi {
     this.grid = new NavGrid(world, this.obstacles);
     this.finder = new Pathfinder(this.grid, this.obstacles);
     this.queue = new PathQueue(this.finder);
+    for (const s of world.settlements) {
+      if (!s.walls?.length || !s.gates?.length) continue;
+      const xs = s.walls.map((p) => p.x), zs = s.walls.map((p) => p.z);
+      this.finder.rings.push({ walls: s.walls, gates: s.gates, x0: Math.min(...xs), z0: Math.min(...zs), x1: Math.max(...xs), z1: Math.max(...zs) });
+    }
     this.decks = new BridgeDecks(world);
     this.walls = new WallWalk(world, state);
     this.interiors = new Interiors(state);
+    this.under = new Under(this.interiors);
     this.obstacles.bodyPush = (pos, r) => this.interiors.push(pos, r, this.moveY);
   }
 
@@ -113,6 +120,15 @@ export class Nav implements NavApi {
 
   /** The insides near the focus: their floors, stairs, walls, doors and furniture. */
   readonly interiors: Interiors;
+  /** Under the ground (docs/INTERIORS.md §Below): while the player is down there it answers every question instead of the country. */
+  readonly under: Under;
+  goUnder(l: Loaded | null): void {
+    this.under.at = l;
+    this.interiors.setOnly(l);
+    this.queue.clear();
+    this.finder.other = l ? (fx, fz, tx, tz, out) => this.under.way(fx, fz, tx, tz, out) : null;
+  }
+
   /** The height of the body being moved (its feet), for the insides' collision. */
   private moveY = 0;
   private readonly fl = { building: -1, level: -1, inside: false, sill: false };
@@ -135,7 +151,7 @@ export class Nav implements NavApi {
 
   /** The floor under a body whose feet are at y: inside a building its floor, stair or ladder; else the ground. */
   floorY(x: number, z: number, y: number): number {
-    if (!this.interiors.enabled) return this.groundY(x, z);
+    if (this.under.at || !this.interiors.enabled) return this.groundY(x, z);
     const f = this.interiors.floorAt(x, z, y, this.fl);
     const g = this.groundY(x, z);
     if (f === f) return this.fl.inside ? f : Math.max(f, g);
@@ -144,16 +160,17 @@ export class Nav implements NavApi {
 
   /** The building whose rooms a body at (x, z, y) is in (−1 none), and the level of its plan. */
   interiorAt(x: number, z: number, y: number, out?: { level: number }): number {
-    return this.interiors.enabled ? this.interiors.roomAt(x, z, y, out) : -1;
+    return this.under.at || this.interiors.enabled ? this.interiors.roomAt(x, z, y, out) : -1;
   }
 
   /** The shut door a body is pressed against (building, index in its plan), or null. */
   doorAgainst(x: number, z: number, y: number): { building: number; door: number } | null {
-    return this.interiors.enabled ? this.interiors.doorAgainst(x, z, y) : null;
+    return this.under.at || this.interiors.enabled ? this.interiors.doorAgainst(x, z, y) : null;
   }
 
   /** Per-frame upkeep: building changes, felled trees, incremental tile building around the focus. */
   update(fx: number, fz: number, budgetMs = NAV_BUILD_BUDGET_MS, checkBuildings = true): void {
+    if (this.under.at) return;
     this.refreshInteriors(fx, fz);
     if (checkBuildings && this.obstacles.refreshBuildings()) {
       const d = this.obstacles.dirty;
@@ -177,6 +194,9 @@ export class Nav implements NavApi {
     return true;
   }
 
+  /** The shut gate nearest a point (a man of the place is let through by the wicket: behaviour.ts, sim/wilds/gates.ts). */
+  shutGate(x: number, z: number, reach: number): ShutGate | null { return this.under.at ? null : this.obstacles.shutGate(x, z, reach); }
+
   /** Builds everything around the focus now (loading screens, resync after a teleport). */
   prepare(fx: number, fz: number): void {
     this.grid.setCentre(fx, fz);
@@ -186,16 +206,19 @@ export class Nav implements NavApi {
   // ---- NavApi ----
 
   groundY(x: number, z: number): number {
+    if (this.under.at) return this.under.groundY(x, z);
     const d = this.decks.heightAt(x, z);
     return d === d ? d : this.world.heightAt(x, z);
   }
 
   walkable(x: number, z: number): boolean {
+    if (this.under.at) return this.under.walkable(x, z);
     if (!this.terrainOk(x, z)) return false;
     return !this.obstacles.blocked(x, z, 0.2);
   }
 
   speedFactor(x: number, z: number): number {
+    if (this.under.at) return 1;
     const i = Math.floor(x / CELL), j = Math.floor(z / CELL);
     const b = this.grid.terrainCost(i, j);
     if (b !== 0) return SPEED_LUT[b];
@@ -219,6 +242,7 @@ export class Nav implements NavApi {
   }
 
   move(x: number, z: number, dx: number, dz: number, radius: number, out: MoveResult, y?: number): MoveResult {
+    if (this.under.at) return this.under.move(x, z, dx, dz, radius, out);
     // a body whose height is known moves through the insides near it (their walls and doors, not their boxes)
     const body = y !== undefined && this.interiors.enabled && this.interiors.all.length > 0;
     let cy = y ?? 0;
@@ -312,18 +336,21 @@ export class Nav implements NavApi {
     return this.walls.move(x, z, dx, dz, y, out);
   }
 
-  walkTopAt(x: number, z: number, y: number): number { return this.walls.heightAt(x, z, y); }
+  walkTopAt(x: number, z: number, y: number): number { return this.under.at ? NaN : this.walls.heightAt(x, z, y); }
 
   /** The nearest standing place on the ground when (x, z) lies within a wall or tower (a body set down there, or one that jumped from the walk). */
   groundBeside(x: number, z: number, out: P2): boolean {
+    if (this.under.at) return this.under.nearest(x, z, 14, out);
     if (this.walls.inFootprint(x, z) || this.obstacles.blocked(x, z, 0.2)) return this.finder.nearestWalkable(x, z, 14, out);
     out.x = x; out.z = z;
     return true;
   }
 
+  beneath(): boolean { return this.under.at !== null; }
+
   findPath(from: P2, to: P2, maxLength = 0): P2[] | null {
     const buf = this.buf;
-    if (!this.finder.find(from.x, from.z, to.x, to.z, maxLength, buf) && buf.n === 0) return null;
+    if (!this.finder.way(from.x, from.z, to.x, to.z, maxLength, buf) && buf.n === 0) return null;
     const out: P2[] = [];
     for (let i = 0; i < buf.n; i++) out.push({ x: buf.x[i], z: buf.z[i] });
     if (out.length === 0) out.push({ x: to.x, z: to.z });
@@ -331,6 +358,7 @@ export class Nav implements NavApi {
   }
 
   nearestWalkable(x: number, z: number, maxDist: number, out: P2): boolean {
+    if (this.under.at) return this.under.nearest(x, z, maxDist, out);
     return this.finder.nearestWalkable(x, z, maxDist, out);
   }
 
@@ -340,6 +368,7 @@ export class Nav implements NavApi {
    * leaning on a wall, at a door, under a tree sees and is seen — and two people within a few metres always see one another.
    */
   lineClear(x0: number, z0: number, x1: number, z1: number): boolean {
+    if (this.under.at) return this.under.clear(x0, z0, x1, z1);
     const dx = x1 - x0, dz = z1 - z0;
     const len = Math.sqrt(dx * dx + dz * dz);
     if (len < 3.5) return true;

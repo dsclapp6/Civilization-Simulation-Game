@@ -537,3 +537,4 @@ select.mu-input { padding-right: 24px; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   .mu-root *, .mu-root *::before, .mu-root *::after { animation-duration: 0.01s !important; transition-duration: 0.01s !important; }
 }
+.mu-warn { color: #b7791f; }

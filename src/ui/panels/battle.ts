@@ -3,17 +3,22 @@
 // their orders drawn on the ground, and the mouse commands: click the ground to march the selected group there in order (Alt or
 // Shift: just move, without engaging on the way), click an enemy to send them at him, drag a banner to move its group, wheel to
 // zoom, right button to turn the view, WASD or the arrows to pan. C or Esc leaves; the camera and the speed are put back.
+// On the left, what his scouts say (src/sim/military/report.ts): numbers, distance, heart, and the ways to come at them, each a
+// button that sends the chosen group (or everyone) that way.
 // Registered as the ext panel 'battle'; the group bar, banners and order buttons are the HUD part's (src/ui/hud/battle.ts).
 import { SLOW_SPEED } from '../../core/time';
 import {
   ORDER_CHOICES, clickOrder, dragOrder, orderMarks, overviewFor, selectionAfter, type OrderMarkShape, type OrderChoice,
 } from '../../sim/military/commandModel';
+import { scoutReport, wayOrder, type AttackWay, type ScoutReport } from '../../sim/military/report';
+import { fullName } from '../../sim/state';
 import type { BattleGroupView, GroupKey, MilitaryApi } from '../../sim/wave3';
 import type { PanelCtx, UiPanel } from '../app/panel';
+import { keyLabel } from '../core/controls';
 import { h } from '../core/dom';
 import type { HudPartCtx } from '../core/extHud';
 import { icon, type IconName } from '../core/icons';
-import { BannerLayer, CompanyCard, GroupBar, battleBus, ensureBattleStyle, isEnemy, readBattle } from '../hud/battle';
+import { BannerLayer, CompanyCard, GroupBar, battleBus, ensureBattleStyle, isEnemy, leadsHost, readBattle } from '../hud/battle';
 import { panelOf } from './base';
 import { registerPanel } from './extRegistry';
 
@@ -24,13 +29,29 @@ const CSS = `
   color: #f6ead0; font-size: 12.5px; text-align: center; pointer-events: none; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
 .mu-tac-head b { color: var(--gold-hi); font-size: 14px; letter-spacing: 0.04em; }
 .mu-tac-head .keys { margin-top: 2px; opacity: 0.85; }
-.mu-tac-leave { position: absolute; right: 18px; top: 14px; pointer-events: auto; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--edge); cursor: pointer; font: inherit; font-size: 13px; font-weight: 700;
+.mu-tac-leave { position: absolute; right: 18px; top: 62px; pointer-events: auto; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--edge); cursor: pointer; font: inherit; font-size: 13px; font-weight: 700;
   background: linear-gradient(180deg, rgba(246, 234, 208, 0.96), rgba(221, 198, 144, 0.96)); color: var(--ink); }
 .mu-tac-orders { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 5px; pointer-events: auto; }
 .mu-tac-orders .mu-bt-op { position: relative; margin: 0; width: 84px; height: 44px; left: auto; top: auto; }
+.mu-tac-orders .mu-bt-op .k { display: none; }
 .mu-tac .mu-bt-bar { bottom: 70px; }
 .mu-tac .mu-bt-banner.own { pointer-events: auto; cursor: grab; }
 .mu-tac .mu-bt-banner.own.dragging { cursor: grabbing; opacity: 0.85; }
+.mu-tac-report { position: absolute; left: 16px; top: 74px; width: 292px; pointer-events: auto; padding: 10px 12px 12px; border-radius: 7px; border: 1px solid #8c6b36; background: rgba(26, 17, 9, 0.97);
+  color: #f3e6c8; font-size: 13px; line-height: 1.38; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.5); max-height: calc(100vh - 190px); overflow: auto; }
+.mu-tac-report h3 { margin: 0 0 5px; font-size: 14.5px; color: var(--gold-hi); letter-spacing: 0.03em; }
+.mu-tac-report p { margin: 0 0 4px; }
+.mu-tac-odds { height: 7px; border-radius: 4px; background: #7c2a1d; overflow: hidden; margin: 7px 0 3px; }
+.mu-tac-odds i { display: block; height: 100%; background: #6f9a4a; }
+.mu-tac-way { display: block; width: 100%; text-align: left; margin-top: 6px; padding: 6px 9px; border-radius: 5px; border: 1px solid rgba(200, 164, 92, 0.4); border-left-width: 4px; background: rgba(246, 234, 208, 0.07);
+  color: inherit; font: inherit; font-size: 12.5px; cursor: pointer; }
+.mu-tac-way:hover, .mu-tac-way.on { background: rgba(246, 234, 208, 0.18); }
+.mu-tac-way b { color: #fff3d6; font-size: 13px; } .mu-tac-way em { float: right; font-style: normal; font-weight: 600; }
+.mu-tac-way.good { border-left-color: #7fae52; } .mu-tac-way.good em { color: #a5d175; }
+.mu-tac-way.fair { border-left-color: #d8ab4a; } .mu-tac-way.fair em { color: #ecc56b; }
+.mu-tac-way.hard { border-left-color: #c4553c; } .mu-tac-way.hard em { color: #ee8a70; }
+.mu-tac-way.barred { opacity: 0.5; cursor: default; }
+.mu-tac-way span { display: block; opacity: 0.85; }
 `;
 let styled = false;
 function style(): void {
@@ -79,9 +100,9 @@ export function tacticalPanel(ctx: PanelCtx): UiPanel {
   const bar = new GroupBar((key) => pick(key));
   const banners = new BannerLayer(hudCtx, true);
   const field = h('div.mu-tac-field');
-  const head = h('div.mu-tac-head', null, h('b', null, 'Tactical view'), h('div', null, 'The world runs slow while you give your orders'),
-    h('div.keys', null, 'Click ground: advance · Alt-click: move · click an enemy: attack · drag a banner · wheel: zoom · right-drag: turn · WASD: pan · C or Esc: leave'));
-  const leave = h<HTMLButtonElement>('button.mu-tac-leave', { type: 'button' }, 'Leave  (C)');
+  const head = h('div.mu-tac-head', null, h('b', null, 'Battle mode'), h('div', null, 'The world runs slow while you give your orders'),
+    h('div.keys', null, '4–7 choose a group · click the ground: advance · click an enemy: attack · drag a banner: move · wheel, right-drag, WASD: the view'));
+  const leave = h<HTMLButtonElement>('button.mu-tac-leave', { type: 'button' }, `Leave (${keyLabel('KeyC')})`);
   leave.addEventListener('click', () => ctx.close());
   const orders = h('div.mu-tac-orders');
   for (const o of ORDER_CHOICES) {
@@ -90,7 +111,69 @@ export function tacticalPanel(ctx: PanelCtx): UiPanel {
     orders.append(b);
   }
   const cards = new CompanyCard(hudCtx);
-  const root = h('div.mu-tac', null, field, banners.el, head, leave, bar.el, orders, cards.el);
+  const scouts = h('div.mu-tac-report.mu-hide');
+  const root = h('div.mu-tac', null, field, banners.el, head, leave, bar.el, orders, cards.el, scouts);
+
+  // ---- what the scouts say ----
+  let report: ScoutReport | null = null;
+  let shown: AttackWay | null = null;
+  let reportSig = '';
+  const combat = game.sim.services.combat as { against?(id: number): { people: number[]; beside: number; facing: number } | null; ladderSide?(side: number): { ok: boolean; reason?: string } } | undefined;
+  const nav = game.zone as { nav?: { walkable(x: number, z: number): boolean } } | undefined;
+  const mean = (ids: readonly number[]): number => {
+    let n = 0, s = 0;
+    for (const id of ids) { const p = game.sim.state.persons.get(id); if (p) { n++; s += p.lvl ?? 1; } }
+    return n ? s / n : 0;
+  };
+
+  function scout(): void {
+    const me = ctx.player.body(), id = game.sim.state.run.playerId;
+    const storm = readBattle({ game: () => game }).storm;
+    const a = combat?.against?.(id);
+    const people = a?.people ?? [];
+    let head1: string | undefined, best = 1;
+    for (const q of people) { const p = game.sim.state.persons.get(q); if (p && p.rankTier > best) { best = p.rankTier; head1 = fullName(p); } }
+    const w = game.sim.world;
+    report = me ? scoutReport({
+      own, enemy, storm, beside: a?.beside ?? 0, facing: a?.facing ?? 0, theirLevel: mean(people), myLevel: mean([id, ...(game.sim.services.hero?.save()?.retinue ?? [])]) || 1, leader: head1,
+      ground: { height: (x, z) => w.heightAt(x, z), walkable: (x, z) => nav?.nav?.walkable(x, z) ?? true },
+    }, { x: me.x, z: me.z }) : null;
+    const s = JSON.stringify(report && [report.lines, report.verdict, Math.round(report.odds * 20), report.ways.map((q) => [q.id, q.word, q.why])]) + (shown?.id ?? '');
+    if (s === reportSig) return;
+    reportSig = s;
+    scouts.classList.toggle('mu-hide', !report);
+    if (!report) return;
+    const r0 = report;
+    if (shown) shown = r0.ways.find((q) => q.id === shown!.id) ?? null;
+    scouts.replaceChildren(h('h3', null, r0.title), ...r0.lines.map((t) => h('p', null, t)),
+      h('div.mu-tac-odds', { title: 'How it looks for you' }, h('i', { style: { width: `${Math.round(r0.odds * 100)}%` } })), h('p', null, h('b', null, r0.verdict)),
+      ...(r0.ways.length ? [h('p', { style: { marginTop: '9px' } }, 'Attack from:')] : []),
+      ...r0.ways.map((q) => {
+        const el = h('button.mu-tac-way', { type: 'button', class: `${q.word}${shown?.id === q.id ? ' on' : ''}`, disabled: q.word === 'barred', title: q.word === 'barred' ? q.why : 'Send the chosen group this way, or everyone when none is chosen' },
+          h('em', null, q.id === r0.best ? `${q.word} · best` : q.word), h('b', null, q.label), h('span', null, q.why));
+        el.addEventListener('pointerenter', () => { shown = q; });
+        el.addEventListener('click', () => sendBy(q));
+        return el;
+      }));
+  }
+
+  /** The attack goes in by a way: the chosen group, or everyone (the bows then hold them from the front). */
+  function sendBy(q: AttackWay): void {
+    if (!mil?.orderGroup) return;
+    const key = battleBus.selected, all = !key || key === 'all';
+    const storm = !!readBattle({ game: () => game }).storm;
+    let ok = 0, why: string | undefined;
+    for (const g of own) {
+      if (g.key === 'all' || !g.count || (!all && g.key !== key)) continue;
+      const res = mil.orderGroup(g.key, wayOrder(q, g.key, all, { x: g.x, z: g.z }, storm));
+      if (res.ok) ok++; else why = res.reason;
+    }
+    let extra = '';
+    if (storm && q.side !== undefined && q.id !== 'breach' && leadsHost(game)) { const l = combat?.ladderSide?.(q.side); extra = l?.ok ? ' The ladders go with them.' : ''; }
+    shown = q;
+    reportSig = '';
+    ctx.say(ok ? 'info' : 'warn', ok ? `${q.label}: they march!${extra}` : why ?? 'You have nobody to send.');
+  }
 
   function pick(key: GroupKey): void {
     battleBus.selected = selectionAfter(battleBus.selected, key, own);
@@ -168,6 +251,11 @@ export function tacticalPanel(ctx: PanelCtx): UiPanel {
 
   function marks(): OrderMarkShape[] {
     const list = orderMarks(own, enemy, battleBus.selected, (id) => { const a = game.zone.agent(id); return a ? { x: a.x, z: a.z } : null; });
+    // the way under the hand, leg by leg
+    if (shown && shown.word !== 'barred') {
+      const sel = own.find((x) => x.key === (battleBus.selected ?? 'all')) ?? own[0];
+      if (sel) { let from = { x: sel.x, z: sel.z }; shown.path.forEach((q, i) => { list.push({ id: 9000 + i, kind: i === shown!.path.length - 1 ? 'attack' : 'move', from, to: { ...q }, tone: 'selected' }); from = q; }); }
+    }
     if (drag?.moved && drag.ground) {
       const g = own.find((x) => x.key === drag!.key);
       if (g) list.push({ id: 9999, kind: 'move', from: { x: g.x, z: g.z }, to: { ...drag.ground }, tone: 'selected' });
@@ -212,7 +300,8 @@ export function tacticalPanel(ctx: PanelCtx): UiPanel {
     if (!ctx.dispatch({ type: 'setSpeed', speed: back as 1 | 3 | 8 }).ok) ctx.dispatch({ type: 'setSpeed', speed: 1 });
   }
 
-  let nextRead = 0;
+  scouts.addEventListener('pointerleave', () => { shown = null; });
+  let nextRead = 0, nextScout = 0;
   const panel = panelOf({ id: 'battle', captures: true, pauses: 'never', escape: 'close', mode: 'clear' }, root, {
     mount: () => enter(),
     tick: (now) => {
@@ -223,6 +312,7 @@ export function tacticalPanel(ctx: PanelCtx): UiPanel {
         if (own.length === 0 && enemy.length === 0) { ctx.close(); return; } // the battle is over
         const s = own.map((g) => `${g.key}:${g.count}:${g.order}:${Math.round(g.morale * 10)}:${g.engaged ? 1 : 0}`).join(';') + `|${battleBus.selected}`;
         if (s !== sig) { sig = s; bar.paint(own, battleBus.selected); }
+        if (now >= nextScout) { nextScout = now + 1; scout(); }
         r?.setOrderMarks?.(marks());
       }
       banners.update(own, enemy, battleBus.selected);

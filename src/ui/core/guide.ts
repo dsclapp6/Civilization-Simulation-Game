@@ -73,8 +73,8 @@ export const HINTS: readonly HintDef[] = [
     when: (f) => f.moved >= 30, done: () => false, maxSeconds: 14,
   },
   {
-    id: 'heroPages', icon: 'flag', title: 'Four pages', keys: [k(KEYMAP.ui.ruler), k(KEYMAP.ui.inventory), k(KEYMAP.ui.map), k(KEYMAP.ui.journal)], hero: 'only',
-    text: 'What to do next is always in the top left corner, with a gold marker where it is. O is the story so far, U your hero, I your bag. M is the map: click anywhere on it to set a marker and walk there.',
+    id: 'heroPages', icon: 'flag', title: 'Three pages and a quick menu', keys: [k(KEYMAP.ui.ruler), k(KEYMAP.ui.inventory), k(KEYMAP.ui.map), k(KEYMAP.hero.quick)], hero: 'only',
+    text: 'What to do next is always in the top left corner, with a gold marker where it is. U is you and your story, I your bag. M is the map: click anywhere on it to set a marker and walk there. Tab is quick: a weapon, a bandage or a bite to eat at the touch of a number.',
     when: (f) => f.seconds > 25 && f.interacted > 0 && !f.engaged, done: (f) => f.opened.has('map'), maxSeconds: 24,
   },
   {

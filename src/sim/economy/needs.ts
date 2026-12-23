@@ -2,6 +2,7 @@
 // rest falls while awake (sleeping restores it), warmth follows clothes, weather, shelter and fire,
 // mood follows food, rest, warmth, rank and what has happened. Unmet needs slow work, block training
 // and finally kill. NPCs' needs stay macro: their food comes from their household's stores.
+import { hash01 } from '../../core/math';
 import { DAY_SECONDS } from '../../core/time';
 import type { HourInfo } from '../clock';
 import { dayPart } from '../calendar';
@@ -75,17 +76,35 @@ export function consume(E: Econ, p: Person, key: ItemKey, qty = 1): Result {
   if (p.needs.hunger >= 0.97 && !(drink && (p.needs.thirst ?? 1) < 0.95)) return { ok: false, reason: drink ? 'You are not thirsty' : 'You are not hungry' };
   if (bagGet(p.inventory, key) + 1e-6 < qty) return { ok: false, reason: `You do not have ${qty} ${g.unit}` };
   bagTake(p.inventory, key, qty);
-  p.needs.hunger = r2(clamp01(p.needs.hunger + g.food * qty));
+  p.needs.hunger = r2(clamp01(p.needs.hunger + g.food * qty * (g.raw ? RAW_WORTH : 1)));
+  if (g.raw) rawFlesh(E, p, key, qty);
   // a quart of ale (0.25 gallon) slakes about a third of a day's thirst
   if (drink) p.needs.thirst = r2(clamp01((p.needs.thirst ?? 1) + DRINK_SLAKE * qty));
   if (g.meal) {
     // a hot dish cheers and warms
     adjustMood(E, p, 0.05 * qty);
     p.needs.warmth = r2(clamp01(p.needs.warmth + 0.04 * qty));
+    // and a hero mends on it (sim/hero): a bowl is worth a bandage
+    if (p.might && p.health.hp < 1 && !E.sim.services.combat?.isFighting(p.id)) p.health.hp = r2(clamp01(p.health.hp + 0.06 * Math.min(3, qty)));
   } else if (g.category === 'drink') adjustMood(E, p, 0.03 * qty);
-  else if (g.id === 'cheese' || g.id === 'meat' || g.id === 'honey') adjustMood(E, p, 0.02 * qty);
+  else if (g.id === 'cheese' || g.id === 'honey') adjustMood(E, p, 0.02 * qty);
   E.state.touch(p);
   return { ok: true };
+}
+
+/** What a pound of raw flesh is worth against the same cooked. */
+export const RAW_WORTH = 0.5;
+/** The odds that a pound of it turns the stomach. */
+export const RAW_RISK = 0.16;
+
+/** Raw meat or fish: no pleasure in it, and now and then a day of the flux. The same bite on the same day always falls the same way. */
+function rawFlesh(E: Econ, p: Person, key: ItemKey, qty: number): void {
+  adjustMood(E, p, -0.03 * qty);
+  const safe = Math.pow(1 - RAW_RISK, qty);
+  if (p.health.conditions.length || hash01(p.id, Math.round(E.day * 96), key.length * 31 + Math.round(qty * 10)) < safe) return;
+  p.health.conditions.push({ id: 'flux', since: E.day, until: E.day + 1, severity: 1 });
+  p.health.hp = r2(Math.max(0.2, p.health.hp - 0.12));
+  warn(E, p, 'flux', 'The raw meat has turned your stomach: a day of the flux. Cook it next time (make a campfire, or use a hearth).', 'warn');
 }
 
 /** Thirst slaked by a gallon of drink (a quart: about a third of the bar). */
@@ -244,7 +263,10 @@ export function eatAtHome(E: Econ, p: Person): { ok: boolean; message: string } 
 /** A hungry character with food in the pack, or at the family table in the home village, eats without being told: nobody should have to click a loaf twice a day. */
 function autoEat(E: Econ, p: Person): void {
   if (p.needs.hunger >= 0.3) return;
-  const foods = Object.keys(p.inventory).filter((k) => k.charCodeAt(0) !== 126 && GOODS[parseItemKey(k).good]?.food && GOODS[parseItemKey(k).good].category !== 'livestock');
+  // (raw flesh only when there is nothing else, and he is starving)
+  const all = Object.keys(p.inventory).filter((k) => k.charCodeAt(0) !== 126 && GOODS[parseItemKey(k).good]?.food && GOODS[parseItemKey(k).good].category !== 'livestock');
+  const cooked = all.filter((k) => !GOODS[parseItemKey(k).good].raw);
+  const foods = cooked.length || p.needs.hunger > 0.1 ? cooked : all;
   if (foods.length === 0) {
     // nothing in the pack: in the home village the family table is not far
     const hh = E.hhOf(p);

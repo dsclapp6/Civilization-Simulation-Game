@@ -9,6 +9,8 @@ void main() {
   vDir = position;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
+  // at the far plane, drawn after everything solid: only the sky one can see is shaded
+  gl_Position.z = gl_Position.w * 0.999999;
 }`;
 
 const SKY_FRAGMENT = /* glsl */`
@@ -32,14 +34,17 @@ uniform float uStarAlpha;
 uniform float uHorizonLift;
 varying vec3 vDir;
 
-float sHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+// (Dec 2026) the old fract-of-a-product hash was correlated along the cell grid, so the clouds came out in square cells
+// with long straight streaks: a better hash, quintic smoothing and each octave turned by ~37° hide the grid
+float sHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float sNoise(vec2 p) {
-  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
   return mix(mix(sHash(i), sHash(i + vec2(1.0, 0.0)), u.x), mix(sHash(i + vec2(0.0, 1.0)), sHash(i + vec2(1.0, 1.0)), u.x), u.y);
 }
+const mat2 S_ROT = mat2(0.8, -0.6, 0.6, 0.8);
 float sFbm(vec2 p) {
   float s = 0.0, a = 0.5;
-  for (int i = 0; i < 5; i++) { s += a * sNoise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
+  for (int i = 0; i < 5; i++) { s += a * sNoise(p); p = S_ROT * p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
   return s;
 }
 
@@ -109,6 +114,7 @@ void main() {
   vH = normalize(wp.xyz - cameraPosition).y;
   vTw = 0.75 + 0.25 * sin(uTime * (1.3 + aPhase) + aPhase * 17.0);
   gl_Position = projectionMatrix * viewMatrix * wp;
+  gl_Position.z = gl_Position.w * 0.999999;
   gl_PointSize = aSize * uPixelRatio;
 }`;
 
@@ -140,7 +146,7 @@ export class Sky {
       fragmentShader: SKY_FRAGMENT,
       side: THREE.BackSide,
       depthWrite: false,
-      depthTest: false,
+      depthTest: true,
       transparent: false,
       blending: THREE.CustomBlending,
       blendSrc: THREE.OneFactor,
@@ -161,7 +167,7 @@ export class Sky {
     this.dome = new THREE.Mesh(geo, this.domeMat);
     this.dome.scale.setScalar(radius);
     this.dome.frustumCulled = false;
-    this.dome.renderOrder = -1000;
+    this.dome.renderOrder = 1000;
     this.dome.name = 'sky';
 
     // stars: deterministic positions on the unit sphere
@@ -186,12 +192,12 @@ export class Sky {
       vertexShader: STAR_VERTEX,
       fragmentShader: STAR_FRAGMENT.replace('varying vec3 vColor;', ''),
       uniforms: { uAlpha: { value: 0 }, uTime: { value: 0 }, uPixelRatio: { value: 1 } },
-      depthWrite: false, depthTest: false, transparent: false, blending: THREE.AdditiveBlending, fog: false,
+      depthWrite: false, depthTest: true, transparent: false, blending: THREE.AdditiveBlending, fog: false,
     });
     this.stars = new THREE.Points(sg, this.starMat);
     this.stars.scale.setScalar(radius * 0.98);
     this.stars.frustumCulled = false;
-    this.stars.renderOrder = -1001;
+    this.stars.renderOrder = 999;
     this.stars.name = 'stars';
   }
 

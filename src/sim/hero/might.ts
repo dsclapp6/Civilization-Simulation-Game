@@ -59,6 +59,10 @@ export interface Might {
 /** The combat kit of the hero's gear. `shield`/`ranged` null = none carried. */
 export interface HeroKit {
   weapon?: string; shield?: string | null; ranged?: string | null; armour?: string[]; /** The worn weapon's name ("Iron Arming Sword"). */ name?: string;
+  /** Which shield it is (its wear is kept by it: sim/shield.ts). */
+  shieldId?: string;
+  /** How much more hacking it stands than another of its kind (a famous city's work: makers.ts). */
+  shieldStands?: number;
   /** What the worn gear looks like on the body (visual.ts): the player's draw and the Gear tab's portrait. */
   look?: HeroVisual;
 }

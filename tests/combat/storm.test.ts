@@ -94,7 +94,7 @@ describe('a walled place stormed: set-up', () => {
 
 describe('the assault', () => {
   it('a shut gate is solid: nobody walks through it; a ram batters it to pieces and the forts view shows it shut, then broken', () => {
-    const t = storm('st-ram', { archers: 0, foot: 24 }, { archers: 0, foot: 4 }, { ladders: 0 });
+    const t = storm('st-ram', { archers: 0, foot: 24 }, { archers: 0, foot: 4 }, { ladders: 0, unplanned: false });
     const arena = t.r.combat.arena;
     const scene = arena.fights.get(t.id)!.scene!;
     const sim = t.r.sim;
@@ -166,8 +166,8 @@ describe('the assault', () => {
       t.r.sim.step(SIM_DT);
       planted = Math.max(planted, scene.works.filter((w) => w.kind === 'ladder' && w.phase === 'up').length);
       for (const id of t.attackers) {
-        const f = arena.fighterOf(id)!;
-        if (f.role === R.Climb) {
+        const f = arena.fighterOf(id);
+        if (f?.role === R.Climb) {
           sawClimb = true;
           // a climber who is struck flinches or falls; otherwise he is drawn climbing
           if (f.st !== S.Hit && f.st !== S.Stagger && f.st !== S.Down && f.st !== S.Dead) expect(f.anim).toBe('climb');
@@ -175,7 +175,7 @@ describe('the assault', () => {
         }
       }
       climbed = Math.max(climbed, scene.works.reduce((s, w) => s + w.landed, 0));
-      onWall = Math.max(onWall, t.attackers.filter((id) => arena.fighterOf(id)!.onWall).length);
+      onWall = Math.max(onWall, t.attackers.filter((id) => arena.fighterOf(id)?.onWall).length);
     }
     expect(planted).toBeGreaterThanOrEqual(2);
     expect(sawClimb).toBe(true);

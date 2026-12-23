@@ -4,6 +4,8 @@
 // bound to real people of the world (the liege, the priest of his seat, the lord of a rival town, the High King of the
 // largest city); the wild places (a wolves' den, the Green Chapel, the mere) are found once from the land and saved.
 // The story only reads and writes the hero's save and asks the world through the ports the hero runtime gives it.
+import { greatCity } from '../../world/crafts';
+import * as TR from './treaties';
 import { createPerson } from '../people';
 import { foundHouse } from '../family';
 import { Rng } from '../../core/rng';
@@ -16,6 +18,7 @@ import { formatMoney } from '../money';
 import type { AnimalKind } from '../../core/domain';
 import type { HeroCore } from './campaign';
 import * as C from './campaign';
+import { aliveCompany, followers } from './company';
 import { escortDest } from './scenarios';
 import {
   ACTS, CHAPTERS, SCENES, SIDE_BY_ID, SIDE_QUESTS, STORY_TITLE,
@@ -91,8 +94,14 @@ export interface StoryPorts {
   wreck?(at: { x: number; z: number } | null): void;
   standing?(sid: number, by: number, why: string): void;
   /** A horse in the hero's own name; the crown of the realm this city is the head of. */
-  horse?(): void;
+  horse?(tier: number): void;
+  /** Goods into the hero's bag. */
+  gain?(goods: Record<string, number>): void;
+  /** The door of the hall where a place's treaties are made. */
+  hall?(sid: number): { x: number; z: number } | null;
   crown?(court: number): void;
+  /** The dungeons (below.ts): carried off to one of that place (or the nearest that will do); how far he has got with leaving it (null: he is no prisoner). */
+  below?: { take(sid: number, key: string): boolean; stage(): 'cell' | 'gear' | 'out' | null };
 }
 
 type Result = { ok: boolean; reason?: string; message?: string };
@@ -100,6 +109,9 @@ type Result = { ok: boolean; reason?: string; message?: string };
 // ---------------------------------------------------------------------------------------------
 // The save
 // ---------------------------------------------------------------------------------------------
+
+/** The men he keeps and those of a company in his pay. */
+function menOf(H: C.HeroCore): number { return C.aliveRetinue(H).length + aliveCompany(H).length; }
 
 export function storyOf(d: HeroSave | null | undefined): StorySave | null {
   const S = d?.story && d.story.on ? d.story : null;
@@ -165,6 +177,7 @@ function retell(S: StorySave): void {
 /** A run is begun or loaded: nothing of the one before it is remembered (who was sent out, what was shown, when the last fight was). */
 export function resetStory(): void {
   shown = '';
+  held = 0;
   bushAt = { key: '', at: null };
   lastLevel = 0;
   nextShot = 0;
@@ -219,7 +232,7 @@ const CHURCHES: ReadonlySet<string> = new Set(['church', 'chapel', 'abbey_church
 /** The church of a place that anyone may go into at night: not the chapel inside a castle's walls, if there is another. */
 function churchOf(P: StoryPorts, sid: number): { id: number; x: number; z: number } | undefined {
   const all = P.H.sim.state.buildingsAt.get(sid) ?? [];
-  const halls = all.filter((b) => b.kind === 'great_hall');
+  const halls = all.filter((b) => b.kind === 'palace' || b.kind === 'great_hall');
   const shut = (c: { x: number; z: number }): number => (halls.some((h) => Math.hypot(h.x - c.x, h.z - c.z) < 45) ? 1 : 0);
   const churches = all.filter((b) => CHURCHES.has(b.kind));
   return churches.sort((a, b) => shut(a) - shut(b) || (a.kind === 'chapel' ? 1 : 0) - (b.kind === 'chapel' ? 1 : 0) || a.id - b.id)[0];
@@ -260,6 +273,7 @@ export function placeOf(P: StoryPorts, S: StorySave, id: PlaceId): number {
   const foreign = (sid: number): boolean => P.H.foreignHouseOf(sid) !== 0 && !(d?.held ?? []).includes(sid) && !!C.titleOfPlace(P.H.sim, sid);
   if (id === 'held') return C.heldPlaces(P.H)[0] ?? (d?.held ?? [])[0] ?? -1;
   if (id === 'seat') return S.places.seat ?? d?.home ?? -1;
+  if (id === 'shields') return greatCity(world.settlements)?.id ?? byDistance(P, home.x, home.z, (s) => s.kind === 'town')[0] ?? -1;
   if (have !== undefined && have >= 0 && ((id !== 'rivalSeat' && id !== 'city') || foreign(have) || S.ownTarget === have)) return have;
   let sid = -1;
   switch (id) {
@@ -366,7 +380,7 @@ const SPOT_RULE: Record<SpotId, { min: number; max: number; prefer: 'forest' | '
   boar: { min: 2000, max: 4200, prefer: 'forest' }, lake: { min: 1500, max: 3000, prefer: 'low' }, stone: { min: 900, max: 2400, prefer: 'high' },
   barrow: { min: 700, max: 1600, prefer: 'open' }, moor: { min: 1300, max: 3000, prefer: 'high' }, herne: { min: 900, max: 2400, prefer: 'forest' },
   glen: { min: 500, max: 1300, prefer: 'forest' }, relic: { min: 800, max: 1800, prefer: 'forest' }, road: { min: 0, max: 0, prefer: 'open' },
-  robin: { min: 1100, max: 2600, prefer: 'forest' }, tourney: { min: 0, max: 0, prefer: 'open' }, ambush: { min: 0, max: 0, prefer: 'forest' },
+  robin: { min: 1100, max: 2600, prefer: 'forest' }, tourney: { min: 0, max: 0, prefer: 'open' }, ambush: { min: 0, max: 0, prefer: 'forest' }, lane: { min: 420, max: 1200, prefer: 'forest' },
   well: { min: 600, max: 1400, prefer: 'high' }, fisher: { min: 4000, max: 7000, prefer: 'low' },
   beacon: { min: 600, max: 1500, prefer: 'high' }, ford: { min: 700, max: 1800, prefer: 'low' }, bridge: { min: 1200, max: 3200, prefer: 'low' },
   raid: { min: 1500, max: 3200, prefer: 'open' }, field: { min: 2200, max: 4200, prefer: 'open' }, fountain: { min: 1200, max: 2800, prefer: 'forest' },
@@ -584,6 +598,9 @@ export function fill(P: StoryPorts, S: StorySave, text: string): string {
       case 'dest': return sname(placeOf(P, S, 'dest'), 'the next town');
       case 'town': return sname(placeOf(P, S, 'town'), 'the town');
       case 'city': return sname(placeOf(P, S, 'city'), 'the city');
+      case 'shieldCity': return sname(placeOf(P, S, 'shields'), 'the great city');
+      // what a beginner is given to begin with, by his calling
+      case 'wood': return P.H.data()?.cls === 'archer' ? 'an old hunting bow with a mended string' : P.H.data()?.cls === 'thief' ? 'a knife of ash wood' : 'a wooden sword';
       case 'held': return held[0] ?? 'your manor';
       case 'heldList': return held.length ? held.join(', ') : 'nothing yet but his sword';
       case 'smith': case 'shepherd': case 'tavern': case 'merchant': case 'herald': case 'lady':
@@ -677,6 +694,7 @@ function complete(P: StoryPorts, S: StorySave, q: Q): void {
   const st = stepOf(q);
   if (!st) return;
   if (st.k !== 'choice') queueScene(S, resolveScene(S, st.scene)); // a choice has been read: its answer is queued by storyChoose
+  if (st.gain) gain(P, S, q, st.gain);
   // the men who stood with him go their way
   const own = S.foes[`${q.key}:a`];
   if (own) { (S.strays ??= []).push(...own); delete S.foes[`${q.key}:a`]; }
@@ -686,6 +704,37 @@ function complete(P: StoryPorts, S: StorySave, q: Q): void {
   P.H.touch();
   if (next >= q.steps.length) finish(P, S, q);
   else P.H.notify('quest', fill(P, S, `${titleOf(q)}: ${q.steps[next].text}.`));
+}
+
+/** What the step puts into his hands. */
+function gain(P: StoryPorts, S: StorySave, q: Q, g: NonNullable<Step['gain']>): void {
+  const d = P.H.data(), me = P.H.me();
+  if (!d || !me) return;
+  const def = g.items?.[d.cls] ?? g.items?.any;
+  if (def) P.addItem(def, Math.min(MAX_LEVEL, d.level + 1), fill(P, S, titleOf(q)));
+  if (g.side?.[d.cls]) P.addItem(g.side[d.cls]!, Math.max(1, d.level), 'A side arm');
+  if (g.goods) P.gain?.(g.goods);
+  if (g.horse !== undefined) P.horse?.(g.horse);
+  if (g.pence) { me.money += g.pence; P.H.sim.state.touch(me); P.H.notify('gain', `${formatMoney(g.pence)}: ${fill(P, S, titleOf(q))}.`); }
+}
+
+/** Does he wear what the step asks: something better than the yard's wood in the slot, or a piece made in the place named (for a man
+ *  whose hands have no use of a shield, any piece of its work)? */
+function wears(P: StoryPorts, S: StorySave, st: Extract<Step, { k: 'wear' }>): boolean {
+  const d = P.H.data();
+  if (!d) return false;
+  const worn = Object.entries(d.equip).map(([slot, uid]) => ({ slot, it: d.bag.find((x) => x.uid === uid) })).filter((x) => x.it);
+  if (st.made) {
+    const name = P.H.sim.world.settlements[placeOf(P, S, st.made)]?.name;
+    return worn.some((x) => x.it!.by?.at === name && (x.slot === st.slot || d.cls !== 'knight'));
+  }
+  return worn.some((x) => x.slot === st.slot && !x.it!.def.startsWith('start.'));
+}
+
+/** The nearest place he could seal something with now, and has not yet. */
+function treatyPlace(P: StoryPorts, S: StorySave): number {
+  const from = P.at ?? homeXZ(P, S);
+  return byDistance(P, from.x, from.z, (s) => TR.treatable(P.H, s.id) && !TR.treatyWith(P.H, s.id) && !TR.atOdds(P.H, s.id))[0] ?? -1;
 }
 
 function whenOk(S: StorySave, st: Step): boolean {
@@ -734,7 +783,7 @@ function reward(P: StoryPorts, S: StorySave, r: Reward, why: string): void {
   if (r.points) { d.points += r.points; P.H.notify('gain', `${r.points} skill point${r.points === 1 ? '' : 's'}: ${why}.`); }
   if (r.flag) S.flags[r.flag] = 1;
   if (r.standing) { const sid = placeOf(P, S, r.standing.at); if (sid >= 0) P.standing?.(sid, r.standing.by, r.standing.why); }
-  if (r.horse) P.horse?.();
+  if (r.horse) P.horse?.(1);
   if (r.crown) { S.flags.crowned = 1; P.crown?.(placeOf(P, S, 'court')); }
   if (r.items) {
     const def = r.items[d.cls] ?? r.items.any;
@@ -797,16 +846,23 @@ export function targetOf(P: StoryPorts, S: StorySave, q: Q): { x: number; z: num
       return at ? { ...at, label: fullName(p), person: p.id } : null;
     }
     case 'reach': {
-      const places: readonly string[] = ['dest', 'town', 'abbey', 'court', 'rivalSeat', 'city', 'held', 'seat'];
+      const places: readonly string[] = ['dest', 'town', 'abbey', 'court', 'rivalSeat', 'city', 'held', 'seat', 'shields'];
       if (places.includes(st.at)) return place(placeOf(P, S, st.at as PlaceId));
       const s = spotOf(P, S, st.at as SpotId);
       return { ...s, label: SPOT_LABEL[st.at as SpotId] ?? 'the place', r: 30 };
     }
+    case 'taken': return { ...spotOf(P, S, st.at), label: SPOT_LABEL[st.at] ?? 'the place', r: 40 };
     case 'fight': case 'duel': {
       const him = st.k === 'duel' && st.who ? P.zone?.agent(S.cast[st.who] ?? 0) : null;
       if (him) return { x: him.x, z: him.z, label: nameOf(castOf(P, S, (st as { who: Role }).who), 'him'), r: 4, person: S.cast[(st as { who: Role }).who] };
       const s = spotOf(P, S, st.at); return { ...s, label: SPOT_LABEL[st.at] ?? 'the place', r: 40 }; }
-    case 'work': { const s = fieldOf(P, S); return s ? { ...s, label: 'the lord\'s strips', r: 20 } : place(S.places.seat ?? -1); }
+    case 'wear': return st.made ? place(placeOf(P, S, st.made)) : null;
+    case 'horse': { const f = P.at ?? homeXZ(P, S); return place(byDistance(P, f.x, f.z, (s) => s.kind === 'town' || s.kind === 'city')[0] ?? -1); }
+    case 'treaty': {
+      const sid = treatyPlace(P, S), h = sid >= 0 ? P.hall?.(sid) : null, at = place(sid);
+      return h && at ? { x: h.x, z: h.z, label: `the hall at ${at.label}`, r: 12 } : at;
+    }
+    case 'work': { if (st.acts.every((a) => a.startsWith('wilds.'))) return null; const s = fieldOf(P, S); return s ? { ...s, label: 'the lord\'s strips', r: 20 } : place(S.places.seat ?? -1); }
     case 'bring': {
       if (st.hunt) return { ...spotOf(P, S, 'chase'), label: 'the wood', r: 60 };
       if (barren(P, st.goods)) return null;
@@ -853,7 +909,7 @@ export function targetOf(P: StoryPorts, S: StorySave, q: Q): { x: number; z: num
 const SPOT_LABEL: Partial<Record<SpotId, string>> = {
   den: 'the wolves\' den', green: 'the green', chapel: 'the Green Chapel', boar: 'the boar\'s wood', lake: 'the mere', stone: 'the standing stone',
   barrow: 'Wayland\'s Smithy', moor: 'the moor', herne: 'Herne\'s Oak', glen: 'the glen', relic: 'the old quarry', road: 'the pilgrims\' road',
-  robin: 'the greenwood', tourney: 'the lists', ambush: 'the road', well: 'the holy well', fisher: 'the Fisher King\'s hall',
+  robin: 'the greenwood', tourney: 'the lists', ambush: 'the road', lane: 'the sunken lane', well: 'the holy well', fisher: 'the Fisher King\'s hall',
   beacon: 'the beacon hill', ford: 'the ford', bridge: 'the bridge', raid: 'the farms', field: 'the field by the river', fountain: 'the spring',
   isle: 'the isle', beast: 'the deep forest', wash: 'the river flats', commons: 'the common', fen: 'the fen', fold: 'the fold', barley: 'the barley',
   chase: 'the wood', ditch: 'the road', lists: 'the king\'s lists', kingswood: 'the king\'s wood', kingsway: 'the road outside the city',
@@ -985,13 +1041,19 @@ function tickStep(P: StoryPorts, S: StorySave, q: Q, st: Step, d: HeroSave): boo
       return true;
     }
     case 'fight': return fightTick(P, S, q, st, b);
+    case 'taken': return takenTick(P, S, q, st, b);
+    case 'escape': return !P.below || P.below.stage() === null;
     case 'duel': return duelTick(P, S, q, st, b);
     case 'clear': { const s = boundSite(P, S); return !s || s.done || s.guards <= 0; }
     case 'march': return (d.conquests ?? 0) >= st.n;
-    case 'retinue': return C.aliveRetinue(P.H).length >= st.n;
+    case 'retinue': return menOf(P.H) >= st.n;
     case 'level': return d.level >= st.n;
     case 'wait': return P.H.day >= q.at + st.days;
     case 'work': return (S.count?.[q.key] ?? 0) >= st.n;
+    case 'wear': return wears(P, S, st);
+    case 'mount': return P.mounted?.() ?? true;
+    case 'horse': return (d.mount ?? -1) >= st.tier;
+    case 'treaty': return (d.treaties?.length ?? 0) >= st.n || treatyPlace(P, S) < 0;
     case 'bring': {
       if (barren(P, st.goods)) return true;
       if (st.hunt) gameIn(P, S, q, b);
@@ -1094,6 +1156,8 @@ function bandStep(P: StoryPorts, S: StorySave): void {
 }
 /** Is this one of the tale's people who is at the hero's heels just now? */
 export function atHeel(id: PersonId): boolean { return out.get(id)?.follow === true; }
+/** All of them. */
+export function heels(): PersonId[] { return [...out].filter(([, v]) => v.follow).map(([id]) => id); }
 
 function gone(P: StoryPorts, id: PersonId | undefined): void {
   if (!id || !P.zone?.agent(id) || P.combat?.isFighting(id)) return;
@@ -1283,13 +1347,62 @@ function fightTick(P: StoryPorts, S: StorySave, q: Q, st: Extract<Step, { k: 'fi
   if (dist < 42 && cb && !cb.isFighting(me.id) && since > 6 && (menNow.length || beastsNow.length)) {
     lastEngage.set(q.key, P.H.day * 1800);
     const band = bandOf(S, q).map((r) => S.cast[r]).filter((id) => !!alive(P, id) && !!P.zone?.agent(id));
-    const side = [me.id, ...band, ...own, ...(d.retinue ?? []).filter((id) => !!alive(P, id))].filter((id) => id === me.id || !cb.isFighting(id));
+    const side = [me.id, ...band, ...own, ...followers(P.H, C.aliveRetinue(P.H)).map((p) => p.id)].filter((id) => id === me.id || !cb.isFighting(id));
     const saddle = P.mounted?.() ? band : [];
     const id = cb.engage([{ faction: 'player', people: side, mounted: saddle }, { faction: st.faction, people: menNow, animals: beastsNow }], { at, reason: 'story' });
     if (id) { fights.set(id, q.key); P.H.notify('danger', fill(P, S, st.warn)); }
   }
   P.H.touch();
   return false;
+}
+
+/** Looks of the tale (two a second: the calendar all but stands still in a fight) he is given against them before one comes up behind him. */
+const OVERRUN = 38 * 2;
+let held = 0;
+
+/**
+ * Too many for anybody (docs/INTERIORS.md §Taken): they are fought like any others, and it ends the same way for the good and the
+ * bad: beaten, or still on his feet when the one behind him swings, he wakes in a dungeon.
+ */
+function takenTick(P: StoryPorts, S: StorySave, q: Q, st: Extract<Step, { k: 'taken' }>, b: { x: number; z: number } | null): boolean {
+  if (S.flags[`taken:${q.key}`]) return true;
+  const d = P.H.data()!, me = P.H.me();
+  if (!P.below) return fightTick(P, S, q, { ...st, k: 'fight', faction: 'bandits' }, b);
+  // the letter said alone
+  if (d.retinue?.length && !d.waiting) { d.waiting = true; P.H.notify('info', 'Your company stays at home: the letter said alone.'); }
+  const won = fightTick(P, S, q, { ...st, k: 'fight', faction: 'bandits' }, b);
+  held = me && P.combat?.isFighting(me.id) ? held + 1 : 0;
+  const long = held > OVERRUN;
+  if (!won && !long) return false;
+  return carryOff(P, S, q) || won;
+}
+
+function carryOff(P: StoryPorts, S: StorySave, q: Q): boolean {
+  if (!P.below?.take(placeOf(P, S, 'rivalSeat'), q.key)) return false;
+  S.flags[`taken:${q.key}`] = 1;
+  // those who did it ride home, and are not met again in the lane
+  for (const id of S.foes[q.key] ?? []) if (alive(P, id)) { P.zone?.dismiss?.(id); (S.strays ??= []).push(id); }
+  S.foes[q.key] = [];
+  P.H.touch();
+  return true;
+}
+
+/** Is this where the tale has him taken, once he is down? */
+export function storyTakes(P: StoryPorts): boolean { return !!takenHere(P); }
+function takenHere(P: StoryPorts): Q | null {
+  const S = storyOf(P.H.data());
+  for (const q of S ? openQuests(S) : []) {
+    const st = stepOf(q);
+    if (st?.k !== 'taken' || !S!.foes[q.key] || !P.at) continue;
+    const at = spotOf(P, S!, st.at);
+    if (Math.hypot(at.x - P.at.x, at.z - P.at.z) < 200) return q;
+  }
+  return null;
+}
+/** Struck down: if this is where the tale has him taken, he is (true). */
+export function storyFell(P: StoryPorts): boolean {
+  const q = takenHere(P);
+  return !!q && carryOff(P, storyOf(P.H.data())!, q);
 }
 
 function duelTick(P: StoryPorts, S: StorySave, q: Q, st: Extract<Step, { k: 'duel' }>, b: { x: number; z: number } | null): boolean {
@@ -1554,7 +1667,7 @@ export function storyOwnMarch(P: StoryPorts): Result {
 // The actions the tale puts on people and buildings (index.ts actions)
 // ---------------------------------------------------------------------------------------------
 
-export interface StoryOption { id: 'story.talk' | 'story.offer' | 'story.vigil' | 'story.march' | 'story.own' | 'story.work'; label: string; preview: string; key: string; seconds?: number; enabled: boolean; reason?: string }
+export interface StoryOption { id: 'story.talk' | 'story.offer' | 'story.vigil' | 'story.march' | 'story.own' | 'story.work' | 'story.meat'; label: string; preview: string; key: string; seconds?: number; enabled: boolean; reason?: string }
 
 /** What the tale offers on a person (E): the step to talk to him, a side quest he tells. */
 export function storyPersonOptions(P: StoryPorts, person: PersonId): StoryOption[] {
@@ -1565,6 +1678,8 @@ export function storyPersonOptions(P: StoryPorts, person: PersonId): StoryOption
   for (const q of openQuests(S)) {
     const st = stepOf(q);
     if (st?.k === 'talk' && castOf(P, S, st.who)?.id === person) out.push(talkOption(P, S, q, st));
+    // he has eaten, sold or lost what he was given to cook: the keeper cuts him more
+    if (cooking(P, st) && castOf(P, S, 'tavern')?.id === person) out.push({ id: 'story.meat', label: 'Story: ask for more raw meat', preview: titleOf(q), key: q.key, enabled: true });
     // the word to march is given face to face (the Story tab has the same buttons)
     if (st?.k === 'march' && !q.side && castOf(P, S, 'lord')?.id === person) { const o = marchOption(P, q, d); if (o) out.push(o); }
     if (st?.k === 'own' && !q.side && castOf(P, S, 'captain')?.id === person && !P.inHost()) {
@@ -1578,6 +1693,17 @@ export function storyPersonOptions(P: StoryPorts, person: PersonId): StoryOption
     out.push({ id: 'story.offer', label: fill(P, S, `Hear a tale: ${q.title}`), preview: fill(P, S, q.blurb), key: q.id, enabled: true });
   }
   return out;
+}
+
+/** Is the step to cook meat, with none in his bag to cook? */
+function cooking(P: StoryPorts, st: Step | undefined): boolean {
+  return st?.k === 'work' && !!st.acts?.includes('wilds.cook') && !!P.count && P.count(['meat']) < 1;
+}
+export function storyMeat(P: StoryPorts): Result {
+  const S = storyOf(P.H.data());
+  if (!S || !openQuests(S).some((q) => cooking(P, stepOf(q)))) return { ok: false, reason: 'You have some.' };
+  P.gain?.({ meat: 2, firewood: 1 });
+  return { ok: true, message: 'Two more cuts, and a look. "Over the fire this time."' };
 }
 
 function talkOption(P: StoryPorts, S: StorySave, q: Q, st: Extract<Step, { k: 'talk' }>): StoryOption {
@@ -1691,7 +1817,8 @@ function tally(P: StoryPorts, S: StorySave, q: Q, st: Step, d: HeroSave): [numbe
   switch (st.k) {
     case 'work': return [Math.min(st.n, S.count?.[q.key] ?? 0), st.n];
     case 'bring': return [Math.min(st.n, P.count?.(st.goods) ?? 0), st.n];
-    case 'retinue': return [Math.min(st.n, C.aliveRetinue(P.H).length), st.n];
+    case 'retinue': return [Math.min(st.n, menOf(P.H)), st.n];
+    case 'treaty': return [Math.min(st.n, d.treaties?.length ?? 0), st.n];
     case 'march': return [Math.min(st.n, d.conquests ?? 0), st.n];
     case 'fight': {
       const all = (S.foes[q.key]?.length ?? 0) + (S.beasts[q.key] ? st.beasts?.n ?? 0 : 0);
@@ -1707,6 +1834,13 @@ function tally(P: StoryPorts, S: StorySave, q: Q, st: Step, d: HeroSave): [numbe
 /** Who a step sends the hero to speak with, if anyone (a march is asked of his lord). */
 function askFor(st: Step | undefined): Role | null { return st?.k === 'talk' ? st.who : st?.k === 'march' ? 'lord' : null; }
 
+/** How far he has got with leaving a dungeon, and what is next. */
+export function escapeHint(s: 'cell' | 'gear' | 'out' | null): string {
+  return s === 'cell' ? 'E on the door calls the gaoler: he can be talked to, and tricked. Somebody in the next cell knows him. Look at the walls, too.'
+    : s === 'gear' ? 'Your arms are in the chest in the guardroom. The others down here would come with you, if somebody opened their doors.'
+    : 'The stair goes up to the castle yard. Where there is a drain, it goes out under the wall.';
+}
+
 function hintOf(P: StoryPorts, S: StorySave, q: Q, st: Step): string | undefined {
   const owed = st.k === 'talk' ? lacking(P, st) : null;
   if (owed) return owed;
@@ -1718,10 +1852,14 @@ function hintOf(P: StoryPorts, S: StorySave, q: Q, st: Step): string | undefined
   }
   if ((st.k === 'fight' || st.k === 'reach' || st.k === 'vigil') && st.hours && !hourOk(P.H.day, st.hours)) return `${st.k === 'fight' ? 'Nothing stirs there now. ' : ''}Come ${hoursText(st.hours)}. Z waits.`;
   if ((st.k === 'march' || st.k === 'own') && P.inHost()) return 'The host storms at first light. Z waits for the dawn; then fight at the front of it.';
+  if (st.k === 'taken' && S.foes[q.key]?.length) return 'There are too many of them. Do what you can.';
+  if (st.k === 'escape') {
+    return escapeHint(P.below?.stage() ?? null);
+  }
   if (st.hint) return fill(P, S, st.hint);
   switch (st.k) {
     case 'talk': return 'Press E when you stand before them.';
-    case 'choice': return 'O opens the story.';
+    case 'choice': return 'U opens your story.';
     case 'duel': return 'Walk up to him: the bout begins when you close.';
     case 'wait': return 'Z sleeps.';
     default: return q.idx === 0 && q.side === null && S.ch < 4 ? 'Follow the gold marker. M opens the map.' : undefined;
@@ -1832,7 +1970,7 @@ export function storyView(P: StoryPorts): StoryView | null {
     const where = giver ? (fullName(giver).includes(gPlace) || !gPlace ? fullName(giver) : `${fullName(giver)} of ${gPlace}`) : undefined;
     const now = st?.state === 'active' ? sq.steps[st.step] : undefined;
     return {
-      id: sq.id, title: sq.title, blurb: fill(P, S, sq.blurb), source: sq.source,
+      id: sq.id, title: fill(P, S, sq.title), blurb: fill(P, S, sq.blurb), source: sq.source,
       state: st ? st.state : open ? 'open' : 'later',
       now: now ? fill(P, S, stepLine(P, S, now, d)) : undefined,
       giver: where,
@@ -1852,7 +1990,7 @@ export function storyView(P: StoryPorts): StoryView | null {
 function stepLine(P: StoryPorts, S: StorySave, st: Step, d: HeroSave): string {
   switch (st.k) {
     case 'level': return `${st.text} (you are level ${d.level})`;
-    case 'retinue': return `${st.text} (${C.aliveRetinue(P.H).length} of ${st.n})`;
+    case 'retinue': return `${st.text} (${menOf(P.H)} of ${st.n})`;
     case 'march': return `${st.text} (${d.conquests ?? 0} of ${st.n} taken)`;
     case 'wait': return st.text;
     default: return st.text;

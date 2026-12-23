@@ -35,10 +35,10 @@ export function meetPanel(ctx: PanelCtx): UiPanel {
     sig = '';
     render();
   };
-  /** Esc, or the cross: the answer that gives nothing (walk away from a gate; say no to robbers and take what comes). */
+  /** Esc, or the cross: the answer that gives nothing (walk away from a gate; give a patrol your name; say no to robbers and take what comes). */
   function refuse(): void {
     const m = wilds?.meeting?.();
-    const no = m?.options.find((o) => o.id === 'leave') ?? m?.options.find((o) => o.id === 'fight');
+    const no = m?.options.find((o) => o.id === 'leave') ?? m?.options.find((o) => o.id === 'honest') ?? m?.options.find((o) => o.id === 'fight');
     if (no) answer(no.id);
     close();
   }

@@ -12,6 +12,7 @@ import { fullName, type BuildingState, type Person } from '../state';
 import type { Settlement } from '../../world/types';
 import type { Hap } from './core';
 import { DATA, FIREPROOF } from './data';
+import { RAZED, rebuildDaily, waitsForBuilders } from './rebuild';
 import { takeCount } from '../raids';
 import type { HappeningKind, HappeningRec } from './types';
 
@@ -293,6 +294,31 @@ export function startFire(H: Hap, sid: number): HappeningRec | null {
   return rec;
 }
 
+/** Timber walls do not catch from a spark (FIREPROOF), but a man with a torch and the time for it burns them. */
+const BY_HAND: ReadonlySet<string> = new Set(['palisade', 'tent']);
+
+/** Why this building would not burn, or null. */
+export function wouldBurn(H: Hap, id: number): string | null {
+  const b = H.state.buildings.get(id);
+  if (!b) return 'There is nothing here';
+  if (b.onFire) return 'It is burning already';
+  if (FIREPROOF.has(b.kind) && !BY_HAND.has(b.kind)) return 'Stone and earth do not burn';
+  if (b.damage >= 0.85) return 'There is nothing left to burn';
+  if (b.construction < 0.3) return 'There is nothing to burn yet';
+  return null;
+}
+
+/** Fire put to a building by hand (or found burnt out already): it goes up faster than one that caught by itself. */
+export function setFire(H: Hap, id: number, burnt = false): boolean {
+  const b = H.state.buildings.get(id);
+  if (!b || wouldBurn(H, id)) return false;
+  if (burnt) { b.onFire = true; burntOut(H, b, false); return true; }
+  ignite(H, b);
+  const rec = H.activeAtOf('fire', b.settlement) ?? H.begin('fire', { settlement: b.settlement, days: 2, level: 0.4, data: { first: b.id } });
+  if (rec) rec.data = { ...rec.data, arson: 1 };
+  return true;
+}
+
 function ignite(H: Hap, b: BuildingState): void {
   b.onFire = true;
   H.state.touchBuilding(b);
@@ -310,7 +336,7 @@ export function fireHourly(H: Hap, _info: HourInfo): void {
   for (const key of ids) {
     const b = H.state.buildings.get(Number(key));
     if (!b || !b.onFire) { delete H.save.fires[key]; H.touch(); continue; }
-    b.damage = Math.min(1, Math.round((b.damage + 0.11) * 100) / 100);
+    b.damage = Math.min(1, Math.round((b.damage + (H.activeAtOf('fire', b.settlement)?.data?.arson ? 0.22 : 0.11)) * 100) / 100);
     H.state.touchBuilding(b);
     const spread = 0.16 * (1 + (adv?.settlementBonus?.(b.settlement, 'fire.spread') ?? 0)) * (dry ? 1.5 : 1);
     for (const n of H.state.buildingsAt.get(b.settlement) ?? []) {
@@ -362,14 +388,17 @@ function markRepair(H: Hap, id: number): void {
   if (!H.save.repair.includes(id)) { H.save.repair.push(id); H.touch(); }
 }
 
-/** Neighbours rebuild: burnt and flooded buildings mend over a couple of weeks. */
+/** Neighbours mend scorched and flooded buildings over a couple of weeks; what is burnt out has to be raised again (rebuild.ts). */
 function repairDaily(H: Hap): void {
+  // (what a siege or a raid broke down is on the list too)
+  const day = Math.floor(H.day);
+  for (const s of H.world.settlements) if ((s.id + day) % 3 === 0) for (const b of H.state.buildingsAt.get(s.id) ?? []) if (b.damage >= RAZED && !b.onFire) markRepair(H, b.id);
   if (H.save.repair.length === 0) return;
   const keep: number[] = [];
   for (const id of H.save.repair) {
     const b = H.state.buildings.get(id);
     if (!b) continue;
-    if (b.onFire) { keep.push(id); continue; }
+    if (b.onFire || waitsForBuilders(H, b) || (b.damage > 0 && H.sim.services.construction?.siteOf(id))) { keep.push(id); continue; }
     if (b.damage > 0) {
       b.damage = Math.max(0, Math.round((b.damage - 0.07) * 100) / 100);
       H.state.touchBuilding(b);
@@ -377,6 +406,7 @@ function repairDaily(H: Hap): void {
     if (b.damage > 0) keep.push(id);
   }
   if (keep.length !== H.save.repair.length || keep.length > 0) { H.save.repair = keep; H.touch(); }
+  rebuildDaily(H, keep);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -613,7 +643,7 @@ function resolveRevolt(H: Hap, rec: HappeningRec): void {
       if (p.estate === 'unfree' && !p.death && rng.chance(0.12)) { p.estate = 'free'; if (p.rankTier < 2) p.rankTier = 2; H.state.touch(p); freed++; }
     }
     if (lord) { lord.prestige -= 2; H.state.touch(lord); }
-    const manor = (H.state.buildingsAt.get(sid) ?? []).find((b) => b.kind === 'manor_house' || b.kind === 'great_hall');
+    const manor = (H.state.buildingsAt.get(sid) ?? []).find((b) => b.kind === 'manor_house' || b.kind === 'palace' || b.kind === 'great_hall');
     if (manor) { manor.damage = Math.min(0.6, manor.damage + 0.2); H.state.touchBuilding(manor); markRepair(H, manor.id); }
     H.end(rec, {}, true);
     const text = `The villagers of ${H.placeName(sid)} won their demands; ${freed} were freed from the manor.`;

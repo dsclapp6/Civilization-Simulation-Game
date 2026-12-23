@@ -85,6 +85,9 @@ its land; you are not an outlaw of the whole realm for it.
 
 The great choices of the story count as well (a charter sealed, barns burned). See docs/STORY.md.
 
+**It is the whole place that thinks it.** What you did to one of its people is known to all of them: strike a knight of Fairbury and everyone in Fairbury starts from a colder
+opinion of you, on top of what each has seen himself. It works the other way as well.
+
 ## The levy at the gates
 
 Walled cities and towns have two wardens at each gate. A stranger pays to come in: **4d at a city, 2d at a walled town, twice that
@@ -97,11 +100,62 @@ come, and stands until you answer it or go away.
 
 People who live there, its lord, and captives led in pay nothing. (`src/sim/wilds/gates.ts`, `src/ui/panels/meet.ts`)
 
+**The wall has no holes.** In a new game the pieces of a town's wall run into its towers and gatehouses, so the only ways in are the gates
+(`closedWalls`, `src/world/layout/town.ts`; checked by `tests/world/walls.test.ts`). People plan their way by the gates (`src/agents/nav/path.ts`).
+
+**A gate that is barred** (in an alarm, and by night when the place is on watch) is not the end of the road. The watch lets its own people through by the
+wicket, the small door in the gate. You can ask too: **E** at the gate, *Call to the watch to open*. They refuse a man who is
+hated there or whose House is at war with theirs, and anybody while there is fighting. From inside they always let you out in quiet times.
+
 ## Patrols in a hero run
 
 A lord's patrol still rides at a man on land where he should not be (docs/LAW.md). In a hero run none is sent within 220 m of the
 place the story has sent him to, and no second one within five minutes of the last. (`src/sim/law/watch.ts`)
 
+## Camps
+
+**Your own** (`src/sim/wilds/camps.ts`). Hold **E** in the open, clear of the houses, and *Make a campfire*: it wants firewood. A fire left
+to itself is out, and gone, a day later. More wood gives it another day. Pitch a tent by it and sleep. Over the fire:
+
+| dish | needs |
+|---|---|
+| Roast meat | meat |
+| Grilled fish | fish |
+| Stew | meat, vegetables and a pot |
+| Pottage | vegetables and a pot |
+| Porridge | oats and a pot |
+
+Raw meat and fish can be eaten as they are. They fill you less and may make you ill. A hot meal is worth about twice a cold one.
+
+**Other people's.** Travellers who have stopped by the way, met every three to five minutes on the open road: traders, pilgrims, envoys going
+from one lord to another under their banner, soldiers, and robbers. Honest ones share their fire. Soldiers want to know who you are. Robbers want
+your purse.
+
+## Patrols and watchmen
+
+Every place asks first **how you stand with its lord** (`footing`, `src/sim/wilds/question.ts`): *ours*, *friend*, *stranger*, *enemy* or *wanted*.
+
+- **On the road** a patrol stops a stranger at about fifteen metres and asks who he is. Men of your own lord, and of a lord who thinks well of you,
+  ride by with a word.
+- **At the edge of a village** pairs of the lord's men walk the bounds; at a walled place they go round under the wall and guard the castle's
+  door (`src/sim/wilds/perimeter.ts`). They see 30 m by day and 15 m by night, and hear a man 6 m behind them. You are a man of
+  war to them with a blade in your hand or three men or more at your back. Sheathe it and walk in alone, and nobody troubles you.
+- **An enemy** who comes past the line and is seen has six seconds to turn about. After that they attack.
+
+What you can answer: your true name, a false one (a ready tongue helps, a war-band does not; a thief lies best), something for their
+trouble, turn back, or your sword.
+
+## Stalls
+
+Every village has a stall on its green (`src/sim/wilds/stalls.ts`): bread, meat, ale, plain clothes, bandages, torches. Towns and cities have their markets, and there the
+good armour and weapons are, at prices that take a while to earn.
+
+## Chests
+
+Chests stand in people's rooms (`src/sim/wilds/chests.ts`). A cottager's holds pennies, a merchant's or a guild's some shillings, and a lord's strongbox six to
+fourteen shillings and more in a great city. The good ones are locked. They fill again in a fortnight. They belong to somebody: be seen at one and you are a thief, and
+an armed man near by comes at the cry.
+
 ## Tests
 
-`tests/sim/wilds.test.ts`, `tests/combat/freestrike.test.ts`, `tests/sim/law/watch.test.ts`, `tests/player/movement.test.ts`.
+`tests/sim/wilds.test.ts`, `tests/sim/camps.test.ts`, `tests/combat/freestrike.test.ts`, `tests/sim/law/watch.test.ts`, `tests/player/movement.test.ts`.

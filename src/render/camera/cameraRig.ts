@@ -13,12 +13,16 @@ export interface CameraEnv {
   raycastBuildings?(ray: THREE.Ray, maxDist: number, pad?: number): number | null;
   /** The player is inside a building: its walls stop the boom as before. Outside (or when this is missing) the boom may pass a wall, which fades. */
   insideBuilding?(): boolean;
+  /** Under the ground, between close walls: the boom may come in nearer, and does not ride over the shoulder into a wall. */
+  closeWalls?(): boolean;
   worldSize: number;
 }
 
 interface Pose { pos: THREE.Vector3; quat: THREE.Quaternion; fov: number }
 
 const FOLLOW_MIN = 2.4;
+/** Under the ground: less room behind him than this (m) and the view is from his eyes; more than that, and it is over his shoulder again. */
+const PIN_IN = 0.8, PIN_OUT = 1.25;
 /** First person (the default view): the camera sits at the eyes; the wheel steps out to the shoulder and back. */
 const TP_NEAR = 3.4, FP_FOV = 68, FP_NEAR = 0.07, STAGE_COOLDOWN = 0.45;
 /** First-person look: pitch is positive looking DOWN (as the orbit boom is positive above), so this is the whole sky and the whole ground. */
@@ -240,6 +244,21 @@ export class CameraRig {
   private stageReady(): boolean { return this.stageCool <= 0 || performance.now() - this.stageAtMs > STAGE_COOLDOWN * 1500; }
   getViewDistance(): number { return this.firstPerson ? 0 : this.distance; }
   /** The camera is (or is settling) at the eyes: the renderer hides the head and the input aims along the look. */
+  /** Backed against a wall in a narrow place, the boom has no room left: the view is from his eyes until it has (his body is left out). */
+  get pinned(): boolean { return this.mode === 'follow' && !this.ov && this.eyeValid && (this.pin || (this.fpK > 0.3 && !!this.env.closeWalls?.())); }
+  private pin = false;
+  private pinT = 0;
+  /** Under the ground: is there room for the boom? */
+  private stepPin(dt: number): void {
+    if (this.firstPerson || this.aimWant || !this.env.closeWalls?.()) { this.pin = false; this.pinT = 0; return; }
+    const h = this.tmp2.copy(this.target);
+    h.y += 1.55;
+    const room = this.boomReach(h, this.boomDir(this.boomPitch, this.tmp), this.distance);
+    this.pinT = dt > 0 ? this.pinT + dt : 9;
+    const want = room < (this.pin ? PIN_OUT : PIN_IN);
+    if (want === this.pin) this.pinT = 0; else if (this.pinT > (want ? 0.06 : 0.3)) { this.pin = want; this.pinT = 0; }
+  }
+
   get inFirstPerson(): boolean { return this.mode === 'follow' && !this.ov && this.firstPerson && this.eyeValid; }
   /** The player's eyes this frame (world metres), and how much of the stride shows as head bob (0 on a horse). Null: no body to look out of. */
   setEye(x: number, y: number, z: number, bob = 1): void {
@@ -374,6 +393,8 @@ export class CameraRig {
 
   /** Jump to the end of any running mode transition. */
   skipTransition(): void { this.transFrom = null; }
+  /** He is somewhere else all at once (down a stair, out of a drain): the camera is with him at once, not on its way. */
+  cut(): void { this.transFrom = null; this.targetValid = false; this.reachSm = 99; this.clearT = 0; this.boomSmoothValid = false; }
 
   focusMap(x: number, z: number, altitude?: number): void {
     this.mapCentre.set(x, z);
@@ -429,6 +450,7 @@ export class CameraRig {
       }
       prev = d;
     }
+    const tight = !!this.env.closeWalls?.();
     const passWalls = !!this.env.insideBuilding && !this.env.insideBuilding() && this.seeThroughOn();
     if (this.env.raycastBuildings && want > 1.5) {
       // centre, left, right and above: the camera's near plane is ~0.3 m wide at its distance
@@ -444,7 +466,7 @@ export class CameraRig {
         const hit = this.env.raycastBuildings(this.ray, want, EAVE_PAD);
         // outside, a wall or roof in the way is no reason to crowd the player: the boom may go on through it (up to WALL_PASS past
         // its face) and the building fades along the line of sight (assets/core/seeThrough.ts); inside, the walls stop it as before
-        if (hit !== null) allowed = Math.min(allowed, Math.max(1.2, passWalls ? hit + WALL_PASS : hit - 0.45));
+        if (hit !== null) allowed = Math.min(allowed, tight ? Math.max(0.2, hit - 0.3) : Math.max(1.2, passWalls ? hit + WALL_PASS : hit - 0.45));
       }
     }
     return allowed;
@@ -490,7 +512,8 @@ export class CameraRig {
     if (this.target.distanceTo(focus) > 40) this.target.copy(focus);
     this.stageCool = Math.max(0, this.stageCool - dt);
     // first person ⇄ over the shoulder: the camera glides between the eyes and the boom
-    const fpWant = this.firstPerson && this.eyeValid ? 1 : 0;
+    this.stepPin(dt);
+    const fpWant = (this.firstPerson || this.pin) && this.eyeValid ? 1 : 0;
     this.fpK += (fpWant - this.fpK) * (dt > 0 ? 1 - Math.exp(-dt * 9) : 1);
     if (Math.abs(this.fpK - fpWant) < 0.002) this.fpK = fpWant;
     this.stepWorkLook(dt);
@@ -512,7 +535,13 @@ export class CameraRig {
     // frames are few (screenshots, slow machines)
     if (this.aimWant) this.aimK = Math.max(this.aimK, Math.min(1, this.aimHeld * 3.5));
     // close in the camera rides over the right shoulder, so the character is not a wall in front of the view
-    const shoulder = Math.max(this.aimK * AIM_SHOULDER, AIM_SHOULDER * 0.7 * smoothstep(9, 3.6, this.distance));
+    let shoulder = Math.max(this.aimK * AIM_SHOULDER, AIM_SHOULDER * 0.7 * smoothstep(9, 3.6, this.distance));
+    if (shoulder > 0 && this.env.closeWalls?.()) {
+      this.ray.origin.copy(head);
+      this.ray.direction.set(-Math.cos(this.boomYaw), 0, Math.sin(this.boomYaw));
+      const side = this.env.raycastBuildings?.(this.ray, shoulder + 0.4, 0) ?? null;
+      if (side !== null) shoulder = Math.max(0, Math.min(shoulder, side - 0.3));
+    }
     head.x += -Math.cos(this.boomYaw) * shoulder;
     head.z += Math.sin(this.boomYaw) * shoulder;
     head.y += 0.1 * this.aimK;
@@ -555,7 +584,9 @@ export class CameraRig {
 
   private computeFree(out: Pose): void {
     const g = this.env.heightAt(clamp(this.freePos.x, 0, this.env.worldSize), clamp(this.freePos.z, 0, this.env.worldSize));
-    if (this.freePos.y < Math.max(g, 0) + 0.6) this.freePos.y = Math.max(g, 0) + 0.6;
+    // (under the ground there is no land to stay above: the renderer answers with a very low one)
+    const least = (g < -500 ? g : Math.max(g, 0)) + 0.6;
+    if (this.freePos.y < least) this.freePos.y = least;
     const cp = Math.cos(this.freePitch);
     const look = this.tmp2.set(
       this.freePos.x + Math.sin(this.freeYaw) * cp, this.freePos.y + Math.sin(this.freePitch), this.freePos.z + Math.cos(this.freeYaw) * cp);
@@ -607,7 +638,7 @@ export class CameraRig {
       cam.fov = live.fov;
     }
     // third person: the walls and roofs between the camera and the player thin out (assets/core/seeThrough.ts)
-    SEE_THROUGH.on.value = this.mode === 'follow' && !this.ov && this.fpK < 0.5 && this.targetValid && this.distance < 45 ? 1 : 0;
+    SEE_THROUGH.on.value = this.mode === 'follow' && !this.ov && this.fpK < 0.5 && this.targetValid && this.distance < 45 && !this.env.closeWalls?.() ? 1 : 0;
     SEE_THROUGH.eye.value.copy(cam.position);
     SEE_THROUGH.focus.value.set(f.x, f.y + 1.1, f.z);
     // clip planes scale with altitude for depth precision

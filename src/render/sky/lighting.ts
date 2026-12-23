@@ -2,6 +2,7 @@
 // hemisphere light. One directional light is reused for sun and moon so shaders never recompile.
 import * as THREE from 'three';
 import type { AtmosphereState } from './atmosphere';
+import { OCCLUDERS } from '../post/postFx';
 
 const ORIGIN = new THREE.Vector3();
 
@@ -31,6 +32,7 @@ export class Lighting {
     this.fill = new THREE.DirectionalLight(0xc9dcf0, 0);
     this.fill.name = 'sky-fill';
     this.fill.castShadow = false;
+    for (const l of [this.sun, this.hemi, this.fill]) l.layers.enable(OCCLUDERS);
     scene.add(this.sun, this.sun.target, this.hemi, this.fill, this.fill.target);
   }
 

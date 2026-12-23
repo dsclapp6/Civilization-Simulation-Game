@@ -5,10 +5,11 @@ import type { AnimState, CharacterDrawItem, HeldItem } from '../../../core/view'
 import {
   type Arr, copy12, lastIkEnd, lerp12, mul, mulEulerT, scaleRot, setBasisZ, setZero, solveTwoBone, xformDir, xformPoint,
 } from '../engine/affine';
-import { CLIPS, type ClipDef } from './clips';
+import { CLIPS, type ClipDef, readClip } from './clips';
+import { blendPose } from './motions';
 import { ITEMS, type ItemDef, isBow, isShield } from './items';
 import { type Gait, idlePose, type IdleState, locomotionPose, type LocoState, noise1, solveLeg } from './locomotion';
-import { CH, type Clip, lerpPose, NEUTRAL_POSE, POSE_N, sampleClip } from './pose';
+import { CH, type Clip, NEUTRAL_POSE, POSE_N } from './pose';
 import { HB, HUMAN_BONES, type HumanDims, POSE_BONES, POSE_PARENT } from './skeleton';
 
 const D = Math.PI / 180;
@@ -93,18 +94,23 @@ function resolveClip(item: CharacterDrawItem, seed: number): string {
   switch (a) {
     case 'walk': case 'run': case 'sprint': case 'carry_walk': return a;
     case 'sit': return ((item as CharacterDrawItem & SeatHint).seatHeight ?? 0) > 0.12 ? 'sit_seat' : 'sit_ground';
-    case 'dead': return seed % 3 === 2 ? 'dead_front' : 'dead_back';
-    case 'fall': return seed % 3 === 2 ? 'fall_front' : 'fall_back';
+    // (thrown off his feet by a blow he goes over backwards, and lies so)
+    case 'dead': return item.animVariant ? 'dead_back' : seed % 3 === 2 ? 'dead_front' : 'dead_back';
+    case 'fall': return item.animVariant && CLIPS.fall_1 ? 'fall_1' : seed % 3 === 2 ? 'fall_front' : 'fall_back';
     case 'block': return isShield(item.offHand) ? 'block_shield' : 'block_weapon';
     case 'attack_slash': case 'attack_overhead': case 'attack_thrust': {
       // the chain of blows: the form of this blow (a backhand, a finisher, a low stab), if there is one
       const v = item.animVariant ?? 0;
       return v > 0 && CLIPS[`${a}_${v}`] ? `${a}_${v}` : a;
     }
+    // slipping to a side, back, forward or in a roll; the head thrown back or the chest turned by a blow; reeling
+    case 'dodge': case 'hit': case 'stagger': {
+      const v = item.animVariant ?? 0;
+      return v > 0 && CLIPS[`${a}_${v}`] ? `${a}_${v}` : a;
+    }
     case 'idle': {
       // a fighter between blows holds his guard: the knife low, a blade before the body
-      if (item.fightStance && GUARDED.has(item.mainHand)) return item.mainHand === 'dagger' ? 'guard_knife' : 'guard_stance';
-      return a;
+      return (item.fightStance && guardOf(item)) || a;
     }
     case 'ride_idle': case 'ride_walk': case 'ride_trot': case 'ride_gallop': case 'ride_charge': case 'mount': case 'dismount':
       return item.mount ? a : 'idle';
@@ -115,6 +121,15 @@ function resolveClip(item: CharacterDrawItem, seed: number): string {
 const LOCO: Record<string, Gait> = { walk: 'walk', run: 'run', sprint: 'sprint', carry_walk: 'carry' };
 /** The bones a walking guard takes over (the legs and the hips keep the walk). */
 const GUARD_UPPER = [HB.spine, HB.chest, HB.neck, HB.head, HB.uaL, HB.faL, HB.handL, HB.uaR, HB.faR, HB.handR] as const;
+/** How a fighter stands between blows: the knife low, behind his shield, a long weapon in both hands, a blade before him, or his fists up. */
+function guardOf(item: CharacterDrawItem): string | null {
+  if (item.mainHand === 'none') return 'guard_fists';
+  if (!GUARDED.has(item.mainHand)) return null;
+  if (item.mainHand === 'dagger') return 'guard_knife';
+  if (isShield(item.offHand)) return 'guard_shield';
+  return TWO_HANDED.has(item.mainHand) ? 'guard_twohand' : 'guard_stance';
+}
+const TWO_HANDED = new Set<string>(['longsword', 'spear', 'bill', 'staff', 'pitchfork']);
 /** Weapons held in a guard between blows (the fight's stance). */
 const GUARDED = new Set<string>(['dagger', 'sword', 'longsword', 'mace', 'war_axe', 'axe', 'hammer', 'spear', 'bill', 'staff', 'pitchfork']);
 const LEG_BONES = [0, HB.thL, HB.shL, HB.ftL, HB.thR, HB.shR, HB.ftR] as const;
@@ -177,7 +192,7 @@ function seatRider(out: Float32Array, st: HumanAnimState, item: CharacterDrawIte
   const ride = CLIPS[g === 'gallop' ? 'ride_gallop' : g === 'trot' ? 'ride_trot' : 'ride_walk'];
   if (!ride) return;
   const w = st.tmp2;
-  sampleClip(ride.clip, st.ownTime, w);
+  readClip(ride.clip, st.ownTime, w);
   // how far the clip turned the whole body, and how far he looks aside from the horse's way: taken by the spine and the chest
   const aside = Math.max(-1.9, Math.min(1.9, item.twist ?? 0));
   st.twistSm += (aside - st.twistSm) * 0.35;
@@ -235,7 +250,7 @@ export function evaluatePose(st: HumanAnimState, item: CharacterDrawItem, ctx: A
   }
   // hit flash: a brief red pulse keyed to the animation's own clock (seconds since the anim began,
   // from the simulation), so it ends on time even when frames are few or far apart
-  if (clipName === 'hit') st.flash = Math.max(0, 1 - item.animTime * 4);
+  if (clipName.startsWith('hit')) st.flash = Math.max(0, 1 - item.animTime * 4);
   else if (item.animTime > 0.25) st.flash = 0;
   st.anim = item.anim;
   st.ownTime += dt;
@@ -250,7 +265,9 @@ export function evaluatePose(st: HumanAnimState, item: CharacterDrawItem, ctx: A
 
   if (gait) {
     const amp = 0.92 + ((st.seed >>> 5) % 9) * 0.02 + d.child * 0.15;
-    locomotionPose(out, st.loco, d, gait, item.moveSpeed, dt, tempo, amp);
+    // stepping sideways or back is done at a walk, however quick
+    const way = item.moveYaw ?? 0;
+    locomotionPose(out, st.loco, d, gait === 'run' && Math.abs(way) > 0.9 ? 'walk' : gait, item.moveSpeed, dt, tempo, amp, way);
     armsFree = true;
     moving = 1;
   } else if (clipName === 'idle') {
@@ -260,14 +277,15 @@ export function evaluatePose(st: HumanAnimState, item: CharacterDrawItem, ctx: A
     const entry = CLIPS[clipName];
     let t = item.animTime;
     if (entry.clip.loop) t = t * tempo + (st.seed % 17) * 0.13;
-    sampleClip(entry.clip, t, out);
+    readClip(entry.clip, t, out);
     if (def.walkable && item.moveSpeed > 0.25) {
       // legs from the walk cycle, upper body from the clip
       const w = st.tmp2;
-      locomotionPose(w, st.loco, d, 'walk', item.moveSpeed, dt, tempo, 0.8);
+      locomotionPose(w, st.loco, d, 'walk', item.moveSpeed, dt, tempo, 0.8, item.moveYaw ?? 0);
       for (const b of LEG_BONES) {
         out[b * 3] = w[b * 3]; out[b * 3 + 1] = w[b * 3 + 1]; out[b * 3 + 2] = w[b * 3 + 2];
       }
+      out[HB.spine * 3 + 1] -= st.loco.hips ?? 0; // (the hips turned to the way of the feet: the back turns the body to its guard)
       out[CH.rootX] = w[CH.rootX]; out[CH.rootY] = w[CH.rootY]; out[CH.rootZ] = w[CH.rootZ];
       moving = 1;
     } else if (def.stance) {
@@ -306,21 +324,21 @@ export function evaluatePose(st: HumanAnimState, item: CharacterDrawItem, ctx: A
   if (item.anim === 'carry_walk' && item.carry === 'none' && !mainDef) carryPose(out, 'barrel');
 
   // ---- a fighter on the move holds his guard: the legs walk, the body and arms keep the weapon up before him ----
-  const guardWalk = !!gait && gait !== 'sprint' && gait !== 'carry' && !!item.fightStance && GUARDED.has(item.mainHand) && !riding;
+  const guardWalk = !!gait && gait !== 'sprint' && gait !== 'carry' && !!item.fightStance && guardOf(item) !== null && !riding;
   st.guardW += ((guardWalk ? 1 : 0) - st.guardW) * (dt > 0 ? 1 - Math.exp(-dt * 9) : 1);
   if (st.guardW < 0.002) st.guardW = 0;
   st.guardT += dt;
   if (st.guardW > 0) {
-    const g = CLIPS[item.mainHand === 'dagger' ? 'guard_knife' : 'guard_stance'];
+    const g = CLIPS[guardOf(item) ?? 'guard_stance'];
     if (g) {
       const w = st.tmp2;
-      sampleClip(g.clip, st.guardT, w);
+      readClip(g.clip, st.guardT, w);
       const k = st.guardW;
       for (const b of GUARD_UPPER) {
         for (let i = 0; i < 3; i++) out[b * 3 + i] += (w[b * 3 + i] - out[b * 3 + i]) * k;
       }
-      // the hips turn a little into the guard, the body a little lower
-      out[1] += (w[1] * 0.5 - out[1]) * k;
+      // the back turns into the guard, the hips stay with the feet (which are set already); the body a little lower
+      out[HB.spine * 3 + 1] += (w[1] - out[1]) * k;
       out[CH.rootY] += (w[CH.rootY] * 0.5) * k;
     }
   }
@@ -348,7 +366,7 @@ export function evaluatePose(st: HumanAnimState, item: CharacterDrawItem, ctx: A
   if (st.fade < 1) {
     st.fade = Math.min(1, st.fade + dt / FADE);
     const k = st.fade * st.fade * (3 - 2 * st.fade);
-    lerpPose(st.pose, st.from, out, k);
+    blendPose(st.pose, st.from, out, k);
   } else {
     st.pose.set(out);
   }
@@ -698,12 +716,8 @@ export function poseToBones(st: HumanAnimState, item: CharacterDrawItem, ctx: An
   // ---- carried load ----
   carryFrame(st, item, W, q);
 
-  // ---- highlight ring ----
-  if (item.highlight >= 2 && gw < 0.5) {
-    copy12(W, HB.ring * 12, riding && ctx.saddle ? ctx.place : ctx.place, 0);
-    W[HB.ring * 12 + 7] += 0.03;
-    scaleRot(W, HB.ring * 12, item.mount ? 1.25 : 0.48);
-  } else setZero(W, HB.ring * 12);
+  // (the glowing ring that was drawn at the feet is gone: who is chosen shows by the ring on the ground, render/dynamicLayers.ts)
+  setZero(W, HB.ring * 12);
 
   // ---- picking/culling info ----
   st.cx = W[3]; st.cy = W[7]; st.cz = W[11];

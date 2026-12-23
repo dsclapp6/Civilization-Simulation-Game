@@ -3,11 +3,11 @@
 // asset and driven by one set of uniforms pushed in setEnvironment().
 import * as THREE from 'three';
 import type { CropKind } from '../core/domain';
-import type { FxEvent } from '../core/view';
+import type { BannerForm, FxEvent, Heraldry } from '../core/view';
 import type { ScatterKind } from '../world/types';
 import type {
   AnimalLayer, AssetEnvironment, AssetLibrary, BuildingAsset, BuildingRequest, CharacterLayer, FxLayer,
-  InstancedKit, Palette, ProjectileLayer, PropKind,
+  CoverKind, InstancedKit, Palette, ProjectileLayer, PropKind,
 } from './types';
 import { PALETTE } from './palette';
 import { Mat } from './core/builder';
@@ -16,8 +16,9 @@ import {
   createWaterMaterial, createWindowMaterial, type SharedUniforms,
 } from './core/materials';
 import { generateBuilding, normalizeRequest, requestKey, type BuiltAnim, type BuiltBuilding } from './buildings/index';
-import { buildFlagGeometry } from './buildings/flags';
+import { buildBannerCloth, buildBannerPole, buildFlagGeometry } from './buildings/flags';
 import { PILE_KINDS, buildProp } from './props/props';
+import { glbVersion } from './glbRegistry';
 import { createVegetationKits, type VegetationKits } from './vegetation/index';
 import { createCropKits, type CropKits } from './crops';
 import { createProjectileLayer } from './layers/projectiles';
@@ -39,7 +40,7 @@ interface CacheEntry {
 /** Glow levels for lit windows: setLit quantises to one of these shared materials. */
 const LIT_LEVELS = 5;
 /** Emissive multiplier of a fully lit window at full night. */
-const WINDOW_GLOW = 1.15;
+const WINDOW_GLOW = 1.4;
 
 export interface MillenniaAssetLibrary extends AssetLibrary {
   building(req: BuildingRequest): MillenniaBuildingAsset;
@@ -100,10 +101,10 @@ export function createAssetLibrary(): MillenniaAssetLibrary {
     }
   }
 
-  function flagGeometry(w: number, h: number, color: number, color2: number | undefined, kind: string): THREE.BufferGeometry {
-    const key = `${w}|${h}|${color}|${color2}|${kind}`;
+  function flagGeometry(w: number, h: number, color: number, color2: number | undefined, kind: string, arms?: Heraldry): THREE.BufferGeometry {
+    const key = `${w}|${h}|${color}|${color2}|${kind}|${arms ? `${arms.field}:${arms.charge}:${arms.pattern}` : ''}`;
     let g = flagGeoCache.get(key);
-    if (!g) { g = buildFlagGeometry(w, h, color, color2, kind); flagGeoCache.set(key, g); }
+    if (!g) { g = buildFlagGeometry(w, h, color, color2, kind, arms); flagGeoCache.set(key, g); }
     return g;
   }
 
@@ -162,7 +163,7 @@ export function createAssetLibrary(): MillenniaAssetLibrary {
       const pivot = new THREE.Object3D();
       pivot.position.set(f.pos[0], f.pos[1], f.pos[2]);
       const color = f.kind === 'banner' || f.kind === 'standard' ? (req.ownerColor ?? f.color) : f.color;
-      const geo = flagGeometry(f.w, f.h, color, f.color2, f.kind);
+      const geo = flagGeometry(f.w, f.h, color, f.color2, f.kind, req.ownerArms);
       const mesh = new THREE.Mesh(geo, mats.cloth);
       mesh.castShadow = true;
       mesh.customDepthMaterial = mats.clothDepth;
@@ -229,7 +230,8 @@ export function createAssetLibrary(): MillenniaAssetLibrary {
   function propEntry(kind: PropKind, seed: number, size: number) {
     const bucket = ((seed | 0) % 4 + 4) % 4;
     const s = PILE_KINDS.has(kind) ? Math.max(0, Math.min(8, Math.round(size))) : 0;
-    const key = `${kind}|${bucket}|${s}`;
+    // keyed by the imported models loaded so far (glbProps.ts), so a prop built before its model arrived is built again
+    const key = `${kind}|${bucket}|${s}|${glbVersion()}`;
     let p = propCache.get(key);
     if (!p) {
       const { b, meta } = buildProp(kind, bucket + 1, 0, s);
@@ -245,7 +247,7 @@ export function createAssetLibrary(): MillenniaAssetLibrary {
   function propKits(kind: PropKind, seed = 0, size = 0): readonly InstancedKit[] {
     const bucket = ((seed | 0) % 4 + 4) % 4;
     const s = PILE_KINDS.has(kind) ? Math.max(0, Math.min(8, Math.round(size))) : 0;
-    const key = `${kind}|${bucket}|${s}`;
+    const key = `${kind}|${bucket}|${s}|${glbVersion()}`;
     let kits = propKitCache.get(key);
     if (!kits) {
       const p = propEntry(kind, seed, s);
@@ -264,6 +266,23 @@ export function createAssetLibrary(): MillenniaAssetLibrary {
         });
       });
       propKitCache.set(key, kits);
+    }
+    return kits;
+  }
+
+  const bannerCache = new Map<string, InstancedKit[]>();
+  function bannerKits(form: BannerForm, arms?: Heraldry): readonly InstancedKit[] {
+    const key = arms ? `${form}|${arms.field}|${arms.charge}|${arms.pattern}` : form;
+    let kits = bannerCache.get(key);
+    if (!kits) {
+      const geometry = arms ? buildBannerCloth(form, arms) : buildBannerPole(form);
+      geometry.computeBoundingSphere();
+      geometry.computeBoundingBox();
+      kits = [{
+        geometry, material: arms ? mats.cloth : mats.opaque, depthMaterial: arms ? mats.clothDepth : undefined,
+        radius: geometry.boundingSphere!.radius + geometry.boundingSphere!.center.length(), triangles: geometry.getAttribute('position').count / 3, height: geometry.boundingBox!.max.y,
+      }];
+      bannerCache.set(key, kits);
     }
     return kits;
   }
@@ -310,12 +329,18 @@ export function createAssetLibrary(): MillenniaAssetLibrary {
       if (!vegKits) { vegKits = createVegetationKits(u); vegKits.update(env); }
       return vegKits.get(kind, lod);
     },
+    groundCover(kind: CoverKind): InstancedKit {
+      if (!vegKits) { vegKits = createVegetationKits(u); vegKits.update(env); }
+      return vegKits.cover(kind);
+    },
     crop(kind: CropKind, stage: 0 | 1 | 2 | 3): InstancedKit {
       if (!cropKits) { cropKits = createCropKits(u); cropKits.update(env); }
       return cropKits.get(kind, stage);
     },
     prop,
     propKits,
+    bannerKits,
+    allMaterials: () => [mats.opaque, mats.opaqueDS, mats.windows[0], mats.cloth, mats.glow, mats.water],
     sharedMaterials: () => ({ opaque: mats.opaque, opaqueDS: mats.opaqueDS, water: mats.water, glow: mats.glow }),
     createCharacterLayer(): CharacterLayer { return createCharacterLayer(palette); },
     createAnimalLayer(): AnimalLayer { return createAnimalLayer(palette); },
@@ -331,6 +356,8 @@ export function createAssetLibrary(): MillenniaAssetLibrary {
       cache.clear();
       for (const g of flagGeoCache.values()) g.dispose();
       flagGeoCache.clear();
+      for (const k of bannerCache.values()) for (const kit of k) kit.geometry.dispose();
+      bannerCache.clear();
       for (const p of propCache.values()) for (const g of p.geos) g?.dispose();
       propCache.clear();
       propKitCache.clear();

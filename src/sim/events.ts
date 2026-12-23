@@ -52,7 +52,7 @@ export type SimEvents = {
   raid: { settlement: number; raider: number; burned: number; stolen: number; captives: number };
   fightEnded: import('./wave3').FightResult;
   /** Hero pass (sim/hero): somebody was struck down in a fight, and by whom (0 = a beast, an arrow from the walls). */
-  slain: { victim: PersonId; killer: PersonId; elite: boolean };
+  slain: { victim: PersonId; killer: PersonId; elite: boolean; /** Where he lies. */ x?: number; z?: number };
   /** Hero pass, second round: a beast killed in a fight (its kind, who killed it, where). */
   /** `owner`: the household it belonged to; `livery`: the public stable's building id (owner's pass, Dec 2026). */
   'beast-slain': { kind: string; killer: PersonId; x: number; z: number; id?: number; owner?: number; livery?: number };

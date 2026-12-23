@@ -405,6 +405,9 @@ export function planNow(C: Construction, rec: SiteRec): void {
 // Working hours
 // ---------------------------------------------------------------------------------------------
 
+/** Is this mending a raising from the ashes (a burnt-out house, not a wall: nobody may walk through a wall because masons are at it)? */
+export function fromAshes(rec: Pick<SiteRec, 'work' | 'damage0' | 'kind'>): boolean { return rec.work === 'repair' && rec.damage0 >= 0.8 && rulesOf(rec.kind).cat !== 'defence'; }
+
 /** Makes the building show how far the work has got (in steps, so it is not touched every hour). */
 function show(C: Construction, rec: SiteRec): void {
   const b = C.state.buildings.get(rec.building);
@@ -415,7 +418,8 @@ function show(C: Construction, rec: SiteRec): void {
   rec.shown = q;
   switch (rec.work) {
     case 'build': b.construction = Math.min(0.975, q); break;
-    case 'repair': b.damage = r2(rec.damage0 * (1 - q)); break;
+    // (burnt to the ground: it goes up again from the footings, as a new one does)
+    case 'repair': if (fromAshes(rec)) { b.damage = 0; b.construction = Math.min(0.975, 0.08 + 0.92 * q); } else b.damage = r2(rec.damage0 * (1 - q)); break;
     case 'demolish': b.damage = r2(Math.max(rec.damage0, Math.min(0.9, q))); break;
     default: break;
   }
@@ -567,6 +571,7 @@ function finish(C: Construction, rec: SiteRec): void {
       break;
     case 'repair':
       b.damage = 0;
+      b.construction = 1;
       C.state.touchBuilding(b);
       break;
     case 'demolish': {

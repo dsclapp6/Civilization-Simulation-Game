@@ -1,11 +1,11 @@
 # The story: From Spear to Crown
 
-A hero run (docs/HERO.md) tells one long tale. You begin as a trainee with a borrowed spear, on trial in your lord's yard. You work
-his land, drive off the beasts, clear the road of highwaymen, ride with his embassy to the king, are knighted, march in his wars,
+A hero run (docs/HERO.md) tells one long tale. You begin as a trainee with a wooden sword, on trial in your lord's yard. You earn
+steel at the forge and an old horse, learn the tavern and the cooking fire, work his land, drive off the beasts, clear the road of highwaymen, ride with his embassy to the king, are knighted, march in his wars,
 win land and a banner, and at the end lead a host of your own to the king's city and take the realm.
 
-**Thirty-nine chapters in seven acts**, one cause running into the next: who is paying the robbers on your lord's road, and why.
-**Thirty-one side quests** from history and legend stand beside them, told by the people of the place when you have the level for them.
+**Forty-four chapters in seven acts**, one cause running into the next: who is paying the robbers on your lord's road, and why.
+**Thirty-two side quests** from history and legend stand beside them, told by the people of the place when you have the level for them.
 The open world goes on as before: missions, townsfolk's troubles, outlaws, bazaars and wars.
 
 The whole text, every scene and line, is in **docs/STORY-SCRIPT.md**. That file is generated: run
@@ -43,13 +43,17 @@ The whole text, every scene and line, is in **docs/STORY-SCRIPT.md**. That file 
 
 | Act | Chapters |
 |---|---|
-| **I The Yard**: a trainee with a borrowed spear | The Trainee · The Lord's Acres · Meat for the Hall · Wolves at the Fold · The Long Night · The Oath |
-| **II The Road**: nothing comes through any more, and somebody wants it so | The Carter · Stand and Deliver · The Sealed Writ · Watch and Ward · Wolf's Head · Tom Skerry |
+| **I The Yard**: a trainee with a borrowed spear | The Trainee · Steel · The Bench by the Fire · The Lord's Acres · Meat for the Hall · Wolves at the Fold · The Long Night · The Oath |
+| **II The Road**: nothing comes through any more, and somebody wants it so | The Carter · Stand and Deliver · The Sealed Writ · Watch and Ward · Wolf's Head · Hands and Seals · Tom Skerry |
 | **III The Embassy**: to the king, to ask for justice | The King's Road · The Lists · The King's Forest · A Small Favour · The Vigil · Smoke |
-| **IV The March**: your lord goes to war, and you ride at his side | First Blood · A Company of Lances · A Cup with Perrin · The Great Raid · A Promise · The Open Gate · The Battle at the Ford · Homage |
+| **IV The March**: your lord goes to war, and you ride at his side | First Blood · A Horse for the War · A Company of Lances · A Cup with Perrin · The Great Raid · A Promise · The Sunken Lane · The Open Gate · The Battle at the Ford · Homage |
 | **V The Banner**: land of your own, and a name to march under | A Banner of Your Own · The Charter · Captain of the March · The Black Shields · The Thinner Pack |
 | **VI The Crown**: one question, and a host behind it | The Question · Nine Lords · Bread for a Host · The King's Host · Whichever of Us · The Walls · The Crown |
 | **Epilogue: The Yard** | Spring again, where it began |
+
+**The Sunken Lane** is the one fight in the tale that cannot be won. You go alone to meet a man who has something to sell, and sixteen of the rival lord's men come over the
+banks. Beaten or still standing, after about forty seconds you are carried off, and the chapter goes on in a cell (docs/INTERIORS.md §Taken). Nothing is lost by it. Who
+knew the day you would be there is the question the next chapter answers.
 
 **Choices that are remembered** and change later scenes and rewards: the boy Jankin, the pennies, the king's box, what you promise
 Perrin over a cup, the barns, the charter, the forty pence, Perrin on the bridge, and the crown.
@@ -58,8 +62,10 @@ Perrin over a cup, the barns, the charter, the forty pence, Perrin on the bridge
 
 | Chapter | Reward |
 |---|---|
+| Steel | your first real weapon, and Old Dapple |
 | The Oath | you are a sworn spearman |
-| Tom Skerry | a horse of your own |
+| Hands and Seals | two treaties that pay every day |
+| Tom Skerry | a rouncey, better than Dapple |
 | The Lists | Hauteclere / Tell's Crossbow / the Ring of Solomon |
 | The Vigil | **knighted**, and a great-task drop |
 | The Great Raid | the Black Prince's Mace / the Fletcher King's Quiver / Gloves of the Cutpurse King |
@@ -69,6 +75,20 @@ Perrin over a cup, the barns, the charter, the forty pence, Perrin on the bridge
 | The Crown | the realm is yours: its crown and the king's office |
 
 Named pieces go by class (knight / archer / thief). One already owned gives a great-task drop instead.
+
+### What the first acts teach
+
+| Chapter | You learn |
+|---|---|
+| The Trainee | to strike and guard, with wood |
+| Steel | the forge, wearing gear, mounting: Old Dapple is yours, slow and bare |
+| The Bench by the Fire | the tavern and its sellswords, a campfire, cooking |
+| The Lord's Acres, Meat for the Hall | farming and hunting |
+| Wolves at the Fold, The Long Night | fighting beasts |
+| Stand and Deliver | highwaymen |
+| Hands and Seals | treaties, whose money hires men |
+| First Blood | the first attack on another place |
+| A Horse for the War | buying a faster horse or an armoured one (docs/HERO.md §Your horse) |
 
 ## Side quests
 
@@ -86,6 +106,7 @@ Named pieces go by class (knight / archer / thief). One already owned gives a gr
 | King John's Treasure | the tavern keeper | level 6 | the baggage train lost in the Wash (1216) |
 | The Judgement of God | the priest | level 6, knighted, before the rival falls | trial by combat in English law |
 | The Archer of the Greenwood | the merchant | level 7 | Robin Hood |
+| The Shields of Balgor | the captain | level 8, after your oath | the marks of the city guilds |
 | The Honourable Pass | the herald | level 7, knighted | Suero de Quiñones and the *Paso Honroso* (1434) |
 | The Tournament | the herald | level 8, knighted | William Marshal |
 | The Green Knight | the priest | level 8, knighted | *Sir Gawain and the Green Knight* |

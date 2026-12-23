@@ -48,6 +48,9 @@ const KIND_INDEX: ScatterKind[] = [
 const KIND_CODE = new Map<ScatterKind, number>(KIND_INDEX.map((k, i) => [k, i]));
 export function scatterKindOf(code: number): ScatterKind { return KIND_INDEX[code]; }
 
+/** A shut gate: the standing place before it on one's own side (x, z), and the one beyond it (ox, oz). */
+export interface ShutGate { building: number; x: number; z: number; ox: number; oz: number }
+
 export class Obstacles {
   // ---- buildings (struct of arrays) ----
   n = 0;
@@ -98,6 +101,23 @@ export class Obstacles {
     this.fort = next;
     this.builtRevision = -1;
     return true;
+  }
+
+  /** The shut gate nearest (x, z) within `reach`, and the two standing places before it: on this side, and on the other. */
+  shutGate(x: number, z: number, reach: number): ShutGate | null {
+    let best: ShutGate | null = null, bd = reach;
+    for (const [id, mode] of this.fort) {
+      if (mode !== 'solid') continue;
+      const b = this.state.buildings.get(id);
+      if (!b) continue;
+      const d = Math.hypot(b.x - x, b.z - z);
+      if (d >= bd) continue;
+      bd = d;
+      const sx = Math.sin(b.rot), sz = Math.cos(b.rot);
+      const side = (x - b.x) * sx + (z - b.z) * sz >= 0 ? 1 : -1, far = BUILDINGS[b.kind].d / 2 + 1.8;
+      best = { building: id, x: b.x + sx * far * side, z: b.z + sz * far * side, ox: b.x - sx * far * side, oz: b.z - sz * far * side };
+    }
+    return best;
   }
 
   /** Rectangles (x0, z0, x1, z1 …) whose navigation tiles are stale after the last building change. */

@@ -2,6 +2,7 @@
 // patch) with per-triangle sRGB colours and shader-side seasonal grass tint, patchy snow cover,
 // rain wetness and the strategic-map overlay. The far variant discards fragments covered by
 // detailed quadtree nodes (coverage mask).
+import { GLSL_FIRE_LIT, GLSL_INDOOR, bindFireLight } from '../../assets/core/materials';
 import * as THREE from 'three';
 import { BUILD_TINT_PARS, createBuildAreaUniforms, type BuildAreaUniforms } from '../feedback/buildArea';
 import { GLSL_SURF_PARS, SURFACE_TEX } from '../../assets/core/surfaceTextures';
@@ -101,7 +102,7 @@ export function createTerrainMaterial(u: TerrainUniforms, far: boolean): THREE.M
   mat.name = far ? 'terrain-far' : 'terrain';
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u);
-    if (!far) Object.assign(shader.uniforms, SURFACE_TEX);
+    if (!far) { Object.assign(shader.uniforms, SURFACE_TEX); bindFireLight(shader); }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute vec4 aMat;
@@ -135,7 +136,7 @@ ${BUILD_TINT_PARS}
 varying vec4 vTMat;
 varying vec3 vTWorld;
 varying float vTUp;
-${far ? '' : `varying vec4 vTMat2;\n${GLSL_SURF_PARS}\n${GLSL_TERRAIN_SURF_PARS}`}
+${far ? '' : `varying vec4 vTMat2;\n${GLSL_SURF_PARS}\n${GLSL_TERRAIN_SURF_PARS}\n${GLSL_INDOOR}`}
 float tHash(vec2 p) { p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
 float tNoise(vec2 p) {
   vec2 i = floor(p); vec2 f = fract(p); vec2 w = f * f * (3.0 - 2.0 * f);
@@ -196,7 +197,8 @@ float mlSnowAmt = 0.0;
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 ${far ? '' : GLSL_TERRAIN_SURF}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-totalEmissiveRadiance += mlBuildGlow(mlBuildM);`);
+totalEmissiveRadiance += mlBuildGlow(mlBuildM);`)
+      .replace('#include <opaque_fragment>', far ? '#include <opaque_fragment>' : GLSL_FIRE_LIT);
   };
   mat.customProgramCacheKey = () => (far ? 'millennia-terrain-far' : 'millennia-terrain');
   return mat;

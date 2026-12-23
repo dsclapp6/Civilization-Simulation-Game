@@ -13,6 +13,8 @@ import type { ScatterKind } from '../../src/world/types';
 /** LOD0 triangle budgets (docs/ART.md §Budgets). */
 function budget(kind: BuildingKind): number {
   if (kind === 'cathedral') return 12000;
+  // the royal castle: some eighteen in the whole world, each a hall, a throne room and six more rooms behind towers and battlements
+  if (kind === 'palace') return 10500;
   if (kind === 'abbey_church' || kind === 'cloister') return 6500;
   return 3000;
 }

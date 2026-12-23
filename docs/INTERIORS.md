@@ -122,6 +122,78 @@ inside is held to "no worse than outside". The zone's own step (people, doors, t
 `led` takes a cow on a halter, is set down 2.5 km off and goes there by the Go-to skip: the cow is beside the player each time;
 `perf` below. (The software GL of the headless browser brings a shared machine's tab down now and then: the tool starts a fresh page for each case and retries.)
 
+## The royal castle
+
+A city with room for it has a king's house in its bailey (kind `palace`, `src/assets/buildings/recipes/palace.ts`; world option
+`greatCastles`, on for new games). It is about 38 m by 32 m. You walk in under the great window straight into the **feasting hall**, 12 to 13 m to the
+wall-plate, and through an arch at its far end into the **throne room**. West of them are the great kitchen and the buttery with the servants'
+chamber above; east, the armoury and the council chamber, with the guest chamber and the royal chamber above. Every room is furnished
+and can be entered. Games saved before this keep the castles they had.
+
+An inn long enough for one has a **kitchen** at the end away from the door, and food can be cooked at any hearth or kitchen fire.
+
+## Who keeps the throne room
+
+`src/agents/hallSpots.ts` reads from the plan of the house where its lord sits and where men can stand round him on the open floor of
+that room. By day he sits there and his guards keep the room. Nobody but the ruler and his wife is given a throne to sit on, and when you cross swords
+in a house its people run out of it (`src/agents/indoors.ts`). The errand of docs/WAR.md §The king in his hall is fought there, and those who fight
+keep to its floor.
+
+## Below
+
+Under every castle with a stone keep or a royal hall lies a **dungeon**, and under the wall of every city runs a **sewer** (`src/assets/interiors/below.ts` the
+plans, `belowModel.ts` what they look like, `src/sim/hero/below.ts` what happens there). A stone stairhead in the castle yard leads down to the first; a grating in
+the bank outside the wall, and another in a street, to the second. While you are down there the country above is not drawn and does not trouble you, and the
+whole of the navigation is that place (`src/agents/nav/under.ts`).
+
+**The dungeon.** A gallery with cells along one side (six under a great castle, three under a small one), a guardroom, the rack room with its drain, and an armoury
+behind a locked door.
+
+- A gaoler and his men keep it. One walks the gallery. They need about a second to be sure of you, see 9 m ahead and hardly anything behind them; a fight brings the rest.
+- A man taken from behind goes down without a noise, or turns round.
+- The keys are on the gaoler, and a ring hangs in the guardroom. A lock can also be picked or broken, which is heard.
+- **Whoever you let out follows you**: they join your company, with the calling and the level they had, and arm themselves in the armoury.
+- The armoury holds a weapon of a kind you do not carry yet. The cells fill again after nine days.
+- Under a friendly castle nobody minds you, but the prisoners stay where they are unless you pay their fines.
+
+**The sewer.** Two channels, a grate across the way, and people who live there. They ask for a toll; you can pay it, talk them round, or fight. Then the
+bars are open, and the ladder goes up into the city.
+
+## Taken
+
+Beaten by the men of a lord who has a dungeon within 9 km (from level 3), or beaten in one, you are not left lying: you wake in a cell
+(`src/sim/hero/bound.ts`). Your arms, your purse and your bag are in the chest in the guardroom. The tale has you taken as well, once (docs/STORY.md, The Sunken Lane).
+No level is lost by it. There are several ways out:
+
+| Way | How |
+|---|---|
+| The neighbour | Ask through the wall: who the gaoler is and how he can be had. It helps everything else |
+| The nail | Work the loose stone in the corner; what is behind it opens the lock, with patience |
+| Fever | Call the gaoler and be ill. If he believes it he comes in and bends over you: jump him |
+| Dice | Play him for his supper. He drinks, he sleeps, and the keys are on his belt within reach of the bars |
+| Silver | Promise him some. Your name decides what your word is worth, and it is taken from your purse |
+| Anger | Make him angry enough to come in |
+
+You do not leave without your gear. On the way you can open the other cells, and those men fight beside you. Beaten again you are put back, and a trick that
+failed is a little harder the next time. Out, by the stair or the drain, you gain renown and experience. A game saved in the cell is woken from in the cell.
+
+**The gaoler** wears an apron, no mail and no shield, and is a level below the place (`Below.gaoler`), so that bare hands can beat him: slip his blow and answer it.
+When he is down you take his mace. A fight that lasts more than eleven seconds brings the others. A crude bot that only dodges and hits beat him in 13 of 24
+tries, and got all the way out in 8 of 24; a failed try costs nothing but another waking on the straw. Whoever takes his place when he is killed is of the same kind.
+
+While you are held you are drawn in rags (`flags.cell`), and so are the other prisoners; a man you arm, or bring out, is dressed again.
+
+**The view.** Underground there is no cut-away. Where the camera has no room behind you (a cell, the stair) it goes to your own eyes, and drops back when there is
+room (`stepPin` in `src/render/camera/cameraRig.ts`).
+
+Tests: `tests/sim/hero/below.test.ts`, `tests/render/cameraBelow.test.ts`.
+
+## Floors that do not flicker
+
+The ground floor of a house lies a finger's breadth over its foundation, and from a few metres off the two fought for the same pixel. The floor is now drawn
+a little nearer to the eye than it is (a polygon offset on the first interior mesh, `src/render/interior.ts`), and the top of a foundation is kept 3 cm below the floor
+(`plinth`, `src/assets/buildings/parts.ts`). A floor that another surface already shows, such as the dais of a throne, is marked `drawn: false` and only walked on.
+
 ## Open points
 
 None. (People walk about the rooms that are drawn — the one the player is in and up to two near ones with a door open — and are put in their places when a room first comes into view, as nobody saw them come; they are not simulated in rooms nobody looks into, which is how the zone keeps its budget.)

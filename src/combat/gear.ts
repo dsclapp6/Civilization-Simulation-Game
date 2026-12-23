@@ -7,6 +7,7 @@ import { parseItemKey } from '../sim/economy/types';
 import type { GameState, Person } from '../sim/state';
 import { ageYears } from '../sim/state';
 import type { CachedLook } from '../sim/appearance';
+import { shieldKeyOf } from '../sim/shield';
 import {
   ARMOUR, IMPROVISED, RANGED, SHIELDS, WEAPONS, armourGoodOfLook, armourOfKey, careerKit, helmetGoodOfLook, rangedOfKey,
   shieldOfKey, weaponOfKey, type RangedDef, type ShieldDef, type WeaponDef,
@@ -18,6 +19,10 @@ export interface Gear {
   weaponQ: Quality;
   shield: ShieldDef | null;
   shieldQ: Quality;
+  /** × what it stands before it splits (a famous maker's). */
+  shieldStands?: number;
+  /** Which shield it is (sim/shield.ts keeps the player's wear by it); '' = none that is tracked. */
+  shieldKey: string;
   ranged: RangedDef | null;
   rangedQ: Quality;
   armour: ArmourPiece[];
@@ -96,7 +101,7 @@ export function gearOf(env: GearEnv, p: Person): Gear {
     if (!ranged && kit?.ranged) ranged = RANGED[kit.ranged] ?? null;
     // a bow carried (an outlaw's, a hunter's) comes to hand as well
     if (!ranged) for (const [key, n] of Object.entries(p.inventory)) { if (n > 0) { const r = rangedOfKey(key); if (r) { ranged = r.def; rangedQ = r.quality; break; } } }
-    if (!shield && kit?.off && !hasSlots) shield = SHIELDS[kit.off] ?? null;
+    if (!shield && kit?.off && !hasSlots && !p.flags.gaoler) shield = SHIELDS[kit.off] ?? null;
   }
   if (!hasSlots || (!eq.armour && !eq.helmet)) {
     // what they are seen wearing
@@ -123,7 +128,7 @@ export function gearOf(env: GearEnv, p: Person): Gear {
   for (const a of armour) worn += a.def.weight;
   if (shield) worn += shield.weight;
   const rangedMain = !!eq.main && !!rangedOfKey(eq.main);
-  return { weapon: w, weaponQ, shield, shieldQ, ranged, rangedQ, armour, ammo, ammoKey, worn, rangedMain };
+  return { weapon: w, weaponQ, shield, shieldQ, ranged, rangedQ, armour, ammo, ammoKey, worn, rangedMain, shieldKey: shield ? shieldKeyOf(p, eq.off) : '', shieldStands: p.might?.kit?.shieldStands };
 }
 
 /** Armour only, for off-screen harm: the pieces a person is wearing or seen wearing. */

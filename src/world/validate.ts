@@ -17,7 +17,7 @@ function importance(kind: BuildingKind): number {
   const def = BUILDINGS[kind];
   switch (def.cat) {
     case 'church': return 0;
-    case 'defence': return def.segment ? 9 : (kind === 'keep_stone' || kind === 'motte' || kind === 'great_hall' || kind === 'gatehouse') ? 1 : 4;
+    case 'defence': return def.segment ? 9 : (kind === 'keep_stone' || kind === 'motte' || kind === 'great_hall' || kind === 'palace' || kind === 'gatehouse') ? 1 : 4;
     case 'civic': return kind === 'well' ? 3 : 6;
     case 'trade': return kind === 'market_stall' ? 8 : 3;
     case 'home': return kind === 'manor_house' ? 1 : kind === 'hovel' ? 7 : 5;
@@ -91,6 +91,7 @@ export function repairLayout(s: GenState, tm: TerrainModel, ctx: LayoutCtx): Rep
 
   // ---------- plots: keep important ones first ----------
   const tStart = performance.now();
+  const closed = s.opts.closedWalls === true;
   const imp = new Uint8Array(plots.length);
   for (let i = 0; i < plots.length; i++) imp[i] = importance(plots[i].kind);
   const order = Array.from({ length: plots.length }, (_, i) => i).sort((a, b) => imp[a] - imp[b] || a - b);
@@ -107,7 +108,8 @@ export function repairLayout(s: GenState, tm: TerrainModel, ctx: LayoutCtx): Rep
     const o = makeObb(p.x, p.z, def.w, def.d, p.rot);
     const poly = obbPoly(o);
     polys[i] = poly;
-    if (p.kind !== 'gatehouse' && touchesRoad(poly, o, 0.05)) continue;
+    // (in a wall without holes a road that has no gate of its own is walled up)
+    if (p.kind !== 'gatehouse' && !(closed && BUILDINGS[p.kind].segment) && touchesRoad(poly, o, 0.05)) continue;
     if (isWet(p, o)) continue;
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (const q of poly) { if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.z < z0) z0 = q.z; if (q.z > z1) z1 = q.z; }
@@ -118,6 +120,9 @@ export function repairLayout(s: GenState, tm: TerrainModel, ctx: LayoutCtx): Rep
       const j = cand[t];
       if (pStamp[j] === pStampId) continue;
       pStamp[j] = pStampId;
+      // in a wall without holes (closedWalls) the pieces lap over each other, and a short one runs into its tower or gatehouse
+      if (closed && def.segment && (plots[j].kind === p.kind || plots[j].kind === 'tower' || plots[j].kind === 'gatehouse')
+        && Math.hypot(plots[j].x - p.x, plots[j].z - p.z) > def.w * 0.4) continue;
       if (convexOverlap(poly, polys[j], -0.01)) clash = true;
     }
     if (clash) continue;

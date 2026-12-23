@@ -1,6 +1,7 @@
 // The detail zone: which people near the focus become agents (and when they fold back), the time
 // sliced scan that finds them, the per-step update, the interpolated view of their draw items, and
 // the ZoneApi the rest of the game talks to.
+import { hallOf, type Hall } from './hallSpots';
 import type { AnimalKind } from '../core/domain';
 import { clamp, hash01 } from '../core/math';
 import { SIM_DT } from '../core/time';
@@ -19,6 +20,7 @@ import { ADULT_RADIUS, CHILD_RADIUS, ENTER_RADIUS, LEAVE_RADIUS, NAV_BUILD_BUDGE
 import { SpatialHash } from './hash';
 import { findInteractables } from './interact';
 import { Nav } from './nav';
+import type { Loaded } from './nav/interiors';
 import { canJog, runSpeed, walkSpeed } from './pace';
 import { makePlate, type PlateContext } from './plates';
 import { Places } from './places';
@@ -81,6 +83,8 @@ export class Zone {
   readonly economy: EconomyApi;
 
   readonly agentsArr: Agent[] = [];
+  /** Those above ground who were out by order when he went down (his men, a lord on the road): they are there again when he comes up. */
+  private readonly above: Agent[] = [];
   private readonly byPerson = new Map<number, Agent>();
   readonly grid = new SpatialHash(512);
   readonly nbuf = new Int32Array(GRID_CAP);
@@ -172,7 +176,77 @@ export class Zone {
   get state() { return this.sim.state; }
   get world() { return this.sim.world; }
   /** What lies, grows and rolls in the open country within reach (sim/wilds), if the module is there. */
-  wildThings(x: number, z: number, range: number): readonly WildThing[] { return this.sim.services.wilds?.near(x, z, range) ?? NO_THINGS; }
+  wildThings(x: number, z: number, range: number): readonly WildThing[] {
+    const all = this.sim.services.wilds?.near(x, z, range) ?? NO_THINGS;
+    // (underground only the fallen: the bushes and wagons above are not there)
+    const own = this.nav.under.at ? all.filter((t) => t.kind === 'body') : all;
+    const more = this.sim.services.below?.near(x, z, range) ?? NO_THINGS;
+    return more.length ? own.length ? [...own, ...more] : more : own;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // underground (docs/INTERIORS.md §Below)
+  // ---------------------------------------------------------------------------------------------
+
+  /** The place under the ground the player is in, or null. */
+  get below(): Loaded | null { return this.nav.under.at; }
+
+  /** May this body pass this door down there? (the keepers' keys, the locks he has opened: sim/hero/below.ts) */
+  belowDoor: (person: PersonId, door: number) => boolean = () => true;
+
+  /**
+   * Down: the country above stands still and out of sight — its people and beasts leave the zone, those out by order wait where they
+   * are — and the zone is the place below, peopled only by those who are summoned into it (with their height given).
+   */
+  goBelow(l: Loaded): void {
+    for (const a of this.agentsArr) if (a.summoned && !a.dead && !this.nav.under.at) this.above.push(a);
+    this.agentsArr.length = 0;
+    this.byPerson.clear();
+    this.doorNext.clear();
+    this.fauna.clear();
+    this.indoors.clear();
+    this.doors.forget(l.id);
+    this.nav.goUnder(l);
+    this.needResync = false;
+  }
+
+  /** Up again: everybody is where the hour has them. */
+  comeUp(): void {
+    if (!this.nav.under.at) return;
+    this.agentsArr.length = 0;
+    this.byPerson.clear();
+    this.indoors.clear();
+    this.nav.goUnder(null);
+    for (const a of this.above) if (!a.person.death && !this.byPerson.has(a.personId) && a.personId !== this.player?.person) { a.dead = false; this.agentsArr.push(a); this.byPerson.set(a.personId, a); }
+    this.above.length = 0;
+    this.needResync = true;
+  }
+
+  /** The step below: nobody comes or goes by his day; the doors open to those who may pass them. */
+  private stepBelow(dt: number): void {
+    this.updateFocus();
+    this.updatePlayer(dt);
+    this.doors.step(dt, this.now);
+    this.indoors.step(dt);
+    this.rebuildGrid();
+    const l = this.nav.under.at!, arr = this.agentsArr, loc = this.tmpP;
+    for (let i = 0; i < arr.length; i++) {
+      const a = arr[i];
+      if (a.dead) continue;
+      a.distFocus = Math.hypot(a.x - this.focusX, a.z - this.focusZ);
+      if (a.person.death) { a.dead = true; continue; }
+      updateAgent(this, a, dt);
+      if ((this.stepCount + a.personId) % 90 === 7) this.refreshLook(a);
+      this.nav.interiors.toLocal(l, a.x, a.z, loc);
+      for (let k = 0; k < l.plan.doors.length; k++) {
+        const d = l.plan.doors[k];
+        if (d.outer || (a.st !== St.Walk && a.vel === 0 && !this.sim.services.combat?.isFighting(a.personId)) || Math.hypot(d.x - loc.x, d.z - loc.z) > 1.1) continue;
+        if (this.belowDoor(a.personId, k)) this.doors.pass(l.id, k);
+      }
+    }
+    this.compact();
+    this.nav.queue.process(PATH_BUDGET_MS);
+  }
 
   // ---------------------------------------------------------------------------------------------
   // focus and player
@@ -210,6 +284,7 @@ export class Zone {
     this.clockSpeed = this.sim.clock.speed;
     this.lastStepWall = t0;
     this.zeroed = false;
+    if (this.nav.under.at) { this.stepBelow(dt); this.recordStats(performance.now() - t0); return; }
     const mode: ViewMode = this.sim.view.mode();
     if (mode === 'travel' || mode === 'map') {
       if (this.agentsArr.length > 0 || this.fauna.count > 0) this.clearAll();
@@ -610,6 +685,7 @@ export class Zone {
   /** Forgets everyone and places people where their schedules say they are now. */
   resync(): void {
     this.needResync = false;
+    if (this.nav.under.at) return;
     this.hidden.clear();
     this.clearAll();
     this.now = this.sim.absDay;
@@ -620,7 +696,8 @@ export class Zone {
     const found: Array<{ p: Person; d: number }> = [];
     const I = this.tmpIntent;
     for (const p of this.candidates) {
-      if (p.death) continue;
+      // (one who was called out is still here, clearAll keeps him: he is not to stand in the street a second time)
+      if (p.death || this.byPerson.has(p.id)) continue;
       this.sched.intent(p, this.now, I);
       if (I.away) continue;
       let x = I.x, z = I.z;
@@ -815,7 +892,7 @@ export class Zone {
       const p = this.state.persons.get(person);
       if (!p || p.death) return;
       const w = this.sched.whereabouts(p, this.now);
-      if (Math.hypot(w.x - this.focusX, w.z - this.focusZ) > 500) return;
+      if (this.nav.under.at || Math.hypot(w.x - this.focusX, w.z - this.focusZ) > 500) return;
       a = this.add(p, w.x, w.z, Math.hypot(w.x - this.focusX, w.z - this.focusZ));
     }
     if (order.kind === 'resume') { endOrder(a); return; }
@@ -830,10 +907,16 @@ export class Zone {
   summon(person: PersonId, x: number, z: number, yaw = 0, opts?: SummonOpts): void {
     const p = this.state.persons.get(person);
     if (!p || p.death || (this.player && this.player.person === person)) return;
+    // underground nobody walks in from the country above: only those put there, at their height
+    if (this.nav.under.at && (opts?.y === undefined || Math.abs(opts.y - this.nav.under.groundY(x, z)) > 3)) return;
     let a = this.byPerson.get(person);
     if (!a) a = this.add(p, x, z, Math.hypot(x - this.focusX, z - this.focusZ));
+    // (his own day may have him elsewhere: he is here because he was called)
+    a.dead = false; a.wantIn = a.wantAway = a.wantUp = false;
     a.summoned = true; a.control = 'script'; a.order = null; a.orderT = 0;
     a.x = x; a.z = z; a.y = this.nav.groundY(x, z); a.yaw = yaw;
+    a.elev = opts?.y !== undefined && !this.nav.under.at ? opts.y - a.y : 0;
+    a.y += a.elev;
     a.st = St.Idle; a.pathN = a.pathI = 0; a.overlay = '';
     a.vel = 0; a.msm = 0; a.rideTo = 0;
     this.nav.queue.cancel(person);
@@ -854,6 +937,11 @@ export class Zone {
     else d.mount = undefined;
   }
 
+  hall(building: number, guards: number): Hall | null {
+    const b = this.state.buildings.get(building);
+    return b && !this.nav.under.at && this.nav.interiors.enabled ? hallOf(this.nav.interiors, b, guards) : null;
+  }
+
   dismiss(person: PersonId): void {
     const a = this.byPerson.get(person);
     if (!a || !a.summoned) return;
@@ -863,7 +951,7 @@ export class Zone {
     a.mounted = false; a.draw.mount = undefined;
   }
 
-  summonAnimal(kind: AnimalKind, x: number, z: number, hostile: boolean): number { return this.fauna.summon(kind, x, z, hostile); }
+  summonAnimal(kind: AnimalKind, x: number, z: number, hostile: boolean): number { return this.nav.under.at ? 0 : this.fauna.summon(kind, x, z, hostile); }
   dismissAnimal(id: number): void { this.fauna.dismiss(id); }
   slayAnimal(id: number): void { this.fauna.slay(id); }
   claimAnimal(id: number): boolean { return this.fauna.claim(id); }

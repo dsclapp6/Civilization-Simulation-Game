@@ -1,5 +1,6 @@
 // Terrain sampling shared by generation (layout) and the runtime world:
 // macro grid (bicubic) + detail noise + river channels. No roads/plots here (see world.ts).
+import { cutHeight } from './greatsites';
 import { Simplex2, smoothstep as _smoothstep } from '../core/noise';
 import { Biome as _Biome, SEA_LEVEL, WORLD_SIZE } from './types';
 import * as G from './grid';
@@ -73,7 +74,7 @@ export class TerrainModel {
   }
 
   constructor(readonly s: GenState) {
-    const h = s.height;
+    const h = s.natural ?? s.height; // (a shelf cut for a city is cut finely in baseHeight, out of the ground as it was)
     this.hp = new Float32Array(PAD * PAD);
     for (let j = 0; j < PAD; j++) {
       const sj = Math.min(N - 1, Math.max(0, j - 1));
@@ -83,11 +84,12 @@ export class TerrainModel {
     this.n1 = new Simplex2(rng.fork('d1')); this.n2 = new Simplex2(rng.fork('d2')); this.n3 = new Simplex2(rng.fork('d3'));
     const amp = new Float32Array(NN);
     for (let k = 0; k < NN; k++) {
-      const hh = h[k];
+      const hh = s.height[k];
       let a = (0.22 + 1.5 * smoothstep(25, 380, hh) + 3.2 * smoothstep(0.12, 0.55, s.slope[k])) * smoothstep(0.2, 3.5, hh);
       const b = s.biome[k];
       if (b === Biome.Marsh) a *= 0.45;
       else if (b === Biome.Beach) a *= 0.5;
+      if (s.shelves.length && s.shelves.some((q) => Math.hypot(((k % N) + 0.5) * CELL - q.x, (Math.floor(k / N) + 0.5) * CELL - q.z) < q.r)) a = 0.12;
       amp[k] = a;
     }
     this.detailAmp = amp;
@@ -129,8 +131,16 @@ export class TerrainModel {
     for (const r of this.s.rivers) for (let i = 0; i + 1 < r.points.length; i++, q++) this.rsDepth[q] = r.depthMul[i] ?? 1;
   }
 
-  /** Bicubic (Catmull-Rom) macro height. */
+  /** Macro height, with the shelves cut for cities (greatsites.ts). */
   macroHeight(x: number, z: number): number {
+    let h = this.naturalHeight(x, z);
+    const cut = this.s.shelves;
+    for (let i = 0; i < cut.length; i++) h = cutHeight(cut[i], x, z, h);
+    return h;
+  }
+
+  /** Bicubic (Catmull-Rom) macro height of the ground as the rain left it. */
+  private naturalHeight(x: number, z: number): number {
     let gx = x / CELL - 0.5, gz = z / CELL - 0.5;
     if (gx < 0) gx = 0; else if (gx > N - 1.001) gx = N - 1.001;
     if (gz < 0) gz = 0; else if (gz > N - 1.001) gz = N - 1.001;

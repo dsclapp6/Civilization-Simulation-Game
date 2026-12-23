@@ -12,6 +12,7 @@ import { abbeyChurch, cathedral, chapel, church, cloister, infirmary } from './c
 import { gallows, library, school, stocks, well } from './civic';
 import { clayPit, gaol, lumberCamp, saltPan, slaughterhouse } from './civ';
 import { archeryButts, barracks, curtainWall, gatehouse, greatHall, keepStone, motte, palisade, tent, trainingYard, wallTower } from './defence';
+import { palace } from './palace';
 
 export type Recipe = (ctx: Ctx, def: BuildingDef) => void;
 
@@ -25,7 +26,7 @@ export const RECIPES: Record<BuildingKind, Recipe> = {
   chapel, church, abbey_church: abbeyChurch, cloister, cathedral, infirmary,
   well, stocks, gallows, school,
   palisade, wall: curtainWall, tower: wallTower, gatehouse, motte, keep_stone: keepStone,
-  great_hall: greatHall, barracks, archery_butts: archeryButts, training_yard: trainingYard, tent,
+  great_hall: greatHall, palace, barracks, archery_butts: archeryButts, training_yard: trainingYard, tent,
   // civilization pass (docs/CIV.md §5, §7, §8): the new works and the lock-up
   slaughterhouse, clay_pit: clayPit, salt_pan: saltPan, lumber_camp: lumberCamp, gaol,
   // the library: a stone hall of books with a reading room built on

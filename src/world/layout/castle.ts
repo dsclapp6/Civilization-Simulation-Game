@@ -39,8 +39,17 @@ function wallRun(specs: Spec[], kind: 'wall' | 'palisade', ax: number, az: numbe
   }
 }
 
-/** Design of a castle in the compound frame (+z = gate side). */
-export function castleSpecs(wooden: boolean, W: number, D: number, withHall = true): { specs: Spec[]; gate: { lx: number; lz: number } } {
+/** A run of wall from a to b (m along one axis at `at` on the other) with no hole in it: the pieces lap a little where they must. */
+function closedRun(specs: Spec[], kind: 'wall' | 'palisade', a: number, b: number, at: number, alongX: boolean): void {
+  const w = BUILDINGS[kind].w, n = Math.max(1, Math.ceil((b - a) / w - 0.02));
+  for (let i = 0; i < n; i++) {
+    const d = n === 1 ? (a + b) / 2 : a + w / 2 + ((b - a - w) * i) / (n - 1), off = at + (i % 2) * 0.03; // (a finger's breadth to and fro, so two faces never share a plane)
+    specs.push({ kind, lx: alongX ? d : off, lz: alongX ? off : d, dr: alongX ? 0 : Math.PI / 2, role: 'defence', optional: true, segment: true });
+  }
+}
+
+/** Design of a castle in the compound frame (+z = gate side). `closed`: the walls meet the gate and the towers. */
+export function castleSpecs(wooden: boolean, W: number, D: number, withHall = true, closed = false): { specs: Spec[]; gate: { lx: number; lz: number } } {
   const specs: Spec[] = [];
   const wallKind: 'wall' | 'palisade' = wooden ? 'palisade' : 'wall';
   const hx = W / 2, hz = D / 2;
@@ -54,11 +63,19 @@ export function castleSpecs(wooden: boolean, W: number, D: number, withHall = tr
   }
   const trim = wooden ? 1 : 3;
   const gateHalf = 5;
+  if (closed) {
+    const c = wooden ? 0.5 : 3; // where a wall ends at the corner: the tower's side, or the other wall's
+    for (const [a, b] of [[-hx + c, -gateHalf], [gateHalf, hx - c]]) closedRun(specs, wallKind, a, b, hz, true);
+    // (a tower in the middle of each of the others, where it is of stone)
+    for (const [a, b] of wooden ? [[-hx + c, hx - c]] : [[-hx + c, -3], [3, hx - c]]) closedRun(specs, wallKind, a, b, -hz, true);
+    for (const x of [-hx, hx]) for (const [a, b] of wooden ? [[-hz + c, hz - c]] : [[-hz + c, -3], [3, hz - c]]) closedRun(specs, wallKind, a, b, x, false);
+  } else {
   // front wall in two parts, back wall, sides
   wallRun(specs, wallKind, -hx, hz, hx, hz, trim, trim, [{ c: 0, half: gateHalf }], true);
   wallRun(specs, wallKind, -hx, -hz, hx, -hz, trim, trim, [{ c: 0, half: wooden ? 0 : 3 }], true);
   wallRun(specs, wallKind, -hx, -hz, -hx, hz, trim, trim, [{ c: 0, half: wooden ? 0 : 3 }], false);
   wallRun(specs, wallKind, hx, -hz, hx, hz, trim, trim, [{ c: 0, half: wooden ? 0 : 3 }], false);
+  }
   // inner buildings
   if (wooden) {
     specs.push({ kind: 'motte', lx: -hx * 0.45, lz: -hz * 0.35, dr: 0, role: 'keep', level: 1, gap: 2 });
@@ -74,6 +91,30 @@ export function castleSpecs(wooden: boolean, W: number, D: number, withHall = tr
   if (!wooden) specs.push({ kind: 'chapel', lx: hx * 0.45, lz: -hz * 0.05 - 2, dr: 0, role: 'chapel', level: 1, optional: true });
   specs.push({ kind: 'archery_butts', lx: hx + 22, lz: hz + 6, dr: -Math.PI / 2, role: 'garrison', level: 1, optional: true, outside: true });
   return { specs, gate: { lx: 0, lz: hz + 9 } };
+}
+
+/** The least a bailey may be for a royal castle to stand in it with its keep, and its full size. */
+export const PALACE_BAILEY = { W: 100, D: 82, min: 0.94 } as const;
+
+/**
+ * Design of a great castle: the royal castle (kind `palace`) across the back of the bailey, the stone keep at its shoulder, the
+ * garrison and the craftsmen along the sides, and an open court between the gate and the great door.
+ */
+export function palaceSpecs(W: number, D: number, closed = false): { specs: Spec[]; gate: { lx: number; lz: number } } {
+  const hx = W / 2, hz = D / 2;
+  // the walls, towers and gate are any stone castle's; what stands inside them is not
+  const { specs, gate } = castleSpecs(false, W, D, false, closed);
+  const ring = specs.filter((s) => s.segment || s.kind === 'gatehouse' || s.kind === 'tower' || s.outside);
+  const px = hx - 19 - 6, pz = -hz + 16 + 6;
+  ring.push({ kind: 'palace', lx: px, lz: pz, dr: 0, role: 'lord_seat', level: 2, gap: 2 });
+  ring.push({ kind: 'keep_stone', lx: -hx + 8 + 7, lz: -hz + 8 + 7, dr: 0, role: 'keep', level: 3, gap: 2 });
+  ring.push({ kind: 'barracks', lx: hx - 6, lz: hz * 0.55, dr: -Math.PI / 2, role: 'garrison', level: 2, optional: true });
+  ring.push({ kind: 'stable', lx: -hx + 5.5, lz: hz * 0.36, dr: Math.PI / 2, role: 'lord_farm', level: 2, optional: true });
+  ring.push({ kind: 'smithy', lx: -hx + 7, lz: hz * 0.72, dr: Math.PI / 2, role: 'smithy', level: 2, optional: true });
+  ring.push({ kind: 'well', lx: -9, lz: hz * 0.36, dr: 0, role: 'well', level: 1, optional: true });
+  ring.push({ kind: 'training_yard', lx: -hx * 0.4, lz: hz * 0.7, dr: 0, role: 'garrison', level: 2, optional: true, gap: 0.5 });
+  ring.push({ kind: 'chapel', lx: hx * 0.44, lz: hz * 0.72, dr: 0, role: 'chapel', level: 1, optional: true });
+  return { specs: ring, gate };
 }
 
 /** Try to place all specs of a compound at a pose; atomic. */
@@ -111,7 +152,7 @@ export function tryCompound(
     const c = ctx.validate(sp.kind, out.x, out.z, base + sp.dr, {
       role: sp.role, level: sp.level, gap: sp.gap ?? (seg ? 0 : 1.2),
       maxRange: areaHalf ? 7 : undefined, roadMargin: seg ? 0.2 : 1.5, waterMargin: seg ? 0.5 : 3,
-      ignoreTags: sp.kind === 'archery_butts' ? [] : undefined, wallGroup: group,
+      ignoreTags: sp.kind === 'archery_butts' ? [] : undefined, wallGroup: group, joins: seg && ctx.s.opts.closedWalls === true,
     });
     ctx.ignoreRoads = savedIgnore;
     if (!c) { if (sp.optional) continue; return null; }
@@ -343,15 +384,18 @@ export function layoutCastle(ctx: LayoutCtx, id: number): void {
   let used = { cx: site.x, cz: site.z, base: base0 };
   ctx.ignoreRoads = new Set(s.roads.filter((r) => r.from === id || r.to === id).map((r) => r.id));
   // the full plan first; on cramped or rough ground a smaller bailey with a wider search
-  const tiers = [
+  const great = !wooden && ctx.s.opts.greatCastles === true && site.tags.includes('seat');
+  const tiers: Array<{ k: number; ranges: number[]; offs: number[]; great?: boolean }> = [
+    // a great lord's stone castle is built round a royal hall, if the ground will have it
+    ...(great ? [{ k: 1, ranges: [6, 9, 13], offs: [0, 30, 60, 100, 150], great: true }] : []),
     { k: 1, ranges: [4.5, 7.5, 11], offs: [0, 30, 60, 100] },
     { k: 0.74, ranges: [8, 12, 18], offs: [0, 40, 80, 130, 190] },
   ];
   outer:
   for (let ti = 0; ti < tiers.length; ti++) {
     const T = tiers[ti];
-    const tw = W0 * T.k, td = D0 * T.k;
-    const cs = castleSpecs(wooden, tw, td);
+    const tw = T.great ? PALACE_BAILEY.W : W0 * T.k, td = T.great ? PALACE_BAILEY.D : D0 * T.k;
+    const cs = T.great ? palaceSpecs(tw, td, ctx.s.opts.closedWalls) : castleSpecs(wooden, tw, td, true, ctx.s.opts.closedWalls);
     for (const range of T.ranges) {
       for (const off of T.offs) {
         for (let a = 0; a < (off === 0 ? 1 : 8); a++) {
@@ -361,7 +405,7 @@ export function layoutCastle(ctx: LayoutCtx, id: number): void {
           for (const dbase of [0, 0.35, -0.35, 0.8, -0.8, Math.PI]) {
             const base = normAngle(base0 + dbase);
             placed = tryCompound(ctx, id, cs.specs, cx, cz, base, { hw: tw / 2 + 6, hd: td / 2 + 6 }, range);
-            if (placed) { used = { cx, cz, base }; W = tw; D = td; gate = cs.gate; if (ti > 0) ctx.bump('castle.reduced'); break outer; }
+            if (placed) { used = { cx, cz, base }; W = tw; D = td; gate = cs.gate; if (ti > (great ? 1 : 0)) ctx.bump('castle.reduced'); if (T.great) ctx.bump('castle.great'); break outer; }
           }
         }
       }

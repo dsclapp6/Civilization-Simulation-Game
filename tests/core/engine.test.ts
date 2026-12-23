@@ -11,7 +11,7 @@ import { makeFakeWorld } from '../render/fakeWorld';
 import { Pathfinder, PathBuf } from '../../src/agents/nav/path';
 import type { NavGrid } from '../../src/agents/nav/grid';
 import type { Obstacles } from '../../src/agents/nav/obstacles';
-import { displayRatio, Pacing } from '../../src/render/pacing';
+import { Pacing, SCALE_MIN, startScale } from '../../src/render/pacing';
 
 it('keeps TypeScript and Rust terrain, navigation and trade in agreement', async () => {
   const heights = Float32Array.from({ length: NN }, (_, i) => Math.sin(i * 0.4) * 270);
@@ -52,15 +52,29 @@ it('keeps TypeScript and Rust terrain, navigation and trade in agreement', async
 
 it('ignores one hitch, limits pixel count and recovers more slowly than it sheds load', () => {
   const p = new Pacing();
-  expect(displayRatio(1920, 1080, 2, 'low', 1)).toBeCloseTo(2 / 3);
+  expect(startScale(1920, 1080, 1, 'medium')).toBeCloseTo(0.85);
+  expect(startScale(1280, 720, 1, 'high')).toBe(1);
   for (let i = 0; i < 150; i++) p.sample(i === 95 ? 170 : 16, 60);
   expect(p.scale).toBe(1);
   for (let i = 0; i < 250; i++) p.sample(45, 60);
-  expect(p.scale).toBe(0.68);
+  expect(p.scale).toBe(SCALE_MIN);
   for (let i = 0; i < 160; i++) p.sample(16, 60);
-  expect(p.scale).toBe(0.68);
+  expect(p.scale).toBe(SCALE_MIN);
   for (let i = 0; i < 400; i++) p.sample(16, 60);
-  expect(p.scale).toBeGreaterThan(0.68);
+  expect(p.scale).toBeGreaterThan(SCALE_MIN);
+  // a rise that did not hold is not tried again so soon
+  const up = p.scale;
+  for (let i = 0; i < 40; i++) p.sample(30, 60);
+  expect(p.scale).toBeLessThan(up);
+  const low = p.scale;
+  for (let i = 0; i < 400; i++) p.sample(16, 60);
+  expect(p.scale).toBe(low);
+});
+
+it('does not blur the picture for frames the processor was late with', () => {
+  const p = new Pacing();
+  for (let i = 0; i < 200; i++) p.sample(40, 60, 6);
+  expect(p.scale).toBe(1);
 });
 
 it('uses the same rounded corners and trunk radii in rotated contact tiles', async () => {

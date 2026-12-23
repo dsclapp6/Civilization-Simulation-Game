@@ -8,6 +8,7 @@ import { GLSL_INDOOR, GLSL_SURF_FRAG_PARS, GLSL_SURF_VERT_PARS, INDOOR_LIGHTS, g
 import { GLSL_SURF_PARS, SURF, SURFACE_TEX } from '../../core/surfaceTextures';
 import { PALETTE } from '../../palette';
 import * as THREE from 'three';
+import { GLSL_WEAR_FRAG, GLSL_WEAR_FRAG_PARS, GLSL_WEAR_NORMAL, GLSL_WEAR_VERT, GLSL_WEAR_VERT_PARS, WARDROBE_TEX } from '../outfit/wardrobe';
 import type { GeometryData } from './builder';
 
 export const MAX_BONES = 32;
@@ -121,7 +122,7 @@ export type CrowdSurface = 'people' | 'animals';
 /**
  * Photo detail on people and animals (assets/core/surfaceTextures.ts), mapped in the bind pose so it sticks to the body.
  * People: pale garments are woven linen, darker dyed ones wool twill; leather has its grain, steel and gold worn plate,
- * hafts and shields wood, hair fine strands; bare skin (a skin-tone colour on a cloth face) stays smooth.
+ * hafts and shields wood, hair drawn locks (vTexGain < 0, FRAG_SURF); bare skin (a skin-tone colour on a cloth face) stays smooth.
  * Animals (and horses, which ride with the people): a short coat (MAT.fur) gets fine fur strands, fleece, manes and tails longer ones; harness leather and wood as on people.
  * Each class sets its own scale (vTexUV is multiplied) and strength (vTexGain): people are small and seen close, so their
  * detail is finer and stronger than on a wall. Only the brightness of the photo is used, so every dye keeps its colour.
@@ -141,18 +142,19 @@ function vertSurf(kind: CrowdSurface): string {
     if ( !bare ) {
       bool heavy = sl < 0.11;
       crowdTex = heavy ? ${L('wool')} : ${L('linen')};
-      crowdK = heavy ? 0.75 : 1.15;
-      crowdGain = heavy ? 1.25 : 1.7;
+      // (gentle since the crisp pixel weave: at full strength it ruled a trapper with ridges)
+      crowdK = 1.7;
+      crowdGain = heavy ? 0.42 : 0.6;
     }
   }
   else if ( fl == 1 ) { crowdTex = ${L('leather')}; crowdK = 1.6; crowdGain = 1.5; }
   else if ( fl == 2 || fl == 3 ) { crowdTex = ${L('metal')}; crowdK = 2.2; crowdGain = 1.35; }
-  else if ( fl == 6 ) { crowdTex = ${L('thatch')}; crowdK = 7.0; crowdGain = 1.6; }
+  else if ( fl == 6 ) { crowdTex = ${L('wool')}; crowdGain = -0.36; }
   else if ( fl == 8 ) { crowdTex = ${L('timber')}; crowdK = 1.5; crowdGain = 1.4; }
-  else if ( fl == 9 ) { crowdTex = ${L('thatch')}; crowdK = 4.5; crowdGain = 0.75; }`;
+  else if ( fl == 9 ) { crowdTex = ${L('wool')}; crowdGain = -0.2; }`;
   const animals = /* glsl */`
-  if ( fl == 0 || fl == 9 ) { crowdTex = ${L('thatch')}; crowdK = 4.5; crowdGain = 0.75; }
-  else if ( fl == 6 ) { crowdTex = ${L('thatch')}; crowdK = 3.2; crowdGain = 1.3; }
+  if ( fl == 0 || fl == 9 ) { crowdTex = ${L('wool')}; crowdGain = -0.2; }
+  else if ( fl == 6 ) { crowdTex = ${L('wool')}; crowdK = 0.6; crowdGain = -0.4; }
   else if ( fl == 1 ) { crowdTex = ${L('leather')}; crowdK = 1.6; crowdGain = 1.4; }
   else if ( fl == 2 || fl == 3 ) { crowdTex = ${L('metal')}; crowdK = 2.2; crowdGain = 1.3; }
   else if ( fl == 8 ) { crowdTex = ${L('timber')}; crowdK = 1.5; crowdGain = 1.3; }`;
@@ -163,6 +165,7 @@ float crowdGain = 1.0;
 {
   int fl = int( skin.w + 0.5 );
 ${kind === 'animals' ? animals : people}
+  if ( vWear.z > 0.5 ) crowdTex = 0.0; // a painted outfit brings its own weave
 }
 ${glslSurfVert('crowdTex', 'mat3( modelViewMatrix ) * mat3( crowdM )')}
 vTexUV *= crowdK;
@@ -174,7 +177,22 @@ vTexGain = crowdGain;
 const FRAG_SURF = /* glsl */`
 if ( vTex > 0.5 ) {
   float sf = surfFadeAt( length( vViewPosition ) );
-  if ( sf > 0.0 ) {
+  if ( vTexGain < 0.0 && vTexGain > -0.3 ) {
+    // a short coat: patches a few centimetres wide and finer ones within them, a shade lighter or darker, and no relief (the
+    // roof's thatch that stood in for fur ruled every beast with dark courses)
+    vec2 fc = floor( vTexUV * vec2( 34.0, 26.0 ) );
+    float fine = fract( sin( dot( fc, vec2( 41.37, 289.13 ) ) ) * 24634.6345 );
+    float patchy = fract( sin( dot( floor( fc / 3.0 ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+    diffuseColor.rgb *= mix( 1.0, 1.0 - vTexGain * ( ( fine - 0.5 ) * 0.6 + ( patchy - 0.5 ) * 0.5 ), sf );
+  } else if ( vTexGain < 0.0 ) {
+    // hair, manes and tails: locks a few millimetres wide, each its own shade and broken along its length (no photo: the
+    // thatch that stood in for strands laid dark courses round the head)
+    vec2 hc = vTexUV * vec2( 150.0, 26.0 );
+    float col = floor( hc.x );
+    float lock = fract( sin( col * 12.9898 ) * 43758.5453 );
+    float bit = fract( sin( dot( vec2( col, floor( hc.y + lock * 7.0 ) ), vec2( 41.37, 289.13 ) ) ) * 24634.6345 );
+    diffuseColor.rgb *= mix( 1.0, 1.0 - vTexGain * ( ( lock - 0.5 ) * 1.1 + ( bit - 0.5 ) * 1.3 ), sf );
+  } else if ( sf > 0.0 ) {
     int sl = int( vTex - 0.5 );
     vec2 suv = surfUV( sl, vTexUV );
     float sv = dot( surfColor( sl, suv ), vec3( 0.2126, 0.7152, 0.0722 ) );
@@ -197,7 +215,11 @@ if ( vTex > 0.5 ) {
 const FRAG_NORMAL = /* glsl */`
 {
   int crowdNf = int( vCrowdFlag + 0.5 );
-  if ( crowdNf != 10 && crowdNf != 5 ) {
+  if ( crowdNf == 10 ) {
+    // sculpt pass: skin keeps half its facets, so the planes of brow, cheek, jaw and nose read (carved, not a smooth ball)
+    vec3 crowdFs = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
+    normal = normalize( mix( crowdFs, normal, 0.5 ) );
+  } else if ( crowdNf != 5 ) {
     vec3 crowdFn = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
     float crowdW = crowdSmooth * smoothstep( 0.45, 0.8, dot( normal, crowdFn ) );
     // wood (8) keeps its facets: hafts and shields' planks
@@ -223,7 +245,8 @@ const FRAG_ROUGH = /* glsl */`
   float roughnessFactor = roughness;
   float crowdMetal = 0.0;
   int crowdFlagI = int( vCrowdFlag + 0.5 );
-  if ( crowdFlagI == 1 ) { roughnessFactor = 0.62; }
+  if ( wearOn ) { roughnessFactor = mix( 0.88, 0.4, wearMetal ); crowdMetal = 0.36 * wearMetal; }
+  else if ( crowdFlagI == 1 ) { roughnessFactor = 0.62; }
   else if ( crowdFlagI == 2 ) { roughnessFactor = 0.34; crowdMetal = 0.45; }
   else if ( crowdFlagI == 3 ) { roughnessFactor = 0.3; crowdMetal = 0.7; }
   else if ( crowdFlagI == 5 ) { roughnessFactor = 0.22; }
@@ -245,7 +268,7 @@ const FRAG_EMISSIVE = /* glsl */`
     float crowdRim = 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) );
     crowdRim = smoothstep( 0.45, 0.95, crowdRim );
     vec3 crowdHc = crowdHl < 1.5 ? vec3( 1.0, 0.94, 0.8 ) : ( crowdHl < 2.5 ? vec3( 1.0, 0.74, 0.25 ) : vec3( 0.9, 0.82, 0.55 ) );
-    float crowdK = crowdHl < 1.5 ? 0.7 : ( crowdHl < 2.5 ? 1.2 : 0.45 );
+    float crowdK = crowdHl < 1.5 ? 0.12 : ( crowdHl < 2.5 ? 0.8 : 0.12 );
     totalEmissiveRadiance += crowdHc * crowdRim * crowdK;
   }
   // per-actor tint/flash (params.y: hit flash, params.z: darken for dead/night ghosts)
@@ -293,6 +316,7 @@ export class SkinnedCrowd {
   private color!: THREE.BufferAttribute;
   private skin!: THREE.BufferAttribute;
   private slotAttr!: THREE.BufferAttribute;
+  private wearAttr!: THREE.BufferAttribute;
   private index!: THREE.BufferAttribute;
   private boneUniform: { value: THREE.DataTexture };
   private readonly hideUniform: { value: THREE.Vector4 };
@@ -342,14 +366,15 @@ export class SkinnedCrowd {
       shader.uniforms.crowdSmooth = CROWD_SMOOTH;
       shader.uniforms.uILight = INDOOR_LIGHTS.pos;
       shader.uniforms.uILightCol = INDOOR_LIGHTS.col;
-      Object.assign(shader.uniforms, SURFACE_TEX);
+      Object.assign(shader.uniforms, SURFACE_TEX, WARDROBE_TEX);
       shader.vertexShader = patchVertex(shader.vertexShader, true)
-        .replace('#include <common>', `#include <common>\n${GLSL_SURF_VERT_PARS}\nvarying float vTexGain;`)
-        .replace('#include <project_vertex>', `${vertSurf(surface)}\n#include <project_vertex>`);
+        .replace('#include <common>', `#include <common>\n${GLSL_SURF_VERT_PARS}\n${GLSL_WEAR_VERT_PARS}\nvarying float vTexGain;`)
+        .replace('#include <project_vertex>', `${GLSL_WEAR_VERT}\n${vertSurf(surface)}\n#include <project_vertex>`);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${FRAG_PARS}\n${GLSL_INDOOR}\n${GLSL_SURF_PARS}\n${GLSL_SURF_FRAG_PARS}\nvarying float vTexGain;`)
+        .replace('#include <common>', `#include <common>\n${FRAG_PARS}\n${GLSL_INDOOR}\n${GLSL_SURF_PARS}\n${GLSL_SURF_FRAG_PARS}\n${GLSL_WEAR_FRAG_PARS}\nvarying float vTexGain;`)
+        .replace('#include <color_fragment>', `#include <color_fragment>\n${GLSL_WEAR_FRAG}`)
         .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>\n${FRAG_NORMAL}`)
-        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAG_SURF}`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAG_SURF}\n${GLSL_WEAR_NORMAL}`)
         .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if ( vCrowdHide > 0.5 ) discard;')
         // the hearth and the candles of the room one is in light the people too (docs/INTERIORS.md)
         .replace('#include <opaque_fragment>', 'outgoingLight += mlIndoor(diffuseColor.rgb, normal, -vViewPosition);\n#include <opaque_fragment>')
@@ -359,7 +384,7 @@ export class SkinnedCrowd {
         // the ground occludes the sky low on the body: indirect light only (sun and shadows stay as they are)
         .replace('#include <aomap_fragment>', `reflectedLight.indirectDiffuse *= mix( 1.0, vCrowdAo, crowdSmooth );\nreflectedLight.indirectSpecular *= mix( 1.0, vCrowdAo, 0.6 * crowdSmooth );\n#include <aomap_fragment>`);
     };
-    this.material.customProgramCacheKey = () => `millennia-crowd-std-v8-${surface}`;
+    this.material.customProgramCacheKey = () => `millennia-crowd-std-v10-${surface}`;
 
     this.depthMat = new THREE.MeshDepthMaterial();
     this.depthMat.onBeforeCompile = (shader) => {
@@ -400,6 +425,7 @@ export class SkinnedCrowd {
     const col = new Uint8Array(vCap * 3);
     const skn = new Uint8Array(vCap * 4);
     const slt = new Uint16Array(vCap);
+    const wer = new Uint16Array(vCap * 4);
     const idx = new Uint32Array(iCap);
     if (old) {
       pos.set(this.position.array as Float32Array);
@@ -407,23 +433,26 @@ export class SkinnedCrowd {
       col.set(this.color.array as Uint8Array);
       skn.set(this.skin.array as Uint8Array);
       slt.set(this.slotAttr.array as Uint16Array);
+      wer.set(this.wearAttr.array as Uint16Array);
     }
     this.position = new THREE.BufferAttribute(pos, 3);
     this.normal = new THREE.BufferAttribute(nrm, 3, true);
     this.color = new THREE.BufferAttribute(col, 3, true);
     this.skin = new THREE.BufferAttribute(skn, 4, false);
     this.slotAttr = new THREE.BufferAttribute(slt, 1, false);
+    this.wearAttr = new THREE.BufferAttribute(wer, 4, false);
     const source = new Uint32Array(iCap);
     source.set(this.indices);
     this.indices = source;
     this.repack = true;
     this.index = new THREE.BufferAttribute(idx, 1);
-    for (const a of [this.position, this.normal, this.color, this.skin, this.slotAttr, this.index]) a.setUsage(THREE.DynamicDrawUsage);
+    for (const a of [this.position, this.normal, this.color, this.skin, this.slotAttr, this.wearAttr, this.index]) a.setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', this.position);
     g.setAttribute('normal', this.normal);
     g.setAttribute('color', this.color);
     g.setAttribute('skin', this.skin);
     g.setAttribute('slot', this.slotAttr);
+    g.setAttribute('wear', this.wearAttr);
     g.setIndex(this.index);
     // Far-away bounds: frustum culling is done per actor on the CPU.
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7);
@@ -541,6 +570,8 @@ export class SkinnedCrowd {
       skn.set(g.skin, vs * 4);
     }
     slt.fill(slot, vs, vs + g.vertexCount);
+    const wer = this.wearAttr.array as Uint16Array;
+    if (g.outfit) wer.set(g.outfit, vs * 4); else wer.fill(0, vs * 4, (vs + g.vertexCount) * 4);
     for (let i = 0; i < g.indexCount; i++) idx[is + i] = g.index[i] + vs;
     this.markV(vs, g.vertexCount);
     this.repack = true;
@@ -586,6 +617,7 @@ export class SkinnedCrowd {
         this.color.addUpdateRange(s * 3, n * 3); this.color.needsUpdate = true;
         this.skin.addUpdateRange(s * 4, n * 4); this.skin.needsUpdate = true;
         this.slotAttr.addUpdateRange(s, n); this.slotAttr.needsUpdate = true;
+        this.wearAttr.addUpdateRange(s * 4, n * 4); this.wearAttr.needsUpdate = true;
       }
       this.vDirty = [Infinity, -Infinity];
       this.dirtyGeo = false;

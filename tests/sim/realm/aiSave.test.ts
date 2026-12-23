@@ -9,6 +9,9 @@ import { aiWorld, equipAi } from './aiworld';
 
 const gen = mockGenerator('small');
 
+/** New works begun (a house that burnt down is raised again whoever rules: happenings/rebuild.ts). */
+const staked = (w: ReturnType<typeof aiWorld>): number => w.cons.sites().filter((q) => q.work !== 'repair').length;
+
 describe('the AI rulers\' section', () => {
   it('round-trips: same hash after a load, same future for weeks, same table', async () => {
     const store = new MemorySaveStore();
@@ -85,8 +88,8 @@ describe('the AI rulers\' section', () => {
     off.sim.advanceDays(10);
     const left = aiWorld({ seed: 'ai-off', noAi: true });
     left.sim.advanceDays(10);
-    expect(off.cons.sites().length).toBe(0);
-    expect(left.cons.sites().length).toBe(0);
+    expect(staked(off)).toBe(0);
+    expect(staked(left)).toBe(0);
     for (const u of off.ai.units()) {
       expect(off.realm.tradeOrders(u.ruler)).toEqual(left.realm.tradeOrders(u.ruler));
       expect(off.realm.troops!(u.ruler)).toEqual(left.realm.troops!(u.ruler));

@@ -285,7 +285,7 @@ describe('nameplate occlusion', () => {
 });
 
 describe('hover outline', () => {
-  it('frames buildings and strips, rings trees, ignores other targets', () => {
+  it('borders strips, rings trees, leaves buildings and other targets alone', () => {
     const view = new MockView(world, { time: 0.5, season: 1 });
     const b = view.buildings()[0];
     const s = view.strips()[0];
@@ -297,7 +297,7 @@ describe('hover outline', () => {
     });
     const shown = () => layer.root.children.some((m) => m.visible);
     layer.set({ kind: 'building', id: b.id });
-    expect(shown()).toBe(true);
+    expect(shown()).toBe(false);
     layer.set({ kind: 'strip', id: s.id });
     expect(shown()).toBe(true);
     layer.set({ kind: 'ground' });

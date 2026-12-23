@@ -133,6 +133,8 @@ export class Watch {
     const land = L.territory!.landAt(x, z);
     const house = land.house;
     const cands: Array<{ p: Person; d: number; armed: boolean; sees: number }> = [];
+    // (a man who carries a light is seen by it)
+    const lit = night && !!L.sim.services.hero?.torchLit?.();
     for (const a of zone.agents()) {
       if (a.personId === me.id || !a.visible) continue;
       const p = L.person(a.personId);
@@ -142,7 +144,7 @@ export class Watch {
       const age = L.age(p);
       if (age < 11) continue;
       const d = dist(a.x, a.z, x, z);
-      const sees = (night ? (a.draw.mainHand === 'torch' ? LAW.sightTorch : LAW.sightNight) : LAW.sightDay) * murk;
+      const sees = (night ? (a.draw.mainHand === 'torch' || lit ? LAW.sightTorch : LAW.sightNight) : LAW.sightDay) * murk;
       if (d > sees) continue;
       cands.push({ p, d, armed: L.armed(p) && age < 60 && d <= LAW.armedNear * murk, sees });
     }

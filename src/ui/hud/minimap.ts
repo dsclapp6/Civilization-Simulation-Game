@@ -14,6 +14,7 @@ import { h } from '../core/dom';
 import { icon } from '../core/icons';
 import { hex } from '../core/nav';
 import { MARK_COLOR, MARK_GLYPH } from '../core/questMarks';
+import { compassRose, overlayParchment, sepiaBorder, wayDash } from '../core/mapInk';
 import type { GameServices } from '../types';
 import { COLOR, type NavMarker, type NavState } from './navstate';
 
@@ -201,10 +202,13 @@ export class Minimap {
       const wpx = Math.max(1.3, Math.min(5, (r.kind === 'path' ? 2 : r.width) / mpp));
       g.beginPath();
       r.points.forEach((p, k) => { if (k) g.lineTo(sx(p.x), sy(p.z)); else g.moveTo(sx(p.x), sy(p.z)); });
-      g.strokeStyle = '#8a6a38';
-      g.lineWidth = wpx + 1.4;
+      // tracks and paths an inked dash over a pale bed, roads cased in ink (the targeted visual upgrade)
+      const dash = wayDash(r.kind, 1.2);
+      g.strokeStyle = dash ? 'rgba(210, 182, 124, 0.7)' : 'rgba(92, 64, 34, 0.85)';
+      g.lineWidth = wpx + (dash ? 0 : 1.4);
       g.stroke();
-      g.strokeStyle = r.kind === 'path' || r.kind === 'track' ? '#d2b67c' : '#e9d29a';
+      if (dash) { g.setLineDash(dash); g.strokeStyle = 'rgba(92, 64, 34, 0.8)'; g.lineWidth = 1.2; g.stroke(); g.setLineDash([]); return; }
+      g.strokeStyle = '#e9d29a';
       g.lineWidth = wpx;
       g.stroke();
     });
@@ -228,6 +232,9 @@ export class Minimap {
         g.restore();
       }
     }
+
+    // the parchment sheet over the ground, the ways and the buildings (the marks and people stay crisp)
+    overlayParchment(g, W, H, 0.85);
 
     // people
     const agents = game.zone.agents();
@@ -291,11 +298,10 @@ export class Minimap {
     g.fill(); g.stroke();
     g.restore();
 
-    // north
-    g.font = '700 11px "Iowan Old Style", Palatino, Georgia, serif';
+    // north: a small compass rose in the corner, and the chart's ruled sepia border
+    compassRose(g, W - 20, H - 30, 10);
+    sepiaBorder(g, W, H, 5);
     g.textAlign = 'center';
-    g.fillStyle = '#ac2818';
-    g.fillText('N', cx, 11);
 
     const sName = nav.settlementId >= 0 ? settlementName(world, nav.settlementId) : '';
     const text = sName || `near ${world.nearestSettlement(px, pz).name}`;

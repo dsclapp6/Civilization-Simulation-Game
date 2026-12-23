@@ -87,7 +87,7 @@ const SERVANT: ServantSpec = { career: 'servant', count: [2, 4], ageRange: [12, 
 function lordSpec(s: Settlement, house: House, tier: RankTier, career: CareerId, stage: number, extra: Partial<FamilySpec>): FamilySpec {
   return {
     settlement: s, kind: tier >= 8 ? 'royal' : 'lord', career, stage, tier, estate: 'noble', house, noble: true,
-    headSex: 'm', homePrefer: ['keep_stone', 'great_hall', 'manor_house', 'motte', 'townhouse'], wealth: 1, titled: true, ...extra,
+    headSex: 'm', homePrefer: ['palace', 'keep_stone', 'great_hall', 'manor_house', 'motte', 'townhouse'], wealth: 1, titled: true, ...extra,
   };
 }
 
@@ -414,7 +414,7 @@ function populateCastle(g: GenContext, s: Settlement, nob: Nobility): void {
   const garrison = Math.round(remaining * 0.34);
   if (garrison >= 3) makeGarrison(g, s, lordHouse, garrison);
   const staff = Math.round(Math.max(0, target - have(state, s)) * 0.5);
-  if (staff >= 2) makeServiceStaff(g, s, lordHouse, staff, ['great_hall', 'hovel', 'cottage']);
+  if (staff >= 2) makeServiceStaff(g, s, lordHouse, staff, ['palace', 'great_hall', 'hovel', 'cottage']);
   const recipes: Recipe[] = [
     { weight: 0.5, make: () => base(s, { career: 'labourer', stage: 0, tier: 2, estate: 'free', wealth: 0.7 }) },
     { weight: 0.2, make: () => base(s, { career: 'smith', stage: 2, tier: 3, estate: 'free', wealth: 1.1 }) },

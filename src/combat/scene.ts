@@ -18,7 +18,10 @@ import { BUILDINGS } from '../content/types';
 import { clamp, dist, hash3, type P2 } from '../core/math';
 import type { SiegeWorkDrawItem } from '../core/view';
 import { breachOf, GATE_BROKEN_AT } from '../sim/military/alert';
-import type { SiegeSetup, SiegeStatus } from '../sim/military/war';
+import { guardStep, holdStatus } from './hold';
+import { SiegeEvents } from './siegeEvents';
+import type { SiegeSetup, SiegeStatus, WallSide } from '../sim/military/war';
+import { compassWord } from '../sim/placenames';
 import type { BuildingState } from '../sim/state';
 import { gap, type Arena, type Fight } from './arena';
 import { R, S, T, type Fighter } from './fighter';
@@ -78,6 +81,8 @@ export interface Work {
   playerBusy?: boolean;
   /** Where the foot of the work stands on the ground. */
   footX: number; footZ: number;
+  /** A ladder sent to another side: the way it is carried round the walls. */
+  way?: P2[];
 }
 
 interface SceneWall {
@@ -89,6 +94,12 @@ interface SceneWall {
   /** Outward unit vector. */
   ox: number; oz: number;
 }
+
+/** Houses a storming host puts fire to, at most. */
+const MOST_FIRES = 4;
+
+/** The share of a garrison that stands on the walls with a bow. */
+const UP_SHARE = 0.4;
 
 export class SiegeScene {
   readonly sid: number;
@@ -114,6 +125,8 @@ export class SiegeScene {
   private ladderSites: Station[] = [];
   /** The player (or anyone else lending a hand) pushing the ram: counted in its crew while near. */
   readonly pushers = new Set<Fighter>();
+  /** What nobody planned: volleys, a sortie, stones from the gate (siegeEvents.ts). */
+  readonly events: SiegeEvents;
 
   constructor(private readonly arena: Arena, readonly fight: Fight, readonly setup: SiegeSetup) {
     const camp = setup.camp;
@@ -125,6 +138,7 @@ export class SiegeScene {
     this.cz = s?.z ?? fight.at.z;
     this.campX = camp?.x ?? fight.at.x;
     this.campZ = camp?.z ?? fight.at.z;
+    this.events = new SiegeEvents(arena, fight, this);
     this.scan();
   }
 
@@ -217,7 +231,22 @@ export class SiegeScene {
   }
 
   gateBroken(): boolean { return !!this.gate && this.gate.b.damage >= GATE_BROKEN_AT; }
-  gateOpen(): boolean { return this.gateBroken() || this.gateOpened || !this.gate; }
+  gateOpen(): boolean { return this.gateBroken() || this.gateOpened || this.events.gateHeld || !this.gate; }
+
+  /** The gate is held open for a sortie, or shut again: what stands in the way of feet and what is drawn follow it. */
+  holdGate(open: boolean): void { if (this.gate) this.arena.env.ctx.services?.military?.holdGate?.(this.gate.b.id, open); }
+  /** It stands open for good (they are in the gateway). */
+  throwOpen(): void {
+    this.holdGate(false);
+    this.gateOpened = true;
+    const g = this.gate;
+    if (g && g.b.damage < GATE_BROKEN_AT) this.damage(g.b, GATE_BROKEN_AT - g.b.damage);
+  }
+  /** Is he on the inner side of the gate? */
+  within(f: Fighter): boolean {
+    const g = this.gate;
+    return !!g && (f.x - g.x) * g.ox + (f.z - g.z) * g.oz < 0;
+  }
 
   /** A wall segment is down far enough to climb through. */
   breached(): boolean {
@@ -286,13 +315,16 @@ export class SiegeScene {
     });
     // the defenders: archers on the stations nearest the besiegers, the rest behind the gate
     const gyaw = mouth ? Math.atan2(mouth.ox, mouth.oz) : face + Math.PI;
-    const archers = def.filter((f) => !f.isPlayer && f.gear.ranged !== null && f.preferRanged).sort((p, q) => p.key - q.key);
-    const others = def.filter((f) => !f.isPlayer && !archers.includes(f)).sort((p, q) => rank(q) - rank(p) || p.key - q.key);
+    const archers = def.filter((f) => !f.isPlayer && f.personId !== this.setup.lord && f.gear.ranged !== null && f.preferRanged).sort((p, q) => p.key - q.key);
+    this.lordOfThePlace(def, set);
+    const others = def.filter((f) => !f.isPlayer && f.role !== R.Guard && !archers.includes(f)).sort((p, q) => rank(q) - rank(p) || p.key - q.key);
     const free = this.stations.slice().sort((p, q) => this.stationScore(p) - this.stationScore(q));
     this.armoury(archers, others, free.length);
+    // (however many bows the garrison owns, no more than this share of it goes up at once: the rest stand behind the gate)
     let si = 0;
+    const posts = Math.max(12, Math.ceil(def.length * UP_SHARE));
     for (const f of archers) {
-      const st = free[si++];
+      const st = si < posts ? free[si++] : undefined;
       if (!st) break;
       this.man(f, st);
     }
@@ -308,6 +340,24 @@ export class SiegeScene {
     this.makeWorks(order);
   }
 
+  /** The lord of the place (or his captain) keeps before his hall with two of his best men, and the fight has something to be taken: hold.ts. */
+  private lordOfThePlace(def: readonly Fighter[], set: (f: Fighter, x: number, z: number, yaw: number) => void): Fighter | null {
+    const at = this.setup.lordAt ?? { x: this.cx, z: this.cz };
+    const lord = def.find((f) => f.personId === this.setup.lord) ?? null;
+    this.fight.hold = { attackers: this.attackerSide, defenders: this.defenderSide, lord, lordName: lord?.person ? `${lord.person.first} ${lord.person.byname}`.trim() : '', x: at.x, z: at.z, taken: '' };
+    if (!lord || lord.isPlayer) return lord;
+    const mouth = this.gate ?? this.gap;
+    const yaw = Math.atan2((mouth?.x ?? this.campX) - at.x, (mouth?.z ?? this.campZ) - at.z);
+    const men = def.length >= 8 ? def.filter((f) => f !== lord && !f.isPlayer && !(f.gear.ranged && f.preferRanged)).sort((p, q) => rank(q) - rank(p) || p.key - q.key).slice(0, 2) : [];
+    for (const [i, f] of [lord, ...men].entries()) {
+      f.role = R.Guard;
+      f.jobT = yaw + (i === 2 ? Math.PI : 0); // the side of him this man keeps
+      const side = i === 0 ? 0 : 1.8;
+      set(f, at.x + Math.cos(f.jobT) * side, at.z + Math.sin(f.jobT) * side, yaw);
+    }
+    return lord;
+  }
+
   /**
    * A garrison seldom has archers enough for its walls, but every castle has bows in its armoury: the lowest of the men who carry
    * no bow take one up (a shortbow and a quiver) until about two of every five defenders shoot, as many as there are stations.
@@ -316,7 +366,7 @@ export class SiegeScene {
    */
   private armoury(archers: Fighter[], others: Fighter[], stations: number): void {
     const total = archers.length + others.length;
-    const want = Math.min(stations, Math.ceil(total * 0.4));
+    const want = Math.min(stations, Math.ceil(total * UP_SHARE));
     if (archers.length >= want) return;
     const bow = RANGED.shortbow;
     if (!bow) return;
@@ -519,8 +569,22 @@ export class SiegeScene {
       }
     }
     this.stepWall(dt);
+    this.stepFire(dt);
+    this.events.step(dt);
     // the storm is not "quiet" while the works are moving: nothing struck or shot yet, but the assault is under way
     if (busy) this.fight.quiet = 0;
+  }
+
+  private fireT = 24;
+  private fires = 0;
+  /** Once some of the host are among the houses, a few of them carry fire: now and then one puts it to a roof (docs/WAR.md §Fire and rebuilding). */
+  private stepFire(dt: number): void {
+    if (this.fires >= MOST_FIRES || (this.fireT -= dt) > 0) return;
+    this.fireT = 16;
+    const a = this.arena, men = this.fight.sides[this.attackerSide].members.filter((f) => f.active && !f.isPlayer && !f.onWall && this.inside(f));
+    if (men.length < 3) return;
+    const f = men[hash3(this.sid, Math.floor(this.t), 7) % men.length];
+    if (a.env.torchAt?.(f.x, f.z)) this.fires++; else this.fireT = 5;
   }
 
   /** Fills out the crews, puts reserve defenders on the wall by a planted ladder, and counts the dead out of the works. */
@@ -677,9 +741,11 @@ export class SiegeScene {
     const st = w.station;
     if (!st) return false;
     if (w.phase === 'carry') {
-      const dx = w.footX - w.x, dz = w.footZ - w.z, d = Math.hypot(dx, dz);
+      if (w.way?.length && dist(w.x, w.z, w.way[0].x, w.way[0].z) < 1.5) w.way.shift();
+      const to = w.way?.length ? w.way[0] : { x: w.footX, z: w.footZ };
+      const dx = to.x - w.x, dz = to.z - w.z, d = Math.hypot(dx, dz) || 1;
       const bearers = w.crew.filter((m) => m.active && dist(m.x, m.z, w.x, w.z) < 7);
-      if (d < 0.8) { w.phase = 'up'; w.x = w.footX; w.z = w.footZ; w.y = this.arena.groundY(w.x, w.z); w.cool = 0; return true; }
+      if (d < 0.8 && !w.way?.length) { w.phase = 'up'; w.x = w.footX; w.z = w.footZ; w.y = this.arena.groundY(w.x, w.z); w.cool = 0; return true; }
       if (bearers.length >= 2) {
         const step = Math.min(d, LADDER_SPEED * clamp(bearers.length / 4, 0.5, 1) * dt);
         w.x += (dx / d) * step; w.z += (dz / d) * step; w.y = this.arena.groundY(w.x, w.z);
@@ -882,12 +948,16 @@ export class SiegeScene {
   // ---------------------------------------------------------------------------------------------
 
   direct(a: Arena, f: Fighter, fight: Fight): boolean {
+    // heads down while the arrows come
+    if (f.role !== R.Climb && this.events.ducks(f)) { const e = a.nearestEnemy(f, fight); if (!e || gap(f, e) > 2) { f.wantSpeed = 0; f.anim = 'kneel'; f.target = null; return true; } }
     switch (f.role) {
+      case R.Sortie: return this.events.direct(f);
       case R.Ram: return this.crewStep(a, f, fight);
       case R.Ladder: return this.bearerStep(a, f, fight);
       case R.Climb: f.wantSpeed = 0; return true;
       case R.Wall: return this.wallmanStep(a, f, fight);
       case R.Stairs: return this.stairsStep(a, f, fight);
+      case R.Guard: return guardStep(a, f, fight);
       default: return f.task !== T.None && this.holdBack(a, f, fight);
     }
   }
@@ -971,6 +1041,7 @@ export class SiegeScene {
   private wallmanStep(_a: Arena, f: Fighter, fight: Fight): boolean {
     f.wantSpeed = 0;
     if (f.gear.ranged && f.preferRanged && f.shotsLeft > 0) {
+      if (f.st === S.Idle || f.st === S.Reload) this.events.backFromTheGap(f);
       const range = f.gear.ranged.range * 0.9;
       let best: Fighter | null = null;
       let bd = range;
@@ -1100,7 +1171,85 @@ export class SiegeScene {
     for (const f of this.fight.sides[this.attackerSide].members) if (f.active && f.onWall) onWalls++;
     for (const w of this.walls) if ((w.kind === 'wall' || w.kind === 'palisade') && breachOf(w.b.damage) >= 0.5) breaches++;
     const gate: SiegeStatus['gate'] = !this.gate ? (this.gap ? 'open' : 'none') : this.gateBroken() ? 'broken' : this.gateOpened ? 'open' : 'shut';
-    return { settlement: this.sid, gate, gateIntegrity: this.gateIntegrity(), rams, ladders, onWalls, breaches, stationed, engines: engines };
+    return { settlement: this.sid, sides: this.sides(), gate, gateIntegrity: this.gateIntegrity(), rams, ladders, onWalls, breaches, stationed, engines: engines, attacking: this.fight.sides[this.attackerSide].members.some((f) => f.isPlayer), hold: holdStatus(this.fight) ?? undefined };
+  }
+
+  /** The quarter of the place a point lies on (0 = north, then sunwise; +z is south as on the map). */
+  private sideOf(x: number, z: number): number {
+    const a = Math.atan2(x - this.cx, -(z - this.cz));
+    return (Math.round(a / (Math.PI / 2)) + 4) % 4;
+  }
+
+  /** The four sides of the place for the scouts' report: who stands on each, what is against it. */
+  sides(): WallSide[] {
+    const out: WallSide[] = [];
+    for (let id = 0; id < 4; id++) {
+      const st = this.stations.filter((s) => this.sideOf(s.x, s.z) === id);
+      const breach = this.walls.some((w) => (w.kind === 'wall' || w.kind === 'palisade') && this.sideOf(w.x, w.z) === id && breachOf(w.b.damage) >= 0.5);
+      const g = this.gate ?? this.gap, gate = !!g && this.sideOf(g.x, g.z) === id;
+      if (!st.length && !gate && !breach) continue;
+      let far = 0;
+      for (const s of st) far = Math.max(far, dist(s.x, s.z, this.cx, this.cz));
+      if (gate && g) far = Math.max(far, dist(g.x, g.z, this.cx, this.cz));
+      const a = (id * Math.PI) / 2, x = this.cx + Math.sin(a) * (far + 14), z = this.cz - Math.cos(a) * (far + 14);
+      out.push({
+        id, dir: compassWord(this.cx, this.cz, x, z), cx: this.cx, cz: this.cz, x, z, gate, ...(gate && g ? { gx: g.x + g.ox * 9, gz: g.z + g.oz * 9 } : {}),
+        posts: st.length, men: st.filter((s) => s.holder?.active).length, breach,
+        ladders: this.works.filter((w) => w.kind === 'ladder' && w.phase === 'up' && w.state !== 'broken' && w.station && this.sideOf(w.station.x, w.station.z) === id).length,
+        climb: this.ladderPlaces(id).length > 0,
+      });
+    }
+    return out;
+  }
+
+  private ladderPlaces(side: number): Station[] {
+    const g = this.gate;
+    return this.stations.filter((s) => (s.kind === 'wall' || s.kind === 'palisade') && this.sideOf(s.x, s.z) === side
+      && s.y - this.arena.groundY(s.x, s.z) >= LADDER_MIN_RISE && !(g && dist(s.x, s.z, g.x, g.z) < 12));
+  }
+
+  /** The way round the place from one point outside it to another, clear of the walls. */
+  private roundTheWalls(x0: number, z0: number, x1: number, z1: number): P2[] {
+    let R = 0;
+    for (const s of this.stations) R = Math.max(R, dist(s.x, s.z, this.cx, this.cz));
+    R += 20;
+    const a0 = Math.atan2(x0 - this.cx, z0 - this.cz), a1 = Math.atan2(x1 - this.cx, z1 - this.cz);
+    let da = a1 - a0;
+    while (da > Math.PI) da -= Math.PI * 2;
+    while (da < -Math.PI) da += Math.PI * 2;
+    const n = Math.floor(Math.abs(da) / 0.6), out: P2[] = [];
+    for (let i = 1; i <= n; i++) { const a = a0 + (da * i) / (n + 1); out.push({ x: this.cx + Math.sin(a) * R, z: this.cz + Math.cos(a) * R }); }
+    return out;
+  }
+
+  /** The commander sends the ladders to a side: every one still carried, and those that stand with nobody on them. */
+  ladderSide(side: number): { ok: boolean; reason?: string } {
+    const places = this.ladderPlaces(side);
+    if (!places.length) return { ok: false, reason: 'No ladder can be set there' };
+    const works = this.works.filter((w) => w.kind === 'ladder' && w.state !== 'broken' && !w.climber && !w.playerBusy && !(w.station && this.sideOf(w.station.x, w.station.z) === side));
+    if (!works.length) return { ok: false, reason: this.works.some((w) => w.kind === 'ladder' && w.state !== 'broken') ? 'The ladders are there already, or men are on them' : 'You have no ladders' };
+    // the emptiest stretch of it, well apart from one another
+    const near = (s: Station): number => this.stations.filter((q) => q.holder?.active && dist(q.x, q.z, s.x, s.z) < 12).length;
+    places.sort((p, q) => near(p) - near(q) || dist(p.x, p.z, works[0].x, works[0].z) - dist(q.x, q.z, works[0].x, works[0].z));
+    const taken: Station[] = this.works.filter((w) => w.kind === 'ladder' && !works.includes(w) && w.station).map((w) => w.station!);
+    let sent = 0;
+    for (const w of works) {
+      const st = places.find((s) => !taken.some((o) => dist(o.x, o.z, s.x, s.z) < 8));
+      if (!st) break;
+      taken.push(st);
+      const ox = Math.sin(st.yaw), oz = Math.cos(st.yaw);
+      w.station = st;
+      w.footX = st.x + ox * 2.6; w.footZ = st.z + oz * 2.6;
+      w.goalX = w.footX; w.goalZ = w.footZ;
+      w.yaw = Math.atan2(-ox, -oz);
+      w.length = Math.max(4, st.y - this.arena.groundY(w.footX, w.footZ) + 1.1);
+      w.phase = 'carry';
+      w.queue.length = 0;
+      w.way = this.roundTheWalls(w.x, w.z, w.footX, w.footZ);
+      sent++;
+    }
+    this.ladderSites = taken;
+    return sent ? { ok: true } : { ok: false, reason: 'There is no room for more ladders there' };
   }
 
   // ---- what the player's verbs ask ----
@@ -1165,6 +1314,7 @@ export class SiegeScene {
       f.role = R.None; f.work = null; f.station = null; f.onWall = false; f.yFixed = false;
     }
     for (const st of this.stations) st.holder = null;
+    if (this.events.gateHeld) this.holdGate(false);
     this.works.length = 0;
     this.draw.length = 0;
   }

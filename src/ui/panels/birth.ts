@@ -2,6 +2,7 @@
 // stats, what life holds for your class, and what your points are multiplied by. A run that starts as a lord
 // (a grown holder of a manor) gets "You are the lord of …": his lands and what ruling them means.
 import { STAT_CAP } from '../../core/domain';
+import { keyLabel } from '../core/controls';
 import { h } from '../core/dom';
 import { dateText, trim } from '../core/format';
 import { icon } from '../core/icons';
@@ -54,7 +55,7 @@ export function birthPanel(ctx: PanelCtx): UiPanel {
   const left = h('div.mu-birth-left', null,
     h('div.mu-reveal', { style: { '--i': 0 } }, h('div.mu-birth-name', null, m.name),
       h('div.mu-birth-headline', null, heroRun
-        ? `A ${m.age}-year-old ${hv?.className.toLowerCase() ?? heroRun.cls}${hv?.liege ? `, sworn to ${hv.liege.name}` : ''}${hv?.home ? ` of ${hv.home}` : ''}`
+        ? `A ${m.age}-year-old ${hv?.className.toLowerCase() ?? heroRun.cls}${hv?.liege ? `, sworn to ${hv.liege.name}` : ''}${hv?.home && !hv.liege?.name.endsWith(` of ${hv.home}`) ? ` of ${hv.home}` : ''}`
         : lord
         ? `A ${m.age}-year-old ${m.sex === 'm' ? 'man' : 'woman'}, ${m.sex === 'm' ? 'lord' : 'lady'} of ${held.map((t) => t.name).join(' and ')}`
         : `${m.age === 12 ? 'A twelve-year-old' : `A ${m.age}-year-old`} ${m.sex === 'm' ? 'boy' : 'girl'}, ${m.headline}`)),
@@ -62,7 +63,7 @@ export function birthPanel(ctx: PanelCtx): UiPanel {
       chip(m.rank.name, 'gold', 'shield'), chip(`Aged ${m.age}`, '', 'calendar'), m.rank.career !== 'Child' ? chip(m.rank.career, '', 'hammer') : null,
       chip(m.settlement.kind, '', 'pin'), m.settlement.lord ? chip(`Lord: ${m.settlement.lord}`, '', 'crown') : null),
     h('p.mu-prose.mu-dropcap.mu-birth-life.mu-reveal', { style: { '--i': 2 } }, heroRun
-      ? `You serve your lord with ${heroRun.cls === 'knight' ? 'sword and shield' : heroRun.cls === 'archer' ? 'the bow, and a knife when they close' : 'knives and the dark'}. ${heroRun.story === false ? '' : 'Your tale, From Spear to Crown, begins at his muster. '}Ask him for a mission (E on him), lend a hand to villagers for coin and bread, ask at the abbeys for their tasks. Beat outlaws for their gear, find the chests on the summits and the relics under guard. Ask leave before you leave his lands, or you will be named a deserter. U opens the Hero page: ${heroRun.story === false ? '' : 'the story, '}your gear, skill tree and upgrades. Q and V use your class skills in a fight; F or G draws your weapon.`
+      ? `You serve your lord with ${heroRun.cls === 'knight' ? 'sword and shield' : heroRun.cls === 'archer' ? 'the bow, and a knife when they close' : 'knives and the dark'}. ${heroRun.story === false ? '' : 'Your tale, From Spear to Crown, begins at his muster. '}Ask him for a mission (E on him), lend a hand to villagers for coin and bread, ask at the abbeys for their tasks. Beat outlaws for their gear, find the chests on the summits and the relics under guard. Ask leave before you leave his lands, or you will be named a deserter. ${keyLabel('KeyU')} opens the Hero page: ${heroRun.story === false ? '' : 'the story, '}your gear, skill tree and upgrades. ${keyLabel('KeyG')} draws your weapon, ${keyLabel('KeyQ')} and ${keyLabel('KeyV')} use your class skills in a fight, and ${keyLabel('Tab')} brings up your weapons, bandages and food.`
       : lord
       ? `The manor is yours: its fields, its purse and its men. Ruling means choosing what the fields will grow, how much of your people's week-work goes to building, what your scholars work out, whom you raise to arms and what your steward buys and sells. All of it is done from the seat of government (U), and the world goes on while you walk your lands as a man of flesh: you can drill, fight, trade and talk like anyone, and take up another life (V) whenever you wish.`
       : m.life),
@@ -80,7 +81,7 @@ export function birthPanel(ctx: PanelCtx): UiPanel {
     h('div.mu-reveal', { style: { '--i': 3 } }, heading('Your household', 'home'),
       h('p.mu-small', null,
         `${m.household.size} ${m.household.size === 1 ? 'soul lives' : 'souls live'} under one roof, in ${m.household.home}`,
-        m.household.headName ? `, headed by ${m.household.headRelation === 'yourself' ? 'you' : `your ${m.household.headRelation}, ${m.household.headName}`}` : '', '. ',
+        m.household.headName ? `, headed by ${m.household.headRelation === 'yourself' ? 'you' : m.household.headRelation ? `your ${m.household.headRelation}, ${m.household.headName}` : m.household.headName}` : '', '. ',
         `${m.settlement.name} is a ${m.settlement.kind} of about ${m.settlement.population} people${m.settlement.county ? `, in ${m.settlement.county}` : ''}.`)),
   );
 

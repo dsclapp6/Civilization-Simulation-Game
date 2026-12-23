@@ -57,7 +57,7 @@ export function roleDuty(O: Obj, me: Person, round = 0): NewObjective | null {
   const c = me.career;
   const roll = hash01(me.id, O.dayNo * 7 + 41 + round * 13);
   const base = { source: 'job' as const, key: `duty:${O.dayNo}:${round}`, why: '', dueDay: O.sunrise(O.dayNo + 1), reward: 'Your standing, and the skill of your station' };
-  const seat = findNear(O, me, ['keep_stone', 'great_hall', 'manor_house'], 2500);
+  const seat = findNear(O, me, ['palace', 'keep_stone', 'great_hall', 'manor_house'], 2500);
 
   if (ARMS.has(c)) {
     // the yard drills the arm-at-hand: a knight trains the men at the pell (sword and spear), never at the butts; an archer shoots

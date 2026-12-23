@@ -48,7 +48,7 @@ export function introText(O: Obj): string {
   const owner = own ? 'your own' : /^your (father|mother|uncle|aunt|grandfather|grandmother|brother|sister|lord|master)$/.test(rel) ? `${rel}'s` : 'your family\'s';
   const house = home ? BUILDINGS[home.kind].name.toLowerCase() : 'home';
   const noble = O.state.run.birthClass === 'gentry' || O.state.run.birthClass === 'knightly' || O.state.run.birthClass === 'baronial';
-  const where = noble && home && (home.kind === 'keep_stone' || home.kind === 'manor_house' || home.kind === 'great_hall')
+  const where = noble && home && (home.kind === 'keep_stone' || home.kind === 'manor_house' || home.kind === 'palace' || home.kind === 'great_hall')
     ? `You wake in ${owner} ${house} at ${place}` : `You wake in ${owner} ${house} in ${place}`;
   const need = needClause(O);
   // a lord wakes as the master of his lands

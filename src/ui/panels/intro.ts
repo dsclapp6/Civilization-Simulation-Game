@@ -1,6 +1,7 @@
 // The first minutes (CLARITY §6): after the birth reveal, a short scene-setting card, then — if you want it — the camera
 // turns to show you home, the family's strip and the church, with their names written on them. Then the tutorial
 // objective, already tracked, takes over.
+import { keyLabel } from '../core/controls';
 import { h } from '../core/dom';
 import { icon, type IconName } from '../core/icons';
 import { introModel, tourViewpoint, type TourSpot } from '../core/introModel';
@@ -13,7 +14,7 @@ const FLY = 1.7;
 const HOLD = 2.5;
 
 export function introPanel(ctx: PanelCtx): UiPanel {
-  const m = introModel(ctx.game);
+  const m = introModel(ctx.game), hero = !!ctx.game.sim.services.hero?.active();
   const win = createWindow({ title: m ? m.title : 'Your life begins', subtitle: 'The first minutes', icon: 'sunrise', size: 'md' });
   win.el.classList.add('mu-intro-win');
   const go = (tour: boolean): void => {
@@ -28,10 +29,10 @@ export function introPanel(ctx: PanelCtx): UiPanel {
   win.body.append(
     h('div.mu-prose.mu-intro-text', null, m.paragraphs.map((p, i) => h('p', { class: i === 0 ? 'mu-dropcap' : '' }, p))),
     h('div.mu-intro-keys', null,
-      h('div.mu-intro-key', null, h('span.mu-key', null, 'W'), h('span.mu-key', null, 'A'), h('span.mu-key', null, 'S'), h('span.mu-key', null, 'D'), h('span', null, 'walk')),
-      h('div.mu-intro-key', null, icon('mouse_r', 18), h('span', null, 'hold and drag to look round')),
-      h('div.mu-intro-key', null, icon('mouse_l', 18), h('span', null, 'click a thing to go there and act'))),
-    h('p.mu-small.mu-dim.mu-ital.mu-intro-note', null, 'Press O for the journal, and Y whenever you do not know what to do.'),
+      h('div.mu-intro-key', null, ['KeyW', 'KeyA', 'KeyS', 'KeyD'].map((k) => h('span.mu-key', null, keyLabel(k))), h('span', null, 'walk')),
+      h('div.mu-intro-key', null, icon('mouse_l', 18), h('span', null, 'click once, then the mouse looks round')),
+      h('div.mu-intro-key', null, h('span.mu-key', null, keyLabel('KeyE')), h('span', null, 'talk, take, do'))),
+    h('p.mu-small.mu-dim.mu-ital.mu-intro-note', null, hero ? 'Follow the gold marker. F1 lists the keys; Settings changes them.' : 'Press O for the journal, and Y whenever you do not know what to do.'),
   );
   win.showFoot(
     h('div.mu-grow'),
@@ -44,7 +45,7 @@ export function introPanel(ctx: PanelCtx): UiPanel {
 
 /** The camera tour: home, strip, church. A clear panel (no backdrop) that moves the camera and writes the names on the spots. */
 export function tourPanel(ctx: PanelCtx, only?: number): UiPanel {
-  const m = introModel(ctx.game);
+  const m = introModel(ctx.game), hero = !!ctx.game.sim.services.hero?.active();
   const all: TourSpot[] = m ? m.spots : [];
   // a tool may ask for one stop, held for ever, to photograph it
   const spots: TourSpot[] = only !== undefined ? all.slice(only, only + 1) : all;

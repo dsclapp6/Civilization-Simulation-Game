@@ -36,6 +36,9 @@ export class Banner {
   attach(ctx: HudPartCtx): void { this.ctx = ctx; }
 
   show(info: BannerInfo, now: number): void {
+    // (not across the state of a storm: he knows whose walls he stands before)
+    const combat = this.ctx?.game()?.sim.services.combat as { siegeStatus?: () => unknown } | undefined;
+    if (combat?.siegeStatus?.()) return;
     const where = info.county || info.kingdom;
     const article = /^[aeiou]/i.test(info.kind) ? 'an' : 'a';
     this.name.textContent = info.name;

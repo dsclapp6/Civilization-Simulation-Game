@@ -51,15 +51,22 @@ function pool(cls: HeroClass, rarity: Rarity): ItemDef[] {
  * Picks a piece for the class. `owned` holds the mythic and legendary ids already in the world (one each per run);
  * when every relic of the rarity is taken, the roll falls back a rarity. `heroLevel` keeps late legendaries for later.
  */
-export function rollItem(rng: Rng, cls: HeroClass, rarity: Rarity, heroLevel: number, owned: ReadonlySet<string>, slot?: GearSlot): ItemDef | null {
+export function rollItem(rng: Rng, cls: HeroClass, rarity: Rarity, heroLevel: number, owned: ReadonlySet<string>, slot?: GearSlot, fits?: (d: ItemDef) => boolean): ItemDef | null {
   for (let r = RARITIES.indexOf(rarity); r >= 0; r--) {
     const rar = RARITIES[r];
-    let cands = pool(cls, rar).filter((d) => (!slot || d.slot === slot) && (d.minLevel ?? 0) <= heroLevel + 3);
+    let cands = pool(cls, rar).filter((d) => (!slot || d.slot === slot) && (d.minLevel ?? 0) <= heroLevel + 3 && (!fits || fits(d)));
     if (rar === 'legendary' || rar === 'mythic') cands = cands.filter((d) => !owned.has(d.id));
     if (!cands.length) continue;
     return rng.weighted(cands, cands.map((d) => SLOT_WEIGHT[d.slot]));
   }
   return null;
+}
+
+/** A plain weapon of another calling: a bow for a knight, a sword for an archer, either for a thief (docs/HERO.md §Side arms). */
+export function sideArmFor(rng: Rng, cls: HeroClass, heroLevel: number): ItemDef | null {
+  const other = cls === 'archer' ? 'knight' : cls === 'knight' ? 'archer' : rng.pick<HeroClass>(['knight', 'archer']);
+  const c = pool(other, rng.chance(0.4) ? 'uncommon' : 'common').filter((d) => d.slot === 'main' && d.cls === other && (d.minLevel ?? 0) <= heroLevel + 3);
+  return c.length ? rng.pick(c) : null;
 }
 
 export interface Drop { def: string; level: number }
@@ -75,7 +82,9 @@ export function rollLoot(rng: Rng, source: LootSource, cls: HeroClass, level: nu
     const rarity = source === 'cache' ? (i === 0 ? 'mythic' : 'legendary') : rollRarity(rng, source);
     // an armoury holds arms and armour
     const slot: GearSlot | undefined = source === 'armoury' ? (rng.chance(0.55) ? 'main' : rng.weighted<GearSlot>(['body', 'head', 'off'], [3, 2, 2])) : undefined;
-    const def = rollItem(rng, cls, rarity, heroLevel, taken, slot);
+    // now and then a weapon of another calling: plain ones, all he can use
+    const other = source !== 'cache' && source !== 'chest' && (!slot || slot === 'main') && rng.chance(0.1);
+    const def = other ? sideArmFor(rng, cls, heroLevel) : rollItem(rng, cls, rarity, heroLevel, taken, slot);
     if (!def) continue;
     if (def.rarity === 'legendary' || def.rarity === 'mythic') taken.add(def.id);
     out.push({ def: def.id, level: rollLevel(rng, level) });
@@ -133,20 +142,21 @@ export function rollFoeDrop(rng: Rng, kind: FoeKind, level: number, cls: HeroCla
 
 /** Beasts: what a carcass gives (goods by key, how many). */
 export const BEAST_DROPS: Record<string, { label: string; goods: ReadonlyArray<{ good: string; n: [number, number]; chance: number }> }> = {
-  wolf: { label: 'Wolf', goods: [{ good: 'hide', n: [1, 1], chance: 0.8 }, { good: 'meat', n: [1, 1], chance: 0.25 }] },
-  boar: { label: 'Boar', goods: [{ good: 'meat', n: [2, 4], chance: 1 }, { good: 'hide', n: [1, 1], chance: 0.6 }] },
-  deer: { label: 'Deer', goods: [{ good: 'meat', n: [2, 3], chance: 1 }, { good: 'hide', n: [1, 1], chance: 0.8 }] },
+  wolf: { label: 'Wolf', goods: [{ good: 'hide', n: [1, 1], chance: 0.85 }, { good: 'meat', n: [1, 2], chance: 0.5 }] },
+  boar: { label: 'Boar', goods: [{ good: 'meat', n: [3, 5], chance: 1 }, { good: 'hide', n: [1, 1], chance: 0.7 }, { good: 'tallow', n: [1, 2], chance: 0.6 }] },
+  deer: { label: 'Deer', goods: [{ good: 'meat', n: [3, 5], chance: 1 }, { good: 'hide', n: [1, 1], chance: 0.9 }] },
   fox: { label: 'Fox', goods: [{ good: 'hide', n: [1, 1], chance: 0.7 }] },
   hare: { label: 'Hare', goods: [{ good: 'meat', n: [1, 2], chance: 1 }] },
-  // owner's pass (Dec 2026): any beast can be killed, and its meat taken (sim/wilds)
-  sheep: { label: 'Sheep', goods: [{ good: 'meat', n: [4, 7], chance: 1 }, { good: 'wool', n: [1, 2], chance: 1 }] },
-  goat: { label: 'Goat', goods: [{ good: 'meat', n: [3, 6], chance: 1 }, { good: 'hide', n: [1, 1], chance: 0.6 }] },
-  pig: { label: 'Pig', goods: [{ good: 'meat', n: [6, 10], chance: 1 }] },
-  cow: { label: 'Cow', goods: [{ good: 'meat', n: [12, 18], chance: 1 }, { good: 'hide', n: [1, 1], chance: 1 }] },
-  ox: { label: 'Ox', goods: [{ good: 'meat', n: [14, 20], chance: 1 }, { good: 'hide', n: [1, 1], chance: 1 }] },
+  // owner's pass (Dec 2026): any beast can be killed, and cut up where it lies (sim/wilds): slices of its meat, and what it wears:
+  // wool, a hide (leather to a smith: craft.ts), tallow for torches and salves
+  sheep: { label: 'Sheep', goods: [{ good: 'meat', n: [4, 7], chance: 1 }, { good: 'wool', n: [2, 4], chance: 1 }, { good: 'hide', n: [1, 1], chance: 0.35 }, { good: 'tallow', n: [1, 2], chance: 0.7 }] },
+  goat: { label: 'Goat', goods: [{ good: 'meat', n: [3, 6], chance: 1 }, { good: 'hide', n: [1, 1], chance: 0.7 }] },
+  pig: { label: 'Pig', goods: [{ good: 'meat', n: [6, 10], chance: 1 }, { good: 'tallow', n: [2, 4], chance: 1 }] },
+  cow: { label: 'Cow', goods: [{ good: 'meat', n: [12, 18], chance: 1 }, { good: 'hide', n: [1, 2], chance: 1 }, { good: 'tallow', n: [2, 4], chance: 1 }] },
+  ox: { label: 'Ox', goods: [{ good: 'meat', n: [14, 20], chance: 1 }, { good: 'hide', n: [1, 2], chance: 1 }, { good: 'tallow', n: [2, 4], chance: 1 }] },
   horse: { label: 'Horse', goods: [{ good: 'meat', n: [8, 14], chance: 1 }, { good: 'hide', n: [1, 1], chance: 1 }] },
   chicken: { label: 'Hen', goods: [{ good: 'meat', n: [1, 2], chance: 1 }] },
-  goose: { label: 'Goose', goods: [{ good: 'meat', n: [2, 3], chance: 1 }] },
+  goose: { label: 'Goose', goods: [{ good: 'meat', n: [2, 3], chance: 1 }, { good: 'tallow', n: [1, 1], chance: 0.6 }] },
   dog: { label: 'Dog', goods: [{ good: 'hide', n: [1, 1], chance: 0.4 }] },
 };
 

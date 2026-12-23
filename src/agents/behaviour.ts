@@ -351,7 +351,8 @@ function walk(z: Zone, a: Agent, dt: number): void {
   let dx = wx - a.x, dz = wz - a.z;
   let dist = Math.sqrt(dx * dx + dz * dz);
   const last = a.pathI === a.pathN - 1;
-  if (dist < (last ? 0.4 : 0.9)) {
+  // (underground a corner is a doorway or a gap in the bars: it is walked to, not cut)
+  if (dist < (last ? 0.4 : z.nav.beneath() ? 0.3 : 0.9)) {
     a.pathI++;
     if (a.pathI >= a.pathN) { arrive(z, a); return; }
     wx = a.path[a.pathI * 2]; wz = a.path[a.pathI * 2 + 1];
@@ -437,11 +438,24 @@ function unstick(z: Zone, a: Agent): void {
   }
 }
 
+/** Before a shut gate with the goal beyond it: the watch knows its own people and lets them through by the wicket. */
+function byTheWicket(z: Zone, a: Agent): boolean {
+  if (a.control !== 'ai' || a.mounted) return false;
+  const g = z.nav.shutGate(a.x, a.z, 13);
+  if (!g || Math.hypot(a.tx - g.ox, a.tz - g.oz) >= Math.hypot(a.tx - g.x, a.tz - g.z)) return false;
+  if (z.nav.finder.sameSide(a.x, a.z, a.tx, a.tz)) return false;
+  a.st = St.Ghost;
+  a.wicket = 2; a.ghostX = g.x; a.ghostZ = g.z;
+  a.wicketX = g.ox; a.wicketZ = g.oz;
+  return true;
+}
+
 function arrive(z: Zone, a: Agent): void {
   a.pathN = 0; a.pathI = 0; a.stuck = 0;
   // a path that ended short of the goal (beyond the map, or a long way round): go on from where it ended
   if (a.cont && a.contN < 12 && Math.hypot(a.tx - a.x, a.tz - a.z) > 4) {
     a.contN++;
+    if (byTheWicket(z, a)) return;
     goTo(z, a, a.tx, a.tz, a.paceScale, a.scheduled);
     return;
   }
@@ -459,6 +473,7 @@ function arrive(z: Zone, a: Agent): void {
     a.st = St.Ghost;
     const dx = a.postX - a.x, dz = a.postZ - a.z;
     const d = Math.hypot(dx, dz) || 1;
+    a.wicket = 0;
     a.ghostX = a.x + (dx / d) * Math.min(1.6, d); a.ghostZ = a.z + (dz / d) * Math.min(1.6, d);
     return;
   }
@@ -678,6 +693,7 @@ function atDoor(z: Zone, a: Agent, dt: number): void {
   if (pl && pl.plan.main >= 0) z.doors.pass(a.building, pl.plan.main);
   // step through the door: one metre towards the building, then gone
   a.st = St.Ghost;
+  a.wicket = 0;
   a.ghostX = a.x - Math.sin(a.tyaw) * 1.5; a.ghostZ = a.z - Math.cos(a.tyaw) * 1.5;
 }
 
@@ -688,6 +704,14 @@ function ghost(z: Zone, a: Agent, dt: number): void {
   setAnim(a, a.draw.carry !== 'none' ? 'carry_walk' : 'walk');
   a.draw.moveSpeed = 1.5 * z.clockSpeed;
   a.yaw = turnToward(a.yaw, Math.atan2(dx, dz), TURN_RATE * dt);
+  if (d <= v && a.wicket > 0) {
+    // to the wicket, and through it; then on
+    a.x = a.ghostX; a.z = a.ghostZ;
+    if (--a.wicket > 0) { a.ghostX = a.wicketX; a.ghostZ = a.wicketZ; return; }
+    a.y = z.nav.groundY(a.x, a.z);
+    goTo(z, a, a.tx, a.tz, a.paceScale, a.scheduled);
+    return;
+  }
   if (d <= v) {
     a.x = a.ghostX; a.z = a.ghostZ; a.dead = true;
     // up a stair takes a few seconds: he is seen on the top after that

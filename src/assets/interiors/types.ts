@@ -12,7 +12,11 @@ export interface PRect { x0: number; x1: number; z0: number; z1: number }
 export interface PBox extends PRect { y0: number; y1: number }
 
 /** A level surface one can stand on. `walk` marks a tower top that is also the wall-walk (src/agents/nav/walls.ts). */
-export interface PFloor extends PRect { y: number; level: number; walk?: boolean; room: number }
+export interface PFloor extends PRect {
+  y: number; level: number; walk?: boolean; room: number;
+  /** The top of a thing that is drawn as furniture (a dais): stood upon, not drawn a second time as a floor. */
+  drawn?: false;
+}
 
 /** A flight of stairs or a ladder: a ramp over its footprint rising from y0 to y1 towards `dir` along `axis`. */
 export interface PStair extends PRect {
@@ -32,6 +36,8 @@ export type DoorKind = 'door' | 'wide' | 'hatch' | 'arch' | 'small';
 
 /** A doorway: in an outer wall (outer = true) or a partition. Leaves hang on the outer plane and swing inwards. */
 export interface PDoor {
+  /** Additive: a door of bars (a cell's, a drain's), not of boards. */
+  bars?: boolean;
   id: number;
   /** Centre of the threshold on the outer face of the wall. */
   x: number;
@@ -71,7 +77,14 @@ export type FurnKind =
   | 'workbench' | 'sawhorse' | 'planks' | 'loom' | 'spinning_wheel' | 'vat' | 'tun' | 'barrel' | 'barrels' | 'cask_rack' | 'sacks' | 'crates'
   | 'hay' | 'sheaves' | 'stall' | 'manger' | 'millstones' | 'hopper' | 'gearwheel' | 'altar' | 'pew' | 'font' | 'pulpit' | 'choir' | 'tomb'
   | 'counter' | 'cell_bars' | 'block' | 'rack' | 'hides' | 'kneading' | 'copper' | 'stocks_fuller' | 'dais' | 'screen' | 'hanging'
-  | 'bell' | 'well_head' | 'pillar' | 'weapon_rack' | 'rail' | 'grain_bin' | 'pot' | 'tub' | 'candle' | 'tapestry' | 'chandelier';
+  | 'bell' | 'well_head' | 'pillar' | 'weapon_rack' | 'rail' | 'grain_bin' | 'pot' | 'tub' | 'candle' | 'tapestry' | 'chandelier'
+  // the royal castle (docs/INTERIORS.md): a runner of carpet, a long banner on the wall, a standing brazier, the cloth over the throne,
+  // game and herbs hanging over the kitchen tables, a suit of armour on its stand
+  // a torch in a bracket on the wall
+  | 'torch'
+  | 'carpet' | 'banner' | 'brazier' | 'canopy' | 'game' | 'armour'
+  // below ground (below.ts): irons on a wall, bones, the ring of keys on its hook, a grating in the floor, a ladder up, the water of a drain
+  | 'chains' | 'bones' | 'key_hook' | 'grate' | 'ladder_up' | 'channel';
 
 export interface PFurn {
   kind: FurnKind;
@@ -131,6 +144,9 @@ export interface PBlock {
   round?: { cx: number; cz: number; r: number; rin: number };
 }
 
+/** A named place in a plan that is not a seat or a bed (below.ts: where the keys hang, the foot of the stair, before each cell). */
+export interface PMark { x: number; y: number; z: number; yaw: number }
+
 export interface InteriorPlan {
   key: string;
   kind: string;
@@ -157,4 +173,6 @@ export interface InteriorPlan {
   bounds: PRect;
   /** The building's main door (index into `doors`), -1 when it has none a person can use. */
   main: number;
+  /** Additive (below.ts): its named places. */
+  marks?: Readonly<Record<string, PMark>>;
 }

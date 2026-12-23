@@ -27,7 +27,7 @@ export interface HeroVisual {
   surcoat: boolean;
   /** Boots, from the feet slot. */
   boots: boolean;
-  /** How fine the weapon and the shield are (RARITY_TIER). */
+  /** How fine the weapon and the shield are (RARITY_TIER); −1 = a trainee's, of wood. */
   weaponTier: number;
   shieldTier: number;
 }
@@ -63,7 +63,7 @@ export function heroVisual(cls: HeroClass | string, worn: Partial<Record<GearSlo
     hood: false,
     surcoat: false,
     boots: !!feet && /boot|greave|sabaton|chausses/i.test(feet.family),
-    weaponTier: main ? RARITY_TIER[main.rarity] : 0,
+    weaponTier: main ? (main.id.startsWith('start.wooden') ? -1 : RARITY_TIER[main.rarity]) : 0,
     shieldTier: off ? RARITY_TIER[off.rarity] : 0,
   };
   if (head) {

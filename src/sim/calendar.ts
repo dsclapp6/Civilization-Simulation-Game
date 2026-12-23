@@ -44,3 +44,6 @@ export function dayPart(absDay: number): DayPart {
 
 /** Hours since midnight (0..24) — handy for schedules written in clock hours. */
 export function hourOfDay(absDay: number): number { return toDate(absDay).dayFraction * 24; }
+
+/** After dusk and before dawn: torches are lit. */
+export function isDark(absDay: number): boolean { const p = dayPart(absDay); return p === 'night' || p === 'dusk'; }

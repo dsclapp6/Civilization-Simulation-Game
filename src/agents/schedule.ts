@@ -150,7 +150,7 @@ const WORK: Partial<Record<CareerId, Work>> = {
   swineherd: W('pasture', 'idle', 'Minding the pigs', { main: 'staff' }),
   alewife: W('door', 'work_stir', 'Brewing ale', { kinds: ['brewhouse', 'alehouse', 'tavern'], main: 'ladle', shelter: true }),
   tavern_keeper: W('door', 'work_lift', 'Keeping the tavern', { kinds: ['tavern', 'alehouse'], carry: 'barrel', shelter: true }),
-  cook: W('door', 'work_stir', 'Cooking', { kinds: ['manor_house', 'great_hall', 'tavern', 'alehouse'], main: 'ladle', shelter: true }),
+  cook: W('door', 'work_stir', 'Cooking', { kinds: ['manor_house', 'palace', 'great_hall', 'tavern', 'alehouse'], main: 'ladle', shelter: true }),
   smith: W('door', 'work_hammer', 'At the forge', { kinds: ['smithy'], main: 'hammer', off: 'tongs' }),
   carpenter: W('door', 'work_saw', 'Sawing timber', { kinds: ['carpenter', 'sawpit'], main: 'saw', shelter: true }),
   mason: W('church', 'work_pick', 'Dressing stone', { main: 'chisel' }),

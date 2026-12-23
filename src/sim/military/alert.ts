@@ -62,6 +62,18 @@ export class AlertSystem {
   private fortBuildings: BuildingState[] = [];
   private shape = '';
 
+  /** Gates held open for a sortie though the place is in arms (combat/siegeEvents.ts). */
+  private readonly held = new Set<number>();
+  /** Gates kept locked though all is quiet: a lord who knows that somebody is after him (sim/hero/inside.ts). */
+  private readonly locked = new Set<number>();
+  hold(building: number, open: boolean | 'shut'): void {
+    const o = open === true, l = open === 'shut';
+    if (o === this.held.has(building) && l === this.locked.has(building)) return;
+    if (o) this.held.add(building); else this.held.delete(building);
+    if (l) this.locked.add(building); else this.locked.delete(building);
+    this.seenRev = -1;
+  }
+
   constructor(private readonly M: Mil) {}
 
   // ---------------------------------------------------------------------------------------------
@@ -142,8 +154,8 @@ export class AlertSystem {
       if (b.construction < 1) continue;
       let fv: FortView | null = null;
       if (b.kind === GATE_KIND) {
-        const gate = gateOf(b.damage, this.alertOf(b.settlement), night);
-        if (gate !== 'open') fv = { building: b.id, gate, breach: 0 };
+        const by = gateOf(b.damage, this.alertOf(b.settlement), night), gate = by === 'open' && this.locked.has(b.id) ? 'shut' : by;
+        if (gate !== 'open' && !(gate === 'shut' && this.held.has(b.id))) fv = { building: b.id, gate, breach: 0 };
       } else {
         const breach = breachOf(b.damage);
         if (breach > 0) fv = { building: b.id, breach };

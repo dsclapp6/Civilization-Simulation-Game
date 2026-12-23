@@ -169,7 +169,7 @@ export class SiegeSystem {
     const starving = rec.food <= 0;
     const ss = M.state.settlementState(sid);
     if (ss) { ss.prosperity = Math.max(0.3, ss.prosperity - (starving ? 0.04 : 0.006)); M.state.touchSettlement(ss); }
-    rec.morale = Math.max(0, Math.min(1, rec.morale - (starving ? 0.06 : 0.012) + (men < 20 ? 0.02 : 0)));
+    rec.morale = Math.max(0, Math.min(1, rec.morale - (starving ? 0.06 : 0.012) - (rec.press ? 0.055 : 0) + (men < 20 ? 0.02 : 0)));
     if (starving) this.famine(sid);
 
     // siege works
@@ -213,7 +213,7 @@ export class SiegeSystem {
     if (hopeless && !(lordIsPlayer && rec.morale > 0.04)) { this.fall(rec, a, 'surrender'); return; }
 
     // assault: when the engines are ready and the odds are fair (the AI is patient, not reckless)
-    if (now - rec.lastAssault >= CFG.siege.assaultGap && this.readyToStorm(rec, a)) this.assault(rec, a);
+    if (!rec.press && now - rec.lastAssault >= CFG.siege.assaultGap && this.readyToStorm(rec, a)) this.assault(rec, a);
     void kinds;
   }
 
@@ -358,6 +358,8 @@ export class SiegeSystem {
     const aid = a.id;
     // the conqueror holds the place for a while (politics settles the titles at the peace)
     M.data.occupied[sid] = { by: a.house, until: M.day + 28 };
+    // his flags go up over it at once, and what is left of the old lord's come down (sim/heraldry.ts)
+    M.sim.view?.lordsChanged?.();
     a.task = 'garrison';
     a.intent = 'none';
     a.target = undefined;

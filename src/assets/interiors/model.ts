@@ -8,6 +8,7 @@ import type { CultureId } from '../../core/domain';
 import { archShape, F, Layer, Mat, MeshBuilder, mixHex, shade, type V2 } from '../core/builder';
 import { STYLES } from '../buildings/style';
 import { COL, type CultureStyle } from '../buildings/style';
+import { BELOW, drawBelowFurn, drawCresset, drawRockStair, drawStoneWall, drawVault } from './belowModel';
 import type { InteriorPlan, PBlock, PDoor, PFurn, PStair, PWindow } from './types';
 
 export interface InteriorModel {
@@ -21,7 +22,7 @@ const SIDES: Side[] = ['pz', 'px', 'nz', 'nx'];
 
 const STONEY = new Set(['stone', 'rubble']);
 const CHURCHLY = new Set(['church', 'chapel', 'abbey_church', 'cathedral', 'cloister', 'infirmary']);
-const CASTLE = new Set(['keep_stone', 'tower', 'gatehouse', 'great_hall', 'motte']);
+const CASTLE = new Set(['keep_stone', 'tower', 'gatehouse', 'great_hall', 'motte', 'palace']);
 
 /** The colour of a wall's inner face: limewashed plaster in a house, dressed stone in a church or castle, boards in a barn. */
 function innerColor(wall: string, kind: string, s: CultureStyle): number {
@@ -33,6 +34,7 @@ function innerColor(wall: string, kind: string, s: CultureStyle): number {
 }
 
 function floorKind(kind: string, level: number, y: number, base: number): 'earth' | 'flags' | 'boards' | 'straw' | 'cobbles' {
+  if (BELOW.has(kind)) return 'flags';
   if (level > 0 && y > base + 1.2) return 'boards';
   if (kind === 'barn' || kind === 'tithe_barn' || kind === 'granary' || kind === 'stable' || kind === 'cowshed' || kind === 'pigsty' || kind === 'henhouse') return kind === 'granary' ? 'boards' : 'straw';
   if (kind === 'hovel' || kind === 'longhouse' || kind === 'smithy' || kind === 'tannery' || kind === 'slaughterhouse' || kind === 'bloomery' || kind === 'cottage') return 'earth';
@@ -55,12 +57,15 @@ export function buildInterior(plan: InteriorPlan): InteriorModel {
   const base = plan.levels[0]?.y ?? 0;
   for (const bl of plan.blocks) drawBlock(body, panes, plan, bl, s);
   drawFloors(body, plan, s, base);
-  for (const p of plan.partitions) drawPartition(body, p, s);
-  for (const st of plan.stairs) if (st.kind !== 'steps') drawStair(body, st, s);
+  const below = BELOW.has(plan.kind);
+  for (const p of plan.partitions) if (below) drawStoneWall(body, p, plan.kind); else drawPartition(body, p, s);
+  if (below) drawVault(body, plan);
+  for (const st of plan.stairs) if (st.kind !== 'steps') { if (below) drawRockStair(body, st); else drawStair(body, st, s); }
   for (const r of plan.rails) drawRail(body, r, s);
-  for (const d of plan.doors) if (!d.outer) drawInnerDoorFrame(body, d, s);
+  for (const d of plan.doors) if (!d.outer && !d.bars) drawInnerDoorFrame(body, d, s);
   for (const f of plan.furniture) drawFurn(body, glow, f, s, plan.kind);
-  for (const l of plan.lights) if (l.kind === 'candle' && !plan.furniture.some((f) => (f.kind === 'chandelier') && Math.hypot(f.x - l.x, f.z - l.z) < 0.5)) candle(body, glow, l.x, l.y - 0.2, l.z);
+  if (below) { for (const l of plan.lights) if (l.kind === 'candle') drawCresset(body, glow, plan, l.x, l.y - 0.2, l.z); }
+  else for (const l of plan.lights) if (l.kind === 'candle' && !plan.furniture.some((f) => (f.kind === 'chandelier') && Math.hypot(f.x - l.x, f.z - l.z) < 0.5)) candle(body, glow, l.x, l.y - 0.2, l.z);
   return { body, glow, panes };
 }
 
@@ -141,7 +146,7 @@ function drawBlock(b: MeshBuilder, panes: MeshBuilder, plan: InteriorPlan, bl: P
     // the inner rect: the walls' inner faces
     const open = (bl.open[k] ?? []) as Side[];
     const IR = { x0: R.x0 + (open.includes('nx') ? 0 : t), x1: R.x1 - (open.includes('px') ? 0 : t), z0: R.z0 + (open.includes('nz') ? 0 : t), z1: R.z1 - (open.includes('pz') ? 0 : t) };
-    const topH = Math.min(h, 7.5);
+    const topH = Math.min(h, plan.kind === 'palace' ? 20 : 7.5);
     for (const side of SIDES) {
       if (open.includes(side)) continue;
       const outerC = side === 'pz' ? R.z1 : side === 'nz' ? R.z0 : side === 'px' ? R.x1 : R.x0;
@@ -170,14 +175,21 @@ function drawBlock(b: MeshBuilder, panes: MeshBuilder, plan: InteriorPlan, bl: P
         if (u1 - u0 < 0.01 || v1 - v0 < 0.01) return;
         b.box(u0, v0, -depth, u1, v1, 0, { pz: col, side: reveal, top: cap, bottom: reveal }, 'nz');
       };
-      let u = -L / 2;
+      // the wall in strips between the edges of the holes, each strip filled above and below whatever opens in it (a window may
+      // stand over a doorway)
+      const cuts = [...new Set([-L / 2, L / 2, ...holes.flatMap((q) => [Math.max(-L / 2, q.u - q.w / 2), Math.min(L / 2, q.u + q.w / 2)])])].sort((p, q) => p - q);
+      let run = -L / 2;
+      for (let i = 0; i + 1 < cuts.length; i++) {
+        const u0 = cuts[i], u1 = cuts[i + 1], mid = (u0 + u1) / 2;
+        const here = holes.filter((q) => mid > q.u - q.w / 2 && mid < q.u + q.w / 2).sort((p, q) => p.v0 - q.v0);
+        if (!here.length) { if (i + 2 === cuts.length) piece(run, u1, 0, topH); continue; }
+        piece(run, u0, 0, topH);
+        let v = 0;
+        for (const q of here) { piece(u0, u1, v, Math.max(v, q.v0)); v = Math.max(v, q.v1); }
+        piece(u0, u1, v, topH);
+        run = u1;
+      }
       for (const hl of holes) {
-        const a0 = Math.max(-L / 2, hl.u - hl.w / 2), a1 = Math.min(L / 2, hl.u + hl.w / 2);
-        if (a0 > u) piece(u, a0, 0, topH);
-        if (a1 <= u) continue;
-        const from = Math.max(u, a0);
-        piece(from, a1, 0, Math.max(0, hl.v0));
-        piece(from, a1, hl.v1, topH);
         if (hl.shape !== 'flat') archFill(b, hl, col, reveal, depth);
         if (hl.win) {
           // the pane in the middle of the wall's thickness, a sill board under it
@@ -196,9 +208,7 @@ function drawBlock(b: MeshBuilder, panes: MeshBuilder, plan: InteriorPlan, bl: P
             }
           }
         }
-        u = Math.max(u, a1);
       }
-      if (u < L / 2) piece(u, L / 2, 0, topH);
       // a skirting of darker plaster and a timber wall plate along the top in houses
       if (!STONEY.has(bl.wall) && bl.wall !== 'planks' && bl.wall !== 'weatherboard') b.box(-L / 2, 0, 0, L / 2, 0.12, 0.012, shade(col, 0.78), 'b');
       if (k + 1 < bl.rects.length || h < 4) b.box(-L / 2, topH - 0.18, 0, L / 2, topH, 0.12, shade(s.timber, 0.95), 'b');
@@ -286,12 +296,14 @@ function roofUnder(b: MeshBuilder, r: { x0: number; x1: number; z0: number; z1: 
 
 function drawFloors(b: MeshBuilder, plan: InteriorPlan, s: CultureStyle, base: number): void {
   for (const f of plan.floors) {
+    if (f.drawn === false) continue;
     const fk = floorKind(plan.kind, f.level, f.y, base);
-    const upper = f.level > 0 && f.y > base + 1.2;
+    const upper = f.level > 0 && f.y > base + 1.2 && !BELOW.has(plan.kind);
     const th = upper ? 0.2 : 0.1;
     const w = f.x1 - f.x0, d = f.z1 - f.z0;
     if (w < 0.02 || d < 0.02) continue;
-    b.state({ layer: Layer.Ground, flags: F.NoAO }, () => {
+    // (the slabs under the ground are drawn one by one: a tile of small stones over them would only muddle them)
+    b.state({ layer: Layer.Ground, flags: BELOW.has(plan.kind) ? F.NoAO | F.Plain : F.NoAO }, () => {
       switch (fk) {
         case 'boards': {
           // boards along the long side, alternating tones
@@ -447,11 +459,16 @@ function drawFurn(b: MeshBuilder, glow: MeshBuilder, f: PFurn, s: CultureStyle, 
   b.push();
   b.translate(f.x, f.y, f.z);
   b.rotY(f.yaw);
+  // the embers and the flames stand where the thing does
+  glow.push();
+  glow.translate(f.x, f.y, f.z);
+  glow.rotY(f.yaw);
   const hw = f.w / 2, hd = f.d / 2, h = f.h;
   const legs = (x: number, z: number, hh: number, t = 0.06, col = dark): void => {
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * x - t / 2, 0, sz * z - t / 2, sx * x + t / 2, hh, sz * z + t / 2, col, 'b');
   };
   b.state({ layer: Layer.Detail, flags: F.NoAO }, () => {
+    if ((f.kind !== 'pillar' || BELOW.has(kind)) && drawBelowFurn(b, glow, f)) return;
     switch (f.kind) {
       case 'bed': case 'cot': case 'bunk': {
         const frameH = f.kind === 'bunk' ? 0.35 : 0.32;
@@ -471,7 +488,14 @@ function drawFurn(b: MeshBuilder, glow: MeshBuilder, f: PFurn, s: CultureStyle, 
         } else b.box(-hw, 0, -hd, hw, 0.75, -hd + 0.07, dark);
         break;
       }
-      case 'pallet': b.box(-hw, 0, -hd, hw, 0.12, hd, STRAW); b.box(-hw + 0.05, 0.12, -hd + 0.4, hw - 0.05, 0.18, hd - 0.05, 0x7a6a50); break;
+      case 'pallet':
+        // a sack of straw, sewn, and what there is for a blanket thrown over the foot of it (no tile: it is too small for the one of thatch)
+        b.state({ flags: b.flags | F.Plain }, () => {
+          b.taperBox(-hw, 0, -hd, hw, 0.13, hd, 0.05, 0.05, STRAW, 'b');
+          b.box(-hw + 0.1, 0.13, -hd + 0.06, hw - 0.1, 0.2, -hd + 0.36, shade(STRAW, 1.1), 'b');
+          b.taperBox(-hw - 0.02, 0.02, -hd + 0.62, hw + 0.03, 0.165, hd + 0.02, 0.05, 0.03, 0x6d5f4a, 'b');
+        });
+        break;
       case 'cradle': b.box(-hw, 0.1, -hd, hw, 0.42, hd, wood); b.box(-hw + 0.05, 0.42, -hd + 0.05, hw - 0.05, 0.45, hd - 0.05, LINEN); b.box(-hw, 0, -0.04, hw, 0.12, 0.04, dark); break;
       case 'table': case 'trestle': case 'high_table': case 'desk': case 'counter': case 'kneading': {
         const top = f.kind === 'kneading' ? 0.82 : f.kind === 'counter' ? 0.95 : f.kind === 'desk' ? 0.82 : 0.74;
@@ -497,6 +521,12 @@ function drawFurn(b: MeshBuilder, glow: MeshBuilder, f: PFurn, s: CultureStyle, 
         b.box(-hw, seat - 0.06, -hd, hw, seat, hd, light);
         legs(hw - 0.04, hd - 0.04, seat - 0.06, 0.06);
         b.box(-hw, seat, -hd, hw, h, -hd + 0.08, dark);
+        if (f.kind === 'throne' && kind === 'palace') {
+          // gilded: finials on the posts, a crest over the back, a red cushion and footstool
+          for (const sx of [-1, 1]) { b.blob(sx * (hw - 0.05), h + 0.07, -hd + 0.04, 0.07, 0.09, 0.07, CLOTH_GOLD, 0.05, 0, 2); b.box(sx * (hw - 0.05) - 0.05, 0, -hd - 0.01, sx * (hw - 0.05) + 0.05, h, -hd + 0.1, CLOTH_GOLD); b.blob(sx * (hw - 0.04), seat + 0.38, hd - 0.04, 0.06, 0.06, 0.06, CLOTH_GOLD, 0.05, 0, 3); }
+          b.flat([[-hw, h], [hw, h], [0, h + 0.35]], -hd + 0.09, CLOTH_GOLD); b.box(-hw + 0.1, seat + 0.2, -hd + 0.08, hw - 0.1, h - 0.12, -hd + 0.1, 0x7a1f24);
+          b.box(-hw * 0.7, 0, hd + 0.05, hw * 0.7, 0.14, hd + 0.35, 0x7a1f24);
+        }
         if (f.kind === 'throne') { b.box(-hw, seat, -hd, -hw + 0.08, seat + 0.35, hd, dark); b.box(hw - 0.08, seat, -hd, hw, seat + 0.35, hd, dark); b.box(-hw + 0.08, seat, -hd + 0.08, hw - 0.08, seat + 0.03, hd - 0.05, 0x8a2a2a); b.box(-hw + 0.1, seat + 0.1, -hd + 0.081, hw - 0.1, h - 0.15, -hd + 0.09, 0x8a2a2a); }
         break;
       }
@@ -532,7 +562,7 @@ function drawFurn(b: MeshBuilder, glow: MeshBuilder, f: PFurn, s: CultureStyle, 
         break;
       }
       case 'fireplace': case 'forge': case 'oven': case 'copper': {
-        const stone = shade(s.stone, 0.9);
+        const stone = BELOW.has(kind) ? 0x7a756c : shade(s.stone, 0.9);
         if (f.kind === 'oven') {
           b.box(-hw, 0, -hd, hw, 0.7, hd, stone);
           b.blob(0, 0.7, -0.05, hw * 0.92, h - 0.6, hd * 0.9, shade(0xa07858, 0.95), 0.15, 1, 4);
@@ -646,7 +676,7 @@ function drawFurn(b: MeshBuilder, glow: MeshBuilder, f: PFurn, s: CultureStyle, 
       case 'dais': b.box(-hw, 0, -hd, hw, h, hd, { top: shade(s.timber, 1.2), side: shade(s.timber, 0.9) }, 'b'); break;
       case 'tapestry': b.box(-hw, 0.5, -hd, hw, h + 0.4, hd, f.v < 0.33 ? 0x7a2a2a : f.v < 0.66 ? 0x2a4a6a : 0x3a5a2a); b.box(-hw, h + 0.25, -hd - 0.01, hw, h + 0.32, hd + 0.01, CLOTH_GOLD); b.box(-hw * 0.4, 0.9, hd, hw * 0.4, h - 0.1, hd + 0.005, CLOTH_GOLD); break;
       case 'chandelier': {
-        const y = 2.7;
+        const y = kind === 'palace' ? 4.4 : 2.7;
         b.cyl(0, 0, y - 0.05, y + 0.05, 0.5, 0.5, 10, IRON, { top: false });
         b.beam([0, y, 0], [0, y + 2.5, 0], 0.03, 0.03, IRON);
         for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; candle(b, glow, Math.cos(a) * 0.48, y + 0.25, Math.sin(a) * 0.48); }
@@ -654,15 +684,70 @@ function drawFurn(b: MeshBuilder, glow: MeshBuilder, f: PFurn, s: CultureStyle, 
       }
       case 'cell_bars': for (let i = 0; i <= Math.floor(f.w / 0.15); i++) b.box(-hw + i * 0.15 - 0.015, 0, -0.015, -hw + i * 0.15 + 0.015, h, 0.015, IRON); b.box(-hw, h - 0.08, -0.04, hw, h, 0.04, IRON); b.box(-hw, 1.0, -0.03, hw, 1.06, 0.03, IRON); break;
       case 'block': b.cyl(0, 0, 0, h, hw, hw * 0.95, 9, 0x6a4a34); b.box(-0.2, h, -0.02, 0.15, h + 0.12, 0.02, IRON); break;
-      case 'pillar': b.cyl(0, 0, 0, 3.5, hw, hw, 10, mixHex(s.stone, 0xd0c8b8, 0.3)); b.box(-hw - 0.05, 0, -hd - 0.05, hw + 0.05, 0.25, hd + 0.05, s.stone); break;
+      case 'pillar': b.cyl(0, 0, 0, Math.max(3.5, h), hw, hw, 10, mixHex(s.stone, 0xd0c8b8, 0.3)); if (h > 4) { b.taperBox(-hw - 0.02, h - 0.7, -hd - 0.02, hw + 0.02, h, hd + 0.02, -0.25, -0.25, mixHex(s.stone, 0xe0d8c8, 0.4)); b.cyl(0, 0, 0.25, 0.4, hw + 0.08, hw + 0.02, 10, s.stone); } b.box(-hw - 0.05, 0, -hd - 0.05, hw + 0.05, 0.25, hd + 0.05, s.stone); break;
       case 'bell': b.box(-hw, h + 0.5, -0.06, hw, h + 0.62, 0.06, dark); b.lathe([[0.42, 0], [0.38, 0.15], [0.26, 0.55], [0.2, 0.75], [0, 0.78]], 12, [0x9a7a3a, 0xa88a42]); break;
       case 'well_head': b.cyl(0, 0, 0, h, hw, hw, 12, s.stone, { top: false }); b.cyl(0, 0, h - 0.05, h, hw * 0.75, hw * 0.75, 12, 0x1a2228, { bottom: false }); break;
       case 'pot': b.cyl(0, 0, 0, h, hw, hw * 0.8, 7, 0x6a4a3a); break;
       case 'rail': break;
+      case 'carpet':
+        b.box(-hw, 0, -hd, hw, 0.025, hd, { top: 0x7a1f24, side: 0x5a1519 }, 'b');
+        for (const sx of [-1, 1]) b.box(sx * (hw - 0.14) - 0.05, 0.025, -hd + 0.05, sx * (hw - 0.14) + 0.05, 0.032, hd - 0.05, CLOTH_GOLD, 'b');
+        break;
+      case 'banner': {
+        // hung high on the wall from a pole: the cloth to a point, a gold border and a charge
+        const red = f.v < 0.5 ? 0x7a1f24 : 0x223c66, lo = h - 3.4;
+        b.beam([-hw - 0.12, h, 0.05], [hw + 0.12, h, 0.05], 0.05, 0.05, dark);
+        b.box(-hw, lo + 0.5, 0, hw, h, 0.035, red);
+        b.flat([[-hw, lo + 0.5], [0, lo], [hw, lo + 0.5]], 0.035, red);
+        for (const sx of [-1, 1]) b.box(sx * (hw - 0.05) - 0.04, lo + 0.5, 0.035, sx * (hw - 0.05) + 0.04, h, 0.045, CLOTH_GOLD);
+        b.box(-hw * 0.16, lo + 1.0, 0.035, hw * 0.16, h - 0.5, 0.05, CLOTH_GOLD); b.box(-hw * 0.6, lo + 1.9, 0.035, hw * 0.6, lo + 2.2, 0.05, CLOTH_GOLD);
+        break;
+      }
+      case 'canopy':
+        // the cloth of estate: a hanging behind the seats and a tester out over them
+        b.box(-hw * 0.72, 0.3, -hd, hw * 0.72, h, -hd + 0.06, 0x6a1a20);
+        for (const sx of [-0.68, -0.23, 0.23, 0.68]) b.box(sx * hw - 0.03, 0.3, -hd + 0.06, sx * hw + 0.03, h, -hd + 0.075, CLOTH_GOLD);
+        b.box(-hw * 0.76, h - 0.12, -hd, hw * 0.76, h, hd, dark);
+        b.box(-hw * 0.76, h - 0.5, hd - 0.05, hw * 0.76, h, hd, 0x7a1f24); b.box(-hw * 0.76, h - 0.5, hd, hw * 0.76, h - 0.42, hd + 0.01, CLOTH_GOLD);
+        for (const sx of [-1, 1]) b.box(sx * hw * 0.76 - 0.03, h - 0.5, -hd, sx * hw * 0.76 + 0.03, h, hd, 0x7a1f24);
+        break;
+      case 'torch':
+        b.box(-0.06, h - 0.62, -hd, 0.06, h - 0.2, -hd + 0.05, IRON);
+        b.beam([0, h - 0.5, -hd + 0.03], [0, h - 0.36, -hd + 0.2], 0.035, 0.035, IRON);
+        b.beam([0, h - 0.62, -hd + 0.09], [0, h - 0.02, -hd + 0.25], 0.055, 0.055, dark);
+        glow.blob(0, h + 0.04, -hd + 0.27, 0.075, 0.1, 0.075, 0xff8a2a, 0.2, 0, 5);
+        glow.blob(0, h + 0.15, -hd + 0.28, 0.05, 0.13, 0.05, 0xffc85a, 0.2, 0, 6);
+        break;
+      case 'brazier':
+        for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2 + 0.4; b.beam([Math.cos(a) * hw * 0.9, 0, Math.sin(a) * hw * 0.9], [Math.cos(a) * hw * 0.35, h - 0.25, Math.sin(a) * hw * 0.35], 0.035, 0.035, IRON); }
+        b.cyl(0, 0, h - 0.28, h - 0.05, hw * 0.55, hw * 0.95, 9, IRON);
+        glow.blob(0, h - 0.02, 0, hw * 0.75, 0.09, hw * 0.75, 0xff8a2a, 0.25, 1, 7);
+        glow.blob(0.03, h + 0.14, 0, 0.11, 0.2, 0.1, 0xffc85a, 0.2, 0, 8);
+        break;
+      case 'game': {
+        // a beam slung over the table with hams, fowl and herbs on it
+        b.beam([-hw, 2.35, 0], [hw, 2.35, 0], 0.07, 0.07, dark);
+        for (const sx of [-hw + 0.1, hw - 0.1]) b.beam([sx, 2.35, 0], [sx, 4.4, 0], 0.025, 0.025, IRON);
+        for (let i = 0; i < 6; i++) {
+          const x = -hw + 0.3 + (i * (f.w - 0.6)) / 5, ham = (i + Math.floor(f.v * 3)) % 3;
+          b.beam([x, 2.35, 0], [x, 2.15, 0], 0.015, 0.015, IRON);
+          if (ham === 0) b.blob(x, 1.95, 0, 0.12, 0.22, 0.1, 0x8a3a2c, 0.12, 0, i); else if (ham === 1) b.blob(x, 2.0, 0, 0.08, 0.18, 0.08, 0xc9a26a, 0.15, 0, i); else b.blob(x, 2.0, 0, 0.1, 0.16, 0.1, 0x5a7a34, 0.35, 0, i);
+        }
+        break;
+      }
+      case 'armour':
+        // a harness on its stand, the helm over it and a shield against its foot
+        b.box(-0.22, 0, -0.18, 0.22, 0.05, 0.18, dark); b.box(-0.03, 0.05, -0.03, 0.03, 1.5, 0.03, dark);
+        b.taperBox(-0.24, 0.85, -0.14, 0.24, 1.42, 0.16, -0.06, -0.02, 0x9aa0a6); b.taperBox(-0.2, 0.55, -0.13, 0.2, 0.85, 0.13, 0.05, 0.03, 0x7c8288);
+        for (const sx of [-1, 1]) { b.blob(sx * 0.29, 1.38, 0, 0.11, 0.09, 0.12, 0xa6acb2, 0.05, 0, 2); b.beam([sx * 0.3, 1.32, 0], [sx * 0.33, 0.85, 0.05], 0.09, 0.09, 0x8a9096); }
+        b.blob(0, 1.68, 0, 0.14, 0.17, 0.15, 0xa6acb2, 0.04, 0, 3); b.box(-0.11, 1.66, 0.12, 0.11, 1.69, 0.165, 0x1a1a1c);
+        b.push(); b.translate(0.12, 0, 0.24); b.rotX(-0.25); b.box(-0.2, 0.05, -0.02, 0.2, 0.6, 0.02, f.v < 0.5 ? 0x7a1f24 : 0x223c66); b.box(-0.03, 0.05, 0.02, 0.03, 0.6, 0.03, CLOTH_GOLD); b.pop();
+        break;
       default: b.box(-hw, 0, -hd, hw, h, hd, wood);
     }
   });
   b.pop();
+  glow.pop();
 }
 
 /** Kinds whose models have a plan (for galleries and tools). */

@@ -56,6 +56,8 @@ export interface FightResult {
   /** captive → captor (yielded nobles: ransom). */
   captured: Array<{ captive: PersonId; captor: PersonId }>;
   fled: PersonId[];
+  /** Additive: the besiegers took the place in the fight itself (the garrison broken, or its lord beaten): docs/WAR.md §Taking a place. */
+  taken?: 'garrison' | 'lord';
 }
 
 /** Civilization pass (CIV §4): 'subdue' — the side that engages strikes to wound and takes the downed and the yielding
@@ -68,6 +70,9 @@ export interface CombatApi {
   isFighting(person: PersonId): boolean;
   /** Off-screen harm for macro battles, raids, accidents: rolls a wound by intensity 0..1. */
   harm(person: PersonId, intensity: number, cause: string): HarmResult;
+  /** Fire in the place the defenders stand for: it takes the heart out of them (docs/WAR.md §Fire and rebuilding). */
+  dismay?(settlement: number, by: number): void;
+
   wounds(person: PersonId): readonly Wound[];
   onFightEnded(fn: (r: FightResult) => void): () => void;
 
@@ -76,14 +81,20 @@ export interface CombatApi {
   fightOf?(person: PersonId): number;
   /** What that fight is about ('assault': the player drew on somebody peaceful; '' = in none). */
   reasonOf?(person: PersonId): string;
+  /** Who a person is fighting now: the labels of the sides against him, and those on them; and how many on his own side and on theirs are still on their feet (he himself not counted). */
+  against?(person: PersonId): { factions: string[]; people: PersonId[]; beside?: number; facing?: number } | null;
   /** Hero pass: brings a person into the fight `ally` is in, on his side; false if there is none or he is busy. */
   joinAlly?(person: PersonId, ally: PersonId): boolean;
+  /** Why a person cannot stand: beaten down by his wounds, a leg that will not bear him, or only stunned; null = he can. */
+  fallen?(person: PersonId): 'stun' | 'leg' | 'wounds' | null;
   /** Breaks a fight off (everyone goes back to their lives, no winner). */
   disperse?(fight: number): void;
   /** Is any fight going on in the detail zone? */
   anyFight?(): boolean;
   /** Blood left (1 = whole); 1 for the unhurt. */
   blood?(person: PersonId): number;
+  /** Is some wound of his still bleeding? */
+  bleeding?(person: PersonId): boolean;
   /** Binds the patient's wounds (`healer` may be the patient): the Medicine skill decides how well. */
   tend?(healer: PersonId, patient: PersonId): { ok: boolean; message: string };
   /** Someone out hunting looses an arrow at a beast: false when it is out of reach. */
@@ -107,8 +118,12 @@ export interface PlayerCombatFrame {
   /** Ground speed (m/s). */
   speed: number;
   mounted: boolean;
+  /** What the horse under him stands in a fight (absent = an ordinary knight's horse, 110). */
+  mountHp?: number;
   /** Seconds of the dodge roll left (0 = not rolling). */
   dodgeT: number;
+  /** How long the whole of this dodge lasts (absent = the quick step, 0.42 s). */
+  dodgeDur?: number;
   stamina: number;
   staminaMax: number;
   /** A timed action, conversation, mount lock or encounter holds the body. */
@@ -157,6 +172,19 @@ export interface PlayerCombatPose {
   riposte?: number;
   /** Breath 0..1 (a tired arm is slow and weak). */
   breath?: number;
+  /** What is left of the shield on his arm, and of the one he is facing (0..1); null = none. */
+  shield?: number | null;
+  foeShield?: number | null;
+  // ---- additive: every weapon its own way (src/combat/styles.ts) ----
+  /** The named move under way ('Leaping blow'), and what the chain can go on to with a click (L) or a held blow (H). */
+  move?: string | null;
+  next?: readonly { press: 'L' | 'H'; name: string }[];
+  /** How far a held blow is drawn (1 = not at all). */
+  power?: number;
+  /** The body is carried by a blow it took (m/s), and the pace of the step into its own (m/s, the way it faces). */
+  pushX?: number;
+  pushZ?: number;
+  lunge?: number;
 }
 
 /** The camera ray the player aims along (world coordinates; direction is a unit vector). */
@@ -170,6 +198,9 @@ export interface PlayerCombatPort {
   step(f: PlayerCombatFrame, out: PlayerCombatPose): void;
   /** May the dodge roll begin (not staggered, enough breath)? Spends the stamina when it does. */
   dodge(): boolean;
+  /** A dodge asked for a moment too soon (still reeling, the last one hardly over) is kept for a quarter of a second: true while one waits and
+   *  may begin now. */
+  dodgeWaits?(): boolean;
   /** Forget everything held (character switch, death, a panel took the focus). */
   reset(): void;
   /** Hero pass (optional): the class skill (1) or the peak skill (2) of the hero's tree, now. */
@@ -235,6 +266,10 @@ export interface MilitaryApi {
   strength?(house: HouseId): number;
   /** Additive: fighting weight of the standing forces only (retinue, garrison households, mercenaries), cheap and cached for the day. */
   standing?(house: HouseId): number;
+  /** Additive: who holds a place now (a conqueror while he occupies it, else its lord's House); 0 = none. */
+  holderOf?(settlement: number): HouseId;
+  /** Additive: a gate held open for a sortie though the place is in arms, or shut again (combat/siegeEvents.ts). */
+  holdGate?(building: number, open: boolean | 'shut'): void;
   /** Additive: is the settlement under siege (the economy lets nothing in or out of a blockaded place)? */
   siegeAt?(settlement: number): unknown;
   /** A raiding party of `house` goes against a settlement (burn, steal herds, take captives). Returns the army id, 0 = none raised. */
@@ -280,6 +315,10 @@ export interface GroupOrder {
   target?: PersonId;
   /** formation: the new formation. */
   formation?: Formation;
+  /** advance / move: further points, marched through in order after `at` (a way round a flank). */
+  via?: P2[];
+  /** advance / move: what they do when they are there (docs/WAR.md §Battle mode). */
+  then?: 'charge' | 'loose' | 'hold';
 }
 export interface BattleGroupView {
   key: GroupKey;
@@ -325,6 +364,10 @@ export interface HappeningsApi {
   isActive?(kind: string, settlement?: number): boolean;
   /** Additive: start a happening by hand (dev tools, tests, scenarios); returns its id or 0 if it cannot start there. */
   trigger?(kind: string, settlement: number): number;
+  /** Why this building would not burn (stone, already ashes…), or null (docs/WAR.md §Fire and rebuilding). */
+  wouldBurn?(building: number): string | null;
+  /** Puts fire to it (a torch, a burning arrow); `burnt` = it is burnt out already (a place that fell while he was away). */
+  setFire?(building: number, opts?: { burnt?: boolean }): boolean;
 }
 
 /**
@@ -346,7 +389,7 @@ export interface StandingApi {
 }
 
 /** Something lying or growing in the open country that can be taken (src/sim/wilds), as the zone's interactables list it. */
-export interface WildThing { id: number; x: number; z: number; label: string; kind: 'berries' | 'carcass' | 'wagon'; /** Comes before the people standing by it (a wagon with nobody left to guard it). */ first?: boolean }
+export interface WildThing { id: number; x: number; z: number; label: string; kind: 'berries' | 'carcass' | 'body' | 'wagon' | 'fire' | 'below' | 'chest'; /** Comes before the people standing by it (a wagon with nobody left to guard it). */ first?: boolean }
 export interface WildsApi {
   /** Things within `range` of a point (for the interact scan). */
   near(x: number, z: number, range: number): readonly WildThing[];
@@ -354,7 +397,7 @@ export interface WildsApi {
   parties(): ReadonlyArray<{ id: number; kind: string; label: string; x: number; z: number; from: number; to: number; robbed: boolean }>;
   /** Puts a party of this kind on the road near the player ('traders', 'noble', 'folk', 'highwaymen', 'ambush'); its id, or 0.
    *  The tale asks for one from a certain place, under a name of its own. */
-  raise?(kind: string, tale?: { from: number; label: string }): number;
+  raise?(kind: string, tale?: { from: number; label: string; hunt?: boolean }): number;
   /** A wagon lying by the road with its wheels in the air (the tale), or none. */
   wreck?(at: { x: number; z: number } | null): void;
   /** The question put to the player on the road or at a gate, waiting for an answer (the 'meet' card), and the answer. */
@@ -362,9 +405,38 @@ export interface WildsApi {
   answer?(id: string): { ok: boolean; message: string };
   /** Handfuls of berries picked since the beginning (the tale counts them). */
   gathered?(): number;
+  /** Additive: portions cooked over an open fire since the beginning (the tale counts them), and the player's own fires. */
+  cooked?(): number;
+  fires?(): ReadonlyArray<{ id: number; x: number; z: number; tent: number }>;
+  /** Additive: other people's camps by the road ('traders', 'pilgrims', 'envoys', 'robbers', 'soldiers'): one made near the player (its id, or 0), and those there are. */
+  camp?(kind: string, ahead?: number): number;
+  camps?(): ReadonlyArray<{ id: number; kind: string; label: string; x: number; z: number; state: string }>;
+}
+
+/** What lies under the castles and the cities (docs/INTERIORS.md §Below; src/sim/hero/below.ts): the dungeons, the sewers and their ways in. */
+export interface BelowApi {
+  /** Things within `range` of a point: the ways down when above ground; the locks, chests and ladders when below. */
+  near(x: number, z: number, range: number): readonly WildThing[];
+  /** The two ends of the drain under a city's wall: the grating in the bank outside, and the one in a street within. */
+  ways?(settlement: number): { out: { x: number; z: number; yaw: number }; inn: { x: number; z: number; yaw: number } } | null;
+  /** Where he is, or null above ground. */
+  inside(): { kind: 'dungeon' | 'sewer'; settlement: number; building: number; captive: boolean } | null;
+  /** Why a door down there will not open to him, or '' when it does. */
+  barred(door: number): string;
+  /** The stairheads and gratings near enough to be drawn, and what counts their changes. */
+  props(): readonly import('../core/view').WorldPropView[];
+  version(): number;
+  /** Down into the dungeon under a castle, or into the sewer of a city; and up again. */
+  enter(kind: 'dungeon' | 'sewer', settlement: number, at?: string): { ok: boolean; reason?: string };
+  leave(): boolean;
+  /** What is asked of him down there (the 'meet' card), and the answer. */
+  meeting(): import('./wilds/parties').Meeting | null;
+  answer(id: string): { ok: boolean; message: string };
 }
 
 export interface Wave3Services {
+  /** Underground (Dec 2026): dungeons, prisoners, sewers. */
+  below?: BelowApi;
   combat?: CombatApi;
   politics?: PoliticsApi;
   military?: MilitaryApi;

@@ -3,7 +3,8 @@
 // what they are doing — asleep in the beds at night, at the table at meals, at the forge, the loom, the oven when at work, in
 // the pews at Mass, on the benches of the alehouse; the head of the house in the best place. Someone who comes in at the door
 // while the room is drawn walks in to their place (the door opens and swings to behind them); someone whose day takes them
-// out walks to the door and is handed back to the street. A pure observer: nothing here is saved or written to the sim.
+// out walks to the door and is handed back to the street. When the player crosses swords in the house, its people run out of it.
+// A pure observer: nothing here is saved or written to the sim.
 import type { CharacterDrawItem, AnimState } from '../core/view';
 import { hash01 } from '../core/math';
 import type { Person, PersonId } from '../sim/state';
@@ -16,6 +17,8 @@ import { findPath, flightY, pathExists, type PathPt } from './indoorPath';
 const MAX_ROOMS = 3;
 const MAX_PEOPLE = 14;
 const WALK = 1.25;
+/** Out of a house where men are fighting. */
+const FLEE = 3.2;
 /** Climbing: metres of height a second up a flight of stairs and up a ladder. */
 const STAIR_CLIMB = 0.85;
 const LADDER_CLIMB = 0.5;
@@ -88,6 +91,8 @@ export class Indoors {
   private readonly occ = new Map<PersonId, Occ>();
   private readonly items: CharacterDrawItem[] = [];
   private nextScan = 0;
+  /** The house the player is fighting in, or -1. */
+  private alarm = -1;
   private t = 0;
   private readonly I: Intent;
   private readonly lv = { level: 0 };
@@ -104,6 +109,14 @@ export class Indoors {
     this.t += dt;
     const z = this.zone;
     const nav = z.nav;
+    if (nav.under.at) {
+      // a dungeon, a sewer: drawn whole, and nobody is in it by his day
+      const u = nav.under.at, q = z.player;
+      if (q) nav.interiorAt(q.draw.x, q.draw.z, q.draw.y, this.lv);
+      this.occ.clear();
+      this.rooms = [{ id: u.id, loaded: u, inside: true, level: this.lv.level }];
+      return;
+    }
     if (!nav.interiors.enabled) { if (this.rooms.length) { this.rooms = []; this.occ.clear(); } return; }
     // which insides are drawn
     const p = z.player;
@@ -134,7 +147,10 @@ export class Indoors {
     const z = this.zone;
     const st = z.state;
     const want = new Map<PersonId, { room: IndoorRoom; act: string }>();
+    const alarm = !!z.player && !!z.sim.services.combat?.isFighting(z.player.person);
+    this.alarm = alarm ? this.rooms.find((r) => r.inside)?.id ?? -1 : -1;
     for (const r of this.rooms) {
+      if (r.id === this.alarm) continue; // blades out in here: nobody sits down to dinner
       const b = r.loaded.b;
       const cands = new Set<PersonId>();
       for (const hh of st.households.values()) if (hh.home === b.id) for (const m of hh.members) cands.add(m);
@@ -218,8 +234,10 @@ export class Indoors {
     const head = this.isHead(room, q);
     let best = -1, bestScore = Infinity;
     const entrances = entrancesOf(plan);
+    const thrones = thronesOf(plan), rules = thrones.size > 0 && this.rules(room, q);
     plan.spots.forEach((s, i) => {
       if (taken.has(`${room.id}:${i}`)) return;
+      if (thrones.has(i) && !rules) return;
       const k = uses.indexOf(s.use);
       if (k < 0) return;
       // nobody is put on a floor they could not walk to from the door (up the stairs and ladders)
@@ -229,6 +247,13 @@ export class Indoors {
       if (score < bestScore) { bestScore = score; best = i; }
     });
     return best;
+  }
+
+  /** A throne is for the one who rules here and for his wife: nobody else of the house sits down on it. */
+  private rules(room: IndoorRoom, q: Person): boolean {
+    const st = this.zone.state;
+    const own = st.households.get(room.loaded.b.household)?.head ?? 0;
+    return [q.id, q.spouse].some((id) => id > 0 && (id === own || st.titlesHeldBy(id).size > 0));
   }
 
   private isHead(room: IndoorRoom, q: Person): boolean {
@@ -315,12 +340,13 @@ export class Indoors {
       const d = Math.hypot(dx, dz);
       // up or down a flight: the pace is by the height climbed (stairs 0.85 m/s, a ladder 0.5), the feet on the flight's surface
       const fl = w.st;
-      let step = WALK * dt;
+      const flee = o.leaving && o.building === this.alarm;
+      let step = (flee ? FLEE : WALK) * dt;
       if (fl) {
         const rise = Math.max(0.3, Math.abs(fl.y1 - fl.y0));
         step = (Math.hypot(w.x - o.sx, w.z - o.sz) * (fl.kind === 'ladder' ? LADDER_CLIMB : STAIR_CLIMB) / rise) * dt;
         o.anim = fl.kind === 'ladder' ? 'climb' : 'walk';
-      } else o.anim = 'walk';
+      } else o.anim = flee ? 'run' : 'walk';
       if (d <= step) {
         o.x = w.x; o.z = w.z; o.y = w.y; o.pi++; o.sx = w.x; o.sz = w.z;
         if (o.pi >= o.path.length) {
@@ -356,7 +382,7 @@ export class Indoors {
       d.x = w.x; d.y = w.y; d.z = w.z;
       d.yaw = o.yaw + room.loaded.rot;
       if (d.anim !== o.anim) { d.anim = o.anim; d.animTime = 0; }
-      d.moveSpeed = live ? (o.anim === 'walk' ? WALK : o.anim === 'climb' ? 0.7 : 0) : 0;
+      d.moveSpeed = live ? (o.anim === 'walk' ? WALK : o.anim === 'run' ? FLEE : o.anim === 'climb' ? 0.7 : 0) : 0;
       if (o.seat !== undefined) d.seatHeight = o.seat; else delete d.seatHeight;
       out.push(d);
     }
@@ -391,6 +417,18 @@ function entrancesOf(plan: InteriorPlan): Array<{ x: number; y: number; z: numbe
   if (!e) {
     e = plan.doors.filter((d) => d.outer && d.kind !== 'small').map((d) => ({ x: d.x - d.nx * (d.t + 0.3), y: d.y, z: d.z - d.nz * (d.t + 0.3) }));
     entranceCache.set(plan, e);
+  }
+  return e;
+}
+
+const throneCache = new WeakMap<InteriorPlan, ReadonlySet<number>>();
+/** The places of a plan that are the seat of a throne. */
+function thronesOf(plan: InteriorPlan): ReadonlySet<number> {
+  let e = throneCache.get(plan);
+  if (!e) {
+    const t = plan.furniture.filter((f) => f.kind === 'throne');
+    e = new Set(plan.spots.flatMap((s, i) => (t.some((f) => Math.hypot(f.x - s.x, f.z - s.z) < 0.7 && Math.abs(f.y - s.y) < 0.6) ? [i] : [])));
+    throneCache.set(plan, e);
   }
   return e;
 }

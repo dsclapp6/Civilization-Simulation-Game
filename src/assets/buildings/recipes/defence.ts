@@ -46,12 +46,12 @@ function gateLeaves(ctx: Ctx, pw: number, z: number, h: number, state: 'open' | 
   });
 }
 
-function castleStone(ctx: Ctx): number {
+export function castleStone(ctx: Ctx): number {
   const s = ctx.s;
   return s.id === 'gael' || s.id === 'cymric' ? COL.stoneGrey : s.id === 'norse' ? 0x8b8a85 : s.stone;
 }
 
-function castleWall(ctx: Ctx): WallKind {
+export function castleWall(ctx: Ctx): WallKind {
   return ctx.s.id === 'norse' ? 'rubble' : ctx.s.id === 'gael' || ctx.s.id === 'cymric' ? 'rubble' : 'stone';
 }
 
@@ -663,11 +663,14 @@ export function trainingYard(ctx: Ctx, def: BuildingDef): void {
 }
 
 export function tent(ctx: Ctx, def: BuildingDef): void {
-  const { b, lod, owner } = ctx;
+  const { b, lod } = ctx;
   void def;
+  // level 1: plain weathered canvas, a traveller's or an outlaw's; level 2: a lord's pavilion in his colours
+  const fine = ctx.level >= 2;
+  const owner = fine ? ctx.owner : 0xb9a67e;
   const R = 1.35, wallH = 1.5, coneH = 1.65;
   const n = lod === 0 ? 12 : 8;
-  const white = 0xeee6d2;
+  const white = fine ? 0xeee6d2 : 0xc9b78f;
   b.state({ layer: Layer.Wall, mat: Mat.Cloth, flags: F.Snow }, () => {
     const old = b.swayFn;
     b.swayFn = (_x, y) => Math.min(1, Math.max(0, (wallH - y) / wallH)) * 0.25;
@@ -696,9 +699,9 @@ export function tent(ctx: Ctx, def: BuildingDef): void {
     b.swayFn = old;
   });
   b.state({ layer: Layer.Wall, flags: F.Burn }, () => {
-    b.cyl(0, 0, 0, wallH + coneH + 0.9, 0.05, 0.04, 4, COL.timberDark);
-    b.blob(0, wallH + coneH + 0.92, 0, 0.08, 0.08, 0.08, COL.gold, 0.1);
+    b.cyl(0, 0, 0, wallH + coneH + (fine ? 0.9 : 0.25), 0.05, 0.04, 4, COL.timberDark);
+    if (fine) b.blob(0, wallH + coneH + 0.92, 0, 0.08, 0.08, 0.08, COL.gold, 0.1);
   });
-  ctx.out.flags.push({ pos: [0, wallH + coneH + 0.8, 0], w: 1.3, h: 0.4, color: owner, kind: 'pennant' });
+  if (fine) ctx.out.flags.push({ pos: [0, wallH + coneH + 0.8, 0], w: 1.3, h: 0.4, color: owner, kind: 'pennant' });
   ctx.out.doors.push({ x: 0, z: R + 0.4 });
 }

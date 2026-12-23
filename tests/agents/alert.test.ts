@@ -111,6 +111,35 @@ describe('gates and breaches in the navigation', () => {
     expect(zone.nav.walkable(gate.x, gate.z)).toBe(true);
   });
 
+  it('one who is outside goes in by the gate, wherever he stands; a shut gate is passed by its wicket', () => {
+    const { zone, world } = rig;
+    const gate = kinds(castle, 'gatehouse')[0];
+    const R = Math.max(...castle.walls!.map((p) => Math.hypot(p.x - castle.x, p.z - castle.z))) + 22;
+    const out = { x: 0, z: 0 }, court = { x: 0, z: 0 };
+    expect(zone.nav.nearestWalkable(castle.x, castle.z, 30, court)).toBe(true);
+    let tried = 0, came = 0;
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      if (!zone.nav.nearestWalkable(castle.x + Math.sin(a) * R, castle.z + Math.cos(a) * R, 14, out)) continue;
+      if (world.waterSurfaceAt(out.x, out.z) !== null) continue;
+      tried++;
+      const path = zone.nav.findPath({ ...out }, court);
+      const end = path?.[path.length - 1];
+      if (end && Math.hypot(end.x - court.x, end.z - court.z) < 3) came++;
+    }
+    expect(tried).toBeGreaterThan(5);
+    expect(came / tried).toBeGreaterThan(0.8);
+    expect(zone.nav.shutGate!(gate.x, gate.z, 12)).toBeNull();
+    forts = [{ building: gate.id, gate: 'shut', breach: 0 }]; fortsVersion++;
+    run(rig.sim, 1.2);
+    const s = Math.sin(gate.rot), c = Math.cos(gate.rot);
+    const g = zone.nav.shutGate!(gate.x + s * 7, gate.z + c * 7, 12)!;
+    expect(g.building).toBe(gate.id);
+    // before it on the side he stands, and beyond it on the other
+    expect((g.x - gate.x) * s + (g.z - gate.z) * c).toBeGreaterThan(3);
+    expect((g.ox - gate.x) * s + (g.oz - gate.z) * c).toBeLessThan(-3);
+  });
+
   it('people are moved off a gate that shuts under them (pushed out of the solid, never inside it)', () => {
     const { zone, sim } = rig;
     const gate = kinds(castle, 'gatehouse')[0];

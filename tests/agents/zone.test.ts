@@ -43,6 +43,20 @@ describe('the zone', () => {
     }
   });
 
+  it('somebody called out stays the one man he is when everybody is placed afresh (after a sleep, a journey)', () => {
+    const { zone } = rig;
+    const called = zone.agentsArr.slice(0, 5).map((a) => a.personId);
+    called.forEach((id, i) => zone.summon(id, vil.x + i * 2, vil.z + 3, 0, { main: 'spear' }));
+    zone.resync();
+    for (const id of called) {
+      expect(zone.agentsArr.filter((a) => a.personId === id)).toHaveLength(1);
+      expect(zone.agentsArr.find((a) => a.personId === id)).toBe(zone.agent(id));
+      expect(zone.agent(id)!.control).toBe('script');
+    }
+    for (const id of called) zone.dismiss(id);
+    rig.sim.step(0.05);
+  });
+
   it('draws every agent with a CharacterDrawItem built from the sim\'s appearance cache', () => {
     const { zone, sim } = rig;
     const items = sim.view.characters();

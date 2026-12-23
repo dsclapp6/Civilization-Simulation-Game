@@ -2,6 +2,7 @@
 import { h, type Child } from '../core/dom';
 import { clamp01 } from '../core/format';
 import { icon, type IconName } from '../core/icons';
+import { keyLabel } from '../core/controls';
 
 export interface ButtonOptions {
   variant?: '' | 'primary' | 'danger' | 'ghost' | 'on';
@@ -37,7 +38,8 @@ export function chip(text: Child, tone: '' | 'gold' | 'lapis' | 'vermilion' | 'g
 }
 
 export function keycap(text: string, dark = false): HTMLElement {
-  return h('span.mu-key', { class: dark ? 'dark' : '' }, text);
+  // (a letter names what it does by default: the key it sits on now is what is written)
+  return h('span.mu-key', { class: dark ? 'dark' : '' }, /^[A-Z]$/.test(text) ? keyLabel(`Key${text}`) : text === 'Shift' ? keyLabel('ShiftLeft') : text === 'Space' || text === 'Tab' ? keyLabel(text) : text);
 }
 
 export interface BarHandle { el: HTMLElement; set(value: number, max?: number): void }

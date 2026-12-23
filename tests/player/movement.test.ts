@@ -285,9 +285,9 @@ describe('dodge and animation choice', () => {
     const b = createBody(0, 0, 0, 10, 10);
     stepBody(b, input({ forward: 1 }), { nav: zone.nav, traits: traits(), frozen: false, effort: 0, dodge: true }, SIM_DT);
     expect(b.dodgeT).toBeGreaterThan(0);
+    expect(b.stamina.value).toBeLessThan(100);
     walk(b, zone, 0.6, { forward: 1 });
     expect(b.z).toBeGreaterThan(1.2);
-    expect(b.stamina.value).toBeLessThan(100);
     const z = b.z;
     stepBody(b, input({ forward: 1 }), { nav: zone.nav, traits: traits(), frozen: false, effort: 0, dodge: true }, SIM_DT);
     expect(b.dodgeT).toBe(0);

@@ -137,6 +137,10 @@ const LABELS: Record<AnimalKind, string> = {
   horse: 'Horse', ox: 'Ox', cow: 'Cow', sheep: 'Sheep', pig: 'Pig', goat: 'Goat', chicken: 'Hen', goose: 'Goose', dog: 'Dog', cat: 'Cat',
   deer: 'Deer', boar: 'Boar', wolf: 'Wolf', fox: 'Fox', hare: 'Hare',
 };
+/** The beasts that fight, by level: under 8, 16, 26, and above (hero runs). */
+const BEAST_NAMES: Partial<Record<AnimalKind, readonly [string, string, string, string]>> = {
+  wolf: ['Wolf', 'Grey wolf', 'Great wolf', 'Dire wolf'], boar: ['Boar', 'Old boar', 'Great tusker', 'Monstrous boar'],
+};
 
 // ---------------------------------------------------------------------------------------------
 // the animal
@@ -172,6 +176,8 @@ export class Animal implements ZoneAnimal {
   circle = 0;
   spec: Spec | null = null;
   summoned = false;
+  /** Its level in a hero run (0 = none): it hits and stands as hard as a man of that level, and is as much bigger. */
+  level = 0;
   /** The player rides it: not drawn, not simulated. */
   claimed = false;
   /** A livery horse: the stable's building id (0 = none). */
@@ -249,6 +255,7 @@ export class AnimalSystem {
     const a = an as Animal;
     const base = LABELS[a.kind];
     if (a.livery) return 'Livery horse';
+    if (a.level && BEAST_NAMES[a.kind]) return `${BEAST_NAMES[a.kind]![a.level < 8 ? 0 : a.level < 16 ? 1 : a.level < 26 ? 2 : 3]}, level ${a.level}`;
     if (a.wild || !a.owner) return base;
     const hh = this.zone.state.households.get(a.owner);
     const head = hh ? this.zone.state.persons.get(hh.head) : undefined;
@@ -948,6 +955,13 @@ export class AnimalSystem {
       young, male: h(6) < 0.5, highlight: 0,
     };
     const a = new Animal(spec.id, spec.kind, draw);
+    // the hero's own horse looks like the kind she is (sim/hero/mounts.ts)
+    const own = spec.kind === 'horse' && spec.household ? z.sim.services.hero?.mount?.() : null;
+    if (own && spec.household === z.state.persons.get(z.state.run.playerId)?.household) draw.coat = own.coat;
+    if (BEAST_NAMES[spec.kind] && spec.wild) {
+      a.level = z.sim.services.hero?.beastLevel?.(spec.id, out.x, out.z) ?? 0;
+      if (a.level > 1) draw.scale *= Math.min(1.4, 1 + 0.012 * (a.level - 1));
+    }
     a.x = out.x; a.z = out.z; a.y = draw.y; a.yaw = draw.yaw;
     a.owner = spec.household; a.wild = spec.wild; a.hostile = spec.hostile;
     a.homeX = spec.homeX; a.homeZ = spec.homeZ;

@@ -42,7 +42,7 @@ void main() {
   vec3 n = normalize(vN);
   vec3 v = normalize(vV);
   float facing = abs(dot(n, v));
-  float rim = pow(1.0 - facing, 2.0);
+  float rim = pow(max(0.0, 1.0 - facing), 2.0);
   // a key light from above and one side so the form reads; the model's own tones underneath; a scan line rising
   float lit = 0.32 + 0.5 * max(0.0, n.y) + 0.38 * max(0.0, dot(n, normalize(vec3(0.55, 0.5, 0.35))));
   float tone = 0.45 + 1.6 * sqrt(clamp(vLum, 0.0, 1.0));
@@ -72,7 +72,7 @@ void main() {
   float x = abs(vAcross - 0.5) * 2.0;
   float core = 1.0 - smoothstep(0.2, 0.32, x);
   float edge = smoothstep(0.24, 0.34, x) * (1.0 - smoothstep(0.42, 0.55, x));
-  float glow = pow(1.0 - x, 1.5) * 0.45;
+  float glow = pow(max(0.0, 1.0 - x), 1.5) * 0.45;
   // marching dashes along the outline
   float dash = 0.75 + 0.25 * step(0.5, fract(vAlong * 0.8 - uTime * 0.9));
   vec3 col = core > 0.01 ? uColor * dash + 0.15 : edge > glow ? vec3(0.06, 0.05, 0.03) : uColor;

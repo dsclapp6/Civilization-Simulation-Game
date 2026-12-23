@@ -53,6 +53,8 @@ export interface VernOpts {
 
 export interface VernResult extends HouseResult { rect: Rect; }
 
+/** Eave and verge overhangs per covering, as the wall layout reserves them (doors, rooms and the
+ *  agents' door table depend on these). The roof itself reaches a little further: see `buildRoof`. */
 export function ovFor(mat: RoofMat): { ov: number; gov: number } {
   switch (mat) {
     case 'thatch': case 'heather': return { ov: 0.48, gov: 0.32 };

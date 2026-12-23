@@ -4,6 +4,7 @@
 // Pure data, built once, the same in every run.
 import type { GearSlot, HeroClass, ItemDef, ItemInst, Rarity, Stats, StatKey } from './types';
 import { MAX_LEVEL } from './types';
+import { FAMED_PRICE, MARK, craftOfItem, madeName } from './makers';
 
 // ---------------------------------------------------------------------------------------------
 // Families
@@ -222,6 +223,15 @@ const LEGENDARY: Named[] = [
   { name: 'Eleanor\'s Pendant', slot: 'amulet', cls: 'any', base: '', family: 'Pendant', stats: { hp: 10, regen: 3 }, lore: 'Queen of two kingdoms, mother of two kings.', minLevel: 12 },
 ];
 
+/** What a trainee of the tale begins with (never found, never sold: no level is high enough for a roll to find them). */
+const YARD: Array<{ name: string; cls: HeroClass | 'any'; base: string; stats: Stats; lore: string }> = [
+  { name: 'Wooden Sword', cls: 'knight', base: 'sword', stats: { attack: 2 }, lore: 'Ash wood, notched by other people\'s mistakes.' },
+  { name: 'Old Bow', cls: 'archer', base: 'shortbow', stats: { attack: 2 }, lore: 'The string has been mended twice.' },
+  { name: 'Wooden Knife', cls: 'thief', base: 'dagger', stats: { attack: 1, crit: 2 }, lore: 'It would not frighten a cheese.' },
+  // (what a prisoner takes out of his gaoler's hand: bound.ts)
+  { name: 'Gaoler\'s Mace', cls: 'any', base: 'mace', stats: { attack: 6 }, lore: 'Iron, on an ash stick, and worn smooth where it was held.' },
+];
+
 const MYTHIC: Named[] = [
   { name: 'Excalibur', slot: 'main', cls: 'knight', base: 'longsword', family: 'Longsword', stats: { attack: 34, crit: 12, holy: 15, hp: 8 }, lore: 'Given by the Lady of the Lake. While its scabbard is worn, no blood is lost.', minLevel: 1 },
   { name: 'Clarent', slot: 'main', cls: 'knight', base: 'sword', family: 'Arming Sword', stats: { attack: 30, crit: 10, dread: 12 }, lore: 'The sword of peace, which Mordred turned to treason.', minLevel: 1 },
@@ -303,6 +313,7 @@ function build(): { all: ItemDef[]; byId: Map<string, ItemDef> } {
   for (const n of MYTHIC) {
     all.push({ id: `myth.${slug(n.name)}`, name: n.name, slot: n.slot, cls: n.cls, rarity: 'mythic', base: n.base, family: n.family, stats: n.stats, lore: n.lore, minLevel: n.minLevel });
   }
+  for (const n of YARD) all.push({ id: `start.${slug(n.name)}`, name: n.name, slot: 'main', cls: n.cls, rarity: 'common', base: n.base, family: n.name, stats: n.stats, lore: n.lore, minLevel: 99 });
   const byId = new Map<string, ItemDef>();
   for (const d of all) {
     if (byId.has(d.id)) throw new Error(`duplicate item id ${d.id}`);
@@ -333,9 +344,11 @@ export function itemStats(inst: ItemInst): Stats {
   const def = itemDef(inst.def);
   if (!def) return {};
   const lv = Math.max(1, Math.min(MAX_LEVEL, inst.level));
-  const r = RARITY_MULT[def.rarity];
+  const r = RARITY_MULT[def.rarity] * (inst.by?.q ?? 1);
   const out: Stats = {};
-  for (const [key, v] of Object.entries(def.stats) as Array<[StatKey, number]>) {
+  // the mark of a place known for the craft (makers.ts)
+  const stats = inst.by?.f ? plus(def.stats, MARK[craftOfItem(def)]) : def.stats;
+  for (const [key, v] of Object.entries(stats) as Array<[StatKey, number]>) {
     if (key === 'multishot' || key === 'carry') { out[key] = v; continue; }
     const grow = RATING.has(key) ? 1 + 0.075 * (lv - 1) : 1 + 0.03 * (lv - 1);
     out[key] = Math.round(v * grow * r * 10) / 10;
@@ -347,7 +360,7 @@ export function itemStats(inst: ItemInst): Stats {
 export function itemValue(inst: ItemInst): number {
   const def = itemDef(inst.def);
   if (!def) return 0;
-  return Math.round((2 + inst.level * 1.5) * RARITY_MULT[def.rarity] ** 3);
+  return Math.round((2 + inst.level * 1.5) * RARITY_MULT[def.rarity] ** 3 * (inst.by ? inst.by.q ** 2 * (inst.by.f ? FAMED_PRICE : 1) : 1));
 }
 
 /** A one-glance power number for comparing two items of a slot. */
@@ -358,4 +371,4 @@ export function itemScore(inst: ItemInst): number {
   return Math.round(v);
 }
 
-export function itemName(inst: ItemInst): string { return itemDef(inst.def)?.name ?? inst.def; }
+export function itemName(inst: ItemInst): string { return madeName(itemDef(inst.def)?.name ?? inst.def, inst.by); }

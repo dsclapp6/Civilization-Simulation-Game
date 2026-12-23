@@ -5,7 +5,7 @@ import type { BuildingKind } from '../content/types';
 import type { CropKind, CultureId } from '../core/domain';
 import type { Season } from '../core/time';
 import type { P2 } from '../core/math';
-import type { AnimalDrawItem, CharacterDrawItem, FxEvent, ProjectileDrawItem } from '../core/view';
+import type { AnimalDrawItem, BannerForm, CharacterDrawItem, FxEvent, Heraldry, ProjectileDrawItem } from '../core/view';
 import type { GroundId, ScatterKind } from '../world/types';
 
 export interface BuildingRequest {
@@ -19,6 +19,8 @@ export interface BuildingRequest {
   damage?: number;
   /** Banner colour for keeps, gatehouses, manor houses. */
   ownerColor?: number;
+  /** The whole arms for its flags (additive; the colour alone draws a plain striped flag). */
+  ownerArms?: Heraldry;
   /** Optional detail level: 0 = full (default), 1 = mid (no small decals/decor), 2 = far silhouette. */
   lod?: 0 | 1 | 2;
   /** Civilization pass (FortView): a gatehouse's gate — open (default), shut and barred, or battered in. */
@@ -55,6 +57,9 @@ export interface BuildingAsset {
 }
 
 /** Geometry + material for GPU instancing (vegetation, crops, props in bulk). */
+/** Valheim pass: render-only ground cover (AssetLibrary.groundCover). */
+export type CoverKind = 'grass' | 'tallgrass' | 'flowers' | 'fern' | 'pebbles' | 'clover' | 'moss' | 'reeds' | 'outcrop';
+
 export interface InstancedKit {
   geometry: THREE.BufferGeometry;
   material: THREE.Material;
@@ -83,7 +88,13 @@ export type PropKind =
   | 'garden_bed' | 'bed_cabbage' | 'bed_onions' | 'bed_leeks' | 'bed_turnips' | 'veg_basket' | 'bread_board' | 'cheese_board'
   | 'cloth_bolts' | 'anvil_work' | 'dish_pot' | 'pot_rows' | 'leather_rail' | 'target_arrows'
   /** Owner's pass (Dec 2026): a berry bush by its stage (1 bare, 2 leaf, 3 spring, 4 summer, 5 autumn fruit). */
-  | 'berry_bush';
+  | 'berry_bush'
+  /** Targeted visual upgrade (Dec 2026): road life and field edges, laid by render/vegetation/villageClutter.ts. */
+  | 'milestone' | 'shrine' | 'fence_broken' | 'hedgerow' | 'field_wall'
+  /** Ways under the ground (docs/INTERIORS.md §Below): a castle's dungeon stair, a sewer's outfall in a bank, its grating in a street. */
+  | 'dungeon_head' | 'sewer_mouth' | 'sewer_grate'
+  /** What a place is lit by after dark (sim/torches.ts; the flames are render/feedback/flames.ts). */
+  | 'torch_post' | 'torch_wall' | 'torch_basket';
 
 /** Shared colour palette so terrain, models and UI agree. Values are 0xRRGGBB. */
 export interface Palette {
@@ -159,6 +170,11 @@ export interface AssetLibrary {
   vegetation(kind: ScatterKind, lod: 0 | 1 | 2): InstancedKit;
   /** stage 0 sprout … 3 ripe. One instance = one plant clump (~0.5 m). */
   crop(kind: CropKind, stage: 0 | 1 | 2 | 3): InstancedKit;
+  /**
+   * Valheim pass (optional): ground-cover plants the renderer lays densely round the camera (render/vegetation/groundCover.ts),
+   * not world scatter. Each kit has its own material, so its distance fade (material.userData.lodFade) is its own.
+   */
+  groundCover?(kind: CoverKind): InstancedKit;
   /** `size` (1..8) grows piles (PILE_KINDS); 0/omitted = the ordinary look. */
   prop(kind: PropKind, seed?: number, size?: number): THREE.Object3D;
   /**
@@ -167,12 +183,16 @@ export interface AssetLibrary {
    * look. Used by the renderer's world-props layer (SimView.worldProps). Optional (clarity pass).
    */
   propKits?(kind: PropKind, seed?: number, size?: number): readonly InstancedKit[];
+  /** Village flags (additive): the pole of a form, or with `arms` its cloth in the space of the pole. */
+  bannerKits?(form: BannerForm, arms?: Heraldry): readonly InstancedKit[];
   /**
    * Civilization pass (optional): the shared opaque and water materials, for geometry the renderer builds itself from the
    * asset kit (deposits on the ground, siege works) so it takes snow, the night and the fog like every asset. The opaque
    * material wants the `aSurf` attribute (MeshBuilder.toGeometry({ surf: true })).
    */
   sharedMaterials?(): { opaque: THREE.Material; opaqueDS: THREE.Material; water: THREE.Material; glow: THREE.Material };
+  /** Every material its models can wear, so that their programs are compiled before play begins (render/warm.ts). */
+  allMaterials?(): THREE.Material[];
   createCharacterLayer(): CharacterLayer;
   createAnimalLayer(): AnimalLayer;
   createProjectileLayer(): ProjectileLayer;

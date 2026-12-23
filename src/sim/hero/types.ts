@@ -2,6 +2,7 @@
 // rarities and forty item levels, spends skill points in a class tree with three exclusive peaks, and money on upgrades.
 // Saved in state.ext['hero']. No three, no DOM.
 import type { PersonId } from '../state';
+import type { Result } from './index';
 
 export type HeroClass = 'knight' | 'archer' | 'thief';
 export const HERO_CLASSES: readonly HeroClass[] = ['knight', 'archer', 'thief'];
@@ -84,12 +85,21 @@ export interface ItemDef {
   minLevel?: number;
 }
 
+export type TreatyKind = 'passage' | 'trade' | 'aid';
+/** A treaty between the hero and a place: since which day, and what it has paid so far. */
+export interface Treaty { sid: number; kind: TreatyKind; since: number; paid: number }
+
 /** One item the hero owns. */
 export interface ItemInst {
   uid: number;
   def: string;
   /** Item level, 1..40. */
   level: number;
+  /** Who made it, for a piece from a smith's rack (makers.ts): the place, how good the work is (× its numbers), and 1 when it is
+   *  the thing that place is known for. Pieces found in the field have none. */
+  by?: { at: string; q: number; f?: 1 };
+  /** What is left in a weapon (1 = whole, absent; 0 = broken: wear.ts). */
+  wear?: number;
 }
 
 /** A node of a class tree. */
@@ -150,7 +160,9 @@ export interface HeroTask {
   /** The objective it is tracked as (sim/objectives), if any. */
   objective: number;
   /** Kind of work: 'clear' a site, 'reach' a place, 'deliver' to a person, 'work' bouts, 'fetch' goods, 'conquer' a settlement. */
-  what: 'clear' | 'reach' | 'deliver' | 'work' | 'fetch' | 'conquer' | 'scenario';
+  what: 'clear' | 'reach' | 'deliver' | 'work' | 'fetch' | 'conquer' | 'scenario' | 'relief' | 'throne' | 'gates';
+  /** A relief or a lord in his hall (missions.ts). */
+  ms?: import('./missions').MissionState;
   /** Site, person, settlement… */
   ref: number;
   need: number;
@@ -270,11 +282,35 @@ export interface HeroSave {
   rentTotal?: number;
   /** Men hired at taverns: they follow the hero and fight at his side. */
   retinue?: PersonId[];
+  /** They were told to wait (company.ts): they come when he sounds his horn. */
+  /** The armouries broken open, by place, and the day of it (inside.ts). */
+  raided?: Record<number, number>;
+  waiting?: boolean;
+  /** The men one by one (companions.ts): those who are his for good and take no wage; the day a hired week is out; where one was left, or is bound. */
+  sworn?: PersonId[];
+  terms?: Record<number, number>;
+  posts?: Record<number, import('./companions').Post>;
+  /** A company of mercenaries in his pay for some days (company.ts). */
+  company?: import('./company').Company;
   /** Scenarios done (scenarios.ts), for the journal. */
   scenarios?: number;
   /** Bazaars (bazaar.ts): what was bought this week, by `${settlement}:${week}`; books of arms read. */
   bought?: Record<string, number[]>;
+  /** Seconds before another bandage or salve can be put on (quick.ts). */
+  remedyIn?: number;
+  /** Additive: the day (absDay) his torch burns out. */
+  torch?: number;
+  /** What kind of horse he has (mounts.ts HORSES); absent = none of his own. */
+  mount?: number;
+  /** Treaties he has signed with other places (treaties.ts). */
+  treaties?: Treaty[];
+  /** The wars of others: the next host, the letters, and who is after him (tide.ts). */
+  tide?: import('./tide').TideSave;
+  /** Towns and cities he has set foot in (the first sight of each names what it is known for). */
+  seen?: number[];
   books?: number;
+  /** Under the ground (below.ts, bound.ts): the dungeons and sewers he has been in, and whether he sits in one. */
+  below?: import('./below').BelowSave;
   /** The story (story.ts, script.ts): absent in a run made without it. */
   story?: StorySave;
 }
@@ -333,6 +369,12 @@ export interface HeroApi {
   version(): number;
   /** A person's level (the hero's own, or the danger of where they live); 0 when the module has no opinion. */
   levelFor(person: PersonId): number;
+  /** The level of a place's soldiers, of the land at a point, and of a beast there (0: no opinion). */
+  placeLevel?(settlement: number): number;
+  landLevel?(x: number, z: number): number;
+  beastLevel?(animal: number, x: number, z: number): number;
+  /** His own horse (mounts.ts): how fast she goes, what she stands, how she looks; null with none. */
+  mount?(): { tier: number; name: string; speed: number; hp: number; coat: number; barded: boolean } | null;
   /** The ability in a slot (1 = class skill, 2 = peak skill), if learned. */
   abilityIn(slot: 1 | 2): string | null;
   /** Why the ability cannot be used now (cooldown), or null when it is ready. */
@@ -346,11 +388,32 @@ export interface HeroApi {
   /** Someone the tale cannot lose: why the hero's hand is stayed, or null. */
   /** One of those who go about with him (his men, the tale's companions): nobody to be in the way of what he is doing. */
   company?(person: PersonId): boolean;
+  /** The fighting men at his side now: his own unless they were told to wait, and a hired company he has called. */
+  band?(): readonly PersonId[];
   /** Why the hero may not take a horse of his household's yet (a trainee has not earned one), or null. */
   noHorse?(): string | null;
   spares?(person: PersonId): string | null;
+  /** The hero is struck down for good and his own men are fighting on over him. */
+  stoodOver?(): boolean;
   /** Gear found somewhere outside the hero's own sites (a robbed carriage: sim/wilds), rolled as from this source. */
-  loot?(source: LootSource, level: number, why: string): void;
+  loot?(source: LootSource, level: number, why: string): string[];
+  /** Combat reports a blow of his that landed, and what it met: it takes that much out of the weapon (wear.ts). */
+  struck?(met: import('./wear').Met): void;
+  /** Goes through a dead man's things (spoils.ts): they are his now; the list of what there was. */
+  searchBody?(person: PersonId): import('../actions').ActionGain[];
+  /** The quick menu (quick.ts): what he can take in hand, put on a wound or eat, and doing it. */
+  quick?(): import('./quick').QuickItem[];
+  useQuick?(id: string): Result;
+  /** Fire (docs/HERO.md §Fire and light): one of the arrows he lit goes off the string; is his torch burning; lights so many arrows, or a torch. */
+  burning?(): boolean;
+  torchLit?(): boolean;
+  lightArrows?(): Result;
+  bowed?(): boolean;
+  lightTorch?(): Result;
+  /** He puts fire to a building, with the torch in his hand or a burning arrow (docs/WAR.md §Fire and rebuilding). */
+  arson?(building: number, arrow?: boolean): Result;
+  /** The hero's own level. */
+  level?(): number;
   /** Combat reports a man the hero struck down (experience, loot, tasks). */
   slew?(victim: PersonId, elite: boolean): void;
 }

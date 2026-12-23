@@ -66,8 +66,9 @@
   "motte":         { "name": "Motte and keep",   "cat": "defence",  "w": 24, "d": 24, "maxLevel": 1, "blocks": true },
   "keep_stone":    { "name": "Stone keep",       "cat": "defence",  "w": 16, "d": 16, "maxLevel": 3, "blocks": true },
   "great_hall":    { "name": "Great hall",       "cat": "defence",  "w": 20, "d": 10, "maxLevel": 2, "blocks": true },
+  "palace":        { "name": "Royal castle",     "cat": "defence",  "w": 38, "d": 32, "maxLevel": 2, "blocks": true },
   "barracks":      { "name": "Barracks",         "cat": "defence",  "w": 14, "d": 7,  "maxLevel": 3, "blocks": true },
   "archery_butts": { "name": "Archery butts",    "cat": "defence",  "w": 20, "d": 10, "maxLevel": 1, "blocks": false },
   "training_yard": { "name": "Training yard",    "cat": "defence",  "w": 16, "d": 12, "maxLevel": 2, "blocks": false },
-  "tent":          { "name": "Tent",             "cat": "camp",     "w": 3,  "d": 3,  "maxLevel": 1, "blocks": false }
+  "tent":          { "name": "Tent",             "cat": "camp",     "w": 3,  "d": 3,  "maxLevel": 2, "blocks": false }
 }

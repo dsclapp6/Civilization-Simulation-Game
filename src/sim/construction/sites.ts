@@ -395,6 +395,10 @@ export function closeSite(C: Construction, rec: SiteRec, how: 'cancelled' | 'don
         // called off before it came down: it stands again as it was
         b.damage = rec.damage0;
         C.state.touchBuilding(b);
+      } else if (rec.work === 'repair' && b.construction < 1) {
+        // a house half raised from its ashes: what stands, stands
+        b.damage = r2(rec.damage0 * (1 - b.construction)); b.construction = 1;
+        C.state.touchBuilding(b);
       }
     }
     C.save.stats.cancelled++;

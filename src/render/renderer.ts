@@ -5,16 +5,17 @@ import * as THREE from 'three';
 import { CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { clamp, smoothstep } from '../core/math';
 import { DAYS_PER_SEASON } from '../core/time';
-import type { CharacterDrawItem, AnimalDrawItem, BuildingView, FortView, SiegeWorkDrawItem, PortraitSpec, SimView, StripView, ViewMode, WorldMarker, WorldPropView } from '../core/view';
+import type { CharacterDrawItem, AnimalDrawItem, BannerView, TorchView, BuildingView, FortView, SiegeWorkDrawItem, PortraitSpec, SimView, StripView, ViewMode, WorldMarker, WorldPropView } from '../core/view';
 import type { AssetLibrary } from '../assets/types';
 import type { WorldModel } from '../world/types';
-import { displayRatio, GpuTimer, Pacing } from './pacing';
+import { GpuTimer, Pacing, startScale } from './pacing';
 import { QUALITY, type QualitySettings } from './quality';
 import type { BuildGhost, CameraMode, InteriorsView, GameRenderer, GroundPoint, HoverTarget, OrderMark, OverviewView, PickResult, QualityLevel, RenderStats, RendererOptions } from './types';
-import { computeAtmosphere, createAtmosphereState } from './sky/atmosphere';
+import { computeAtmosphere, createAtmosphereState, gradePixelLook, PIXEL_LIGHT, type AtmosphereState } from './sky/atmosphere';
 import { atmoUniforms, installAtmospherePatch } from './sky/atmospherePatch';
 import { Sky } from './sky/sky';
 import { Lighting } from './sky/lighting';
+import { reachBelow } from './camera/belowReach';
 import { CameraRig } from './camera/cameraRig';
 import { FirstPerson, type EyeLayer } from './firstPerson';
 import { TerrainSystem } from './terrain/terrainSystem';
@@ -30,9 +31,12 @@ import { MapLabels } from './map/mapLabels';
 import { PostFx } from './post/postFx';
 import { createPortrait, type Portrait } from './portrait';
 import { SkyEnvironment } from './sky/skyEnvironment';
-import { loadSurfaceTextures, surfaceSizeFor } from '../assets/core/surfaceTextures';
+import { loadSurfaceTextures, surfaceSizeFor, type SurfaceLook } from '../assets/core/surfaceTextures';
 import { WorldPropsLayer } from './feedback/worldProps';
+import { VillageFlags } from './vegetation/villageFlags';
 import { BeaconLayer } from './feedback/beacons';
+import { Flames } from './feedback/flames';
+import { INDOOR_LIGHTS } from '../assets/core/materials';
 import { FloaterLayer } from './feedback/floaters';
 import { Nameplates } from './feedback/nameplates';
 import { HoverLayer } from './feedback/hover';
@@ -43,10 +47,13 @@ import { OrderMarkLayer } from './feedback/orderMarks';
 import { DepositSystem } from './deposits';
 import { SiegeLayer } from './siege';
 import { InteriorLayer } from './interior';
+import { warmPrograms } from './warm';
 
 export type { CameraMode, GameRenderer, GroundPoint, HoverTarget, PickResult, QualityLevel, RenderStats, RendererOptions } from './types';
 
 const NO_PROPS: readonly WorldPropView[] = [];
+const NO_BANNERS: readonly BannerView[] = [];
+const NO_TORCHES: readonly TorchView[] = [];
 const NO_MARKERS: readonly WorldMarker[] = [];
 const NO_FORTS: readonly FortView[] = [];
 const NO_WORKS: readonly SiegeWorkDrawItem[] = [];
@@ -59,16 +66,19 @@ const VIEW_TO_CAMERA: Record<ViewMode, CameraMode> = { street: 'follow', map: 'm
 export function createRenderer(container: HTMLElement, world: WorldModel, assets: AssetLibrary, opts: RendererOptions = {}): GameRenderer {
   installAtmospherePatch();
   let quality: QualitySettings = QUALITY[opts.quality ?? 'medium'];
+  /** Pixel textures (and their warm grade) or the photo detail. */
+  let look: SurfaceLook = opts.look ?? 'photo';
   const palette = assets.palette;
 
   const renderer = new THREE.WebGLRenderer({
-    antialias: quality.antialias,
+    // (the world is drawn into its own multisampled target, post/postFx.ts: the canvas only receives it)
+    antialias: false,
     powerPreference: 'high-performance',
     preserveDrawingBuffer: !!opts.preserveDrawingBuffer,
     stencil: false,
   });
   const pacing = new Pacing();
-  const timer = opts.profile ? new GpuTimer(renderer.getContext() as WebGL2RenderingContext) : null;
+  const timer = opts.profile || opts.adaptive ? new GpuTimer(renderer.getContext() as WebGL2RenderingContext) : null;
   let adaptive = !!opts.adaptive;
   let displayFps = 0;
   let shadowAge = Infinity;
@@ -84,8 +94,8 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
   renderer.setClearColor(0x000000, 1);
   renderer.domElement.style.display = 'block';
   container.appendChild(renderer.domElement);
-  // photo surface detail (assets/core/surfaceTextures.ts): streams in, the world shows plain colours until then
-  void loadSurfaceTextures(renderer, surfaceSizeFor(quality.level));
+  // surface detail (assets/core/surfaceTextures.ts): pixel tiles at once, or photos that stream in (plain colours until then)
+  void loadSurfaceTextures(renderer, surfaceSizeFor(quality.level), look);
 
   const labelRenderer = new CSS2DRenderer();
   labelRenderer.domElement.style.position = 'absolute';
@@ -101,6 +111,9 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
   scene.fog = fog;
 
   const heightAt = (x: number, z: number) => world.heightAt(clamp(x, 0, world.size), clamp(z, 0, world.size));
+  /** The player is under the ground (docs/INTERIORS.md §Below): the country, its sky and its light are not drawn. */
+  let under = false;
+  const landAt = (x: number, z: number) => (under ? -900 : heightAt(x, z));
   // permanent snow sits on the upper part of the world's highest range, whatever its scale
   let maxHeight = 0;
   for (let i = 0; i < world.macro.height.length; i++) maxHeight = Math.max(maxHeight, world.macro.height[i]);
@@ -111,6 +124,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
   const bootSea = new THREE.MeshBasicMaterial();
   const terrain = new TerrainSystem(world, palette, bootSea, terrainSettings(quality));
   const water = new WaterSystem(world, palette, terrain.mask);
+  water.shared.uPixel.value = look === 'pixel' ? 1 : 0;
   terrain.seaMaterial = water.seaMaterial;
   bootSea.dispose();
   const vegetation = new VegetationSystem(world, assets, vegSettings(quality));
@@ -121,10 +135,13 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
   const buildArea = new BuildAreaOverlay(terrain.uniforms);
   roads.build = terrain.uniforms;
   const fields = new FieldSystem(world, assets, terrain.uniforms, { stripDistance: quality.stripDistance, cropRadius: quality.cropRadius, cropMax: quality.cropMax, cropTris: quality.cropTris });
-  const dynamic = new DynamicLayers(assets, heightAt);
+  const dynamic = new DynamicLayers(assets, landAt);
+  dynamic.setPixelLook(look === 'pixel');
   // clarity & feedback: results of work, where to go, gains, who is who, what the cursor is on
   const worldProps = new WorldPropsLayer(assets, heightAt);
+  const flags = new VillageFlags(assets, heightAt);
   const beacons = new BeaconLayer(heightAt, true);
+  const flames = new Flames(assets, heightAt);
   const floaters = new FloaterLayer();
   const interiors = new InteriorLayer(assets, buildings);
   let interiorView: (() => InteriorsView | null) | null = null;
@@ -142,7 +159,6 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     building: (id) => lastBuildings.find((b) => b.id === id) ?? null,
     strip: (id) => lastStrips.find((s) => s.id === id) ?? null,
     prop: (id) => worldProps.find(id),
-    buildingObject: (id) => buildings.assetObject(id),
   });
   let hoverKey = '';
   let hoverStripsVer = -1;
@@ -160,10 +176,15 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
   let showingMap = false;
 
   const rig = new CameraRig(1, {
-    heightAt,
+    heightAt: landAt,
     worldSize: world.size,
-    raycastBuildings: (ray, maxDist, pad) => buildings.raycast(ray, maxDist, pad)?.distance ?? null,
-    insideBuilding: () => buildings.isInside(), // J2: outside, the boom may pass a wall (it fades, assets/core/seeThrough.ts)
+    raycastBuildings: (ray, maxDist, pad) => {
+      if (!under) return buildings.raycast(ray, maxDist, pad)?.distance ?? null;
+      const r = interiorView?.()?.rooms.find((q) => q.at);
+      return r?.at ? reachBelow(r.plan, r.at, ray.origin, ray.direction, maxDist) : null;
+    },
+    closeWalls: () => under,
+    insideBuilding: () => under || buildings.isInside(), // J2: outside, the boom may pass a wall (it fades, assets/core/seeThrough.ts)
   });
   rig.autoMapZoom = opts.autoMapZoom !== false;
   const camera = rig.camera;
@@ -173,9 +194,19 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
   // sky reflections for the physically based materials (sky/skyEnvironment.ts); off on the low preset
   const skyEnv = new SkyEnvironment(renderer, scene);
   skyEnv.setEnabled(quality.level !== 'low');
+  // the pixel look keeps its shade deep: dimmer sky reflections on buildings and people
+  const envStrength = (l: SurfaceLook): number => (l === 'pixel' ? 0.22 : 0.45);
+  skyEnv.strength = envStrength(look);
+  // debug handle for tuning the pixel look's light live (like __surfaceTex and __skyEnv)
+  (globalThis as { __pixelLight?: typeof PIXEL_LIGHT }).__pixelLight = PIXEL_LIGHT;
+  // and one for pricing the layers of the picture one by one (docs/BROWSER-ENGINE.md §Frame budget)
+  (globalThis as { __world?: unknown }).__world = { scene, renderer, post: () => post };
 
   scene.add(sky.stars, sky.dome, terrain.root, water.root, roads.root, vegetation.root, buildings.root, fields.root, dynamic.root,
-    worldProps.root, hover.root, beacons.root, precip.rain, precip.snow, marks.root, ghost.root, orders.root, deposits.root, siege.root, interiors.root);
+    worldProps.root, flags.root, flames.root, flames.posts, hover.root, beacons.root, precip.rain, precip.snow, marks.root, ghost.root, orders.root, deposits.root, siege.root, interiors.root);
+
+  /** All that is above ground. */
+  const country: THREE.Object3D[] = [flames.posts, sky.stars, sky.dome, terrain.root, water.root, roads.root, vegetation.root, buildings.root, fields.root, worldProps.root, flags.root, precip.rain, precip.snow, deposits.root, siege.root];
 
   let post: PostFx | null = null;
   const atmo = createAtmosphereState();
@@ -203,6 +234,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
   let lastAnimals: readonly AnimalDrawItem[] = [];
   let width = 1, height = 1;
   let disposed = false;
+  let warmed = false;
 
   function terrainSettings(q: QualitySettings) {
     return { maxLevel: q.terrainMaxLevel, splitFactor: q.terrainSplit, drawDistance: q.terrainDistance, cacheNodes: q.terrainCacheNodes, roadRibbons: true };
@@ -211,18 +243,23 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     return { near: q.vegNear, mid: q.vegMid, far: q.vegFar, grass: q.vegGrass, maxPerKind: q.vegMaxPerKind, kindTris: q.vegKindTris };
   }
 
+  /** Pixels of the world's picture per CSS pixel. */
+  let worldRatio = 1;
+  const restart = (): void => pacing.reset(startScale(width, height, Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, quality.pixelRatioCap), quality.level));
   function applyPixelRatio(): void {
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     const native = Math.min(dpr, quality.pixelRatioCap);
-    const pr = opts.pixelRatio ?? (adaptive ? displayRatio(width, height, native, quality.level, pacing.scale) : native * quality.pixelRatioScale);
-    renderer.setPixelRatio(pr);
-    post?.setSize(width, height, pr);
+    const pr = opts.pixelRatio ?? native;
+    if (renderer.getPixelRatio() !== pr) renderer.setPixelRatio(pr);
+    const scale = !post || opts.pixelRatio !== undefined ? 1 : adaptive ? pacing.scale : quality.pixelRatioScale;
+    worldRatio = pr * scale;
+    post?.setSize(width, height, pr, scale);
   }
 
   function resize(): void {
     width = Math.max(1, container.clientWidth || window.innerWidth);
     height = Math.max(1, container.clientHeight || window.innerHeight);
-    pacing.reset();
+    restart();
     shadowAge = Infinity;
     renderer.setSize(width, height, true);
     labelRenderer.setSize(width, height);
@@ -233,11 +270,10 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
 
   function setQuality(q: QualityLevel): void {
     quality = QUALITY[q];
-    pacing.reset();
+    restart();
     shadowAge = Infinity;
-    void loadSurfaceTextures(renderer, surfaceSizeFor(quality.level));
+    void loadSurfaceTextures(renderer, surfaceSizeFor(quality.level), look);
     assets.setDetail?.(quality.level);
-    applyPixelRatio();
     lighting.configure(quality.shadows, quality.shadowMapSize, quality.shadowRadius);
     skyEnv.setEnabled(quality.level !== 'low');
     terrain.configure(terrainSettings(quality));
@@ -245,13 +281,13 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     buildings.configure({ detailDistance: quality.buildingDetail, drawBudget: quality.buildingDrawBudget });
     fields.configure({ stripDistance: quality.stripDistance, cropRadius: quality.cropRadius, cropMax: quality.cropMax, cropTris: quality.cropTris });
     roads.radius = quality.roadRadius;
-    if (quality.postFx && !post) {
-      post = new PostFx(renderer, scene, camera, width, height, quality.sharpen);
-      post.setSize(width, height, renderer.getPixelRatio());
-    } else if (!quality.postFx && post) {
-      post.dispose();
-      post = null;
+    const ps = { samples: quality.samples, bloom: quality.bloom, sharpen: quality.sharpen };
+    if (post) post.configure(ps);
+    else {
+      // a context that cannot make the targets draws straight to the screen instead
+      try { post = new PostFx(renderer, scene, camera, ps); } catch (e) { console.warn('Post effects are off: ', e); post = null; }
     }
+    applyPixelRatio();
   }
 
   function focusFor(view: SimView): THREE.Vector3 {
@@ -272,6 +308,15 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
       dayFraction: clock.dayFraction, season: clock.season, seasonProgress, absDay: clock.absDay,
       cloud: weather.cloud, rain: weather.rain, snow: weather.snow, fog: weather.fog,
     }, palette, atmo);
+    if (look === 'pixel') gradePixelLook(atmo);
+    // down in a dungeon: no sun, no sky, no weather; what light there is comes from the torches and the braziers
+    const down = !!interiorView?.()?.rooms.some((r) => r.at);
+    if (down !== under) {
+      under = down;
+      if (!under) for (const o of country) o.visible = true;
+      rig.cut();
+    }
+    if (under) darken(atmo);
 
     // camera
     const vm = view.mode();
@@ -330,11 +375,12 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     // first person: a tighter shadow slice (J2) so your own shadow has a readable head
     // Cache the complete map between updates. Never move its projection without refreshing it.
     shadowAge = shadowsOn ? shadowAge + dt : Infinity;
-    if (quality.shadows) {
+    if (quality.shadows && !under) {
       const changed = shadowPosition.distanceToSquared(camera.position) > 0.04 ||
         1 - Math.abs(shadowRotation.dot(camera.quaternion)) > 0.00015;
       const refresh = !lighting.sun.shadow.map || (lighting.sun.shadow.autoUpdate &&
-        (quality.level === 'high' || changed || shadowAge >= 1 / 30 || !draw || dt === 0));
+        // (thirty times a second is enough for what walks and sways: the map stays true to the world between, only its frame lags the view)
+        (!draw || dt === 0 || (quality.level === 'high' && changed) || shadowAge >= 1 / 32));
       lighting.sun.shadow.autoUpdate = refresh;
       if (refresh) {
         lighting.fitShadow(camera, atmo.lightDir, rig.inFirstPerson ? Math.min(quality.shadowDistance, 45) : quality.shadowDistance);
@@ -347,7 +393,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     wind.set(weather.windX, weather.windZ);
     const fogOut = tmpColor;
     if (linearOut) fogOut.copy(atmo.fogColor); else atmo.fogColor.getRGB(fogOut, THREE.SRGBColorSpace);
-    sky.update(atmo, camera, time, clock.absDay, wind, fogOut, sunFogOut, dt, renderer.getPixelRatio());
+    sky.update(atmo, camera, time, clock.absDay, wind, fogOut, sunFogOut, dt, worldRatio);
 
     // terrain shading uniforms
     const season = clock.season;
@@ -391,15 +437,17 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     vegetation.update(camera, slice(0));
     vegetation.setFelled(view.felledVersion(), view.felled());
     // angle of one screen pixel, so thin water ribbons can fade before they alias
-    const pixelAngle = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / Math.max(1, height * renderer.getPixelRatio());
+    const pixelAngle = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / Math.max(1, height * worldRatio);
     water.update(atmo, time, weather.rain, mapBlend, pixelAngle, camera.position);
     roads.update(camera, slice(1));
     buildings.nightLight = atmo.nightLight * (1 - mapBlend);
     lastBuildings = view.buildings();
+    vegetation.setBuildings(lastBuildings, view.buildingsVersion());
     buildings.setForts(view.forts?.() ?? NO_FORTS, view.fortsVersion?.() ?? 0);
     const bfx = buildings.update(lastBuildings, view.buildingsVersion(), camera, time, dt, slice(2), budgetScale > 1);
     deposits.update(camera, lastBuildings, view.buildingsVersion(), time, atmo.day * (1 - atmo.overcast * 0.7), mapBlend < 0.9);
     // insides of buildings and the leaves of their doors (docs/INTERIORS.md)
+    for (const p of INDOOR_LIGHTS.pos.value) p.w = 0;
     interiors.update(mapBlend < 0.5 ? (interiorView?.() ?? null) : null, camera, focusFor(view), dt, atmo.day * (1 - atmo.overcast * 0.5));
     // (the camera rig, src/render/camera, is the first-person builder's: inside a building the boom passes through its walls —
     // BuildingSystem.setInteriorFocus — and the cut-away keeps the room in view; a first-person eye sees the room whole)
@@ -423,11 +471,18 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     // results of work, beacons, floating gains, nameplates, hover outline
     const tf = performance.now();
     worldProps.root.visible = streetView;
-    beacons.root.visible = streetView;
+    flags.root.visible = streetView;
+    beacons.root.visible = streetView && !under;
     hover.root.visible = streetView;
     worldProps.update(view.worldProps?.() ?? NO_PROPS, view.worldPropsVersion?.() ?? 0, dt);
+    if (streetView) flags.update(view.banners?.() ?? NO_BANNERS, view.bannersVersion?.() ?? 0, weather.windX, weather.windZ, dt);
+    flames.root.visible = streetView; flames.posts.visible = streetView && !under;
+    if (streetView) flames.update({
+      torches: view.torches?.() ?? NO_TORCHES, torchesVersion: view.torchesVersion?.() ?? 0, props: view.worldProps?.() ?? NO_PROPS, propsVersion: view.worldPropsVersion?.() ?? 0,
+      chars, shots: view.projectiles(), night: atmo.nightLight, focus: focusFor(view), dt, under,
+    });
     const pl = view.player();
-    beacons.update(view.worldMarkers?.() ?? NO_MARKERS, camera, pl && pl.alive ? pl : null, dt, height, streetView && mapBlend < 0.5);
+    beacons.update(view.worldMarkers?.() ?? NO_MARKERS, camera, pl && pl.alive ? pl : null, dt, height, streetView && mapBlend < 0.5 && !under);
     const tfl = performance.now();
     const fl = view.drainFloaters?.();
     if (fl && fl.length && streetView) floaters.spawn(fl, camera);
@@ -440,9 +495,10 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     orders.update(dt, camera, height);
     buildArea.update(dt);
     if (hoverKey && sv !== hoverStripsVer) { hoverStripsVer = sv; hover.refresh(); }
-    hover.update(dt, camera);
     feedbackMs = performance.now() - tf;
-    precip.update(camera, dt, time, weather.rain, weather.snow, weather.windX, weather.windZ, 0.25 + 0.75 * atmo.day, renderer.getPixelRatio() * height / 1080, above);
+    // (none falls under a roof)
+    const roofed = under || buildings.isInside() ? 0 : 1;
+    precip.update(camera, dt, time, weather.rain * roofed, weather.snow * roofed, weather.windX, weather.windZ, 0.25 + 0.75 * atmo.day, worldRatio * height / 1080, above);
     if (showLabels && mapBlend > 0.02) {
       if (!showingMap) overlayScene.add(mapLabels.scene);
       mapLabels.update(camera.position.y, heightAt, view.mapMarkers(), mapBlend);
@@ -453,12 +509,15 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
       showingMap = false;
     }
 
+    if (under) for (const o of country) o.visible = false;
+
     // draw
     if (!draw) return;
     renderer.info.reset();
     if (post) {
+      post.occluders = !under && mapBlend < 0.5;
       post.update(atmo.dusk, atmo.night);
-      post.render(dt);
+      post.render();
     } else {
       renderer.render(scene, camera);
     }
@@ -542,9 +601,9 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
       if (ms > 0) displayFps = displayFps ? displayFps * 0.9 + 100 / ms : 1000 / ms;
       if (adaptive !== enabled) {
         adaptive = enabled;
-        pacing.reset();
+        restart();
         applyPixelRatio();
-      } else if (adaptive && pacing.sample(ms, quality.level === 'low' ? 30 : 60)) applyPixelRatio();
+      } else if (adaptive && pacing.sample(ms, 60, timer?.ms)) applyPixelRatio();
     },
     render(view: SimView, dt: number): void {
       if (disposed) return;
@@ -568,7 +627,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     debugBreakdown() {
       const draw = () => {
         renderer.info.reset();
-        if (post) post.render(0); else renderer.render(scene, camera);
+        if (post) post.render(); else renderer.render(scene, camera);
         return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
       };
       const all = draw();
@@ -576,7 +635,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
       const groups: [string, THREE.Object3D][] = [
         ['terrain', terrain.root], ['water', water.root], ['roads', roads.root], ['vegetation', vegetation.root],
         ['buildings', buildings.root], ['fields', fields.root], ['dynamic', dynamic.root], ['sky', sky.dome],
-        ['props', worldProps.root], ['beacons', beacons.root], ['hover', hover.root], ['marks', marks.root], ['ghost', ghost.root], ['orders', orders.root], ['deposits', deposits.root], ['siege', siege.root],
+        ['props', worldProps.root], ['flags', flags.root], ['flames', flames.root], ['beacons', beacons.root], ['hover', hover.root], ['marks', marks.root], ['ghost', ghost.root], ['orders', orders.root], ['deposits', deposits.root], ['siege', siege.root],
       ];
       for (const [name, obj] of groups) {
         const was = obj.visible;
@@ -633,6 +692,14 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     setInteriors(view): void { interiorView = view; },
     setQuality,
     getQuality(): QualityLevel { return quality.level; },
+    setLook(l: SurfaceLook): void {
+      if (l === look) return;
+      look = l;
+      skyEnv.strength = envStrength(look);
+      dynamic.setPixelLook(look === 'pixel');
+      water.shared.uPixel.value = look === 'pixel' ? 1 : 0;
+      void loadSurfaceTextures(renderer, surfaceSizeFor(quality.level), look);
+    },
     resize,
     settle(view: SimView, maxMs = 20000): void {
       const t0 = performance.now();
@@ -653,6 +720,11 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
       dynamic.warm(view.characters(), view.animals(), camera, 60);
       // a few seconds of animation so chimney smoke, mill wheels and flags have settled in
       for (let i = 0; i < 30; i++) frame(view, 0.1, 1, false);
+      if (!warmed) {
+        // every surface's program, before the first frame anyone sees (what is hidden now may come round the next corner)
+        warmed = true;
+        warmPrograms(renderer, scene, camera, post?.worldTarget ?? null, assets.allMaterials?.() ?? [], () => frame(view, 1 / 60, 1));
+      }
     },
     dispose(): void {
       portraitRig?.dispose();
@@ -670,6 +742,8 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
       roads.dispose();
       dynamic.dispose();
       worldProps.dispose();
+      flames.dispose();
+      flags.dispose();
       beacons.dispose();
       floaters.dispose();
       plates.dispose();
@@ -696,8 +770,8 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     stats(): RenderStats {
       return {
         fps: displayFps || fpsAvg,
-        pixels: [renderer.domElement.width, renderer.domElement.height],
-        renderScale: pacing.scale,
+        pixels: post ? [post.world[0], post.world[1]] : [renderer.domElement.width, renderer.domElement.height],
+        renderScale: post ? post.world[0] / Math.max(1, post.screen[0]) : 1,
         gpuMs: timer?.ms,
         frameMs: frameMsAvg,
         drawCalls: renderer.info.render.calls,
@@ -729,4 +803,20 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     },
   };
   return api;
+}
+
+/** The air of a place under the ground: black beyond the reach of its fires, a little cold light so that a way can be found. */
+function darken(a: AtmosphereState): void {
+  a.fogColor.setRGB(0.004, 0.005, 0.006);
+  a.fogDensity = 0.03;
+  a.sunFog.setRGB(0, 0, 0);
+  a.mistDensity = 0;
+  a.cloudShadow = 0;
+  a.lightIntensity = 0;
+  a.hemiSky.setRGB(0.5, 0.55, 0.62);
+  a.hemiGround.setRGB(0.34, 0.3, 0.26);
+  a.hemiIntensity = 1.05;
+  a.fillIntensity = 0;
+  a.exposure = 1.1;
+  a.nightLight = 1;
 }

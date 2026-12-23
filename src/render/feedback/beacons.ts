@@ -50,9 +50,10 @@ void main() {
   float core = exp(-x * x * 12.0);
   float glow = exp(-x * x * 2.6) * 0.5;
   float y = vUv.y;
-  float vert = pow(1.0 - y, 1.35) * smoothstep(0.0, 0.02, y);
+  // (at the very edge y is carried a hair past 1: a power of less than nothing is no number, and the bloom spreads it)
+  float vert = pow(max(0.0, 1.0 - y), 1.35) * smoothstep(0.0, 0.02, y);
   // light rising up the shaft
-  float bands = 0.8 + 0.2 * sin((y * vH - uTime * 2.4) * 0.55);
+  float bands = 0.88 + 0.06 * sin((y * vH - uTime * 1.2) * 0.4);
   float a = (core + glow) * vert * bands * vAlpha;
   // premultiplied: the core partly covers what is behind (gold on a pale sky), the glow only adds light
   float cover = core * vert * vAlpha * 0.6;
@@ -76,7 +77,6 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
 const RING_FRAG = /* glsl */`
-uniform float uTime;
 varying vec2 vUv;
 varying vec3 vColor;
 varying float vAlpha;
@@ -84,11 +84,11 @@ varying float vPrimary;
 void main() {
   float r = length(vUv);
   if (r > 1.0) discard;
-  float ring = exp(-pow((r - 0.78) * 9.0, 2.0));
-  float disc = (1.0 - r) * 0.35;
-  // a ripple running outwards
-  float rip = exp(-pow((r - fract(uTime * 0.45)) * 7.0, 2.0)) * (1.0 - r) * vPrimary;
-  float a = (ring + disc + rip * 0.8) * vAlpha;
+  float rd = (r - 0.78) * 9.0;
+  float ring = exp(-rd * rd);
+  float disc = (1.0 - r) * 0.2;
+  // a still, quiet ring: nothing in the world blinks at you
+  float a = (ring * (0.6 + 0.1 * vPrimary) + disc) * vAlpha;
   gl_FragColor = vec4(vColor * a, ring * vAlpha * 0.6);
 }`;
 
@@ -235,7 +235,7 @@ export class BeaconLayer {
         else this.sShape.setXYZW(n, SECONDARY_H, SECONDARY_W, alpha, SECONDARY_PX);
         this.sColor.setXYZ(n, this.c.r, this.c.g, this.c.b);
         // ground ring (people markers float over the head: no ring)
-        const ringR = isP ? 2.4 + 0.15 * Math.sin(this.time * 2.2) : 1.1;
+        const ringR = isP ? 2.4 : 1.1;
         this.rBase.setXYZ(n, mk.x, ground + 0.12, mk.z);
         this.rShape.setXYZW(n, ringR, lift > 0.5 ? 0 : alpha * (isP ? 1 : 0.7), 0, isP ? 1 : 0);
         this.rColor.setXYZ(n, this.c.r, this.c.g, this.c.b);

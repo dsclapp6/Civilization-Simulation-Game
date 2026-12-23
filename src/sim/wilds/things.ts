@@ -9,7 +9,7 @@ import { BEAST_DROPS } from '../hero/loot';
 import type { WildThing } from '../wave3';
 import { roadSpotsIn } from './roads';
 
-export const BUSH_ID = 70_000_000, CARCASS_ID = 20_500_000_000;
+export const BUSH_ID = 70_000_000, CARCASS_ID = 20_500_000_000, BODY_ID = 21_500_000_000;
 const CELL = 96;
 /** Days a stripped bush takes to bear again. */
 export const REGROW_DAYS = 3;
@@ -17,6 +17,9 @@ export const REGROW_DAYS = 3;
 const CARCASS_SECONDS = 400;
 
 export interface Bush { id: number; x: number; z: number; rot: number; scale: number }
+/** Seconds a man lies where he fell before he is carried off (a little under the combat module's own time for a body). */
+const BODY_SECONDS = 250;
+export interface Body { person: number; name: string; x: number; z: number; until: number }
 export interface Carcass { id: number; kind: string; x: number; z: number; until: number; owner: number }
 
 /** The berries of each season: what they are called (the good is 'berries' all the same). Winter has none. */
@@ -26,6 +29,7 @@ export function berryName(absDay: number): string { return BERRY_NAMES[toDate(ab
 export class Things {
   private readonly cells = new Map<number, Bush[]>();
   readonly carcasses: Carcass[] = [];
+  readonly bodies: Body[] = [];
   private props: WorldPropView[] = [];
   private propKey = '';
   version = 1;
@@ -100,16 +104,21 @@ export class Things {
   lay(kind: string, animal: number, x: number, z: number, owner: number): void {
     if (BEAST_DROPS[kind]) this.carcasses.push({ id: animal, kind, x, z, until: this.clock() + CARCASS_SECONDS, owner });
   }
+  layBody(person: number, name: string, x: number, z: number): void { this.bodies.push({ person, name, x, z, until: this.clock() + BODY_SECONDS }); if (this.bodies.length > 60) this.bodies.shift(); }
+  body(id: number): Body | null { return this.bodies.find((b) => BODY_ID + b.person === id && b.until > this.clock()) ?? null; }
+  searched(b: Body): void { const i = this.bodies.indexOf(b); if (i >= 0) this.bodies.splice(i, 1); }
   carcass(id: number): Carcass | null { return this.carcasses.find((c) => CARCASS_ID + c.id === id) ?? null; }
   take(c: Carcass): void { const i = this.carcasses.indexOf(c); if (i >= 0) this.carcasses.splice(i, 1); }
-  sweep(): void { const t = this.clock(); for (let i = this.carcasses.length - 1; i >= 0; i--) if (this.carcasses[i].until < t) this.carcasses.splice(i, 1); }
+  sweep(): void { const t = this.clock(); for (let i = this.bodies.length - 1; i >= 0; i--) if (this.bodies[i].until < t) this.bodies.splice(i, 1); for (let i = this.carcasses.length - 1; i >= 0; i--) if (this.carcasses[i].until < t) this.carcasses.splice(i, 1); }
 
   near(x: number, z: number, range: number, out: WildThing[]): void {
+    const now = this.clock();
+    for (const b of this.bodies) if (b.until > now && Math.hypot(b.x - x, b.z - z) <= range + 0.4) out.push({ id: BODY_ID + b.person, x: b.x, z: b.z, label: `${b.name}, dead`, kind: 'body' });
     for (const c of this.carcasses) {
       if (Math.hypot(c.x - x, c.z - z) <= range + 0.6) out.push({ id: CARCASS_ID + c.id, x: c.x, z: c.z, label: `Dead ${BEAST_DROPS[c.kind].label.toLowerCase()}`, kind: 'carcass' });
     }
     const name = berryName(this.day());
-    if (name) this.bushesNear(x, z, range + 0.5, (b) => { if (this.ripe(b.id)) out.push({ id: b.id, x: b.x, z: b.z, label: `Wild ${name}`, kind: 'berries' }); });
+    if (name) this.bushesNear(x, z, range + 1.2, (b) => { if (this.ripe(b.id)) out.push({ id: b.id, x: b.x, z: b.z, label: `Wild ${name}`, kind: 'berries' }); });
   }
 
   /** The bushes round the player as world props; rebuilt when he has gone a way or has picked one. */

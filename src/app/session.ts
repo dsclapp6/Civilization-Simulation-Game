@@ -35,6 +35,8 @@ import { installWilds } from '../sim/wilds';
 import type { CampaignApi, GameServices, QualitySetting, UiRendererControls } from '../ui/types';
 import { wrapWithDevZone } from './devZone';
 import { MockObjectives } from '../ui/dev/mockObjectives';
+import { preloadWardrobe } from '../assets/characters/outfit/wardrobe';
+import { preloadGlbModels } from '../assets/glbRegistry';
 
 /** Where the time of getting a run on screen went (ms). */
 export interface LoadTimings { assets: number; renderer: number; modules: number; settle: number }
@@ -59,6 +61,8 @@ export interface SessionOptions {
   adaptive?: boolean;
   profile?: boolean;
   labels: boolean;
+  /** Surface detail: the pixel tiles or the photos (Settings → Pixel textures). */
+  look?: 'photo' | 'pixel';
   /** Keep the drawing buffer so screenshots of the canvas work. */
   preserveDrawingBuffer: boolean;
   /** Stand-in villagers and a horse (`?devzone=1`). */
@@ -73,12 +77,14 @@ export interface SessionOptions {
 
 export async function buildSession(sim: Simulation, o: SessionOptions): Promise<Session> {
   await o.progress(0.5, 'Gathering the folk…');
+  // the outfits (public/outfits) and the imported models (public/models): in before the first village, prop and herd is built, so nothing swaps in later
+  await Promise.all([preloadGlbModels(), preloadWardrobe()]);
   const t0 = performance.now();
   const assets = createAssetLibrary();
   const t1 = performance.now();
   const renderer = createRenderer(o.container, sim.world, assets, {
     autoMapZoom: false, // the wheel only moves the camera: the map is M
-    quality: o.quality, adaptive: o.adaptive, profile: o.profile, labels: o.labels, preserveDrawingBuffer: o.preserveDrawingBuffer,
+    quality: o.quality, adaptive: o.adaptive, profile: o.profile, labels: o.labels, look: o.look, preserveDrawingBuffer: o.preserveDrawingBuffer,
   });
   const t2 = performance.now();
 
@@ -132,6 +138,7 @@ export async function buildSession(sim: Simulation, o: SessionOptions): Promise<
   offs.push(sim.actions.register(interior.provider()), () => interior.dispose());
 
   const campaign = new CampaignMode(sim, zone, player);
+  offs.push(sim.actions.register(campaign.provider()));
   const campaignApi: CampaignApi = {
     phase: () => campaign.phase,
     army: () => campaign.army,
@@ -140,6 +147,7 @@ export async function buildSession(sim: Simulation, o: SessionOptions): Promise<
     stormNow: () => campaign.stormEarly(),
     rideWith: (army) => campaign.rideWith(army),
     retreat: () => campaign.retreat(),
+    fallBack: () => campaign.fallBack(),
   };
   // hero pass (docs/HERO.md): the one hero's levels, gear, skills, tasks and sites; his lord's conquests march through planAttack
   const hero = installHero(sim, w3, {

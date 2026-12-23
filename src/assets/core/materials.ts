@@ -3,6 +3,10 @@
 // by every asset; per-frame state lives in SharedUniforms, pushed by AssetLibrary.setEnvironment.
 import { GLSL_SEE, GLSL_SEE_PARS, seeUniforms } from './seeThrough';
 import { GLSL_SURF_PARS, SURF, SURFACE_TEX } from './surfaceTextures';
+import { leafAtlas } from './leafAtlas';
+
+/** Leaf cards' alpha test (the targeted visual upgrade): texels of the leaf atlas below this are holes between leaves. */
+export const LEAF_ALPHA_TEST = 0.45;
 import * as THREE from 'three';
 
 export interface SharedUniforms {
@@ -83,6 +87,14 @@ export const INDOOR_LIGHTS = {
   col: { value: Array.from({ length: 4 }, () => new THREE.Vector3(0, 0, 0)) },
 };
 
+/** Puts the four lights within reach of a shader (GLSL_INDOOR). */
+export function bindFireLight(shader: { uniforms: Record<string, THREE.IUniform> }): void {
+  shader.uniforms.uILight = INDOOR_LIGHTS.pos;
+  shader.uniforms.uILightCol = INDOOR_LIGHTS.col;
+}
+/** The line that adds them to a lit surface, in place of `#include <opaque_fragment>`. */
+export const GLSL_FIRE_LIT = 'outgoingLight += mlIndoor(diffuseColor.rgb, normal, -vViewPosition);\n#include <opaque_fragment>';
+
 export const GLSL_INDOOR = /* glsl */ `
 uniform vec4 uILight[4];
 uniform vec3 uILightCol[4];
@@ -109,7 +121,8 @@ export const GLSL_SURF_VERT_PARS = /* glsl */ `
 varying float vTex;
 varying vec2 vTexUV;
 varying vec3 vTexT;
-varying vec3 vTexB;`;
+varying vec3 vTexB;
+varying float vTexWall;`;
 /** Sets vTex to `tex` (layer + 1, 0 = none) and maps the face; `rot` turns object space into view space. */
 export function glslSurfVert(tex: string, rot = 'mat3(modelViewMatrix)'): string {
   return /* glsl */ `
@@ -125,8 +138,10 @@ if (vTex > 0.5) {
   #endif
   vTexT = tR * tt;
   vTexB = tR * tb;
+  // a wall (an upright face): its vTexUV.y is then its height in the model's metres
+  vTexWall = 1.0 - smoothstep(0.25, 0.5, abs(tn.y));
 } else {
-  vTexUV = vec2(0.0); vTexT = vec3(1.0, 0.0, 0.0); vTexB = vec3(0.0, 1.0, 0.0);
+  vTexUV = vec2(0.0); vTexT = vec3(1.0, 0.0, 0.0); vTexB = vec3(0.0, 1.0, 0.0); vTexWall = 0.0;
 }`;
 }
 const GLSL_SURF_VERT = glslSurfVert('aTex');
@@ -134,9 +149,25 @@ export const GLSL_SURF_FRAG_PARS = /* glsl */ `
 varying float vTex;
 varying vec2 vTexUV;
 varying vec3 vTexT;
-varying vec3 vTexB;`;
+varying vec3 vTexB;
+varying float vTexWall;`;
 export const GLSL_SURF_FRAG = /* glsl */ `
 if (vTex > 0.5) {
+  if (uSurfGrime > 0.0 && vTexWall > 0.0) {
+    // dirt and rain splash up the foot of a wall, about the bottom metre (the model stands on y = 0): three stepped bands
+    // in whole texels of the face's own layer, their top edge ragged texel by texel
+    int gl = int(vTex - 0.5);
+    float gk = gl == ${SURF.plaster} ? 0.55 : (gl == ${SURF.timber} || gl == ${SURF.planks}) ? 0.38
+      : (gl == ${SURF.stone} || gl == ${SURF.brick} || gl == ${SURF.ashlar}) ? 0.4 : 0.0;
+    if (gk > 0.0) {
+      float tpm = uSurfParams[gl].x * 32.0;
+      vec2 tc = floor(vTexUV * tpm);
+      float jag = fract(sin(dot(tc, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+      float g = 1.0 - smoothstep(0.3, 1.15, tc.y / tpm + jag * 0.16);
+      g = floor(g * 3.0 + 0.5) / 3.0;
+      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.6, 0.56, 0.48), g * gk * vTexWall * uSurfGrime);
+    }
+  }
   float sf = surfFadeAt(length(vViewPosition));
   if (sf > 0.0) {
     int sl = int(vTex - 0.5);
@@ -203,6 +234,7 @@ ${GLSL_SNOW}
 ${GLSL_SURF_PARS}
 ${GLSL_SURF_FRAG_PARS}`)
     .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+#ifndef ML_SOLID
 ${GLSL_CUT}
 ${GLSL_SEE}
 if (uBFade.y > 0.5) {
@@ -211,15 +243,17 @@ if (uBFade.y > 0.5) {
   vec2 bfc = mod(floor(gl_FragCoord.xy), 4.0);
   float bth = mod(bfc.x * 4.0 + bfc.y * 7.0, 16.0) / 16.0 + 1.0 / 32.0;
   if (uBFade.y < 1.5 ? bth > uBFade.x : bth <= uBFade.x) discard;
-}`)
+}
+#endif`)
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 ${GLSL_SURF_FRAG}
 diffuseColor.rgb *= mix(vec3(1.0), uGrassTint, vSurf.y);
 diffuseColor.rgb = mix(diffuseColor.rgb, uSnowColor, mlSnowMask(normal, vWPos, uSnow, vSurf.x));
 // the inside of a cut wall reads as solid: its back faces dark
-if (uCutOn > 0.5 && !gl_FrontFacing) diffuseColor.rgb = vec3(0.07, 0.06, 0.05);`)
-    .replace('#include <opaque_fragment>', `if (uCutOn > 0.5) outgoingLight += mlIndoor(diffuseColor.rgb, normal, -vViewPosition);
-#include <opaque_fragment>`);
+#ifndef ML_SOLID
+if (uCutOn > 0.5 && !gl_FrontFacing) diffuseColor.rgb = vec3(0.07, 0.06, 0.05);
+#endif`)
+    .replace('#include <opaque_fragment>', GLSL_FIRE_LIT); // hearths within, torches without (render/feedback/flames.ts)
 }
 
 /** The cut-away: what of the building to leave out (see BUILDING_CUT). */
@@ -313,6 +347,8 @@ export function createWindowMaterial(u: SharedUniforms, glow: { value: number })
   m.name = 'ml-window';
   m.onBeforeCompile = (s) => {
     s.uniforms.uGlow = glow;
+    s.uniforms.uTime = u.uTime;
+    s.uniforms.uSurfGrime = SURFACE_TEX.uSurfGrime;
     s.uniforms.uSnow = u.uSnow;
     s.uniforms.uBFade = BUILDING_FADE;
     s.uniforms.uCutOn = BUILDING_CUT.on;
@@ -325,22 +361,33 @@ export function createWindowMaterial(u: SharedUniforms, glow: { value: number })
     s.uniforms.uCutHoleB = BUILDING_CUT.holeB;
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>
-varying vec3 vWPos;`)
+varying vec3 vWPos;
+varying float vFirePh;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 {
   vec4 mlW = vec4(transformed, 1.0);
+  vec4 mlO = vec4(0.0, 0.0, 0.0, 1.0);
   #ifdef USE_INSTANCING
   mlW = instanceMatrix * mlW;
+  mlO = instanceMatrix * mlO;
   #endif
   vWPos = (modelMatrix * mlW).xyz;
+  // one hearth per house: every window of a building flickers together (the door pool too: render/buildings.ts)
+  vec3 mlB = (modelMatrix * mlO).xyz;
+  vFirePh = mod(mlB.x * 0.37 + mlB.z * 0.61, 6.2831853);
 }`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
+#define ML_KEEP_COLOUR
 uniform float uGlow;
+uniform float uTime;
+uniform float uSurfGrime;
 uniform vec2 uBFade;
 varying vec3 vWPos;
+varying float vFirePh;
 ${GLSL_CUT_PARS}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+#ifndef ML_SOLID
 ${GLSL_CUT}
 if (uBFade.y > 0.5) {
   // screen-door LOD cross-fade: the incoming model takes the pattern cells below the progress,
@@ -348,14 +395,51 @@ if (uBFade.y > 0.5) {
   vec2 bfc = mod(floor(gl_FragCoord.xy), 4.0);
   float bth = mod(bfc.x * 4.0 + bfc.y * 7.0, 16.0) / 16.0 + 1.0 / 32.0;
   if (uBFade.y < 1.5 ? bth > uBFade.x : bth <= uBFade.x) discard;
-}`)
+}
+#endif`)
       .replace('#include <color_fragment>', '')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-totalEmissiveRadiance += vColor.rgb * uGlow;`);
+{
+  // firelight behind the glass: a slow breathing with a quicker lick on top, on the house's own phase
+  float fl = 0.93 + 0.05 * sin(uTime * 1.7 + vFirePh) + 0.02 * sin(uTime * 4.1 + vFirePh * 2.3);
+  float lead = 1.0;
+  if (uSurfGrime > 0.0) {
+    // pixel look: the glass is leaded in diamond quarries (whichever way the wall faces, x + z runs along it)
+    float h = vWPos.x + vWPos.z;
+    vec2 dg = fract(vec2(h + vWPos.y, h - vWPos.y) * 3.4);
+    dg = min(dg, 1.0 - dg);
+    lead = mix(1.0, 0.28, step(min(dg.x, dg.y), 0.09));
+  }
+  totalEmissiveRadiance += vColor.rgb * uGlow * fl * lead;
+}`);
   };
   m.customProgramCacheKey = () => 'ml-window';
   return m;
 }
+
+/**
+ * The solid twin of a building material: the same surface without the tests that leave fragments out (the cut-away, the
+ * see-through wall, the cross-fade). A shader that may discard costs every pixel it covers the graphics card's early depth
+ * test, so what need not be cut or thinned wears this one (render/buildings.ts), and only what must be wears the other.
+ */
+const SOLID = new WeakMap<THREE.Material, THREE.Material>();
+const HOLED = new WeakMap<THREE.Material, THREE.Material>();
+const HAS_SOLID = new Set(['ml-opaque', 'ml-opaque-ds', 'ml-window', 'ml-cloth']);
+export function solidOf(m: THREE.Material): THREE.Material {
+  if (!HAS_SOLID.has(m.name) || HOLED.has(m)) return m;
+  let s = SOLID.get(m);
+  if (!s) {
+    s = m.clone();
+    s.defines = { ...(m.defines ?? {}), ML_SOLID: '' };
+    s.onBeforeCompile = m.onBeforeCompile;
+    s.customProgramCacheKey = m.customProgramCacheKey;
+    SOLID.set(m, s);
+    HOLED.set(s, m);
+  }
+  return s;
+}
+/** The material that can be cut and thinned, of either twin. */
+export function holedOf(m: THREE.Material): THREE.Material { return HOLED.get(m) ?? m; }
 
 /** Fire/forge glow: unlit vertex colour with flicker, brighter than 1 so bloom can catch it. */
 export function createGlowMaterial(u: SharedUniforms): THREE.MeshBasicMaterial {
@@ -386,7 +470,7 @@ ${GLSL_CUT}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 {
   float ph = dot(vGPos, vec3(1.7, 2.3, 1.3));
-  float fl = 0.78 + 0.14 * sin(uTime * 9.0 + ph) + 0.08 * sin(uTime * 23.0 + ph * 3.1);
+  float fl = 0.92 + 0.06 * sin(uTime * 2.3 + ph) + 0.02 * sin(uTime * 5.1 + ph * 3.1);
   diffuseColor.rgb *= fl * 1.9;
 }`);
   };
@@ -599,9 +683,14 @@ function bindVegUniforms(s: THREE.WebGLProgramParametersWithUniforms, u: SharedU
  * leaf fall, blossom, fruit and snow. Faces with aLeaf ≥ 0 are foliage: their vertex colour
  * is a shade multiplier on the seasonal tint; other faces (bark, rock) keep their colour.
  */
-export function createVegetationMaterial(u: SharedUniforms, f: FoliageUniforms, doubleSided = false, soft = false): THREE.MeshLambertMaterial {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !soft, side: doubleSided ? THREE.DoubleSide : THREE.FrontSide });
-  m.name = soft ? 'ml-vegetation-soft' : 'ml-vegetation';
+export function createVegetationMaterial(u: SharedUniforms, f: FoliageUniforms, doubleSided = false, soft = false, cards = false): THREE.MeshLambertMaterial {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !soft, side: doubleSided || cards ? THREE.DoubleSide : THREE.FrontSide });
+  m.name = soft ? 'ml-vegetation-soft' : cards ? 'ml-vegetation-cards' : 'ml-vegetation';
+  if (cards) {
+    // leaf-cluster cards: the atlas's leaves cut out by an alpha test (no blending, no sorting), crisp texels up close
+    m.map = leafAtlas();
+    m.alphaTest = LEAF_ALPHA_TEST;
+  }
   // Distance cross-fade window (x..y fades in, z..w fades out, metres from the camera, per
   // instance) for LOD bands: the renderer sets it per draw (onBeforeRender) and resets it after.
   const lodFade = { value: new THREE.Vector4(...LOD_FADE_NONE) };
@@ -610,6 +699,11 @@ export function createVegetationMaterial(u: SharedUniforms, f: FoliageUniforms, 
     bindVegUniforms(s, u, f);
     s.uniforms.uLodFade = lodFade;
     Object.assign(s.uniforms, SURFACE_TEX);
+    bindFireLight(s);
+    if (cards && !soft) {
+      // cards keep their normals (bent out from the canopy's heart) on both sides: a card seen from behind is not dark
+      s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
+    }
     if (soft) {
       // Thin plants keep their up-bent normals on both sides so they light like the ground.
       s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
@@ -644,7 +738,9 @@ uniform vec4 uLodFade;
 uniform float uNight;
 varying float vLodDist;
 ${GLSL_NOISE}
-${GLSL_SNOW}`)
+${GLSL_SNOW}
+${GLSL_INDOOR}`)
+      .replace('#include <opaque_fragment>', GLSL_FIRE_LIT)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 {
   // dithered LOD cross-fade: a 4x4 ordered pattern; the fading-out band keeps the cells below
@@ -665,6 +761,8 @@ ${GLSL_SNOW}`)
     // Wildflower petals: poppy, cornflower, ox-eye daisy, buttercup, campion by instance.
     float k = fract(vInst * 3.31 + floor(vLeaf * 3.0) * 0.37);
     vec3 pc = k < 0.22 ? vec3(0.78, 0.06, 0.04) : k < 0.42 ? vec3(0.16, 0.26, 0.85) : k < 0.66 ? vec3(0.92, 0.9, 0.84) : k < 0.86 ? vec3(0.95, 0.72, 0.05) : vec3(0.75, 0.22, 0.45);
+    // muted, as wild flowers read among grass at a distance (the targeted visual upgrade): a third of the way to their grey
+    pc = mix(pc, vec3(dot(pc, vec3(0.3, 0.55, 0.15))), 0.32);
     // flowers lose their colour in the dark instead of glowing in the grass
     diffuseColor.rgb *= mix(pc * base, vec3(dot(pc * base, vec3(0.3, 0.55, 0.15))), uNight * 0.7) * (1.0 - uNight * 0.45);
   } else if (vLeaf >= 0.0) {
@@ -683,7 +781,7 @@ ${GLSL_SNOW}`)
 ${GLSL_SURF_FRAG}
 diffuseColor.rgb = mix(diffuseColor.rgb, uSnowColor, mlSnowMask(normal, vWPos, uSnow, vLeaf >= 0.0 ? uSnowHold : 0.85));`);
   };
-  m.customProgramCacheKey = () => (soft ? 'ml-vegetation-soft' : 'ml-vegetation');
+  m.customProgramCacheKey = () => (soft ? 'ml-vegetation-soft' : cards ? 'ml-vegetation-cards' : 'ml-vegetation');
   return m;
 }
 
@@ -691,8 +789,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uSnowColor, mlSnowMask(normal, vWPos, u
 export const LOD_FADE_NONE: [number, number, number, number] = [-2, -1, 1e9, 2e9];
 
 /** Depth material for vegetation shadows that follows sway and leaf fall. */
-export function createVegetationDepthMaterial(u: SharedUniforms, f: FoliageUniforms, doubleSided = false): THREE.MeshDepthMaterial {
-  const m = new THREE.MeshDepthMaterial({ side: doubleSided ? THREE.DoubleSide : THREE.FrontSide });
+export function createVegetationDepthMaterial(u: SharedUniforms, f: FoliageUniforms, doubleSided = false, cards = false): THREE.MeshDepthMaterial {
+  const m = new THREE.MeshDepthMaterial({ side: doubleSided || cards ? THREE.DoubleSide : THREE.FrontSide });
+  if (cards) {
+    // dappled shade: the holes between the leaves let the light through
+    m.map = leafAtlas();
+    m.alphaTest = LEAF_ALPHA_TEST;
+  }
   m.onBeforeCompile = (s) => {
     bindVegUniforms(s, u, f);
     s.vertexShader = s.vertexShader
@@ -701,6 +804,6 @@ ${GLSL_VEG_VERTEX_PARS}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 ${GLSL_VEG_VERTEX}`);
   };
-  m.customProgramCacheKey = () => 'ml-vegetation-depth';
+  m.customProgramCacheKey = () => (cards ? 'ml-vegetation-depth-cards' : 'ml-vegetation-depth');
   return m;
 }

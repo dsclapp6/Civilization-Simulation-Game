@@ -8,6 +8,8 @@ import * as G from './grid';
 import { boxBlur, distanceTransform, labelComponents, shareThreshold } from './grid';
 import { KINGDOM_COLORS, assignCultures, fillLabels, growRegions } from './politics';
 import { kingdomName, countyName, settlementName } from './names';
+import { GREAT_CITY_NAME, greatCity } from './crafts';
+import { cutShelf, mountainNear, shoreNear } from './greatsites';
 import { lap, lapReset, type GenState, type SettlementSite } from './state';
 
 // Local copies of imported bindings (cheap in hot loops under any module loader).
@@ -81,6 +83,7 @@ export function generateSites(s: GenState): void {
   const strong = cityCand.filter((k) => candArr[k] >= scoreCut);
   const candScore = { get: (k: number): number => candArr[k] };
   const capCells: number[] = [];
+  const capTags: string[] = [];
   {
     // Balanced seeds: k-means over the mainland (so regions start comparable in size), then each centre
     // snaps to the best city site nearby. The seed nearest the middle of the land is placed first.
@@ -109,9 +112,33 @@ export function generateSites(s: GenState): void {
       }
       for (let q = 1; q < K; q++) if (cnt[q] > 0) centres[q] = { x: sx[q] / cnt[q], z: sz[q] / cnt[q] };
     }
+    // the great cities each in its own ground (greatsites.ts): one in the mountainside that suits it best, up to three on the best shores;
+    // the one in the middle of the land stays on the plain
+    const fixed = new Map<number, { cell: number; tag: string; level?: number }>();
+    if (s.opts.greatCities) {
+      const lakeSrc = new Uint8Array(NN);
+      for (let k = 0; k < NN; k++) lakeSrc[k] = water[k] === 2 ? 1 : 0;
+      const lakeDist = distanceTransform(lakeSrc);
+      const clearOf = (gap: number) => (x: number, z: number): boolean => { for (const f of fixed.values()) if (Math.hypot(cxOf(f.cell) - x, czOf(f.cell) - z) < gap) return false; return true; };
+      const others = centres.map((c, q) => ({ c, q })).slice(1);
+      let peak: { q: number; f: NonNullable<ReturnType<typeof mountainNear>> } | null = null;
+      for (const { c, q } of others) { const f = mountainNear(s, c.x, c.z, 5200, lakeDist, () => true); if (f && (!peak || f.score > peak.f.score)) peak = { q, f }; }
+      if (peak) fixed.set(peak.q, { cell: peak.f.cell, tag: 'mountain', level: peak.f.level });
+      const wants = Math.min(3, Math.max(1, Math.round((K - 1) * 0.45)));
+      for (let n = 0; n < wants; n++) {
+        let shore: { q: number; f: { cell: number; score: number } } | null = null;
+        for (const { c, q } of others) { if (fixed.has(q)) continue; const f = shoreNear(s, c.x, c.z, 4600, riverNear, lakeDist, clearOf(3000)); if (f && (!shore || f.score > shore.f.score)) shore = { q, f }; }
+        if (!shore) break;
+        fixed.set(shore.q, { cell: shore.f.cell, tag: 'water' });
+      }
+    }
     // first seed stays the central one; snap every centre to a good nearby city site
     const used: number[] = [];
+    for (const f of fixed.values()) used.push(f.cell);
     centres.forEach((c, qi) => {
+      const own = fixed.get(qi);
+      if (own) { capCells.push(own.cell); capTags.push(own.tag); if (own.level !== undefined) cutShelf(s, { x: cxOf(own.cell), z: czOf(own.cell), r: 330, level: own.level, seed: hash01(own.cell, 5, 77) * 6.283 }); return; }
+      capTags.push('plain');
       let best = -1, bs = -Infinity;
       for (const k of strong) {
         const d = Math.hypot(cxOf(k) - c.x, czOf(k) - c.z);
@@ -189,7 +216,7 @@ export function generateSites(s: GenState): void {
     sites.push(site);
     return site;
   };
-  for (let i = 0; i < K; i++) { const c = addSite('city', capPos[i].x, capPos[i].z); c.kingdom = i; c.culture = kingdoms[i].culture; c.tags.push('capital'); }
+  for (let i = 0; i < K; i++) { const c = addSite('city', capPos[i].x, capPos[i].z); c.kingdom = i; c.culture = kingdoms[i].culture; c.tags.push('capital'); if (s.opts.greatCities) c.tags.push(`on-${capTags[i]}`); }
   const minDistTo = (x: number, z: number, pred?: (st: SettlementSite) => boolean): number => {
     let md = Infinity;
     for (const st of sites) {
@@ -450,7 +477,7 @@ export function generateSites(s: GenState): void {
   }
   // hero pass (docs/HERO.md): more villages, closer together, and the greatest towns grown into cities (placed last too)
   if (s.opts.moreVillages) {
-    const extra = sparse ? 3 : Math.round(sites.filter((x) => x.kind === 'village').length * 0.35);
+    const extra = sparse ? 3 : Math.round(sites.filter((x) => x.kind === 'village').length * (s.opts.greatCities ? 0.5 : 0.35));
     let made = 0;
     for (const k of villageCells) {
       if (made >= extra) break;
@@ -462,7 +489,7 @@ export function generateSites(s: GenState): void {
       made++;
     }
     const towns = sites.filter((x) => x.kind === 'town').sort((a, b) => b.population - a.population);
-    for (const t of towns.slice(0, sparse ? 0 : Math.max(1, Math.round(K / 3)))) {
+    for (const t of towns.slice(0, sparse ? 0 : Math.max(1, Math.round(s.opts.greatCities ? K * 0.45 : K / 3)))) {
       if (!spacingOk(t.x, t.z, (o) => o === t ? 0 : o.kind === 'city' ? 2200 : 0)) continue;
       t.kind = 'city';
       t.population = Math.round(t.population * 1.8);
@@ -548,7 +575,7 @@ export function generateSites(s: GenState): void {
       if (county < 0) county = kingdoms[st.kingdom].counties[0];
     }
     const near = st.kind === 'village' || st.kind === 'town' || st.kind === 'city';
-    const port = coast[k] < 450 && near || riverNear[k] > 14 && (st.kind === 'town' || st.kind === 'city');
+    const port = st.tags.includes('on-water') || coast[k] < 450 && near || riverNear[k] > 14 && (st.kind === 'town' || st.kind === 'city');
     const market = st.kind === 'town' || st.kind === 'city' || (st.kind === 'village' && rng.chance(0.14));
     const radius = st.kind === 'city' ? 300 : st.kind === 'town' ? 170 : st.kind === 'village' ? 120 : st.kind === 'castle' ? 70 : st.kind === 'hamlet' ? 55 : 90;
     settlements.push({
@@ -556,8 +583,14 @@ export function generateSites(s: GenState): void {
       kingdom: st.kingdom, county, culture: st.culture, population: st.population, plots: [], strips: [], parcels: [],
       parent: st.parent >= 0 ? st.parent : undefined, market, port,
       ...(st.tags.includes('highland') ? { highland: true } : {}),
+      ...(s.opts.greatCities && st.kind === 'city' ? { setting: st.tags.includes('on-water') || (!st.tags.includes('capital') && (coast[k] < 320 || (riverNear[k] > 14 && s.waterDist[k] < 200))) ? 'water' as const : st.tags.includes('on-mountain') ? 'mountain' as const : 'plain' as const } : {}),
     });
     counties[county].settlements.push(st.id);
+  }
+  // the great city, known everywhere for its shields (crafts.ts); named after the rest, so theirs do not change
+  if (s.opts.famedCities) {
+    const great = greatCity(settlements);
+    if (great && !settlements.some((o) => o.name === GREAT_CITY_NAME)) { great.name = GREAT_CITY_NAME; usedNames.add(GREAT_CITY_NAME); }
   }
   // county names
   const cn = rng.fork('county-names');

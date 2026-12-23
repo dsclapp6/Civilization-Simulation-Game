@@ -65,6 +65,8 @@ export interface ZoneAnimal {
   readonly leader?: PersonId;
   /** A horse of a public livery stable (the stable's building id; 0 / absent = none): anyone may hire it (owner's pass, Dec 2026). */
   readonly livery?: number;
+  /** Its level in a hero run (docs/HERO.md §Levels by place): by the land it lives in; 0 / absent = no opinion. */
+  readonly level?: number;
 }
 
 /**
@@ -99,6 +101,8 @@ export interface SummonOpts {
   off?: HeldItem;
   /** A torch in the hand (night). */
   torch?: boolean;
+  /** Additive (interiors): the floor he stands on, when it is not the ground (inside a building, up a tower). */
+  y?: number;
 }
 
 export interface MoveResult {
@@ -131,6 +135,8 @@ export interface NavApi {
   prepareInteriors?(x: number, z: number): void;
   /** Additive (interiors): the shut door a body at (x, z, y) is pressed against (the building, the door's index in its plan). */
   doorAgainst?(x: number, z: number, y: number): { building: number; door: number } | null;
+  /** Additive (walls without holes): the shut gate nearest (x, z) within `reach`: the place before it on this side, and the one beyond. */
+  shutGate?(x: number, z: number, reach: number): { building: number; x: number; z: number; ox: number; oz: number } | null;
   /** Walking path (smoothed waypoints, ends at `to` or the nearest reachable point); null if none. */
   findPath(from: P2, to: P2, maxLength?: number): P2[] | null;
   /** Nearest walkable point to (x, z) within `maxDist` (writes `out`), or false. */
@@ -143,6 +149,8 @@ export interface NavApi {
   walkMove?(x: number, z: number, dx: number, dz: number, y: number, out: { x: number; z: number; y: number; blocked: boolean; fell: boolean }): { x: number; z: number; y: number; blocked: boolean; fell: boolean };
   /** Additive: the height of the wall-walk floor under (x, z) for a body at height `y`, or NaN when there is none. */
   walkTopAt?(x: number, z: number, y: number): number;
+  /** Additive: is this the navigation of a place under the ground just now (docs/INTERIORS.md §Below)? */
+  beneath?(): boolean;
   /** Additive: the nearest standing place on the ground when (x, z) lies within a wall or a building (true and written to `out`), or false. */
   groundBeside?(x: number, z: number, out: P2): boolean;
 }
@@ -182,6 +190,8 @@ export interface DoorsApi {
 
 export interface ZoneApi {
   readonly nav: NavApi;
+  /** Additive (interiors): the seat of a great house and the places round it for its lord's guards; null when it has none (hallSpots.ts). */
+  hall?(building: number, guards: number): import('./hallSpots').Hall | null;
   /** Additive (interiors): the doors' leaves and locks. */
   readonly doorBook?: DoorsApi;
   agents(): readonly ZoneAgent[];

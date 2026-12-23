@@ -108,7 +108,7 @@ export class Law {
   /** The buildings that hold prisoners, best first, with how the card names them ("the gaol of Dromore"). */
   static readonly LOCKUPS: ReadonlyArray<readonly [string, string]> = [
     ['gaol', 'the gaol of'], ['keep_stone', 'the keep of'], ['motte', 'the keep of'], ['manor_house', "the manor's lock-up at"],
-    ['great_hall', 'the guardroom at'], ['barracks', 'the guardroom at'], ['gatehouse', 'the gatehouse cell at'], ['tower', 'the tower cell at'],
+    ['palace', 'the dungeon of'], ['great_hall', 'the guardroom at'], ['barracks', 'the guardroom at'], ['gatehouse', 'the gatehouse cell at'], ['tower', 'the tower cell at'],
   ];
 
   /** The building that holds prisoners in a settlement and what to call it, or null when it keeps none. One pass over the place's buildings. */

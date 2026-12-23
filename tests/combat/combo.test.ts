@@ -82,7 +82,7 @@ describe('the player\'s chain', () => {
       expect(pf.comboT).toBeGreaterThan(0);
     }
     expect(places).toEqual([1, 2, 3]);
-    expect(forms).toEqual([0, 1, 2]);
+    expect(forms).toEqual([3, 4, 5]); // the sword's own: across, back, and the wide cut (styles.ts)
     expect(windups[1]).toBeLessThan(windups[0]);
     expect(windups[1] / windups[0]).toBeCloseTo(COMBO_FLOW, 1);
     expect(COMBO_FINISHER).toBeGreaterThan(1);
@@ -101,7 +101,7 @@ describe('the player\'s chain', () => {
     for (let i = 0; i < 40 && pf.st !== S.Windup; i++) step(r, { cameraYaw: yaw });
     expect(pf.st).toBe(S.Windup);
     expect(pf.combo).toBe(2);
-    expect(pf.variant).toBe(1);
+    expect(pf.variant).toBe(4);
   });
 
   it('a pause longer than the window starts a new chain', () => {

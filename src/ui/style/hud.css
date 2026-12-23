@@ -418,3 +418,7 @@ body.mu-looking .mu-hud-prompt { display: none; }
 .mu-hud > .mu-hud-gains, .mu-hud > .mu-hud-combat, .mu-hud > .mu-toasts, .mu-hud > .mu-hud-saved, .mu-hud > .mu-hud-prompt,
 .mu-hud .mu-hero-plate, .mu-hud .mu-cc, .mu-hud .mu-bt-bar, .mu-hud .mu-bt-hint, .mu-hud .mu-bt-storm, .mu-hud .mu-duel,
 .mu-hud .mu-mini, .mu-hud .mu-mountqte, .mu-hud > .mu-law-plaque, .mu-look-hint { zoom: var(--hud-s, 0.78); }
+/* the level of the place, or of the wild round it, against the hero's own */
+.mu-hud-lvl { margin-left: 8px; padding: 0 6px; border: 1px solid currentColor; border-radius: 3px; font-size: 12px; opacity: .85; white-space: nowrap; }
+.mu-hud-lvl.hard { color: #e2b04a; opacity: 1; }
+.mu-hud-lvl.beyond { color: #e0705a; opacity: 1; }

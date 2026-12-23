@@ -112,7 +112,7 @@ function footTraj(p: number, duty: number, stance: number, running: boolean, gai
   out[3] = 0; out[4] = s;
 }
 
-export interface LocoState {
+export interface LocoState { /** The way of the feet against the body's facing (rad), eased, and the turn of the hips it gives. */ way?: number; hips?: number;
   phase: number;
   /** Smoothed pelvis height offset (m). */
   bob: number;
@@ -123,8 +123,15 @@ export interface LocoState {
  * Write a locomotion pose. `armFree` = arms swing freely (otherwise left for hold layers).
  * Returns the stance-foot information needed for nothing else; pure pose output.
  */
-export function locomotionPose(out: Float32Array, st: LocoState, d: HumanDims, gait: Gait, speed: number, dt: number, tempo: number, amp: number): void {
+export function locomotionPose(out: Float32Array, st: LocoState, d: HumanDims, gait: Gait, speed: number, dt: number, tempo: number, amp: number, way = 0): void {
   const H = d.H;
+  // the way the feet go against the way the body faces (a man circling his foe, or giving ground): eased round the short way
+  let turn = way - (st.way ?? 0);
+  if (turn > Math.PI) turn -= TAU; else if (turn < -Math.PI) turn += TAU;
+  st.way = (st.way ?? 0) + turn * (dt > 0 ? 1 - Math.exp(-dt * 12) : 1);
+  if (st.way > Math.PI) st.way -= TAU; else if (st.way < -Math.PI) st.way += TAU;
+  if (Math.abs(st.way) < 0.01) st.way = 0;
+  const wc = Math.cos(st.way), ws = Math.sin(st.way);
   const f = gaitFreq(gait, speed, d, tempo);
   st.phase = (st.phase + dt * f) % 1;
   const ph = st.phase;
@@ -166,7 +173,9 @@ export function locomotionPose(out: Float32Array, st: LocoState, d: HumanDims, g
   out[CH.rootY] = pelvisY / H;
   out[CH.rootZ] = 0;
   out[0] = (running ? 4 : 1.5) * D;                       // pelvis tilt
-  out[1] = -yawAmp * cyc;                                 // pelvis yaw
+  // (the hips turn part of the way to where the feet are going, or, going back, part of the way from it)
+  const hips = st.hips = 0.42 * Math.atan2(ws, Math.abs(wc)) * (wc < 0 ? -1 : 1);
+  out[1] = -yawAmp * cyc * Math.abs(wc) + hips;           // pelvis yaw
   out[2] = rollAmp * Math.cos(TAU * (ph - duty / 2));     // hip drop
 
   // ---- spine / chest / head ----
@@ -174,7 +183,7 @@ export function locomotionPose(out: Float32Array, st: LocoState, d: HumanDims, g
   const twist = (running ? 13 : 9) * D * amp * kVar;
   out[HB.spine * 3] = lean * 0.6 * D + d.elder * 10 * D;
   out[HB.chest * 3] = lean * 0.4 * D + d.elder * 7 * D + (running ? 2 * D * Math.cos(TAU * 2 * ph) : 0);
-  out[HB.spine * 3 + 1] = yawAmp * 0.6 * cyc;
+  out[HB.spine * 3 + 1] = yawAmp * 0.6 * cyc * Math.abs(wc) - hips;
   // The shoulder girdle trails the hips, with the neck absorbing the
   // counter-rotation so the gaze stays steady between footfalls.
   const shoulders = Math.cos(TAU * (ph - (running ? 0.035 : 0.025)));
@@ -211,8 +220,10 @@ export function locomotionPose(out: Float32Array, st: LocoState, d: HumanDims, g
 
   // ---- legs via IK ----
   const fx = d.hipX * (running ? 0.82 : 0.92);
-  solveLeg(out, d, true, fx, d.ankleY + L[1], L[0], L[2]);
-  solveLeg(out, d, false, -fx, d.ankleY + R[1], R[0], R[2]);
+  // (stepping sideways the feet are set a little wider, so they pass without crossing)
+  const wide = fx + Math.abs(ws) * 0.035 * H;
+  solveLeg(out, d, true, wide + ws * L[0] * 0.8, d.ankleY + L[1], wc * L[0], L[2] * wc);
+  solveLeg(out, d, false, -wide + ws * R[0] * 0.8, d.ankleY + R[1], wc * R[0], R[2] * wc);
   if (running) {
     // extra heel kick during early swing
     if (!L[3]) out[HB.shL * 3] += 22 * D * Math.sin(Math.PI * Math.min(1, L[4] * 1.4));
@@ -261,14 +272,14 @@ export function idlePose(out: Float32Array, st: IdleState, d: HumanDims, dt: num
   out[HB.head * 3 + 1] = look * 24 * D;
   out[HB.neck * 3 + 1] = look * 8 * D;
   out[HB.head * 3 + 2] = noise1(t * 0.15 + 5, st.seed) * 3 * D;
-  // arms hang and breathe
+  // arms hang loose and breathe, clear of the broad chest and soft at the elbow (the sculpt pass's relaxed stance)
   const sway = noise1(t * 0.3 + 9, st.seed) * 2 * D;
-  out[HB.uaL * 3] = 2 * D + sway; out[HB.uaL * 3 + 2] = (7 + breath * 0.8) * D;
-  out[HB.uaR * 3] = 2 * D - sway; out[HB.uaR * 3 + 2] = -(7 + breath * 0.8) * D;
-  out[HB.faL * 3] = -12 * D; out[HB.faR * 3] = -12 * D;
-  out[HB.handL * 3 + 2] = -5 * D; out[HB.handR * 3 + 2] = 5 * D;
-  // planted feet
-  const fx = d.hipX + 0.014 * H;
+  out[HB.uaL * 3] = 3 * D + sway; out[HB.uaL * 3 + 2] = (10 + breath * 0.8) * D;
+  out[HB.uaR * 3] = 3 * D - sway; out[HB.uaR * 3 + 2] = -(10 + breath * 0.8) * D;
+  out[HB.faL * 3] = -17 * D; out[HB.faR * 3] = -17 * D;
+  out[HB.handL * 3 + 2] = -7 * D; out[HB.handR * 3 + 2] = 7 * D;
+  // planted feet, a little apart
+  const fx = d.hipX + 0.022 * H;
   solveLeg(out, d, true, fx, d.ankleY, 0.018 * H, 0);
   solveLeg(out, d, false, -fx, d.ankleY, -0.012 * H, 0);
   out[HB.thL * 3 + 1] = 6 * D; out[HB.thR * 3 + 1] = -6 * D;

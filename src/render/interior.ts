@@ -7,7 +7,8 @@
 import * as THREE from 'three';
 import type { AssetLibrary, BuildingAsset } from '../assets/types';
 import { archShape, F, Layer, MeshBuilder, shade, type V2 } from '../assets/core/builder';
-import { BUILDING_CUT, INDOOR_LIGHTS, withBuildingCut } from '../assets/core/materials';
+import { OCCLUDERS } from './post/postFx';
+import { BUILDING_CUT, INDOOR_LIGHTS, holedOf, withBuildingCut } from '../assets/core/materials';
 import { buildInterior } from '../assets/interiors/model';
 import type { InteriorPlan, PDoor, PRect } from '../assets/interiors/types';
 import type { BuildingSystem } from './buildings';
@@ -19,6 +20,8 @@ export interface InteriorRoomView {
   /** The player is in it (the cut-away), standing at this level of the plan. */
   inside: boolean;
   level: number;
+  /** Additive (docs/INTERIORS.md §Below): a place under the ground, set where it lies; it belongs to no building's model. */
+  at?: { x: number; y: number; z: number; rot: number };
 }
 
 /** What the game tells the renderer of the insides each frame (app/interior.ts). */
@@ -37,6 +40,8 @@ interface Placed {
   used: number;
   /** The building's model whose materials were swapped for this room's (given back when the room goes). */
   model: THREE.Object3D | null;
+  /** Under the ground: where it lies. */
+  at?: { x: number; y: number; z: number; rot: number } | null;
 }
 
 interface CutParams {
@@ -57,8 +62,9 @@ function giveBack(model: THREE.Object3D): void {
   model.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh || !mesh.userData.mlCutBase) return;
-    mesh.material = mesh.userData.mlCutBase as THREE.Material;
+    mesh.material = (mesh.userData.mlCutWas ?? mesh.userData.mlCutBase) as THREE.Material;
     delete mesh.userData.mlCutBase;
+    delete mesh.userData.mlCutWas;
     mesh.onBeforeRender = NOOP;
     mesh.onAfterRender = NOOP;
   });
@@ -81,12 +87,21 @@ function applyCut(p: CutParams | null): void {
 }
 
 /** A door's leaf, of one shape, in a frame where x runs from the hinge (0) to the free edge (1), y up, z through its thickness. */
-function leafGeometry(shape: 'flat' | 'round' | 'pointed' | 'tudor', aspect: number): THREE.BufferGeometry {
+function leafGeometry(shape: 'flat' | 'round' | 'pointed' | 'tudor' | 'bars', aspect: number): THREE.BufferGeometry {
   const b = new MeshBuilder(7);
   b.layer = Layer.Detail;
   b.flags = F.NoAO | F.Burn;
   b.jitter = 0.03;
   const iron = 0x2a2624;
+  if (shape === 'bars') {
+    for (let i = 0; i <= 7; i++) b.box(i / 7.2 + 0.004, 0, -0.018, i / 7.2 + 0.034, 1, 0.018, 0xd8d8d8);
+    for (const y of [0.02, 0.36, 0.62, 0.97]) b.box(0, y - 0.018, -0.026, 1, y + 0.018, 0.026, 0xc4c4c4);
+    // the lock
+    b.box(0.8, 0.44, -0.06, 0.98, 0.54, 0.06, iron);
+    const g = b.toGeometry({ mat: 0, surf: true, aoHeight: 0 })!;
+    g.computeBoundingSphere();
+    return g;
+  }
   const h = shape === 'flat' ? 1 : aspect;
   if (shape === 'flat') {
     // boards of alternating tone (white × the leaf's colour), ledges and straps
@@ -115,7 +130,7 @@ class LeafPool {
 
   begin(): void { for (const v of this.meshes.values()) v.n = 0; }
 
-  add(key: string, shape: 'flat' | 'round' | 'pointed' | 'tudor', aspect: number, m: THREE.Matrix4, color: number): void {
+  add(key: string, shape: 'flat' | 'round' | 'pointed' | 'tudor' | 'bars', aspect: number, m: THREE.Matrix4, color: number): void {
     let v = this.meshes.get(key);
     if (!v || v.n >= v.mesh.count && v.n >= (v.mesh.instanceMatrix.count ?? 0)) {
       const cap = v ? v.mesh.instanceMatrix.count * 2 : 32;
@@ -175,6 +190,8 @@ export class InteriorLayer {
   private readonly leavesOut: LeafPool;
   private readonly leavesIn: LeafPool;
   private readonly cuts = new Map<number, CutParams>();
+  /** The rooms drawn this frame. */
+  private readonly seen = new Set<number>();
   private frame = 0;
   private time = 0;
   /** Counters for the HUD / tests. */
@@ -226,7 +243,7 @@ export class InteriorLayer {
     const cutAt = new Map<number, { cut: number; rooms: readonly PRect[]; bounds: PRect }>();
     for (const r of rooms) {
       open.add(r.id);
-      if (!r.inside) continue;
+      if (!r.inside || r.at) continue;
       inside.add(r.id);
       const lv = Math.max(0, Math.min(r.plan.levels.length - 1, r.level));
       cutAt.set(r.id, { cut: r.plan.levels[lv].cut, rooms: r.plan.rooms.filter((q) => q.level === lv), bounds: r.plan.bounds });
@@ -234,9 +251,11 @@ export class InteriorLayer {
     this.buildings.setInteriorFocus(open, inside, cutAt);
     // place the insides
     let slot = 0;
+    this.seen.clear();
     for (const r of rooms) {
-      const at = this.buildings.placement(r.id);
-      if (!at || !at.asset) continue;
+      const under = r.at;
+      const at = under ? { ...under, asset: null } : this.buildings.placement(r.id);
+      if (!at || (!under && !at.asset)) continue;
       const sl = slot++;
       let p = this.placed.get(r.id);
       if (p && p.key !== r.plan.key) { this.unplace(p); p = undefined; }
@@ -256,6 +275,19 @@ export class InteriorLayer {
       p.group.position.set(at.x, at.y, at.z);
       p.group.rotation.set(0, at.rot, 0);
       p.group.updateMatrixWorld(true);
+      // from the street an inside is seen only through a doorway that stands open: behind shut doors nothing of it is drawn
+      // (it is all behind the walls, and it cost a quarter of the frame)
+      const seen = !!under || r.inside || r.plan.doors.some((d) => d.outer && (d.open || view!.doorAngle(r.id, d.x, d.z) > 0.03) && this.looksIn(d, p.group.matrixWorld, camera));
+      p.group.visible = seen;
+      if (!seen) {
+        if (p.model) giveBack(p.model);
+        p.model = null;
+        this.cuts.delete(r.id);
+        this.slotOf.delete(r.id);
+        slot--;
+        continue;
+      }
+      this.seen.add(r.id);
       // the cut: what of this building to take away
       const cut = this.cutFor(r, p.group.matrixWorld, camera, focus, view!);
       this.cuts.set(r.id, cut);
@@ -266,12 +298,24 @@ export class InteriorLayer {
       };
       const bases = [this.opaqueDS, this.glow, this.paneMat];
       p.meshes.forEach((m, i) => { m.material = this.slotMat(bases[i], sl); hook(m); });
+      // the ground floor lies exactly on top of the building's own foundation: drawn a hair nearer, or the two flicker through each
+      // other. (The material is shared with the building's outside, so it is set for this mesh alone.)
+      const floor = p.meshes[0], mat = floor?.material as THREE.Material | undefined;
+      if (floor && mat) {
+        floor.onBeforeRender = () => { applyCut(cut); mat.polygonOffset = true; mat.polygonOffsetFactor = -1; mat.polygonOffsetUnits = -8; };
+        floor.onAfterRender = () => { applyCut(null); mat.polygonOffset = false; mat.polygonOffsetFactor = 0; mat.polygonOffsetUnits = 0; };
+      }
+      p.at = under ?? null;
+      if (!at.asset) continue;
       if (p.model && p.model !== at.asset.object) giveBack(p.model);
       p.model = at.asset.object;
       at.asset.object.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
-        const base = (mesh.userData.mlCutBase ??= mesh.material) as THREE.Material | THREE.Material[];
+        const wears = mesh.material as THREE.Material | THREE.Material[];
+        if (mesh.userData.mlCutBase === undefined) mesh.userData.mlCutWas = wears;
+        mesh.layers.disable(OCCLUDERS);
+        const base = (mesh.userData.mlCutBase ??= Array.isArray(wears) ? wears.map(holedOf) : holedOf(wears)) as THREE.Material | THREE.Material[];
         mesh.material = Array.isArray(base) ? base.map((b) => this.slotMat(b, sl)) : this.slotMat(base, sl);
         hook(mesh);
       });
@@ -287,6 +331,20 @@ export class InteriorLayer {
     for (const m of this.slotMats.get(this.paneMat) ?? []) (m as THREE.MeshBasicMaterial).color.copy(this.paneMat.color);
     this.leaves(view, inside);
   }
+
+  /** Is this doorway before the camera, and turned to it? */
+  private looksIn(d: PDoor, world: THREE.Matrix4, camera: THREE.Camera): boolean {
+    const at = this.tmpV.set(d.x, d.y + d.h / 2, d.z).applyMatrix4(world);
+    const out = this.tmpN.set(d.nx, 0, d.nz).transformDirection(world);
+    const e = camera.matrixWorld.elements;
+    const dx = e[12] - at.x, dy = e[13] - at.y, dz = e[14] - at.z, dist = Math.hypot(dx, dy, dz);
+    if (dist > 60) return false;
+    if (dist < 4) return true;
+    if (out.x * dx + out.z * dz < -0.4) return false;
+    // (the camera looks down its own -z) well behind it, or far out to the side
+    return e[8] * dx + e[9] * dy + e[10] * dz > dist * 0.25;
+  }
+  private readonly tmpN = new THREE.Vector3();
 
   /**
    * The materials of a cut building are copies kept for its slot (the n-th room drawn): three.js uploads a material's uniforms
@@ -324,17 +382,20 @@ export class InteriorLayer {
     const b = plan.bounds;
     const holes: Array<[THREE.Vector4, THREE.Vector4]> = [];
     // the doorways that stand open (or have no leaf) are holes in the outside walls
-    for (const d of plan.doors) {
-      if (!d.outer || holes.length >= MAX_HOLES) continue;
+    // (and, standing inside, the doorways through the masonry between two blocks, whose outer walls the model has too): nearest first
+    const near = (d: PDoor): number => Math.hypot(d.x - fl.x, d.z - fl.z) + Math.abs(d.y - lv.y) * 4;
+    for (const d of plan.doors.filter((q) => q.kind !== 'small' && (q.outer || (r.inside && q.t > 0.3))).sort((p, q) => near(p) - near(q))) {
+      if (holes.length >= MAX_HOLES) break;
       const ang = d.open ? 1 : view.doorAngle(r.id, d.x, d.z);
       if (ang < 0.03 && !r.inside) continue;
       holes.push(doorHole(d));
     }
     // a first-person eye (at the head, within a metre of the body) sees the room whole: walls, ceiling and the floor above
     const firstPerson = Math.hypot(eye.x - fl.x, eye.z - fl.z) < 1.0 && Math.abs(eye.y - fl.y - 1.6) < 0.8;
-    const cutaway = r.inside && !firstPerson;
+    // (under the ground the camera keeps to the rooms, camera/belowReach.ts: nothing has to be taken away for it)
+    const cutaway = r.inside && !firstPerson && !r.at;
     return {
-      on: cutaway ? 2 : 1, inv, cutY: cutaway ? lv.cut : 1e9,
+      on: cutaway ? 2 : 1, inv, cutY: cutaway ? cutOf(plan, r.level, fl.x, fl.z) : 1e9,
       bounds: new THREE.Vector4(b.x0 - 1.4, b.z0 - 1.4, b.x1 + 1.4, b.z1 + 1.4), eye, focus: new THREE.Vector3(fl.x, lv.y, fl.z), holes,
     };
   }
@@ -344,13 +405,15 @@ export class InteriorLayer {
     const cands: Array<{ d: number; x: number; y: number; z: number; r: number; kind: string }> = [];
     for (const r of rooms) {
       const p = this.placed.get(r.id);
-      if (!p) continue;
+      if (!p || !this.seen.has(r.id)) continue;
       const m = p.group.matrixWorld;
       const lvY = r.plan.levels[Math.max(0, r.level)]?.y ?? 0;
+      // (a great hall is lit by few fires at once: each reaches farther there)
+      const wide = r.plan.lights.length > 14 ? 1.7 : 1.15;
       for (const l of r.plan.lights) {
         if (r.inside && Math.abs(l.y - lvY) > 3.2) continue;
         this.tmpV.set(l.x, l.y, l.z).applyMatrix4(m);
-        cands.push({ d: this.tmpV.distanceTo(focus) - (l.kind === 'candle' ? 0 : 3), x: this.tmpV.x, y: this.tmpV.y, z: this.tmpV.z, r: l.r, kind: l.kind });
+        cands.push({ d: this.tmpV.distanceTo(focus) - (l.kind === 'candle' ? 0 : 3), x: this.tmpV.x, y: this.tmpV.y, z: this.tmpV.z, r: l.r * wide, kind: l.kind });
       }
     }
     cands.sort((a, c) => a.d - c.d);
@@ -358,9 +421,11 @@ export class InteriorLayer {
       const c = cands[i];
       const pos = INDOOR_LIGHTS.pos.value[i], col = INDOOR_LIGHTS.col.value[i];
       if (!c || c.d > 18) { pos.w = 0; continue; }
-      const fl = c.kind === 'candle' ? 0.92 + 0.08 * Math.sin(this.time * 9 + i * 2) : 0.8 + 0.12 * Math.sin(this.time * 7.3 + i) + 0.08 * Math.sin(this.time * 13.1 + i * 3);
+      const fl = c.kind === 'candle' ? 0.97 + 0.03 * Math.sin(this.time * 2.6 + i * 2) : 0.93 + 0.05 * Math.sin(this.time * 1.9 + i) + 0.02 * Math.sin(this.time * 4.7 + i * 3);
       pos.set(c.x, c.y, c.z, c.r);
-      const k = (c.kind === 'candle' ? 0.9 : c.kind === 'forge' ? 2.2 : 1.8) * fl;
+      // (the last of the four fades out as a fifth comes nearer, so none snaps on or off as he walks)
+      const next = cands[4]?.d ?? 99, fade = Math.min(1, Math.max(0, (next - c.d) / 1.6), Math.max(0, (18 - c.d) / 3));
+      const k = (c.kind === 'candle' ? 0.9 : c.kind === 'forge' ? 2.2 : 1.8) * fl * fade;
       col.set(1.0 * k, 0.56 * k, 0.24 * k);
     }
   }
@@ -371,7 +436,7 @@ export class InteriorLayer {
     this.leavesIn.begin();
     const m = this.tmpM;
     const angle = (id: number, lx: number, lz: number): number => (view ? view.doorAngle(id, lx, lz) : 0);
-    this.buildings.forEachNear((id, x, y, z, rot, asset: BuildingAsset) => {
+    if (!view?.rooms.some((r) => r.at)) this.buildings.forEachNear((id, x, y, z, rot, asset: BuildingAsset) => {
       const dws = asset.doorways;
       if (!dws?.length) return;
       const pool = inside.has(id) ? this.leavesIn : this.leavesOut;
@@ -393,19 +458,19 @@ export class InteriorLayer {
     });
     // inner doors of the rooms drawn (a chamber's door in a partition, a door between two blocks)
     for (const p of this.placed.values()) {
-      const at = this.buildings.placement(p.id);
+      const at = p.at ?? this.buildings.placement(p.id);
       if (!at) continue;
-      const pool = inside.has(p.id) ? this.leavesIn : this.leavesOut;
+      const pool = inside.has(p.id) || p.at ? this.leavesIn : this.leavesOut;
       for (const d of p.plan.doors) {
         if (d.outer || d.open || d.kind !== 'door') continue;
         const hinge = hingeOf(d.x, d.z, d.nx, d.nz);
         this.leafMatrix(m, at.x, at.y, at.z, at.rot, d.x, d.y, d.z, d.nx, d.nz, d.w, d.w, Math.min(d.h, 2.0), hinge, angle(p.id, d.x, d.z));
-        pool.add(leafKey('flat', 2), 'flat', 2, m, d.color);
+        if (d.bars) pool.add('bars', 'bars', 2, m, d.color); else pool.add(leafKey('flat', 2), 'flat', 2, m, d.color);
       }
     }
     this.stats.leaves = this.leavesOut.end() + this.leavesIn.end();
     // the leaves of the building one is in are cut with it
-    const inId = [...inside].find((id) => this.cuts.has(id));
+    const inId = [...inside, ...(view?.rooms ?? []).filter((r) => r.at).map((r) => r.id)].find((id) => this.cuts.has(id));
     const cut = inId !== undefined ? this.cuts.get(inId)! : null;
     const mat = inId !== undefined ? this.slotMat(this.opaqueDS, this.slotOf.get(inId) ?? 0) : this.opaqueDS;
     this.leavesIn.forEachMesh((mesh) => { mesh.material = mat; mesh.onBeforeRender = () => applyCut(cut); mesh.onAfterRender = () => applyCut(null); });
@@ -457,6 +522,13 @@ export function hingeOf(x: number, z: number, nx: number, nz: number): -1 | 1 {
 }
 
 /** The box of a doorway's opening through the wall, in the building's frame (for the cut). */
+/** Where the roof is taken off over a body at (x, z) on a level — not at all in a hall so high that the camera stands under its roof too. */
+function cutOf(plan: InteriorPlan, level: number, x: number, z: number): number {
+  const lv = Math.max(0, Math.min(plan.levels.length - 1, level));
+  const room = plan.rooms.find((q) => q.level === lv && x >= q.x0 - 0.6 && x <= q.x1 + 0.6 && z >= q.z0 - 0.6 && z <= q.z1 + 0.6);
+  return room && room.ceil - room.y > 9 ? 1e9 : plan.levels[lv].cut;
+}
+
 function doorHole(d: PDoor): [THREE.Vector4, THREE.Vector4] {
   const ax = Math.abs(d.nz) > 0.5;
   const hw = d.w / 2 - 0.015;
@@ -464,6 +536,8 @@ function doorHole(d: PDoor): [THREE.Vector4, THREE.Vector4] {
   const a0 = ax ? d.z + d.nz * n0 : d.x + d.nx * n0, a1 = ax ? d.z + d.nz * n1 : d.x + d.nx * n1;
   const lo = Math.min(a0, a1), hi = Math.max(a0, a1);
   const top = d.y + (d.shape === 'flat' ? d.h : d.h - d.w * 0.25);
-  if (ax) return [new THREE.Vector4(d.x - hw, d.y - 0.1, lo, 1), new THREE.Vector4(d.x + hw, top, hi, 0)];
-  return [new THREE.Vector4(lo, d.y - 0.1, d.z - hw, 1), new THREE.Vector4(hi, top, d.z + hw, 0)];
+  // (an inner doorway keeps its threshold)
+  const foot = d.outer ? d.y - 0.1 : d.y + 0.01;
+  if (ax) return [new THREE.Vector4(d.x - hw, foot, lo, 1), new THREE.Vector4(d.x + hw, top, hi, 0)];
+  return [new THREE.Vector4(lo, foot, d.z - hw, 1), new THREE.Vector4(hi, top, d.z + hw, 0)];
 }

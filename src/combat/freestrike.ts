@@ -57,7 +57,7 @@ export function makeFreeStrike(sv: Services): FreeStrike {
   let tick = 0;
 
   const me = (): Person | undefined => state.persons.get(state.run.playerId);
-  const mine = (id: PersonId): boolean => !!sim.services.hero?.save()?.retinue?.includes(id);
+  const mine = (id: PersonId): boolean => !!sim.services.hero?.save()?.retinue?.includes(id) || !!sim.services.hero?.save()?.company?.men.includes(id);
   const riding = (a: ZoneAgent): boolean => a.draw.mount !== undefined;
 
   function helpers(x: number, z: number, victim: PersonId): PersonId[] {

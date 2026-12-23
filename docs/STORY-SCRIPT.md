@@ -14,18 +14,19 @@ You have been taken on at {seat}, on trial. The captain wants you in the yard.
 
 1. Report to {captain}, the captain of the garrison `talk`
    - Hint: Walk to the gold marker and press E.
-2. Cross staves with Perrin on the green `duel`
-   - Hint: Left button strikes, right button guards, Space rolls.
+2. Cross wooden blades with Perrin on the green `duel`
+   - Hint: Left button strikes, right button guards, Space rolls. Lift your guard on the side the blow comes from.
 
 > **The Yard**
 >
 > _Spring. Four of you stand in the mud of the yard at {seat}: two farm boys, a fletcher's daughter, and you, with a borrowed spear that is a good deal taller than you would like._
-> **{captain}:** I am {captain}. You are not soldiers. You are four mouths the kitchen did not ask for. Anybody can hold a spear. I want to see who is still holding it at sundown.
+> **{captain}:** I am {captain}. You are not soldiers. You are four mouths the kitchen did not ask for. Lean those spears on the wall before somebody loses an eye. Here you begin with wood.
+> _He puts {wood} in your hand. It has belonged to a great many people, and none of them were gentle with it._
 > **Perrin:** He says that every year. My cousin was a mouth for two winters. Now he has a horse.
 > **Old Cuddy:** Your cousin has a horse because the man in front of him had an arrow. Stand up straight, lad.
-> **{captain}:** {hero}, Perrin. Staves, on the green. Whoever sits down first scours the other one's mail for a month.
+> **{captain}:** {hero}, Perrin. On the green. Whoever sits down first scours the other one's mail for a month.
 
-> **Staves**
+> **Wood**
 >
 > _Perrin sits in the grass and laughs until he has to hold his ribs. He is the first friend you make at {seat}._
 > **Perrin:** A month of scouring mail. Listen. Whichever of us gets on in the world first, he pulls the other one up after him. Agreed?
@@ -33,6 +34,59 @@ You have been taken on at {seat}, on trial. The captain wants you in the yard.
 > **Old Cuddy:** I have one eye, and I saw that. I have seen it before, too.
 
 **Reward:** 50 experience
+
+### Steel
+
+Wood is for the yard. The smith of {seat} has something for you.
+
+1. Go to {smith} at the forge `talk`
+   - Hint: The gold marker shows the way.
+2. Put away the wood, and take up the steel `wear`
+   - Hint: U opens your Hero page: under Gear, press Wear on it.
+3. Show it to {captain} `talk`
+4. Get up on Old Dapple `mount`
+   - Hint: Hold F and she comes to you. F beside her puts you in the saddle; F again gets you down.
+
+> **The Armoury**
+>
+> **the smith:** So you are the one who sat Perrin down. The captain says you may have steel. He says it as if it were his.
+> _{smith} goes along the rack with a finger, past the good ones, past the fair ones, and stops at the end._
+> **the smith:** This. It is plain, it is straight, and it has never belonged to anybody important. Bring it back when it is dull and I will put the edge on again. Bring it back in two pieces and I will put you on again.
+> **the smith:** Village work, mind. I make an honest blade. If you ever want a great one you must go to the cities. Each of them is proud of something. They say a shield of {shieldCity} has never been split by one man in one day.
+
+> **Old Dapple**
+>
+> **{captain}:** That is a better noise than the wood made. Now. Come round to the stable.
+> _She is grey, and wide, and asleep. Her name is Dapple. She pulled the plough at {seat} for eleven years, and then she stopped, and nobody has been able to change her mind._
+> **{captain}:** Nobody else will have her, so she is yours. She is slow, and she has a blanket where a war horse has mail. But she is a horse, and it is a long way to anywhere.
+> **Perrin:** My cousin's horse is faster than that.
+> **Old Cuddy:** Your cousin's horse is not here. When you have silver, {hero}, any stable will take her in part payment for something with legs.
+
+**Reward:** 40 experience
+
+### The Bench by the Fire
+
+There is a bench in every tavern where men with blades sit.
+
+1. Find {tavern}, who keeps the tavern `talk`
+2. Make a campfire in the open `work`
+   - Hint: Go a few steps clear of the houses, hold E on nothing in particular, and choose Make a campfire.
+3. Roast the meat over it `work`
+   - Hint: Press E on the fire. Raw meat can be eaten too, but it may make you ill.
+4. Go back to {tavern} `talk`
+
+> **The Bench by the Fire**
+>
+> **the tavern keeper:** New one? Sit. Everybody who carries a blade in {seat} sits on that bench sooner or later, and most of them owe me for it.
+> **the tavern keeper:** Look well at who else sits here. Sellswords. One day you will want men behind you, and this is where they are kept. You will pay them, and they will come when you blow for them.
+> **the tavern keeper:** But you will be hungry before you are a captain. Take this meat. It is raw. You can eat it so, and be sorry all night. Or you can make a fire and learn something.
+
+> **A Cook of Sorts**
+>
+> **the tavern keeper:** Black on one side, red on the other. I have been paid for worse.
+> **the tavern keeper:** Now you will not starve on the road. A hot meal does you twice the good of a cold one, and mends you besides. Anybody camped by the way will let you use their fire, if they are honest. If they are not, you will know it by the second question.
+
+**Reward:** 8d · 60 experience
 
 ### The Lord's Acres
 
@@ -304,6 +358,28 @@ Somebody has found where the robbers sleep.
 **If pennies.give:** 3 renown
 **If pennies.share:** 10d
 
+### Hands and Seals
+
+{lord} would like to have friends along the road, and has nobody else to send.
+
+1. See {lord} about the neighbours `talk`
+2. Seal a treaty with two other places `treaty`
+   - Hint: Go to the hall of a place that is not your lord's and press E at its door. The Hero page (U) shows your treaties under War.
+3. Bring the seals to {lord} `talk`
+
+> **Hands and Seals**
+>
+> **{lord}:** I have been counting. I have so many men, and the road is so long. If I put one man on every furlong of it I should have nobody left to be robbed.
+> **{lord}:** So we shall ask the neighbours. Go to two of them, to the hall, with a gift, and be civil. Ask for safe conduct first. It costs them nothing. When they know you, ask for a share in the market tolls, and that will cost them something, and they will give it.
+> **{captain}:** And keep what they pay you. I mean it. A man with a purse can hire an archer. A man with two can hire a knight. That is all a great lord is, {hero}: a man whom a great many people pay a little.
+
+> **Wax**
+>
+> **{lord}:** Two seals. And nobody shouted? I once came back from a treaty with a black eye.
+> **{lord}:** They will pay you by the week, for as long as you are welcome there. Do no harm in a place you have sealed with. They burn the parchment first and ask about it afterwards.
+
+**Reward:** 60d · 260 experience · 5 renown
+
 ### Tom Skerry
 
 The robbers' captain offers to settle it man to man.
@@ -525,6 +601,27 @@ _Your lord goes to war, and you ride at his side._
 
 **Reward:** 80d · 600 experience · 10 renown
 
+### A Horse for the War
+
+The captain has watched you ride.
+
+1. See {captain}: he has been watching you ride `talk`
+2. Buy a better horse in a town `horse`
+   - Hint: Press E on a stable or a market in a town or a city. Your old horse goes in part payment. A courser is quickest; a destrier wears a quilted coat.
+3. Show her to {captain} `talk`
+
+> **Something with Legs**
+>
+> **{captain}:** I watched you ride yesterday. It was like watching a man argue with a chair. A war is won by whoever is somewhere first.
+> **{captain}:** Here is money. Go to a town with a proper stable. A courser runs like a hare, and has nothing on her. A destrier in a quilted coat is slower, and will still be standing when the arrows stop. If ever you are rich, the cities have them in plate.
+
+> **A Horse for the War**
+>
+> **{captain}:** Ah. Now that is a horse. Look at her. She is thinking of killing me.
+> **Perrin:** It is faster than my cousin's.
+
+**Reward:** 400 experience · 5 renown
+
 ### A Company of Lances
 
 You are to raise and pay your own men.
@@ -624,6 +721,37 @@ A second place for {lord}.
 > _They cheer you until the dogs start. Perrin is by the door. He is clapping, too. When you look again there is only the door._
 
 **Reward:** 120d · 800 experience · 12 renown
+
+### The Sunken Lane
+
+Somebody has something to sell, and will sell it only to you.
+
+1. See {captain}: a letter has come for you `talk`
+2. Go alone to the sunken lane, and meet the man `taken`
+   - Hint: The gold marker shows the way. Your company stays at home for this one.
+3. Get out of the dungeon, and not without your arms `escape`
+4. Go home to {captain} at {seat} `talk`
+
+> **A Man in the Sunken Lane**
+>
+> **{captain}:** There is a man who cooks for {rival}. He will sell us the count of the host, down to the last kettle. He will meet you in the sunken lane, and nobody else, and you are to come alone.
+> **{Hero}:** That is a trap.
+> **{captain}:** Very likely. It is also the count of the host. I have told nobody. You know it, I know it, {lord} knows it, and Perrin has saddled your horse.
+
+> **An Ordinary Day**
+>
+> _Up here it is an ordinary day. A boy is carrying water across the yard. He looks at you, and at what you have in your hand, and he puts both buckets down very gently and goes back the way he came._
+> _You had forgotten how much sky there is._
+
+> **Four People**
+>
+> _They have been laying your place at the table. {captain} has a sheet of paper in front of him, with your armour on it in a list, and he turns it over when you come in._
+> **{captain}:** Your horse came home by itself. One has to write these things down. Sit. Eat something. Do not tell me about it yet.
+> **{Hero}:** They were waiting in the lane before I was. They knew the day. Four people knew the day.
+> **{captain}:** I can count, {hero}. I have been trying not to.
+> **Maud:** Perrin was sick in the straw when the mare came in without you. I held his head. I thought, well, he is fond of you.
+
+**Reward:** 60d · 900 experience · 10 renown
 
 ### The Open Gate
 
@@ -960,7 +1088,7 @@ One man is holding the bridge.
 There is only the city left.
 
 1. Lead your host against {court}, and take it `own`
-   - Hint: Give {captain} the word (E), or open the story (O).
+   - Hint: Give {captain} the word (E), or open the story (O). If the walls hold, fall back to a camp: E there sends you in by the drain, to lift the bar of a gate from inside.
 
 > **The Postern by the Tannery** _(if perrinEnd.spare)_
 >
@@ -1036,6 +1164,35 @@ Spring, at {seat}.
 > _The world goes on. There are always more wolves, and somebody has to sit up with the sheep._
 
 ## Side quests
+
+### The Shields of {shieldCity}
+
+The captain has wanted one for thirty years, and has never been able to say so. Told by {captain}, from level 8 (sworn), after "your oath". _Source: The city guilds, and the marks they struck in their work: Cologne swords, Milanese harness, Bordeaux steel._
+
+> **The Shields of {shieldCity}**
+>
+> **{captain}:** Show me yours. Hm. Lime wood, and a rim of rawhide. It will stop three blows from an axe, and the fourth will come in to see you.
+> **{captain}:** At {shieldCity} they glue it in seven plies and bind it in iron, and there is a mark burned on the inside, so. My captain had one. He died in his bed at seventy, and it was hanging over the bed.
+> **{captain}:** I never had the money. Then I had the money, and never had the time. You go. And when you come back, let me hold it for a moment.
+
+1. Ride to {shieldCity}, where the great shields are made `reach`
+2. Buy a piece of {shieldCity} work, and wear it `wear`
+   - Hint: Press E on a forge or the market there. Each city is known for one kind of work: the Hero page (U) lists them under Bazaar.
+3. Show it to {captain} `talk`
+
+> **{shieldCity}**
+>
+> _You hear {shieldCity} before you see it. There are forges on both sides of every street, and the river comes out of the city a different colour from the one it went in._
+> _A shield hangs over the gate. There is an axe in it. The gatekeeper says that the axe has been there for a hundred years, because nobody can get it out._
+
+> **For a Moment**
+>
+> _{captain} turns it over, and finds the mark on the inside with a thumb. The captain puts an arm through the straps and stands there, in the yard, with the rain coming on._
+> **{captain}:** Lighter than I thought.
+> **Old Cuddy:** Everything is, by the time you get it.
+> **{captain}:** Take it back. Take it back, before I forget whose it is. And lift it in time. The best shield in the world is no use at your knee.
+
+**Reward:** 120d · 700 experience · 10 renown · 1 skill point
 
 ### The Faithful Hound
 

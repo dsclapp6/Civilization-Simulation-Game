@@ -2,9 +2,11 @@
 // guard, a roll or a step back, archers keep their distance and loose when the line is clear, beasts rush
 // in and fall back, and when the odds turn morale breaks: the humble run, nobles yield for ransom.
 // Thinking runs every ~0.12 s per fighter; the state machine in arena.tickShared does the timing.
-import { clamp, hash01, yawTo } from '../core/math';
+import { LONG } from './strike';
+import { clamp, hash01, sideOf, yawTo } from '../core/math';
 import { gap, type Arena, type Fight } from './arena';
-import { D, S, normAngle, type Fighter } from './fighter';
+import { BASH, CHAIN, KICK, styleOf, type Move } from './styles';
+import { D, S, normAngle, type Fighter, type Line } from './fighter';
 import { absorbRate } from './aiHelpers';
 import { ballisticPitch } from './projectiles';
 import { COUCH_MIN_SPEED, couchable, type AttackKey } from './weapons';
@@ -29,6 +31,8 @@ export function think(a: Arena, f: Fighter, dt: number): void {
       f.wantSpeed = 0;
       const t = f.target;
       if (t && f.st === S.Windup && !Number.isNaN(f.wantYaw)) f.wantYaw = yawTo(f.x, f.z, t.x, t.z);
+      // a long point goes after a man who leaps back from it (strike.ts reachesAfter)
+      if (t && t.isPlayer && f.st === S.Windup && t.st === S.Dodge && t.dodgeAt > 0.1 && f.gear.weapon.reach >= LONG && !f.mounted && !f.isAnimal) f.lunge = Math.max(f.lunge, 4.6);
       // a practised fighter feints: the blow is checked as the foe commits his guard to it, and the guard is drawn wide
       if (t && f.st === S.Windup && f.t > f.dur * 0.35 && f.t < f.dur * 0.6 && t.st === S.Block && t.guardLine === f.line && f.melee >= 6 && !f.isAnimal
         && f.feints < 4 && f.answeredSerial !== -f.serial) {
@@ -55,7 +59,7 @@ export function think(a: Arena, f: Fighter, dt: number): void {
   if (f.st === S.Flee) { fleeStep(a, f, fight); return; }
 
   // ---- the storm: a man with a job (ram, ladder, wall) is the scene's ----
-  if (f.role !== 0 && fight.scene && fight.scene.direct(a, f, fight)) return;
+  if (fight.scene && (f.role !== 0 || fight.scene.events.ducks(f)) && fight.scene.direct(a, f, fight)) return;
   // ---- the order of his group (command.ts) ----
   if (f.dMode !== D.Free || f.dTarget !== null) { if (obey(a, f, fight)) return; }
 
@@ -264,7 +268,7 @@ function meleeThink(a: Arena, f: Fighter, t: Fighter, g: number, fight: Fight): 
     return;
   }
   // in reach
-  if (reach >= 1.6 && g < reach * 0.35) {
+  if (reach >= 1.6 && g < reach * (t.isPlayer ? 0.42 : 0.35)) {
     // too close for a pike: give ground
     const away = bearing + Math.PI;
     f.wantX = Math.sin(away); f.wantZ = Math.cos(away); f.wantSpeed = 1.8; f.anim = 'walk';
@@ -272,6 +276,12 @@ function meleeThink(a: Arena, f: Fighter, t: Fighter, g: number, fight: Fight): 
   }
   // a parry is answered at once
   if (f.riposteT > 0) f.cooldown = 0;
+  // a knife man does not stay in reach: in, a stab or two, and out again
+  if (f.backT > 0 && g < reach + 0.7) {
+    const away = bearing + Math.PI + 0.5 * f.strafe;
+    f.wantX = Math.sin(away); f.wantZ = Math.cos(away); f.wantSpeed = 2.6; f.anim = 'walk';
+    return;
+  }
   // a raised shield facing him: work round it (now and then a cut at the legs or a blow over it instead)
   if (f.cooldown <= 0 && t.st === S.Block && t.gear.shield && !f.isAnimal && f.melee >= 3) {
     const facing = Math.abs(normAngle(yawTo(t.x, t.z, f.x, f.z) - t.yaw)) < 0.9;
@@ -283,11 +293,18 @@ function meleeThink(a: Arena, f: Fighter, t: Fighter, g: number, fight: Fight): 
   }
   if (f.cooldown <= 0 && f.stamina > 6 && canStrike(f, t)) {
     const key = chooseAttack(a, f, t, g);
-    // the line: a cut at the legs when the foe guards high (or now and then to keep him honest)
-    const low = key === 'slash' && !f.isAnimal && (t.guardLine === 'high' && t.st === S.Block ? hash01(f.personId, f.serial, 13) < 0.45 : hash01(f.personId, f.serial, 13) < 0.14);
-    if (a.startAttack(f, key, false, low ? 'low' : undefined)) {
+    // the line: a cut at the legs when the foe guards high, and with a sword under the rim of a shield (or now and then to keep him honest)
+    const low = key === 'slash' && !f.isAnimal && hash01(f.personId, f.serial, 13) < (t.st !== S.Block ? 0.14 : t.guardLine === 'high' ? 0.45 : t.guardLine !== 'low' && behindShield(t) && w.held === 'sword' ? 0.36 : 0.14);
+    const jab = key === 'thrust' && w.hands === 1 && behindShield(t) && !f.mounted;
+    // a jab goes where the shield is not, when he has the eye for it
+    const hook = !jab && behindShield(t) ? hookOf(f, t) : undefined;
+    const line: Line | undefined = jab ? (hash01(f.personId, f.serial, 19) < 0.3 + 0.04 * f.melee ? (t.guardLine === 'low' ? 'high' : 'low') : 'mid') : low ? 'low' : undefined;
+    // the shield in his face, or a boot, now and then: a man who only ever guards is driven back and opened
+    const shove = !hook && g < 0.8 && t.st === S.Block && !t.mounted && f.str >= t.str - 2 && hash01(f.personId, f.serial, 29) < 0.14;
+    if (shove ? a.startAttack(f, 'thrust', false, 'mid', false, f.gear.shield && w.hands === 1 ? BASH : KICK) : a.startAttack(f, hook?.key ?? key, false, line, jab, hook)) {
       f.cooldown = (0.25 + a.rng.next() * 0.9) / f.aggression;
       f.wantSpeed = 0;
+      runOfBlows(f, t, w.held === 'dagger');
       // others are waiting for their chance at him: after this blow, give way to the next
       if (waiting(f, t, fight) > 0) f.turnRest = 0.9 + a.rng.next() * 0.9;
       return;
@@ -385,10 +402,39 @@ export function feint(a: Arena, f: Fighter, t: Fighter | null): void {
   }
 }
 
+/**
+ * How his blows follow one another. A practised hand throws two or three in a run, one flowing out of the last, then stands off a little
+ * longer: as many blows in a minute as before, but in bursts with room between them to answer. A knife man springs back after his.
+ */
+function runOfBlows(f: Fighter, t: Fighter, knife: boolean): void {
+  if (f.isAnimal || f.mounted) return;
+  if (f.follow > 0) {
+    f.follow--;
+    if (f.follow > 0) { f.cooldown = 0; return; }
+    f.cooldown *= 1.5 + 0.35 * f.combo;
+    if (knife) f.backT = 1.1;
+    return;
+  }
+  const h = hash01(f.personId, f.serial, 31);
+  const p = clamp(0.12 + 0.035 * f.melee + (t.st === S.Hit || t.st === S.Stagger ? 0.25 : 0), 0, 0.6) * (f.breath > 0.45 ? 1 : 0.2);
+  if (h < p) { f.follow = h < p * 0.35 && f.melee >= 5 ? CHAIN - 1 : 1; f.cooldown = 0; }
+  else if (knife) f.backT = 0.8;
+}
+
+/** An axe or a bill at a raised shield: now and then he hooks it down instead of beating at it. */
+function hookOf(f: Fighter, t: Fighter): Move | undefined {
+  const hook = styleOf(f.gear.weapon).chains.LH;
+  if (!hook?.hook || f.mounted || f.melee < 3) return undefined;
+  return hash01(f.personId, f.serial, 37) < 0.16 + 0.015 * f.melee && t.openT <= 0 ? hook : undefined;
+}
+
 function canStrike(f: Fighter, t: Fighter): boolean {
   void f; void t;
   return true;
 }
+
+/** He stands behind a raised shield. */
+function behindShield(t: Fighter): boolean { return t.st === S.Block && t.gear.shield !== null && t.gear.weapon.hands === 1; }
 
 /** The answer to a blow coming in: guard, roll away, or give ground. Returns true if it took the fighter's turn. */
 function answer(a: Arena, f: Fighter, t: Fighter, g: number): boolean {
@@ -419,8 +465,10 @@ function answer(a: Arena, f: Fighter, t: Fighter, g: number): boolean {
   if (f.stamina > 10 && f.dodgeCd <= 0) {
     const side = (f.key + t.serial) % 2 === 0 ? 1 : -1;
     const away = yawTo(t.x, t.z, f.x, f.z);
-    const dir = away + side * 1.2;
+    // to a side of it, or (from a blow that comes straight down or on, as often as not) straight back
+    const dir = away + side * (t.line !== 'mid' && hash01(f.personId, t.serial, 41) < 0.5 ? 0.15 : 1.2);
     f.dodgeDx = Math.sin(dir); f.dodgeDz = Math.cos(dir);
+    f.react = sideOf(f.dodgeDx, f.dodgeDz, f.yaw);
     f.stamina = Math.max(0, f.stamina - 10);
     f.dodgeI = 0.3; f.dodgeCd = 1.2;
     f.set(S.Dodge, f.isAnimal ? 'walk' : 'dodge', 0.45);
@@ -434,6 +482,13 @@ function chooseAttack(a: Arena, f: Fighter, t: Fighter, g: number): AttackKey {
   const w = f.gear.weapon;
   const rng = a.rng;
   if (f.isAnimal) return 'slash';
+  // a raised shield: break it (an axe is made for it) or slip the point past its edge; a cut only springs back off it
+  if (behindShield(t)) {
+    const breaker = w.held === 'war_axe' || w.held === 'axe' || w.held === 'mace' ? 0.6 : 0.34;
+    const r = rng.next();
+    if (r < breaker * (f.breath > 0.4 ? 1 : 0.4)) return 'overhead';
+    if (r < breaker + 0.42 && w.attacks.thrust.dmg > 10) return 'thrust';
+  }
   // armour that turns cuts invites the point or a hammer blow
   const armoured = absorbRate(t) >= 12;
   const th = w.attacks.thrust, sl = w.attacks.slash, ov = w.attacks.overhead;
@@ -496,6 +551,7 @@ function rangedThink(a: Arena, f: Fighter, t: Fighter, g: number, fight: Fight, 
     if (f.strafeT <= 0) { f.strafe = -f.strafe; f.strafeT = 1.2; }
     return true;
   }
+  if (!stand && r.type === 'bow' && f.flame <= 0 && lightUp(a, f, bearing, g)) return true;
   f.wantSpeed = 0;
   if (f.cooldown > 0) return true;
   if (r.type === 'crossbow') {
@@ -504,6 +560,24 @@ function rangedThink(a: Arena, f: Fighter, t: Fighter, g: number, fight: Fight, 
     f.nocked = true;
   } else f.set(S.Draw, 'draw_bow', r.drawTime * a.speedOf(f, false));
   f.cooldown = 0.2;
+  return true;
+}
+
+/** With a fire at hand and his man still well off, one archer in two goes to it and lights his arrows. True while he is about it. */
+function lightUp(a: Arena, f: Fighter, bearing: number, g: number): boolean {
+  if (f.flame < 0) return false;
+  if (!f.flameAt) {
+    const at = f.key % 2 === 0 || g < 11 ? null : a.env.fireNear?.(f.x, f.z, 15) ?? null;
+    if (!at) { if (f.key % 2 === 0 || g >= 11) f.flame = -1; return false; }
+    f.flameAt = { x: at.x, z: at.z };
+  }
+  const dx = f.flameAt.x - f.x, dz = f.flameAt.z - f.z, d = Math.hypot(dx, dz);
+  if (g < 7) { f.flameAt = null; f.flame = -1; return false; }
+  if (d > 1.7) { f.wantX = dx / d; f.wantZ = dz / d; f.wantSpeed = 2.9; f.anim = 'walk'; return true; }
+  // the heads are in it a moment
+  f.wantSpeed = 0; f.wantYaw = bearing;
+  f.flame = 7; f.flameAt = null; f.cooldown = 1.1;
+  a.env.fx.add('fire', f.x + Math.sin(f.yaw) * 0.4, f.y + 0.9, f.z + Math.cos(f.yaw) * 0.4, 0.3);
   return true;
 }
 

@@ -1,46 +1,65 @@
 import type { QualityLevel } from './types';
 
-/** The world canvas alone is scaled. Labels and the DOM HUD stay at CSS resolution. */
-export function displayRatio(width: number, height: number, dpr: number, level: QualityLevel, scale: number): number {
-  const pixels = level === 'low' ? 1280 * 720 : level === 'medium' ? 1600 * 900 : 2560 * 1440;
-  return Math.min(dpr, Math.sqrt(pixels / Math.max(1, width * height))) * scale;
+/** The smallest and the usual step of the world's resolution, as a part of the screen's (each way). */
+export const SCALE_MIN = 0.5;
+const STEP = 0.05;
+
+/** How much of the screen's resolution the world starts at: about as many pixels as the preset was made for. */
+export function startScale(width: number, height: number, ratio: number, level: QualityLevel): number {
+  const pixels = level === 'low' ? 1120 * 630 : level === 'medium' ? 1600 * 900 : 2560 * 1440;
+  const s = Math.sqrt(pixels / Math.max(1, width * ratio * height * ratio));
+  return Math.max(SCALE_MIN, Math.min(1, Math.round(s / STEP) * STEP));
 }
 
-/** Reject isolated hitches. Require several seconds of headroom to restore quality. */
+/**
+ * Keeps the frame rate by the resolution of the world (the canvas, its text and the HUD stay at the screen's). Falls as far as
+ * the missed frames ask for at once; rises a step at a time after a calm spell, and waits longer each time a rise did not hold.
+ * One hitch changes nothing, and frames the processor was late with do not blur the picture.
+ */
 export class Pacing {
   scale = 1;
   private elapsed = 0;
   private frames = 0;
   private slow = 0;
-  private fast = 0;
-  private headroom = 0;
   private warm = 0;
+  private calm = 0;
+  private wait = 5000;
+  private sinceUp = Infinity;
 
   reset(scale = 1): void {
     this.scale = scale;
-    this.elapsed = this.frames = this.slow = this.fast = this.warm = this.headroom = 0;
+    this.elapsed = this.frames = this.slow = this.warm = this.calm = 0;
+    this.wait = 5000;
+    this.sinceUp = Infinity;
   }
 
-  sample(ms: number, target: 30 | 60): boolean {
+  /** @param gpuMs what the graphics card spent on a late frame, where it can be asked. @returns whether the scale changed */
+  sample(ms: number, target: 30 | 60, gpuMs?: number): boolean {
     if (ms <= 0 || !Number.isFinite(ms) || ms > 1000) return false;
     if (this.warm < 1200) { this.warm += ms; return false; }
     const budget = 1000 / target;
     this.frames++;
     this.elapsed += ms;
-    if (ms > budget * 1.22) this.slow++;
-    if (ms < budget * 1.07) this.fast++;
-    if (this.elapsed < 950 || this.frames < 8) return false;
-    const old = this.scale;
-    if (this.slow > this.frames * 0.32) {
-      this.scale = Math.max(0.68, old - 0.08);
-      this.headroom = 0;
-    } else if (this.fast > this.frames * 0.94) {
-      if (++this.headroom >= 5) {
-        this.scale = Math.min(1, old + 0.04);
-        this.headroom = 0;
+    this.sinceUp += ms;
+    if (ms > budget * 1.3) this.slow++;
+    if (this.elapsed < 800 || this.frames < 8) return false;
+    const missed = this.slow / this.frames, mean = this.elapsed / this.frames, old = this.scale;
+    if (missed > 0.15) {
+      this.calm = 0;
+      if (gpuMs === undefined || gpuMs > budget * 0.6) {
+        if (this.sinceUp < 6000) { this.wait = Math.min(120000, this.wait * 2); this.sinceUp = Infinity; }
+        const k = Math.max(0.75, Math.min(1, Math.sqrt((budget * 0.95) / mean)));
+        this.scale = Math.max(SCALE_MIN, Math.round(Math.min(old - STEP, Math.floor((old * k) / STEP) * STEP) * 100) / 100);
       }
-    } else this.headroom = 0;
-    this.elapsed = this.frames = this.slow = this.fast = 0;
+    } else {
+      this.calm += this.elapsed;
+      if (old < 1 && this.calm >= this.wait) {
+        this.scale = Math.min(1, Math.round((old + STEP) * 100) / 100);
+        this.calm = 0;
+        this.sinceUp = 0;
+      }
+    }
+    this.elapsed = this.frames = this.slow = 0;
     return old !== this.scale;
   }
 }

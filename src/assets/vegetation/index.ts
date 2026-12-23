@@ -1,12 +1,12 @@
 // Instancing kits for vegetation: one geometry + one material per kind/LOD, sharing a
 // per-kind FoliageUniforms block that setEnvironment updates from the phenology tables.
 import * as THREE from 'three';
-import type { AssetEnvironment, InstancedKit } from '../types';
+import type { AssetEnvironment, CoverKind, InstancedKit } from '../types';
 import type { ScatterKind } from '../../world/types';
 import { MeshBuilder } from '../core/builder';
 import { createFoliageUniforms, createVegetationDepthMaterial, createVegetationMaterial, type FoliageUniforms, type SharedUniforms } from '../core/materials';
 import { applyPhenology } from './phenology';
-import { PLANTS } from './plants';
+import { COVER, PLANTS, type PlantSpec } from './plants';
 
 /** InstancedKit plus the matching shadow depth material (additive to the contract). */
 export interface VegetationKit extends InstancedKit {
@@ -20,18 +20,29 @@ export interface VegetationKit extends InstancedKit {
 
 export interface VegetationKits {
   get(kind: ScatterKind, lod: 0 | 1 | 2): VegetationKit;
+  /** Valheim pass: ground cover, each kind with its own material (own distance fade), tinted like the plant it mimics. */
+  cover(kind: CoverKind): VegetationKit;
   update(env: AssetEnvironment): void;
   dispose(): void;
 }
 
 export function buildPlantGeometry(kind: ScatterKind, lod: 0 | 1 | 2): THREE.BufferGeometry {
-  const b = new MeshBuilder(kind.length * 31 + lod);
+  return plantGeometry(PLANTS[kind], lod, kind.length * 31 + lod);
+}
+
+/** Ground-cover geometry (COVER): one LOD, drawn only near the camera. */
+export function buildCoverGeometry(kind: CoverKind): THREE.BufferGeometry {
+  return plantGeometry(COVER[kind], 0, kind.length * 37 + 5);
+}
+
+function plantGeometry(spec: PlantSpec, lod: 0 | 1 | 2, seed: number): THREE.BufferGeometry {
+  const b = new MeshBuilder(seed);
   b.jitter = 0.05;
   b.flags = 1;
-  PLANTS[kind].build(b, lod);
-  const g = b.toGeometry({ leaf: true, sway: true })!;
-  if (PLANTS[kind].soft) bendNormalsUp(g, 0.3);
-  else if (PLANTS[kind].phen !== 'none') {
+  spec.build(b, lod);
+  const g = b.toGeometry({ leaf: true, sway: true, uv: !!spec.cards && lod <= 1 })!;
+  if (spec.soft) bendNormalsUp(g, 0.3);
+  else if (spec.phen !== 'none') {
     // Round the lighting across each leaf clump while keeping its silhouette
     // and the facets of the bark. Bake this once per kit, never per tree.
     const p = g.getAttribute('position'), n = g.getAttribute('normal');
@@ -85,7 +96,9 @@ export function createVegetationKits(u: SharedUniforms): VegetationKits {
     if (!m) {
       const f = fol(kind);
       const ds = PLANTS[kind].doubleSided;
-      m = { m: createVegetationMaterial(u, f, ds, !!PLANTS[kind].soft), d: createVegetationDepthMaterial(u, f, ds) };
+      // leaf-cluster cards at the near and middle LODs (alpha-tested atlas); the farthest keeps its solid crown
+      const cards = !!PLANTS[kind].cards && lod <= 1;
+      m = { m: createVegetationMaterial(u, f, ds, !!PLANTS[kind].soft, cards), d: createVegetationDepthMaterial(u, f, ds, cards) };
       if (!PLANTS[kind].soft && PLANTS[kind].phen !== 'none') (m.m as THREE.MeshLambertMaterial).flatShading = false;
       m.m.name = `veg:${kind}`;
       mats.set(mk, m);
@@ -93,7 +106,30 @@ export function createVegetationKits(u: SharedUniforms): VegetationKits {
     return m;
   };
 
+  const covers = new Map<CoverKind, VegetationKit>();
+  const coverMats: THREE.Material[] = [];
   return {
+    cover(kind) {
+      let k = covers.get(kind);
+      if (!k) {
+        const spec = COVER[kind];
+        const geometry = buildCoverGeometry(kind);
+        const f = fol(spec.like);
+        const m = createVegetationMaterial(u, f, spec.doubleSided, !!spec.soft);
+        m.name = `cover:${kind}`;
+        const d = createVegetationDepthMaterial(u, f, spec.doubleSided);
+        coverMats.push(m, d);
+        const bb = geometry.boundingBox!;
+        k = {
+          geometry, material: m, depthMaterial: d,
+          radius: geometry.boundingSphere!.radius + geometry.boundingSphere!.center.length(),
+          triangles: geometry.getAttribute('position').count / 3,
+          height: bb.max.y,
+        };
+        covers.set(kind, k);
+      }
+      return k;
+    },
     get(kind, lod) {
       const key = `${kind}|${lod}`;
       let k = kits.get(key);
@@ -116,6 +152,10 @@ export function createVegetationKits(u: SharedUniforms): VegetationKits {
       for (const [kind, f] of foliage) applyPhenology(PLANTS[kind].phen, env.season, env.seasonProgress, f);
     },
     dispose() {
+      for (const k of covers.values()) k.geometry.dispose();
+      for (const m of coverMats) m.dispose();
+      covers.clear();
+      coverMats.length = 0;
       for (const k of kits.values()) k.geometry.dispose();
       for (const m of mats.values()) { m.m.dispose(); m.d.dispose(); }
       kits.clear();

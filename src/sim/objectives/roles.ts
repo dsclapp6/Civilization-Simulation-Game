@@ -158,7 +158,7 @@ export interface Board {
 /** A place in the player's town or village where work is asked about ('manage.jobs'): the hall, the alehouse, the manor. */
 export function boardFor(O: Obj, me: Person): Board | undefined {
   const h = homeXZ(O, me);
-  const kinds: BuildingKind[] = ['market_hall', 'guildhall', 'tavern', 'alehouse', 'manor_house', 'great_hall'];
+  const kinds: BuildingKind[] = ['market_hall', 'guildhall', 'tavern', 'alehouse', 'manor_house', 'palace', 'great_hall'];
   for (const s of nearbySettlements(O, me.settlement, 1)) {
     const list = buildingsOfKind(O, s.id, kinds).sort((a, b) => dist(h.x, h.z, a.x, a.z) - dist(h.x, h.z, b.x, b.z) || a.id - b.id);
     for (const b of list.slice(0, 8)) {

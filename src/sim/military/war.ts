@@ -28,6 +28,11 @@ export interface SiegeSetup {
   present?: number[];
   /** The captain of each company (company id -> person): when he falls his men's hearts fail. */
   captains?: Record<number, number>;
+  /** Who holds the place (one of the defenders: its lord, or his captain), and where he keeps: before his hall. */
+  lord?: PersonId;
+  lordAt?: { x: number; z: number };
+  /** false: nothing happens that was not ordered (no volleys together, sorties or stones: combat/siegeEvents.ts). */
+  unplanned?: boolean;
 }
 
 /** `engage`'s options as the war code uses them (the contract's, plus the storm and the command). */
@@ -40,12 +45,50 @@ export interface WarEngageOpts {
   subdueSide?: number;
   /** A storm: ram, ladders, engines, the defenders on the wall stations (docs/WAR.md). */
   siege?: SiegeSetup;
+  /** Fought inside a building: feet on its floors, stopped by its walls (default: where the player stands inside one). */
+  indoors?: boolean;
   /** The player commands men of one side: the first `span` fighters of that side's list (the men nearest him in the roster) take his
    *  orders; the rest follow their side's commander. Absent = the player commands nobody (he follows orders). */
   command?: { side: number; span: number };
 }
 
+/** How near a place is to being taken (docs/WAR.md §Taking a place). Shares are 0..1. */
+export interface HoldStatus {
+  /** Share of the garrison dead, down, fled or yielded. */
+  down: number;
+  /** The share that takes it as things stand, and the share that would do with the lord beaten. */
+  need: number;
+  needWithLord: number;
+  /** Men on their feet: the besiegers', the garrison's. */
+  mine: number;
+  theirs: number;
+  lord: 'none' | 'holds' | 'beaten';
+  lordName: string;
+  /** Where the lord keeps. */
+  x: number;
+  z: number;
+}
+
 /** The gate and the works of the storm in progress, for the HUD. */
+/** One side of a place under storm, as the besiegers' scouts see it (src/sim/military/report.ts). */
+export interface WallSide {
+  id: number;
+  /** "north", "east"… */
+  dir: string;
+  /** The place's middle, the ground before this side out of the ditch, and the gate if it is here. */
+  cx: number; cz: number;
+  x: number; z: number;
+  gate: boolean;
+  gx?: number; gz?: number;
+  /** Fighting posts on it, and the men in them. */
+  posts: number;
+  men: number;
+  /** Ladders standing against it; a wall a ladder can be set to; the wall down. */
+  ladders: number;
+  climb: boolean;
+  breach: boolean;
+}
+
 export interface SiegeStatus {
   settlement: number;
   /** Gate: 'shut' (barred), 'open' (let in), 'broken' (battered in). 0..1 integrity of the gate leaves. */
@@ -60,6 +103,11 @@ export interface SiegeStatus {
   /** Defenders manning stations (archers and others on the wall tops). */
   stationed: number;
   engines: number;
+  /** The besiegers' side is the player's. */
+  attacking?: boolean;
+  /** The four sides of the place. */
+  sides?: WallSide[];
+  hold?: HoldStatus;
 }
 
 /** What the combat module offers the war code (the module returns this from `installCombat`; `sim.services.combat` is it). */
@@ -69,6 +117,8 @@ export interface WarCombatApi extends CombatApi {
   groups(side: 'own' | 'enemy'): readonly BattleGroupView[];
   /** An order to the player's commanded men of a group (no level check: the military module does that). */
   orderGroup(group: GroupKey, order: GroupOrder): { ok: boolean; reason?: string };
+  /** The besiegers' ladders go to this side of the place (`WallSide.id`): those not yet up, and those up with nobody on them. */
+  ladderSide?(side: number): { ok: boolean; reason?: string };
   /** The storm in progress near the player, or null. */
   siegeStatus(): SiegeStatus | null;
   /** The fight a person is in and his side's index (the war code needs it to put the command in the right place). */

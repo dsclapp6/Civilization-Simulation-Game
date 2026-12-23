@@ -128,7 +128,17 @@ export function partOfArrow(rng: Rng, loc: HitLocation, rel: number, lat: number
 }
 
 /** The words for a blow that found a vital part, from the striker's side ("Through the heart!"); null for the rest. */
-export function vitalWords(part: HitPart, arrow: boolean): string | null {
+export function vitalWords(part: HitPart, arrow: boolean, blunt = false): string | null {
+  // (a fist, a mace or a boot opens nothing and goes through nothing)
+  if (blunt && !arrow) {
+    switch (part) {
+      case 'heart': return 'Over the heart! The breath goes out of him.';
+      case 'eye': return 'Full in the eye!';
+      case 'neck': return 'Across the throat!';
+      case 'skull': return 'A blow to the skull!';
+      default: return null;
+    }
+  }
   switch (part) {
     case 'heart': return arrow ? 'Heart shot! Straight through the heart.' : 'Through the heart!';
     case 'eye': return arrow ? 'Through the eye!' : 'The point finds his eye!';

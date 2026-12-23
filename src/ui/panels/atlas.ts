@@ -23,6 +23,7 @@ import { icon } from '../core/icons';
 import { DEPOSIT_COLOR, DEPOSIT_NAME, compassWord, cssColor, depositShown, rgba, type DepositKind } from '../core/mapModel';
 import { hex } from '../core/nav';
 import { MARK_COLOR, MARK_GLYPH } from '../core/questMarks';
+import { compassRose, contourInk, overlayParchment, placeGlyph, sepiaBorder, wayDash } from '../core/mapInk';
 import { button } from '../components/widgets';
 import type { PanelCtx, UiPanel } from '../app/panel';
 import { COLOR } from '../hud/navstate';
@@ -124,6 +125,8 @@ function sketchOf(world: WorldModel): Sketch {
       px[o] = Math.min(255, r + grain); px[o + 1] = Math.min(255, gg + grain); px[o + 2] = Math.min(255, b + grain); px[o + 3] = 255;
     }
   }
+  // ink: contour lines every 40 m (every fifth heavier) and the coasts outlined and hatched (the targeted visual upgrade)
+  contourInk(px, n, m.height, (c) => m.water[c] !== 0, 40);
   g.putImageData(img, 0, 0);
 
   // the kingdoms' borders, where two kingdoms' land meets, and each kingdom's extent
@@ -501,11 +504,21 @@ export function mapPanel(ctx: PanelCtx): UiPanel {
       const w = Math.max(r.kind === 'highway' ? 1.6 : 1, Math.min(7, (r.kind === 'path' ? 2 : r.width) / mpp));
       c.beginPath();
       r.points.forEach((p, k) => { if (k) c.lineTo(sx(p.x), sy(p.z)); else c.moveTo(sx(p.x), sy(p.z)); });
-      if (mpp < 14) { c.strokeStyle = 'rgba(110, 82, 40, 0.8)'; c.lineWidth = w + 1.2; c.stroke(); }
-      c.strokeStyle = r.kind === 'path' || r.kind === 'track' ? '#d6bc84' : mpp < 14 ? '#ead49c' : '#9a7444';
+      // roads cased in ink; tracks and paths an inked dash, as an old map letters a way that is no road
+      const dash = wayDash(r.kind, mpp < 3 ? 1.6 : 1);
+      if (dash) {
+        c.setLineDash(dash);
+        c.strokeStyle = 'rgba(92, 64, 34, 0.85)'; c.lineWidth = Math.max(1.1, w * 0.55); c.stroke();
+        c.setLineDash([]);
+        return;
+      }
+      if (mpp < 14) { c.strokeStyle = 'rgba(92, 64, 34, 0.85)'; c.lineWidth = w + 1.6; c.stroke(); }
+      c.strokeStyle = mpp < 14 ? '#ead49c' : '#8a6438';
       c.lineWidth = w;
       c.stroke();
     });
+    // the sheet: parchment stains and a sepia vignette over the land and its ways (the marks and names stay crisp)
+    overlayParchment(c, cw, ch, 0.9);
 
     drawLayers(c, sx, sy, inView);
 
@@ -701,10 +714,9 @@ export function mapPanel(ctx: PanelCtx): UiPanel {
     c.fill(); c.stroke();
     c.restore();
 
-    // north
-    c.font = `700 15px ${SERIF}`;
-    c.fillStyle = '#ac2818'; c.lineWidth = 3; c.strokeStyle = 'rgba(250, 242, 220, 0.9)';
-    c.strokeText('N ↑', cw - 34, 44); c.fillText('N ↑', cw - 34, 44);
+    // north: a compass rose, and the sheet's ruled sepia border
+    compassRose(c, cw - 58, 76, 28);
+    sepiaBorder(c, cw, ch, 10);
     c.textBaseline = 'alphabetic';
 
     // the heading, the scale and the key
@@ -732,17 +744,9 @@ export function mapPanel(ctx: PanelCtx): UiPanel {
   }
 
   function placeMark(c: CanvasRenderingContext2D, s: Settlement, x: number, y: number, r: number, mine: boolean): void {
-    c.save();
-    c.strokeStyle = '#2a1b0f';
-    c.lineWidth = 1.2;
-    c.fillStyle = mine ? '#c9301e' : s.kind === 'castle' ? '#6f6a60' : s.kind === 'abbey' || s.kind === 'priory' || s.kind === 'nunnery' ? '#efe8d6' : s.kind === 'city' || s.kind === 'town' ? '#a8603e' : '#c8a878';
-    c.beginPath();
-    if (s.kind === 'castle') { c.rect(x - r, y - r, r * 2, r * 2); }
-    else if (s.kind === 'abbey' || s.kind === 'priory' || s.kind === 'nunnery') { c.moveTo(x, y - r * 1.3); c.lineTo(x + r, y + r * 0.8); c.lineTo(x - r, y + r * 0.8); c.closePath(); }
-    else c.arc(x, y, r, 0, Math.PI * 2);
-    c.fill(); c.stroke();
-    if (s.kind === 'city') { c.beginPath(); c.arc(x, y, r * 0.45, 0, Math.PI * 2); c.fillStyle = '#2a1b0f'; c.fill(); }
-    c.restore();
+    // a pictogram by the place's kind (the targeted visual upgrade): towers, a keep, a church with its cross, houses
+    const fill = mine ? '#c9301e' : s.kind === 'castle' ? '#8a8478' : s.kind === 'abbey' || s.kind === 'priory' || s.kind === 'nunnery' ? '#efe8d6' : s.kind === 'city' || s.kind === 'town' ? '#b8704a' : '#d2b688';
+    placeGlyph(c, s.kind, x, y, r * 1.25, fill);
   }
 
   return {

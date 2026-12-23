@@ -103,7 +103,9 @@ const FRAGMENT = /* glsl */`
 		fogFactor = 1.0 - ( 1.0 - fogFactor ) * exp( - min( mist, 30.0 ) );
 	}
 	vec3 fogCol = fogColor + atmoSunFog * pow( max( dot( fogDir, atmoSunDir ), 0.0 ), atmoParams.w );
-	// scene grade (moonlit nights desaturate and shift blue); zeros from un-adopted shaders are ignored
+	// scene grade (moonlit nights desaturate and shift blue); zeros from un-adopted shaders are ignored, and lights that
+	// are lights however dim (lit window panes: ML_KEEP_COLOUR) keep their colour
+#ifndef ML_KEEP_COLOUR
 	if ( atmoGrade.x > 0.0 ) {
 		// dim surfaces lose colour and their shadows lift towards the night blue (scotopic vision);
 		// bright lights such as lit windows and fires keep theirs
@@ -112,6 +114,7 @@ const FRAGMENT = /* glsl */`
 		vec3 graded = mix( gl_FragColor.rgb, vec3( gl ), atmoGrade.x ) + atmoGrade.yzw * ( 1.0 - smoothstep( 0.0, 0.45, gl ) );
 		gl_FragColor.rgb = mix( graded, gl_FragColor.rgb, keep );
 	}
+#endif
 	gl_FragColor.rgb = mix( gl_FragColor.rgb, fogCol, clamp( fogFactor, 0.0, 1.0 ) );
 #endif
 `;

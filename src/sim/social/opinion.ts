@@ -90,6 +90,12 @@ export class OpinionModel {
       add('strangers', strangers);
     }
 
+    // what their whole town has against the player, or owes them (sim/standing): the ground everyone there starts from
+    if (about.flags.player) {
+      const town = core.sim.services.standing?.of(of.settlement) ?? 0;
+      if (town) add('what their people say', clamp(town * 0.45, -40, 28));
+    }
+
     // rank: deference upwards, disdain downwards among the gentry and above
     const gap = standingOf(about) - standingOf(of);
     if (gap > 0) {
@@ -125,7 +131,7 @@ export class OpinionModel {
     if (about.traits.includes('comely')) add('comely', of.sex !== about.sex && this.core.age(of) >= 14 ? 3 : 1);
     else if (about.traits.includes('scarred')) add('scarred', -1);
 
-    return clamp(sum, -45, 65);
+    return clamp(sum, -60, 65);
   }
 
   // ---- change ----

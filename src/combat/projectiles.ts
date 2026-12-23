@@ -8,6 +8,8 @@ const MAX_STUCK = 90;
 /** Arrows in the ground are picked clean after this long (s). */
 const STUCK_LIFE = 150;
 const BODY_STUCK_LIFE = 25;
+/** A burning arrow in the ground burns out (s). */
+const FIRE_LIFE = 9;
 
 export interface Shot {
   id: number;
@@ -33,6 +35,8 @@ export interface Shot {
   noDrag?: boolean;
   /** Loosed at game by someone out hunting: it is looking for a beast, and goes by the people. */
   hunt?: boolean;
+  /** Its head burns: whom it finds goes on burning, and thatch it lands on may catch. */
+  fire?: boolean;
 }
 
 export class Projectiles {
@@ -40,6 +44,8 @@ export class Projectiles {
   readonly landed: Shot[] = [];
   /** Called when a stone from an engine comes down (the storm's walls take the blow). */
   onLand: ((s: Shot) => void) | null = null;
+  /** Called when a burning arrow comes down anywhere but in a body. */
+  onFire: ((s: Shot) => void) | null = null;
   private seq = 1;
   private readonly drawPool = new Map<number, ProjectileDrawItem>();
   private readonly viewList: ProjectileDrawItem[] = [];
@@ -80,6 +86,7 @@ export class Projectiles {
     const s = this.flying[index];
     this.flying.splice(index, 1);
     if (s.kind === 'stone') { this.onLand?.(s); this.drawPool.delete(s.id); return; }
+    if (s.fire && !inBody) this.onFire?.(s);
     s.stuck = true;
     s.inBody = inBody;
     s.stuckAge = 0;
@@ -99,6 +106,7 @@ export class Projectiles {
       let d = this.drawPool.get(s.id);
       if (!d) { d = { id: s.id, kind: s.kind, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, stuck: false }; this.drawPool.set(s.id, d); }
       d.x = s.x; d.y = s.y; d.z = s.z; d.vx = s.vx; d.vy = s.vy; d.vz = s.vz; d.stuck = s.stuck;
+      d.fire = !!s.fire && s.stuckAge < (s.inBody ? 0.1 : FIRE_LIFE);
       list.push(d);
     };
     for (const s of this.flying) push(s);

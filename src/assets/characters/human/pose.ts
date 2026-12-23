@@ -68,6 +68,8 @@ export interface Clip {
   loop: boolean;
   frames: number;
   data: Float32Array; // frames × POSE_N
+  /** A motion made elsewhere (motions.ts): its frames as quaternions, `data` is empty. */
+  quats?: Float32Array;
 }
 
 const BONE_INDEX: Record<string, number> = {};

@@ -38,6 +38,9 @@ export interface Group {
   at: P2 | null;
   /** The enemy an order names (person id), 0 = none. */
   target: PersonId;
+  /** The rest of the way after `at`, and what they do at its end (a march round a flank). */
+  via: P2[] | null;
+  then: 'charge' | 'loose' | 'hold' | null;
   /** The formation anchor and the way it faces. */
   ax: number; az: number; yaw: number;
   /** The men in the group, the best-armed first (they take the front). */
@@ -127,7 +130,7 @@ export class FightCommand {
     this.playerSide = playerSide;
     this.span = span;
     const mk = (side: number, layer: 0 | 1, gk: 0 | 1 | 2): Group => ({
-      side, layer, gk, order: 'hold', formation: gk === 1 ? 'loose' : 'line', at: null, target: 0, ax: 0, az: 0, yaw: 0, members: [],
+      side, layer, gk, order: 'hold', formation: gk === 1 ? 'loose' : 'line', at: null, target: 0, via: null, then: null, ax: 0, az: 0, yaw: 0, members: [],
       cx: 0, cz: 0, count: 0, engaged: false, lockedT: -99, cohesion: 1, morale: 1, orderT: 0, byPlayer: false, formed: false,
     });
     for (let s = 0; s < this.fight.sides.length; s++) {
@@ -237,6 +240,12 @@ export class FightCommand {
     }
   }
 
+  /** Is any of the enemy within `r` of the group's middle? */
+  private closeTo(g: Group, r: number): boolean {
+    for (const o of this.groups) if (o.side !== g.side) for (const f of o.members) if (f.active && (f.x - g.cx) ** 2 + (f.z - g.cz) ** 2 < r * r) return true;
+    return false;
+  }
+
   private leaderOf(g: Group): { x: number; z: number; yaw: number } | null {
     const pf = this.arena.player;
     if (pf && pf.fight === this.fight.id && pf.side === g.side && pf.active) return pf;
@@ -266,6 +275,14 @@ export class FightCommand {
         const at = g.at;
         if (at) {
           const dx = at.x - g.ax, dz = at.z - g.az, d = Math.hypot(dx, dz);
+          // a way of several legs: the next one; at its end what they were sent to do (or before it, when they meet them on the way in)
+          if (g.via?.length && d < 3.5) { g.at = g.via.shift()!; g.orderT = 0; if (!g.via.length) g.order = 'advance'; break; }
+          if (g.then && !g.via?.length && (d < 3 || (g.then === 'charge' && this.closeTo(g, 16)))) {
+            const then = g.then;
+            g.then = null;
+            this.give(g, { kind: then }, g.byPlayer);
+            break;
+          }
           if (d > 0.4) {
             const step = Math.min(d, speed * dt);
             g.ax += (dx / d) * step; g.az += (dz / d) * step;
@@ -355,7 +372,8 @@ export class FightCommand {
           const k = d > 30 ? Math.max(8, d * 0.6) / d : 1;
           at = { x: g.cx + (enemy.x - g.cx) * k, z: g.cz + (enemy.z - g.cz) * k };
         }
-        g.order = 'advance';
+        // (a way round: they march, and do not stop for a fight, until the last leg)
+        g.order = o.via?.length ? 'move' : 'advance';
         g.at = { x: at.x, z: at.z };
         break;
       }
@@ -389,6 +407,8 @@ export class FightCommand {
       default:
         return { ok: false, reason: 'No such order' };
     }
+    g.via = (o.kind === 'advance' || o.kind === 'move') && o.via?.length ? o.via.map((p) => ({ x: p.x, z: p.z })) : null;
+    g.then = o.kind === 'advance' || o.kind === 'move' ? o.then ?? null : null;
     if (o.kind !== 'charge' && o.kind !== 'loose') g.target = 0;
     if (!g.formed || !(was === 'hold' || was === 'advance' || was === 'move' || was === 'follow')) {
       // re-form where the men stand

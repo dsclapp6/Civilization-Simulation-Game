@@ -7,6 +7,7 @@ import { Rng } from '../../core/rng';
 import { armLook, generateLook, heraldryFor, type Role } from '../../assets/characters/looks';
 import { DEFAULT_COAT } from '../../assets/animals/kinds';
 import * as P from './props';
+import { hash3 } from '../../core/math';
 
 export interface CharActor { item: CharacterDrawItem; tick?: (t: number, dt: number) => void; subject?: boolean }
 export interface AnimalActor { item: AnimalDrawItem; tick?: (t: number, dt: number) => void; subject?: boolean }
@@ -30,6 +31,8 @@ export interface SceneOptions {
   animalAnim?: AnimalAnim | '';
   count?: number;
   animals?: number;
+  /** wardrobe scene: only this row. */
+  row?: number;
   /** solo scene: subject description (URL params). */
   solo?: { tier: RankTier; sex: Sex; age: number; culture: CultureId; animal?: AnimalKind; main?: HeldItem; off?: HeldItem; arm?: 'levy' | 'archer' | 'crossbow' | 'man_at_arms' | 'knight'; speed?: number; yaw?: number; bandages?: number };
 }
@@ -219,6 +222,33 @@ export const ANIM_DX = 1.9;
 export const ANIM_DZ = 9;
 
 // ------------------------------------------------------------------------------------------------ riders
+/** Clips laid out in time (?scene=strip&anim=attack_slash:3,dodge:1&main=sword&off=none): a row each, eight moments from left to right. */
+export function stripScene(o: SceneOptions): SceneDef {
+  resetIds();
+  const chars: CharActor[] = [], labels: Label[] = [];
+  const list = (o.anim || 'attack_slash:3').split(',');
+  const N = 8;
+  list.forEach((entry, r) => {
+    const [anim, v = '0', main = o.solo?.main ?? 'sword', off = o.solo?.off ?? 'none'] = entry.split(':');
+    const dur = anim === 'attack_thrust' ? 0.9 : anim.startsWith('attack') ? 1.1 : anim === 'dodge' ? (v === '5' ? 1.2 : 0.4) : anim === 'idle' ? 1.6 : 0.8;
+    for (let i = 0; i < N; i++) {
+      const rng = new Rng(7);
+      const look = generateLook(rng, { tier: 3, sex: 'm', age: 28, culture: 'anglo' });
+      armLook(rng, look, 'levy');
+      const it = makeChar(look, (i - (N - 1) / 2) * 1.75, -r * 2.6, o.solo?.yaw ?? 0.9, { mainHand: main as HeldItem, offHand: off as HeldItem });
+      it.anim = anim as AnimState; it.animVariant = Number(v); it.fightStance = true;
+      const t = (i / (N - 1)) * dur * 0.96;
+      // (looping clips are read with each person's own tempo and offset: taken out here, as the fight does)
+      const seed = hash3(it.id, 7919) & 0x7fffffff, tempo = 0.94 + ((seed >>> 3) % 13) * 0.01, at = anim.startsWith('attack') ? (t - (seed % 17) * 0.13) / tempo : t;
+      it.animTime = at;
+      chars.push({ item: it, tick: () => { it.animTime = at; } });
+    }
+    labels.push({ x: -((N - 1) / 2) * 1.75 - 1.3, y: 1, z: -r * 2.6, text: `${anim} ${v}`, small: true });
+  });
+  const mid = ((list.length - 1) * 2.6) / 2;
+  return { name: 'strip', chars, animals: [], props: [], labels, camera: { pos: [0, 4.2 + mid * 1.1, 9.5 + mid * 0.6], target: [0, 0.7, -mid] }, shadow: { x: 0, z: -mid, r: 10 } };
+}
+
 export function ridersScene(o: SceneOptions): SceneDef {
   resetIds();
   const rng = new Rng(`riders-${o.seed}`);
@@ -558,11 +588,65 @@ export function soloScene(o: SceneOptions): SceneDef {
   };
 }
 
+// ------------------------------------------------------------------------------------------------ wardrobe
+/** Every outfit on somebody (docs/OUTFITS.md): rows of dress by culture and rank, armour by culture, and the twelve coats of arms. */
+export function wardrobeScene(o: SceneOptions): SceneDef {
+  resetIds();
+  const chars: CharActor[] = [], labels: Label[] = [];
+  const rng = new Rng(`wardrobe-${o.seed}`);
+  // (one row at a time, `&row=4`, or all of them in ranks)
+  const only = o.row;
+  const stand = (look: CharacterLook, col: number, row: number, text: string, extra: Partial<CharacterDrawItem> = {}): void => {
+    if (only !== undefined && only !== row) return;
+    const x = (col - 5.5) * 0.95, z = only === undefined ? -row * 9 : 0;
+    const it = makeChar(look, x, z, o.solo?.yaw ?? 0, extra);
+    if (o.anim) applyAnim(it, o.anim);
+    chars.push({ item: it, tick: clock(it), subject: true });
+    labels.push({ text, x, y: 2.1, z, small: true });
+  };
+  const person = (culture: CultureId, tier: RankTier, sex: Sex, role?: Role): CharacterLook => generateLook(rng, { tier, sex, age: 26 + rng.int(0, 12), culture, role });
+  // 0: common men, 1: common women, 2: the great, 3: the church
+  CULTURES.forEach((cu, i) => { stand(person(cu, 2, 'm'), i * 2, 0, cu); stand(person(cu, 4, 'm'), i * 2 + 1, 0, `${cu} 4`); });
+  CULTURES.forEach((cu, i) => { stand(person(cu, 2, 'f'), i * 2, 1, cu); stand(person(cu, 4, 'f'), i * 2 + 1, 1, `${cu} 4`); });
+  CULTURES.forEach((cu, i) => { stand(person(cu, (5 + (i % 4)) as RankTier, 'm'), i * 2, 2, cu); stand(person(cu, (5 + (i % 4)) as RankTier, 'f'), i * 2 + 1, 2, cu); });
+  (['monk', 'nun', 'priest', 'bishop', 'monk', 'nun', 'peasant', 'peasant', 'archer', 'archer', 'child', 'child'] as Role[]).forEach((r, i) => stand(generateLook(rng, { tier: r === 'peasant' ? 1 : r === 'bishop' ? 7 : 3, sex: r === 'nun' ? 'f' : 'm', age: r === 'child' ? 9 : 40, culture: CULTURES[i % 6], role: r }), i, 3, r));
+  // 4..7: padded, mail, coat of plates, plate; a helmet each
+  const armours = ['padded', 'mail', 'coat_of_plates', 'plate'] as const, helms = ['cap', 'nasal', 'kettle', 'bascinet', 'great_helm', 'none'] as const;
+  armours.forEach((armour, a) => CULTURES.forEach((cu, i) => {
+    for (let k = 0; k < 2; k++) {
+      const look = person(cu, k ? 5 : 3, 'm', 'soldier');
+      look.armour = armour; look.clothing.shoes = 'boots';
+      look.helmet = a === 0 ? (k ? 'nasal' : 'cap') : a === 1 ? (k ? 'kettle' : 'nasal') : helms[(i + k * 3) % 5 + (a === 3 && k ? 1 : 0)];
+      if (a === 3 && k) { look.helmet = 'none'; look.clothing.trim = 0xd4af37; }
+      stand(look, i * 2 + k, 4 + a, `${armour} ${cu}`);
+    }
+  }));
+  // 8: the twelve coats of arms
+  for (let i = 0; i < 12; i++) {
+    const look = person(CULTURES[i % 6], 5, 'm', 'knight');
+    look.armour = i % 3 === 2 ? 'plate' : i % 3 ? 'coat_of_plates' : 'mail'; look.helmet = i % 2 ? 'none' : 'bascinet'; look.clothing.tunicStyle = 'surcoat'; look.clothing.headwear = 'none';
+    look.heraldry = { ...heraldryFor(rng), pattern: i };
+    stand(look, i, 8, `arms ${i}`);
+  }
+  // 9: the men of six lords, two and two: a spearman and a man-at-arms in each one's colours
+  for (let i = 0; i < 12; i++) {
+    const cu = CULTURES[(i >> 1) % 6], arms = { ...heraldryFor(new Rng(`lord-${i >> 1}`)), pattern: ((i >> 1) * 3 + 1) % 8 };
+    const look = person(cu, 2, 'm', 'soldier');
+    look.armour = i % 2 ? 'mail' : 'padded'; look.helmet = i % 2 ? 'kettle' : 'cap'; look.clothing.shoes = 'boots'; look.clothing.headwear = 'none';
+    look.clothing.tunicStyle = 'short'; look.clothing.tunic = arms.field; delete look.clothing.trim; delete look.clothing.cloak;
+    look.heraldry = arms; look.livery = true;
+    stand(look, i, 9, `lord ${i >> 1}`, { mainHand: i % 2 ? 'spear' : i % 4 ? 'longbow' : 'spear', offHand: i % 2 ? 'shield_heater' : 'none' });
+  }
+  return { name: 'wardrobe', chars, animals: [], props: [], labels, camera: { pos: [0, 1.5, 7.4], target: [0, 0.95, 0] }, shadow: { x: 0, z: 0, r: 16 } };
+}
+
 export function buildScene(name: string, o: SceneOptions): SceneDef {
   switch (name) {
     case 'solo': return soloScene(o);
     case 'faces': return facesScene(o);
+    case 'wardrobe': return wardrobeScene(o);
     case 'anims': return animsScene(o);
+    case 'strip': return stripScene(o);
     case 'riders': return ridersScene(o);
     case 'action': return actionScene(o);
     case 'crowd': return crowdScene(o);

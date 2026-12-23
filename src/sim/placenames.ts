@@ -67,6 +67,7 @@ export function buildingName(c: NameContext, b: BuildingState): string {
     }
     case 'manor_house': return place ? `${place} manor` : 'The manor house';
     case 'keep_stone': case 'motte': return place ? `${place} castle` : def.name;
+    case 'palace': return place ? `The royal castle of ${place}` : 'The royal castle';
     case 'great_hall': return place ? `The great hall of ${place}` : 'The great hall';
     case 'market_cross': case 'market_hall': case 'well': case 'stocks': case 'gallows': case 'school': case 'guildhall': case 'infirmary':
     case 'cloister': case 'gatehouse': case 'tower': case 'barracks': case 'archery_butts': case 'training_yard': case 'dock': case 'quarry': case 'mine':

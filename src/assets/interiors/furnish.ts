@@ -143,6 +143,12 @@ class Fill {
     return null;
   }
 
+  /** A torch in a bracket on the wall, and its light. */
+  torch(s: Side, at: number): void {
+    const it = this.wall(s, at, 'torch', 0.3, 0.34, 2.05, 0.0, false);
+    if (it) this.light(it.x + Math.sin(it.yaw) * 0.25, this.y + 2.1, it.z + Math.cos(it.yaw) * 0.25, 'brazier', 6.5);
+  }
+
   spot(x: number, z: number, yaw: number, use: SpotUse, seat?: number, head = false, y = this.y): void {
     if (!contains(this.r, x, z, 0.05)) return;
     const n = this.pc.plan.spots.length;
@@ -345,7 +351,7 @@ export function furnish(pc: PlanCtx): void {
       if (role === 'porch' || (!isMain && small && b.ys.length === 1 && b.hs[0] < 3.6 && b.shell.noFloor && kind !== 'tithe_barn' && kind !== 'barn')) {
         add(r, small ? 'porch' : 'store', small ? 'porch' : 'store'); continue;
       }
-      if (role === 'loft' && up) { add(r, 'loft', 'loft'); continue; }
+      if (role === 'loft' && up && top) { add(r, 'loft', 'loft'); continue; }
       switch (kind) {
         case 'hovel': add(r, 'cot', 'the one room'); break;
         case 'cottage': case 'longhouse': case 'school': case 'barracks': case 'weaver': case 'alehouse': {
@@ -397,12 +403,27 @@ export function furnish(pc: PlanCtx): void {
           break;
         }
         case 'great_hall': add(r, 'greathall', 'the great hall'); break;
+        case 'palace': {
+          switch (role) {
+            case 'hall': add(r, 'feasthall', 'the feasting hall'); break;
+            case 'throne': add(r, 'throneroom', 'the throne room'); break;
+            case 'kitchen': add(r, 'greatkitchen', 'the great kitchen'); break;
+            case 'buttery': add(r, k === 0 ? 'store' : 'servants', k === 0 ? 'the buttery' : 'the servants\' chamber'); break;
+            case 'guard': add(r, k === 0 ? 'armoury' : 'guest', k === 0 ? 'the armoury' : 'the guest chamber'); break;
+            default: add(r, k === 0 ? 'council' : 'royalchamber', k === 0 ? 'the council chamber' : 'the royal chamber');
+          }
+          break;
+        }
         case 'guildhall': add(r, k === 0 ? 'undercroft' : 'council', k === 0 ? 'the undercroft' : 'the guild hall'); break;
         case 'market_hall': add(r, b.ys[k] > 2 ? 'council' : 'store', b.ys[k] > 2 ? 'the council chamber' : 'the market'); break;
         case 'tavern': {
           if (!isMain) { add(r, b.hs[0] > 3 ? 'stable' : 'store', b.hs[0] > 3 ? 'the stable' : 'store'); break; }
-          if (k === 0) add(r, 'tap', 'the taproom');
-          else {
+          if (k === 0) {
+            // the kitchen at the end away from the door, if the room is long enough for one
+            const far = door && door.x > (r.x0 + r.x1) / 2 ? -1 : 1;
+            const pr = r.x1 - r.x0 > 9 ? partition(pc, b, k, r, 'x', far > 0 ? r.x1 - 3.5 : r.x0 + 3.5, r.z0 + (r.z1 - r.z0) * 0.7) : null;
+            if (pr) { add(pr[far > 0 ? 0 : 1], 'tap', 'the taproom'); add(pr[far > 0 ? 1 : 0], 'kitchen', 'the kitchen'); } else add(r, 'tap', 'the taproom');
+          } else {
             const n = (r.x1 - r.x0) > 8 ? 3 : 2;
             let rest = r;
             for (let i = 1; i < n; i++) {
@@ -636,8 +657,125 @@ function fillRoom(pc: PlanCtx, f: Fill, type: string): void {
       f.wall(sideA, 0.85, 'chest', 1.0, 0.55, 0.6);
       f.put('chandelier', f.cx, f.cz, 0, 1.0, 1.0, 0.4, false, false);
       f.light(f.cx, y + 2.6, f.cz, 'candle', 7);
+      for (const s of [sideA, sideB]) for (const t of [0.12, 0.62]) f.torch(s, t);
       // servants by the door
       if (door) f.spot(door.x - door.nx * (door.t + 1.6) + door.nz * 1.2, door.z - door.nz * (door.t + 1.6) - door.nx * 1.2, Math.atan2(-door.nx, -door.nz), 'serve');
+      break;
+    }
+    case 'feasthall': {
+      // tables down both sides of the way from the door to the throne room, a fire in each side wall, banners between the windows
+      const way = f.d;
+      f.put('carpet', f.cx, f.cz, 0, 1.9, way - 0.4, 0.02, false, false);
+      for (const sx of [-1, 1]) {
+        const x = f.cx + sx * Math.min(3.0, f.w * 0.27);
+        const n = Math.max(1, Math.floor((way - 3.4) / 4.6)), len = Math.min(4.2, (way - 3.4) / n - 0.7);
+        for (let i = 0; i < n; i++) f.table(x, f.r.z0 + 1.9 + (len + 0.7) * (i + 0.5), 'z', len, 5, 'trestle');
+        const side: Side = sx < 0 ? 'nx' : 'px';
+        const fire = f.wall(side, 0.8, 'fireplace', 1.9, 0.8, 1.9);
+        if (fire) { f.light(fire.x - sx * 0.3, y + 0.6, fire.z, 'hearth', 7); f.spot(fire.x - sx * 1.1, fire.z, sx < 0 ? -H : H, 'stand'); }
+        for (const t of [0.12, 0.36, 0.62]) f.wall(side, t, 'banner', 1.1, 0.06, 6.2, 0.02, false);
+        for (const t of [0.24, 0.5, 0.82]) f.torch(side, t);
+        f.put('armour', f.cx + sx * (f.w / 2 - 0.55), f.r.z1 - 0.6, Math.PI, 0.6, 0.6, 1.9);
+        f.put('brazier', f.cx + sx * 2.6, f.r.z0 + 0.5, 0, 0.5, 0.5, 1.2) && f.light(f.cx + sx * 2.6, y + 1.3, f.r.z0 + 0.5, 'brazier', 5);
+        // a man at arms either side of the arch, a servant by each table's head
+        f.spot(f.cx + sx * 3.4, f.r.z0 + 0.6, 0, 'guard');
+        f.spot(f.cx + sx * 1.5, f.r.z1 - 1.5, -sx * H, 'serve');
+      }
+      for (const t of [0.25, 0.5, 0.75]) { f.put('chandelier', f.cx, f.r.z0 + way * t, 0, 1.4, 1.4, 0.4, false, false); f.light(f.cx, y + 3.6, f.r.z0 + way * t, 'candle', 7); }
+      break;
+    }
+    case 'throneroom': {
+      // the dais of two steps under the cloth of estate, the king's seat and the queen's, pillars either side of the way to it
+      const dz = f.r.z0;
+      f.put('dais', f.cx, dz + 2.1, 0, 8.4, 4.2, 0.16, false, false);
+      f.put('dais', f.cx, dz + 1.6, 0, 6.6, 3.2, 0.32, false, false);
+      pc.plan.floors.push({ x0: f.cx - 4.2, x1: f.cx + 4.2, z0: dz, z1: dz + 4.2, y: y + 0.16, level: f.room.level, room: f.room.id, drawn: false });
+      pc.plan.floors.push({ x0: f.cx - 3.3, x1: f.cx + 3.3, z0: dz, z1: dz + 3.2, y: y + 0.32, level: f.room.level, room: f.room.id, drawn: false });
+      f.put('carpet', f.cx, (dz + 4.2 + f.r.z1) / 2, 0, 2.2, f.r.z1 - dz - 4.4, 0.02, false, false);
+      // (over the dais, so not looked for a clear place on the floor)
+      f.put('canopy', f.cx, dz + 0.78, 0, 4.4, 1.5, 4.6, false, false);
+      const top = y + 0.32;
+      const seat = (x: number, w: number, h: number, head: boolean): void => {
+        const t = f.put('throne', x, dz + 0.9, 0, w, 0.7, h, true, false);
+        if (!t) return;
+        t.y = top;
+        f.spot(x, dz + 1.18, 0, 'sit', 0.55, head, top);
+      };
+      seat(f.cx - 0.65, 1.0, 2.3, true);
+      seat(f.cx + 0.75, 0.85, 1.9, false);
+      for (const sx of [-1, 1]) {
+        for (const z of [dz + 5.4, dz + 8.6]) f.put('pillar', f.cx + sx * 3.7, z, 0, 0.8, 0.8, 8.4);
+        const fire = f.put('brazier', f.cx + sx * 2.6, dz + 0.7, 0, 0.55, 0.55, 1.3, true, false);
+        if (fire) { fire.y = top; f.light(fire.x, top + 1.4, fire.z, 'brazier', 6); }
+        f.put('brazier', f.cx + sx * 2.7, f.r.z1 - 0.5, 0, 0.5, 0.5, 1.2) && f.light(f.cx + sx * 2.7, y + 1.3, f.r.z1 - 0.5, 'brazier', 5);
+        const side: Side = sx < 0 ? 'nx' : 'px';
+        for (const t of [0.14, 0.44, 0.76]) f.wall(side, t, 'banner', 1.2, 0.06, 6.4, 0.02, false);
+        for (const t of [0.29, 0.6]) f.torch(side, t);
+        f.wall('nz', sx < 0 ? 0.12 : 0.88, 'banner', 1.2, 0.06, 6.4, 0.02, false);
+        // the petitioners' benches along the walls, the king's guard at the foot of the dais and at the arch
+        const bench = f.wall(side, 0.62, 'bench', 2.0, 0.4, 0.45);
+        if (bench) for (const u of [-0.55, 0.45]) f.spot(bench.x, bench.z + u, sx < 0 ? H : -H, 'sit', 0.45);
+        f.spot(f.cx + sx * 2.9, dz + 4.6, 0, 'guard');
+        f.spot(f.cx + sx * 3.3, f.r.z1 - 0.7, Math.PI, 'guard');
+      }
+      f.spot(f.cx + 0.9, dz + 5.6, Math.PI, 'stand');
+      for (const t of [0.42, 0.72]) { f.put('chandelier', f.cx, dz + f.d * t, 0, 1.4, 1.4, 0.4, false, false); f.light(f.cx, y + 3.6, dz + f.d * t, 'candle', 7); }
+      break;
+    }
+    case 'greatkitchen': {
+      // two great fires on the outer wall under their stacks, the oven, long tables down the middle with the meat hanging over them
+      for (const t of [0.32, 0.74]) {
+        const fire = f.wall('nx', t, 'fireplace', 2.0, 0.9, 1.9);
+        if (fire) { f.light(fire.x + 0.3, y + 0.6, fire.z, 'hearth', 6.5); f.spot(fire.x + 1.15, fire.z, -H, 'cook'); f.put('pot', fire.x + 0.85, fire.z + 0.85, 0, 0.4, 0.4, 0.45); }
+      }
+      const oven = f.wall('nz', 0.3, 'oven', 1.8, 1.4, 1.6);
+      if (oven) { f.light(oven.x, y + 0.7, oven.z + 0.4, 'oven', 4.5); f.spot(oven.x, oven.z + 1.3, Math.PI, 'cook'); }
+      for (const sz of [-1, 1]) {
+        const t = f.put('table', f.cx + 0.4, f.cz + sz * 1.35 + 0.3, 0, 2.6, 0.85, 0.8);
+        if (!t) continue;
+        f.put('game', t.x, t.z, 0, 2.4, 0.4, 0.5, false, false);
+        f.spot(t.x - 0.5, t.z + sz * 0.8, sz < 0 ? 0 : Math.PI, 'work');
+        f.spot(t.x + 0.7, t.z + sz * 0.8, sz < 0 ? 0 : Math.PI, 'cook');
+      }
+      f.wall('nz', 0.92, 'dresser', 1.6, 0.45, 2.0);
+      f.wall('px', 0.08, 'barrels', 1.0, 0.7, 0.9);
+      f.wall('pz', 0.12, 'sacks', 1.0, 0.7, 0.7);
+      f.wall('pz', 0.42, 'shelf', 1.3, 0.4, 1.8);
+      f.wall('px', 0.95, 'well_head', 0.9, 0.9, 0.75);
+      f.light(f.cx + 0.4, y + 2.4, f.cz, 'candle', 5);
+      break;
+    }
+    case 'servants': {
+      f.row('nx', 'cot', 4, 0.85, 2.0, 0.5, 'sleep', 0.5, 0.2, 0.9);
+      f.row('px', 'cot', 3, 0.85, 2.0, 0.5, 'sleep', 0.5, 0.35, 0.9);
+      f.wall('pz', 0.5, 'chest', 0.9, 0.5, 0.55);
+      f.table(f.cx, f.cz, 'z', 1.6, 2, 'table');
+      break;
+    }
+    case 'armoury': {
+      f.hearth(false);
+      f.row('nz', 'weapon_rack', 3, 1.4, 0.35, 1.8, undefined, undefined, 0.1, 0.9);
+      f.row('pz', 'armour', 3, 0.6, 0.6, 1.9, undefined, undefined, 0.15, 0.85);
+      f.table(f.cx, f.cz, 'x', 2.2, 3, 'table');
+      f.wall('px', 0.12, 'chest', 1.0, 0.55, 0.6);
+      f.wall('nx', 0.12, 'chest', 1.0, 0.55, 0.6);
+      f.spot(f.cx + f.w * 0.3, f.cz + 1.4, Math.PI, 'guard');
+      f.torch('nx', 0.6); f.torch('px', 0.6);
+      break;
+    }
+    case 'royalchamber': {
+      f.hearth(false);
+      f.put('carpet', f.cx, f.cz, 0, 3.0, 4.0, 0.02, false, false);
+      f.bed('nz', 0.5, true);
+      f.wall('nz', 0.12, 'chest', 1.0, 0.55, 0.6);
+      f.wall('nz', 0.88, 'chest', 1.0, 0.55, 0.6);
+      const d = f.wall('nx', 0.3, 'desk', 1.4, 0.7, 0.85);
+      if (d) { f.put('chair', d.x + 0.75, d.z, -H, 0.6, 0.6, 1.1); f.spot(d.x + 0.75, d.z, -H, 'read', 0.46); }
+      f.wall('nx', 0.7, 'bookcase', 1.3, 0.45, 2.1);
+      f.wall('px', 0.75, 'dresser', 1.4, 0.45, 1.6);
+      f.table(f.cx, f.r.z1 - 2.2, 'x', 1.6, 2, 'table', true);
+      for (const s of ['nx', 'px'] as Side[]) f.wall(s, 0.5, 'tapestry', 2.2, 0.08, 2.2, 0.0, false);
+      f.light(f.cx, y + 1.6, f.cz, 'candle', 5);
       break;
     }
     case 'council': {
@@ -655,6 +793,8 @@ function fillRoom(pc: PlanCtx, f: Fill, type: string): void {
       f.row('nz', 'cask_rack', 1, 1.6, 0.7, 1.3, undefined, undefined, 0.8, 0.8);
       f.table(f.r.x0 + f.w * 0.3, f.r.z1 - 1.3, 'x', 1.6, 2, 'table');
       if (f.w > 6) f.table(f.r.x0 + f.w * 0.62, f.r.z1 - 1.3, 'x', 1.6, 2, 'table');
+      // and as many more as there is room for about the floor
+      for (const [u, v] of [[0.75, 0.5], [0.45, 0.45], [0.2, 0.4]]) f.table(f.r.x0 + f.w * u, f.r.z0 + f.d * v, 'x', 1.6, 2, 'table');
       f.row('nx', 'barrel', 2, 0.55, 0.55, 0.85, undefined, undefined, 0.2, 0.5);
       for (const s of pc.plan.spots) if (s.room === f.room.id && s.use === 'eat') s.use = 'drink';
       break;
@@ -786,7 +926,7 @@ function fillRoom(pc: PlanCtx, f: Fill, type: string): void {
         break;
       }
       f.wall(f.w >= f.d ? 'pz' : 'px', 0.5, 'chest', 0.9, 0.5, 0.55);
-      f.light(f.cx, y + 1.4, f.cz, 'brazier', 4);
+      f.torch(f.w >= f.d ? 'nz' : 'nx', 0.12);
       break;
     }
     case 'guard': case 'dorm': {
@@ -798,7 +938,7 @@ function fillRoom(pc: PlanCtx, f: Fill, type: string): void {
         f.wall('px', 0.5, 'weapon_rack', 1.2, 0.3, 1.7);
       }
       f.wall('nx', 0.5, 'chest', 0.9, 0.5, 0.55);
-      f.light(f.cx, y + 1.4, f.cz, 'brazier', 4);
+      f.torch('nx', 0.15); f.torch('px', 0.85);
       break;
     }
     case 'roof': {

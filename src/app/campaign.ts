@@ -5,13 +5,19 @@
 //     among them; sleep (Z) or wait, and at first light the camp is struck and the march goes on;
 //   before the walls — by day the storm goes in at once; by night the host camps before the walls and storms at dawn. The
 //     player stands in the line before the gate when it begins (the military module's battle is fought round him), and
-//     the tactical view (C, src/ui/panels/battle.ts) sets the companies to their tasks.
+//     the tactical view (C, src/ui/panels/battle.ts) sets the companies to their tasks;
+//   the siege — a storm that goes ill need not be the end of it: the host falls back to a camp out of bowshot and keeps the
+//     place shut in. It loses heart with the days and with every storm and sortie beaten; storm again, go in after its lord
+//     alone, or wait for the keys. Hosts gathered from several places camp each under its own banner (docs/WAR.md).
 // Saved in state.ext['campaign'].
 import type { ZoneApi } from '../agents/types';
 import { daylight, toDate } from '../core/time';
 import { BUILDINGS } from '../content/types';
 import type { WorldPropView } from '../core/view';
-import { seasoned } from '../sim/hero/campaign';
+import type { ActionOption, ActionProvider } from '../sim/actions';
+import { seasoned, soldiersAt } from '../sim/hero/campaign';
+import { drained } from '../sim/hero/inside';
+import type { HeroRuntime } from '../sim/hero';
 import { militaryContext } from '../sim/military';
 import type { MilitaryRuntime } from '../sim/military/types';
 import type { Simulation } from '../sim/sim';
@@ -20,7 +26,7 @@ import type { PlayerApi } from '../player/types';
 
 export const CAMPAIGN_KEY = 'campaign';
 
-export type CampaignPhase = 'march' | 'camp' | 'before' | 'storm' | 'done';
+export type CampaignPhase = 'march' | 'camp' | 'before' | 'storm' | 'siege' | 'done';
 
 interface CampaignSave {
   v: 1;
@@ -28,17 +34,37 @@ interface CampaignSave {
   target: number;
   phase: CampaignPhase;
   /** The camp: its centre, its tents (temporary buildings) and fires. */
-  camp?: { x: number; z: number; tents: number[]; fires: Array<{ x: number; z: number }> };
+  camp?: { x: number; z: number; tents: number[]; fires: Array<{ x: number; z: number }>; banners?: Array<{ x: number; z: number; yaw: number }> };
   /** The day the storm went in (to tell when it is over). */
   stormDay?: number;
+  /** The siege: the men the host had when the storm went in, the last day word was given, the last night they came out. */
+  had?: number;
+  /** Those within when it went in, and the heart they had. */
+  within?: number;
+  heart?: number;
+  word?: number;
+  sortie?: number;
+  /** The contingents have come in (they march in once). */
+  gathered?: boolean;
 }
 
 const NIGHT_FROM = 19.5;
+/** The siege camp stands this far (m) from the walls: out of bowshot. */
+const CAMP_OFF = 130;
+/** Chance a night that the besieged come out against the camp, and how many. */
+const SORTIE_CHANCE = 0.4, SORTIE_MEN = 8;
+/** Share of the host a lord will lose before he listens to a knight who begs him to fall back. */
+const HARD_HIT = 0.15;
+/** A host beaten off with this much of itself left keeps the siege; with less it goes home. */
+const STAY_MEN = 24, STAY_SHARE = 0.5;
 
 export class CampaignMode {
   private sitting: PersonId[] = [];
   private reissue = 0;
   private propVer = 0;
+  /** Contingents still on their way into the camp. */
+  private coming: Array<{ at: number; name: string; men: PersonId[]; n: number; x: number; z: number; from: { x: number; z: number } }> = [];
+  private campT = 0;
   private readonly props: WorldPropView[] = [];
 
   constructor(private readonly sim: Simulation, private readonly zone: ZoneApi, private readonly player: PlayerApi) {
@@ -117,6 +143,12 @@ export class CampaignMode {
     const M = militaryContext(this.sim);
     const a = M.army(s.army);
     const pid = this.sim.state.run.playerId;
+    if (s.phase === 'siege' && !M.sieges.recOf(s.target)) {
+      // the ring is open: they gave up, or the host did
+      const won = !!a && M.realm.holderOf(s.target) === a.house;
+      this.end(won ? `The gates of ${this.sim.world.settlements[s.target]?.name} stand open, and its keys are in your hands. It is ours!` : 'The siege is over.');
+      return;
+    }
     if (!a || !a.men.includes(pid)) { this.end(a ? 'You have left the host.' : 'The host is no more.'); return; }
     if (this.sim.clock.skip) return;
     this.reissue -= dt;
@@ -132,12 +164,15 @@ export class CampaignMode {
       }
       case 'camp': case 'before':
         if (!this.night()) { this.strikeCamp(); return; }
-        if (this.reissue <= 0) { this.reissue = 20; for (const id of this.sitting) this.zone.command(id, { kind: 'perform', anim: 'sit', seconds: 30 }); }
+        this.campLife(dt);
         return;
+      case 'siege': this.campLife(dt); this.besiege(s, a); return;
       case 'storm': {
         const battle = this.mil()?.battles().find((b) => b.playerPresent);
         if (!battle && this.sim.absDay - (s.stormDay ?? 0) > 0.02) {
           const fallen = this.mil()?.siegeAt(s.target) === null && M.realm.holderOf(s.target) === a.house;
+          // beaten off, but not broken: the host falls back to a camp and keeps the place shut in
+          if (!fallen && a.men.length >= Math.max(STAY_MEN, (s.had ?? 0) * STAY_SHARE) && this.fallBack(true).ok) return;
           this.end(fallen ? `${this.sim.world.settlements[s.target]?.name} is ours!` : 'The storm is over.');
           return;
         }
@@ -179,9 +214,14 @@ export class CampaignMode {
     const t = this.sim.world.settlements[s.target];
     if (!a || !t) return;
     // the line forms before the gate (or before the walls, on the side the host came from)
-    const gate = (this.sim.state.buildingsAt.get(t.id) ?? []).find((b) => b.kind === 'gatehouse');
+    // (a city has several gatehouses, and its castle one of its own within: only those in the town's wall are stormed)
+    const all = (this.sim.state.buildingsAt.get(t.id) ?? []).filter((b) => b.kind === 'gatehouse');
+    const outer = all.filter((b) => (t.gates ?? []).some((g) => Math.hypot(g.x - b.x, g.z - b.z) < 20));
+    const byNear = (p: { x: number; z: number }, q: { x: number; z: number }): number => Math.hypot(p.x - a.x, p.z - a.z) - Math.hypot(q.x - a.x, q.z - a.z);
+    const houses0 = (outer.length ? outer : all).sort(byNear);
+    const gate = houses0.length > 0;
     // (a walled town with no gatehouse is entered where its road goes in: one of its open gates)
-    const gates = gate ? [gate] : t.walls ? [...(t.gates ?? [])].sort((p, q) => Math.hypot(p.x - a.x, p.z - a.z) - Math.hypot(q.x - a.x, q.z - a.z)) : [];
+    const gates: Array<{ x: number; z: number }> = gate ? houses0 : t.walls ? [...(t.gates ?? [])].sort(byNear) : [];
     const from = gates[0] ?? { x: t.x, z: t.z };
     let mouth = from, reach = 66;
     let dx = a.x - from.x, dz = a.z - from.z;
@@ -192,7 +232,7 @@ export class CampaignMode {
       let least = Infinity;
       for (const g of gates) {
         const ox = g.x - t.x, oz = g.z - t.z;
-        for (const [x, z] of gate ? [[a.x - g.x, a.z - g.z], [ox, oz]] : [[ox, oz]]) {
+        for (const [x, z] of gate && houses0.length === 1 ? [[a.x - g.x, a.z - g.z], [ox, oz]] : [[ox, oz]]) {
           const l = Math.hypot(x, z) || 1;
           for (const d of [66, 56, 46, 38, 30]) {
             const v = this.inTheWay(houses, g.x, g.z, x / l, z / l, d);
@@ -209,6 +249,9 @@ export class CampaignMode {
     this.player.placeAt(at.x, at.z, Math.atan2(-dx, -dz));
     s.phase = 'storm';
     s.stormDay = this.sim.absDay;
+    s.had = a.men.length;
+    s.within = this.mil()?.assaultPlan?.(s.army)?.defenders ?? 0;
+    s.heart = M.sieges.recOf(s.target)?.morale ?? 0.75;
     this.sim.state.touchExt(CAMPAIGN_KEY);
     const r = this.mil()?.stormNow?.(s.army);
     if (!r?.ok) { this.end(`The storm could not go in: ${r?.reason ?? ''}`); return; }
@@ -217,55 +260,287 @@ export class CampaignMode {
 
   // ---- the camp ----
 
-  private makeCamp(x: number, z: number, beforeWalls: boolean): void {
+  private makeCamp(x: number, z: number, beforeWalls: boolean, siege = false): void {
     const s = this.save();
     if (!s) return;
     const st = this.sim.state;
-    this.mil()?.order(s.army, { kind: 'hold' });
+    if (!siege) this.mil()?.order(s.army, { kind: 'hold' });
     const near = this.sim.world.nearestSettlement(x, z);
+    // on dry, open ground: no tent in the stream or against a house (the whole camp moves up to 60 m for it)
+    const w = this.sim.world;
+    const houses = [...(st.buildingsAt.get(near.id) ?? [])];
+    const open = (px: number, pz: number, r: number): boolean => {
+      for (let k = 0; k <= 8; k++) {
+        const q = (k / 8) * Math.PI * 2, ox = k ? px + Math.cos(q) * r : px, oz = k ? pz + Math.sin(q) * r : pz;
+        const s0 = w.waterSurfaceAt(ox, oz);
+        if (s0 !== null && s0 !== undefined && s0 >= w.heightAt(ox, oz) - 0.05) return false;
+      }
+      return !houses.some((b) => Math.hypot(b.x - px, b.z - pz) < r + 5);
+    };
+    if (!open(x, z, 21)) {
+      search: for (let d = 10; d <= 60; d += 10) for (let k = 0; k < 12; k++) {
+        const q = (k / 12) * Math.PI * 2;
+        if (open(x + Math.cos(q) * d, z + Math.sin(q) * d, 21)) { x += Math.cos(q) * d; z += Math.sin(q) * d; break search; }
+      }
+    }
     const tents: number[] = [];
     const fires: Array<{ x: number; z: number }> = [];
+    const pitch = (tx: number, tz: number, rot: number): void => {
+      if (!open(tx, tz, 2.6)) return;
+      const id = st.nextBuildingId++;
+      const b: BuildingState = {
+        id, plot: -1, kind: 'tent', level: 2, settlement: near.id, construction: 1, damage: 0, onFire: false, owner: NONE, household: NONE,
+        occupied: false, x: tx, z: tz, rot, culture: near.culture, seed: id,
+      };
+      st.buildings.set(id, b);
+      (st.buildingsAt.get(near.id) ?? st.buildingsAt.set(near.id, []).get(near.id)!).push(b);
+      st.touchBuilding(b);
+      tents.push(id);
+    };
     // a ring of tents round three fires, the commander's tent at the head
     for (let i = 0; i < 9; i++) {
       const ang = (i / 9) * Math.PI * 2;
       const r = i === 0 ? 0 : 15 + (i % 2) * 4;
       const tx = x + Math.cos(ang) * r, tz = z + Math.sin(ang) * r;
       if (i === 0) continue; // the middle stays open for the fires
-      const id = st.nextBuildingId++;
-      const b: BuildingState = {
-        id, plot: -1, kind: 'tent', level: 1, settlement: near.id, construction: 1, damage: 0, onFire: false, owner: NONE, household: NONE,
-        occupied: false, x: tx, z: tz, rot: -ang + Math.PI / 2, culture: near.culture, seed: id,
-      };
-      st.buildings.set(id, b);
-      (st.buildingsAt.get(near.id) ?? st.buildingsAt.set(near.id, []).get(near.id)!).push(b);
-      st.touchBuilding(b);
-      tents.push(id);
+      pitch(tx, tz, -ang + Math.PI / 2);
     }
     for (let i = 0; i < 3; i++) { const ang = (i / 3) * Math.PI * 2 + 0.5; fires.push({ x: x + Math.cos(ang) * 6, z: z + Math.sin(ang) * 6 }); }
-    s.camp = { x, z, tents, fires };
-    s.phase = beforeWalls ? 'before' : 'camp';
+    // men gathered from several places camp each by themselves, round their own fire under their own banner
+    const groups = beforeWalls ? this.contingents(s.army) : [];
+    const banners: Array<{ x: number; z: number; yaw: number }> = [];
+    const taken: Array<{ x: number; z: number }> = [];
+    const spots = groups.map((g, i) => {
+      const t0 = this.sim.world.settlements[s.target];
+      const back = t0 ? Math.atan2(z - t0.z, x - t0.x) : 0;
+      const want = back + (i - (groups.length - 1) / 2) * 0.85;
+      let ang = want, far = 40;
+      find: for (const off of [0, 0.3, -0.3, 0.6, -0.6, 1, -1, 1.5, -1.5, 2.1, -2.1, 2.8]) for (const d of [40, 48, 34]) {
+        const px = x + Math.cos(want + off) * d, pz = z + Math.sin(want + off) * d;
+        if (open(px, pz, 11) && !taken.some((q) => Math.hypot(q.x - px, q.z - pz) < 26)) { ang = want + off; far = d; break find; }
+      }
+      const cx = x + Math.cos(ang) * far, cz = z + Math.sin(ang) * far;
+      taken.push({ x: cx, z: cz });
+      for (let k = 0; k < 4; k++) { const q = ang + (k - 1.5) * 0.75; pitch(cx + Math.cos(q) * 9, cz + Math.sin(q) * 9, -q + Math.PI / 2); }
+      fires.push({ x: cx, z: cz });
+      banners.push({ x: cx - Math.cos(ang) * 4.5, z: cz - Math.sin(ang) * 4.5, yaw: Math.atan2(-Math.cos(ang), -Math.sin(ang)) });
+      return { ...g, x: cx, z: cz, from: { x: cx + Math.cos(ang) * 55, z: cz + Math.sin(ang) * 55 } };
+    });
+    s.camp = { x, z, tents, fires, banners };
+    s.phase = siege ? 'siege' : beforeWalls ? 'before' : 'camp';
     this.sim.state.touchExt(CAMPAIGN_KEY);
     this.rebuildProps();
     // the men round the fires; the player among them by the first fire
     const a = militaryContext(this.sim).army(s.army);
     const pid = st.run.playerId;
-    this.sitting = (a?.men ?? []).filter((id) => id !== pid).slice(0, 24);
+    const apart = new Set(spots.flatMap((g) => g.men));
+    this.sitting = (a?.men ?? []).filter((id) => id !== pid && !apart.has(id)).slice(0, spots.length ? 14 : 24);
     this.sitting.forEach((id, i) => {
-      const f = fires[i % fires.length];
-      const ang = (i / Math.ceil(this.sitting.length / fires.length)) * Math.PI * 2 + i;
+      const f = fires[i % 3];
+      const ang = (i / Math.ceil(this.sitting.length / 3)) * Math.PI * 2 + i;
       const sx = f.x + Math.cos(ang) * 2.4, sz = f.z + Math.sin(ang) * 2.4;
       this.zone.summon?.(id, sx, sz, Math.atan2(f.x - sx, f.z - sz));
       this.zone.command(id, { kind: 'perform', anim: 'sit', seconds: 30 });
     });
+    // the first time they come in one after another, with their banner before them; later they are simply there
+    this.coming = [];
+    this.campT = 0;
+    spots.forEach((g, i) => {
+      if (s.gathered) { this.seat(g.men, g.x, g.z); return; }
+      this.coming.push({ at: 5 + i * 7, name: this.sim.world.settlements[g.sid]?.name ?? 'the hills', men: g.men, n: g.n, x: g.x, z: g.z, from: g.from });
+    });
+    if (spots.length) s.gathered = true;
     const f0 = fires[0];
     this.player.placeAt(f0.x + 3, f0.z, -Math.PI / 2);
     const t = this.sim.world.settlements[s.target];
+    if (siege) return;
     this.say(beforeWalls
       ? `Night has fallen before the walls of ${t?.name ?? 'the enemy'}. The host camps out of bowshot; we storm at first light. Sleep (Z) to wait for the dawn${this.leads() ? '; the tactical view (C) sets the companies' : ''}.`
       : `Night falls before we reach ${t?.name ?? 'the enemy'}: the host makes camp and sleeps; at first light we march on.`, 'info');
     // riding with the host (H1): a night on the road is slept through — the days pass with the march; only the camp before the walls
     // is the player's to take over (the tactical view, sleep to the dawn)
     if (!beforeWalls) this.sim.dispatch({ type: 'sleep' });
+  }
+
+  /** The men of the host by the place they come from, when they come from more than one: the bigger parties, a handful of each seen. */
+  private contingents(armyId: number): Array<{ sid: number; men: PersonId[]; n: number }> {
+    const st = this.sim.state;
+    const a = militaryContext(this.sim).army(armyId);
+    const by = new Map<number, PersonId[]>();
+    for (const id of a?.men ?? []) {
+      const p = st.persons.get(id);
+      if (p && !p.death && id !== st.run.playerId && p.settlement >= 0) (by.get(p.settlement) ?? by.set(p.settlement, []).get(p.settlement)!).push(id);
+    }
+    const all = [...by].filter(([, m]) => m.length >= 4).sort((p, q) => q[1].length - p[1].length || p[0] - q[0]);
+    // the first is the lord's own: they have the middle of the camp
+    return all.length < 2 ? [] : all.slice(1, 5).map(([sid, m]) => ({ sid, men: m.slice(0, 7), n: m.length }));
+  }
+
+  private seat(men: readonly PersonId[], x: number, z: number): void {
+    men.forEach((id, i) => {
+      const ang = (i / men.length) * Math.PI * 2;
+      const sx = x + Math.cos(ang) * 2.4, sz = z + Math.sin(ang) * 2.4;
+      this.zone.summon?.(id, sx, sz, Math.atan2(x - sx, z - sz));
+      this.zone.command(id, { kind: 'perform', anim: 'sit', seconds: 30 });
+      this.sitting.push(id);
+    });
+  }
+
+  /** The camp from hour to hour: the parties coming in, the men at their fires. */
+  private campLife(dt: number): void {
+    this.campT += dt;
+    for (const c of [...this.coming]) {
+      if (this.campT < c.at) continue;
+      if (c.n > 0) {
+        // in a file, out of the dark
+        this.say(`The men of ${c.name} have come in: ${c.n} spears.`);
+        c.n = 0;
+        c.men.forEach((id, i) => {
+          const l = Math.hypot(c.x - c.from.x, c.z - c.from.z) || 1;
+          const ux = (c.x - c.from.x) / l, uz = (c.z - c.from.z) / l;
+          const ang = (i / c.men.length) * Math.PI * 2;
+          this.zone.summon?.(id, c.from.x - ux * i * 1.6 - uz * (i % 2), c.from.z - uz * i * 1.6 + ux * (i % 2), Math.atan2(ux, uz), i === 0 ? { main: 'banner' } : undefined);
+          this.zone.command(id, { kind: 'goto', x: c.x + Math.cos(ang) * 2.4, z: c.z + Math.sin(ang) * 2.4 });
+        });
+      }
+      if (this.campT < c.at + 50) continue;
+      this.coming.splice(this.coming.indexOf(c), 1);
+      this.sitting.push(...c.men);
+      this.reissue = 0;
+    }
+    if (this.reissue > 0) return;
+    this.reissue = 20;
+    const combat = this.sim.services.combat;
+    for (const id of this.sitting) if (!combat?.isFighting(id)) this.zone.command(id, { kind: 'perform', anim: 'sit', seconds: 30 });
+  }
+
+  /** Days before the walls: word each morning of how the place holds, and now and then by night they come out. */
+  private besiege(s: CampaignSave, a: NonNullable<ReturnType<ReturnType<typeof militaryContext>['army']>>): void {
+    const M = militaryContext(this.sim);
+    const rec = M.sieges.recOf(s.target);
+    if (!rec || !s.camp) return;
+    const day = Math.floor(this.sim.absDay), hour = this.hour();
+    const name = this.sim.world.settlements[s.target]?.name ?? 'the place';
+    if (s.word === undefined) { s.word = day; s.sortie = day - 1; }
+    if (day > s.word && hour > 6) {
+      s.word = day;
+      this.sim.state.touchExt(CAMPAIGN_KEY);
+      this.say(rec.morale > 0.6 ? `${name} holds out. They jeer from the walls.` : rec.morale > 0.4 ? `${name} holds, but nobody shouts from the walls this morning.`
+        : rec.morale > 0.22 ? `A man let himself down the wall of ${name} in the night. He says they quarrel over the bread.` : `They are near the end in ${name}: a day or two will bring the keys.`);
+    }
+    const combat = this.sim.services.combat;
+    const me = this.player.body();
+    if (!combat || !me || !(hour > 21.5 || hour < 3) || s.sortie === day || Math.hypot(me.x - s.camp.x, me.z - s.camp.z) > 60) return;
+    s.sortie = day;
+    this.sim.state.touchExt(CAMPAIGN_KEY);
+    if (rec.morale < 0.3 || this.sim.rng('campaign.sortie').next() > SORTIE_CHANCE) return;
+    const out = soldiersAt(this.sim, s.target).filter((p) => !combat.isFighting(p.id) && !M.armyOfPerson.has(p.id)).slice(0, SORTIE_MEN).map((p) => p.id);
+    if (out.length < 4) return;
+    const ours = [this.sim.state.run.playerId, ...this.sitting.filter((id) => !combat.isFighting(id)).slice(0, SORTIE_MEN)];
+    const t = this.sim.world.settlements[s.target]!;
+    const l = Math.hypot(t.x - s.camp.x, t.z - s.camp.z) || 1;
+    const id = combat.engage([{ faction: `house:${a.house}`, people: ours }, { faction: `house:${M.realm.holderOf(s.target)}`, people: out }],
+      { at: { x: s.camp.x + ((t.x - s.camp.x) / l) * 14, z: s.camp.z + ((t.z - s.camp.z) / l) * 14 }, reason: 'sortie', yieldAllowed: true });
+    if (!id) return;
+    this.say(`To arms! They have come out of ${name} in the dark, against the camp!`, 'danger');
+    const off = combat.onFightEnded((r) => {
+      if (r.id !== id) return;
+      off();
+      const still = M.sieges.recOf(s.target);
+      const left = out.filter((q) => { const p = this.sim.state.persons.get(q); return !!p && !p.death && !p.flags.captive && p.health.hp > 0.4; }).length;
+      if (still) still.morale = Math.max(0.05, still.morale - 0.16 * (1 - left / out.length));
+      if (left < out.length / 2) this.say('They are driven back to their gate, and fewer than came out.', 'gain');
+      M.touch();
+    });
+  }
+
+  /** Dry, open, fairly level ground for a camp out of bowshot, on the side the player stands. */
+  private campGround(t: { x: number; z: number; radius: number; id: number }): { x: number; z: number } {
+    const w = this.sim.world;
+    const me = this.player.body() ?? { x: t.x, z: t.z + 1 };
+    const base = Math.atan2(me.x - t.x, me.z - t.z);
+    const houses = this.sim.state.buildingsAt.get(t.id) ?? [];
+    let best = { x: t.x + Math.sin(base) * (t.radius + CAMP_OFF), z: t.z + Math.cos(base) * (t.radius + CAMP_OFF) }, least = Infinity;
+    for (const turn of [0, 0.3, -0.3, 0.6, -0.6, 1, -1, 1.5, -1.5]) for (const far of [0, 45, 90]) {
+      const r = t.radius + CAMP_OFF + far;
+      const x = t.x + Math.sin(base + turn) * r, z = t.z + Math.cos(base + turn) * r;
+      const y = w.heightAt(x, z);
+      let v = Math.abs(turn) * 4 + far * 0.05;
+      for (let k = 0; k < 8; k++) for (const q of [12, 26]) {
+        const px = x + Math.cos(k * 0.785) * q, pz = z + Math.sin(k * 0.785) * q;
+        const water = w.waterSurfaceAt(px, pz), h = w.heightAt(px, pz);
+        if (water !== null && water !== undefined && water > h - 0.05) v += 12;
+        v += Math.max(0, Math.abs(h - y) - 1.5) * 0.8;
+      }
+      for (const b of houses) if (Math.hypot(b.x - x, b.z - z) < 34) v += 6;
+      if (v < least) { least = v; best = { x, z }; }
+    }
+    return best;
+  }
+
+  /**
+   * Fall back out of bowshot and keep the siege (docs/WAR.md §Falling back to the camp). A hero in his lord's host can only beg him to:
+   * he listens when the storm has cost him dear, or to a knight of name.
+   */
+  fallBack(beaten = false): { ok: boolean; reason?: string } {
+    const s = this.save();
+    if (!s || (s.phase !== 'storm' && s.phase !== 'before')) return { ok: false, reason: 'We are not before the walls' };
+    const M = militaryContext(this.sim);
+    const a = M.army(s.army), t = this.sim.world.settlements[s.target];
+    if (!a || !t) return { ok: false, reason: 'No such army' };
+    if (!beaten && !this.leads()) {
+      const hero = this.sim.services.hero as HeroRuntime | undefined;
+      const up = a.men.filter((id) => { const p = this.sim.state.persons.get(id); return !!p && !p.death && p.health.hp > 0.35; }).length;
+      if (up > (s.had ?? a.men.length) * (1 - HARD_HIT) && (hero?.save()?.renown ?? 0) < 60) return { ok: false, reason: 'Your lord will not hear of it: the host is whole yet.' };
+    }
+    const r = this.mil()?.fallBack?.(s.army, { settlement: s.target, ...(s.phase === 'storm' ? { had: s.within, heart: s.heart } : {}) }) ?? { ok: false, reason: 'No such army' };
+    this.clearCamp();
+    if (!M.sieges.recOf(s.target)) {
+      if (M.realm.holderOf(s.target) === a.house) this.end(`${t.name} has had enough: the gates are opened. It is ours!`);
+      else this.end(r.reason ?? 'The host is broken, and goes home.');
+      return { ok: true };
+    }
+    const g = this.campGround(t);
+    this.makeCamp(g.x, g.z, true, true);
+    s.word = undefined;
+    this.sim.state.touchExt(CAMPAIGN_KEY);
+    const lost = (r as { lost?: number }).lost ?? 0;
+    this.say(`${beaten ? 'The storm is beaten off. ' : ''}The host falls back out of bowshot${lost ? ` (${lost} lost on the way)` : ''} and pitches its camp. ${t.name} stays shut in: storm it again when you will, or let hunger do it. They will not hold for ever.`, 'warn');
+    return { ok: true };
+  }
+
+  /** What can be done about the siege, from the player's own wheel. */
+  provider(): ActionProvider {
+    return {
+      id: 'campaign',
+      list: (_ctx, actor, target, out: ActionOption[]) => {
+        const s = this.save();
+        if (target.kind !== 'self' || actor !== this.sim.state.run.playerId || !s || s.phase === 'done' || s.phase === 'march' || s.phase === 'camp') return;
+        const put = (id: string, label: string, preview: string, priority: number, enabled = true, reason?: string): void => {
+          out.push({ id, provider: 'campaign', label, category: 'combat', target, priority, enabled, ...(reason ? { reason } : {}), seconds: 0, range: 999, preview });
+        };
+        const lead = this.leads(), name = this.sim.world.settlements[s.target]?.name ?? 'the place';
+        if (s.phase === 'storm' || s.phase === 'before') put('siege.back', lead ? 'Fall back to a siege camp' : 'Beg your lord to fall back', `Out of bowshot, with ${name} still shut in: it loses heart by the day`, 6);
+        if (s.phase !== 'siege') return;
+        put('siege.storm', 'Storm the walls again', `The host goes against ${name}`, 8, !this.night(), this.night() ? 'Not in the dark: at first light' : undefined);
+        if (this.sim.state.run.hero) put('siege.lord', `Go in alone after its lord`, `Into ${name} by a gate left unbarred, to the hall where he sits among his guards`, 7);
+        if (this.sim.state.run.hero && drained(this.sim.world.settlements[s.target])) put('siege.drain', 'Go in by the drain and open a gate', `Under the wall of ${name}, up in a street, and lift the bar from inside`, 7);
+        if (lead) put('siege.lift', 'Give up the siege', 'The host goes home', 1);
+        else put('siege.leave', 'Take your leave of the host', 'The siege goes on without you', 1);
+      },
+      complete: (_ctx, _actor, o) => {
+        const say = (r: { ok: boolean; reason?: string; message?: string }): { ok: boolean; message?: string } => ({ ok: r.ok, message: r.message ?? r.reason });
+        switch (o.id) {
+          case 'siege.back': return say(this.fallBack());
+          case 'siege.storm': return say(this.stormEarly());
+          case 'siege.lift': return say(this.retreat());
+          case 'siege.leave': this.end('You take your leave of the host. The siege goes on without you.'); return { ok: true };
+          case 'siege.lord': return say((this.sim.services.hero as HeroRuntime | undefined)?.throneStroke(this.target) ?? { ok: false, reason: 'Not here' });
+          case 'siege.drain': return say((this.sim.services.hero as HeroRuntime | undefined)?.gatesStroke(this.target) ?? { ok: false, reason: 'Not here' });
+          default: return { ok: false };
+        }
+      },
+    };
   }
 
   /**
@@ -310,8 +585,9 @@ export class CampaignMode {
   private clearCamp(): void {
     const s = this.save();
     const st = this.sim.state;
-    for (const id of this.sitting) this.zone.dismiss?.(id);
+    for (const id of [...this.sitting, ...this.coming.flatMap((c) => c.men)]) if (!this.sim.services.combat?.isFighting(id)) this.zone.dismiss?.(id);
     this.sitting = [];
+    this.coming = [];
     if (s?.camp) {
       for (const id of s.camp.tents) {
         const b = st.buildings.get(id);
@@ -331,6 +607,7 @@ export class CampaignMode {
     this.props.length = 0;
     const c = this.save()?.camp;
     if (c) c.fires.forEach((f, i) => this.props.push({ id: 8_800_000 + i, kind: 'campfire', x: f.x, z: f.z, rot: 0, scale: 1.2 }));
+    c?.banners?.forEach((f, i) => this.props.push({ id: 8_800_050 + i, kind: 'banner_pole', x: f.x, z: f.z, rot: f.yaw, scale: 1 }));
     this.propVer++;
   }
 
@@ -367,7 +644,7 @@ export class CampaignMode {
   /** "Storm now": before the walls in daylight the commander need not wait (the battle command's button). */
   stormEarly(): { ok: boolean; reason?: string } {
     const s = this.save();
-    if (!s || (s.phase !== 'before' && s.phase !== 'march')) return { ok: false, reason: 'We are not before the walls' };
+    if (!s || (s.phase !== 'before' && s.phase !== 'march' && s.phase !== 'siege')) return { ok: false, reason: 'We are not before the walls' };
     if (this.night()) return { ok: false, reason: 'Not in the dark: at first light' };
     const M = militaryContext(this.sim);
     const a = M.army(s.army);

@@ -30,7 +30,7 @@ export class FirstPerson {
     // the eyes sit a little ahead of the head's own position (the body is not drawn in the camera's pass: only the arms, hands and what they hold)
     const ahead = pl.mounted ? 0.04 : EYE_AHEAD;
     rig.setEye(pl.x + Math.sin(rig.yaw) * ahead, y, pl.z + Math.cos(rig.yaw) * ahead, pl.mounted ? 0 : 1);
-    const want = rig.inFirstPerson ? pl.personId : -1;
+    const want = rig.inFirstPerson || rig.pinned ? pl.personId : -1;
     if (want !== this.hidden) { layer.setFirstPerson?.(want); this.hidden = want; }
   }
 

@@ -258,7 +258,7 @@ describe('the deeper duel: lines, guards, feints, ripostes, breath', () => {
     expect(guardCover('high', 'low', true)).toBeLessThan(0.65);
   });
 
-  it('the movement keys choose the line: W+J comes over the top, S+J cuts low, A+J thrusts', () => {
+  it('the movement keys choose the line: S+J cuts low, A+J thrusts, going in with W keeps the weapon\'s own chain and a held blow comes over the top', () => {
     const { r, pf, yaw } = duelRig('pl-lines');
     const swing = (over: Parameters<typeof input>[0]): { key: string; line: string } => {
       for (let i = 0; i < 40 && pf.st !== S.Idle; i++) frame(r, { cameraYaw: yaw });
@@ -269,10 +269,13 @@ describe('the deeper duel: lines, guards, feints, ripostes, breath', () => {
       for (let i = 0; i < 40; i++) frame(r, { cameraYaw: yaw });
       return out;
     };
-    expect(swing({ forward: 1 })).toEqual({ key: 'overhead', line: 'high' });
+    // (W is how one closes with a foe: a click with it is the weapon's own next blow, so chains can be thrown going in)
+    expect(swing({ forward: 1 })).toEqual({ key: 'slash', line: 'mid' });
     expect(swing({ forward: -1 })).toEqual({ key: 'slash', line: 'low' });
     expect(swing({ right: 1 }).key).toBe('thrust');
     expect(swing({}).line).toBe('mid');
+    for (let i = 0; i < 12 && pf.st !== S.Windup; i++) frame(r, { attack: true, cameraYaw: yaw });
+    expect({ key: pf.attackKey, line: pf.line }).toEqual({ key: 'overhead', line: 'high' });
   });
 
   it('a guard on the wrong line lets the blow through; one on the right line stops it; a fresh one parries and gives a riposte', async () => {

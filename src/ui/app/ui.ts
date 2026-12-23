@@ -1,6 +1,7 @@
 // The UI controller: screens (menu / loading / game), the panel stack, hotkeys, the HUD and the wiring
 // from simulation events to the feed, toasts and the death / game-over screens.
 import { KEYMAP } from '../../player/types';
+import { canon } from '../../player/keybinds';
 import type { Difficulty } from '../../core/domain';
 import type { UiRequest } from '../../sim/actions';
 import { familyOf } from '../../sim/kin';
@@ -55,7 +56,7 @@ function safe<T>(label: string, fn: (e: T) => void): (e: T) => void {
   };
 }
 
-/** The page keys a hero run keeps beside U, Tab and O (which open the Hero page). */
+/** The page keys a hero run keeps beside U (the one book of the hero: story, tasks, gear, skills). Tab is the quick menu's, C the command's. */
 const HERO_KEYS: ReadonlySet<PanelKey> = new Set<PanelKey>(['inventory', 'map', 'rest', 'help']);
 
 export class UiApp implements GameUIExt {
@@ -164,7 +165,7 @@ export class UiApp implements GameUIExt {
     window.addEventListener('keydown', onKey, true);
     this.offs.push(() => window.removeEventListener('keydown', onKey, true));
     const onKeyUp = (e: KeyboardEvent): void => {
-      if ((e.code === 'KeyJ' || e.code === 'KeyK') && this.hud.mini.active && this.hud.mini.release(e.code === 'KeyJ' ? 'J' : 'K')) e.preventDefault();
+      if ((canon(e.code) === 'KeyJ' || canon(e.code) === 'KeyK') && this.hud.mini.active && this.hud.mini.release(canon(e.code) === 'KeyJ' ? 'J' : 'K')) e.preventDefault();
     };
     window.addEventListener('keyup', onKeyUp, true);
     this.offs.push(() => window.removeEventListener('keyup', onKeyUp, true));
@@ -794,23 +795,25 @@ export class UiApp implements GameUIExt {
   // ---------------------------------------------------------------------------------- keyboard
 
   private onKeyDown(e: KeyboardEvent): void {
-    if (e.repeat && e.code !== 'ArrowUp' && e.code !== 'ArrowDown') {
-      if (e.code === 'Tab' && this.screen === 'game') e.preventDefault();
+    // the keys as the player set them: from here on a press is the action it stands for (player/keybinds.ts)
+    const code = isTypingTarget(e.target) || this.screen !== 'game' ? e.code : canon(e.code);
+    if (e.repeat && code !== 'ArrowUp' && code !== 'ArrowDown') {
+      if (code === 'Tab' && this.screen === 'game') e.preventDefault();
       return;
     }
-    const intent = keyIntent(e.code, { typing: isTypingTarget(e.target), ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey });
-    if (this.screen === 'game' && e.code === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey && !isTypingTarget(e.target)) e.preventDefault();
+    const intent = keyIntent(code, { typing: isTypingTarget(e.target), ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey });
+    if (this.screen === 'game' && code === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey && !isTypingTarget(e.target)) e.preventDefault();
     // civilization pass: module hotkeys (the battle HUD's troop groups and tactical view) come before the UI's own keys
     if (this.screen === 'game' && this.bound && !e.ctrlKey && !e.altKey && !e.metaKey && !isTypingTarget(e.target)) {
       const top = this.stack.top();
       const held = !!top && (top.group === 'screen' || top.group === 'dialogue' || top.group === 'trade' || top.escape === 'ignore');
-      if (!held && runHotkeys(e.code, e, this.extCtx)) { e.preventDefault(); e.stopPropagation(); return; }
+      if (!held && runHotkeys(code, e, this.extCtx)) { e.preventDefault(); e.stopPropagation(); return; }
     }
     // owner's pass: [ and ] go straight to the previous / next of your own people (household, House, men in your service), no card
-    if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && this.screen === 'game' && this.bound && !this.stack.top() && !isHeroRun(this.bound.game.sim)
+    if ((code === 'BracketLeft' || code === 'BracketRight') && this.screen === 'game' && this.bound && !this.stack.top() && !isHeroRun(this.bound.game.sim)
       && !e.ctrlKey && !e.altKey && !e.metaKey && !isTypingTarget(e.target)) {
       const g = this.bound.game;
-      const next = nextOfYourPeople(g, g.sim.state.run.playerId, e.code === 'BracketRight' ? 1 : -1);
+      const next = nextOfYourPeople(g, g.sim.state.run.playerId, code === 'BracketRight' ? 1 : -1);
       if (next === null) this.say('info', 'There is nobody of your own here to go on as. V on anyone, or People (the bar), to choose.');
       else { const r = this.liveAs(next, { reason: 'choose' }); if (!r.ok) this.say('warn', r.reason ?? 'Not now.'); }
       e.preventDefault(); e.stopPropagation();
@@ -824,11 +827,11 @@ export class UiApp implements GameUIExt {
     if (this.screen !== 'game' || !this.bound) return;
     // a bout of work is being played: its keys (J, and K for seed and cover) are the game's; a key the game does not use
     // keeps its page (K the realm), and with steel out the HUD runs no game, so J and K stay the weapon's (docs/WORK.md)
-    if ((e.code === 'KeyJ' || e.code === 'KeyK') && this.hud.mini.active && !this.stack.top() && !isTypingTarget(e.target) && !this.bound.game.player.drawn?.()) {
-      if (this.hud.mini.press(e.code === 'KeyJ' ? 'J' : 'K')) { e.preventDefault(); e.stopPropagation(); return; }
+    if ((code === 'KeyJ' || code === 'KeyK') && this.hud.mini.active && !this.stack.top() && !isTypingTarget(e.target) && !this.bound.game.player.drawn?.()) {
+      if (this.hud.mini.press(code === 'KeyJ' ? 'J' : 'K')) { e.preventDefault(); e.stopPropagation(); return; }
     }
     // with steel out, J and K strike and guard (the input layer's), not the ledger and the realm pages
-    if ((e.code === KEYMAP.input.strike || e.code === KEYMAP.input.guard) && this.bound.game.player.drawn?.() && !this.stack.top()) return;
+    if ((code === KEYMAP.input.strike || code === KEYMAP.input.guard) && this.bound.game.player.drawn?.() && !this.stack.top()) return;
     if (intent.type === 'escape') {
       if (this.handleEscape()) { e.preventDefault(); e.stopPropagation(); }
       return;
@@ -842,13 +845,15 @@ export class UiApp implements GameUIExt {
       // screens (pause, death, birth…) and conversations own the keyboard
       if (top && (top.group === 'screen' || top.group === 'dialogue' || top.group === 'trade' || top.escape === 'ignore')) return false;
       if (this.bound?.game.sim.state.run.phase !== 'alive') return false;
-      // hero pass (docs/HERO.md), and the owner's "fewer buttons": a hero run has four pages (U or Tab the hero, I the bag, M the map,
-      // O the story), Z to rest and F1 for help; every other page key does nothing (the pause menu lists those pages)
+      // hero pass (docs/HERO.md), and the owner's "fewer buttons": a hero run has three pages (U the hero, his tale and his men, I the
+      // bag, M the map), Z to rest and F1 for help; every other page key does nothing (the pause menu lists those pages)
       const sim = this.bound?.game.sim;
       if (sim && isHeroRun(sim)) {
-        const tab = intent.panel === 'ruler' || intent.panel === 'character' ? 'hero' : intent.panel === 'journal' ? 'story' : null;
+        const tab = intent.panel === 'ruler' ? 'hero' : null;
         if (tab) { if (this.stack.has('hero')) this.stack.close('hero'); else this.openPanel({ panel: 'ext', name: 'hero', data: { tab } }); return true; }
-        if (!HERO_KEYS.has(intent.panel)) return false;
+        // (C: his men, when he has any; in a battle C is battle mode, src/ui/hud/battle.ts)
+        const men = intent.panel === 'command' ? (sim.services.hero as { view?(): { war: { retinue: number; company: unknown } } | null } | undefined)?.view?.()?.war : undefined;
+        if (!HERO_KEYS.has(intent.panel) && !(men && (men.retinue > 0 || men.company))) return false;
       }
       // the "What now?" card is a part of the HUD, not a page
       if (intent.panel === 'whatNow') {
@@ -876,10 +881,21 @@ export class UiApp implements GameUIExt {
     const sim = this.bound?.game.sim;
     if (!sim) return;
     // C opens the command panel (military module) when there is one, else the household page of the ledger
-    const target = panelForKey(key, (needs) => hasModule(sim, needs));
+    let target = panelForKey(key, (needs) => hasModule(sim, needs));
+    // a hero with men and no field of battle about him: the page of his men (follow, stay, the pigeon); in a battle, the command of it
+    if (key === 'command' && isHeroRun(sim) && !this.inBattle()) {
+      const hero = sim.services.hero as { view?(): { war: { retinue: number; company: unknown } } | null } | undefined, w = hero?.view?.()?.war;
+      if (w && (w.retinue > 0 || w.company)) target = { request: { panel: 'ext', name: 'hero', data: { tab: 'men' } }, panelId: 'hero' };
+    }
     if (!target) return;
     if (this.stack.has(target.panelId)) this.stack.close(target.panelId);
     else this.openPanel(target.request);
+  }
+
+  /** Is he in a field battle or a siege with troops to command? */
+  private inBattle(): boolean {
+    const groups = this.bound?.game.sim.services.military?.battleGroups?.('own');
+    return !!groups && groups.length > 0;
   }
 
   /** Esc: wake from a skip, close the top panel (or step back inside it), else open the pause menu. */

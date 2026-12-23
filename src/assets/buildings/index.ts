@@ -8,6 +8,8 @@ import { newOut, type AnimPart, type Ctx, type DoorwayRec, type EmitterSpec, typ
 import { applyBreach, applyConstruction, applyDamage, CONSTRUCTION_BREAKS, constructionOfStep, constructionStep } from './states';
 import { STYLES } from './style';
 import { RECIPES } from './recipes';
+import { setEaveReach } from './roof';
+import { bakeShade } from './shading';
 
 export interface NormalizedRequest {
   kind: BuildingKind;
@@ -53,6 +55,8 @@ export interface BuiltBuilding {
   d: number;
   height: number;
   triangles: number;
+  /** How much of the LOD0 extra detail the model kept within its budget (Ctx.rich: 0 none … 2 all). */
+  rich: number;
 }
 
 /** Construction models cached per kind (stage-aligned bins, states.ts CONSTRUCTION_BREAKS). */
@@ -86,13 +90,25 @@ export function requestKey(n: NormalizedRequest): string {
   return `${n.kind}|${n.level}|${n.culture}|${n.seedBucket}|${constructionStep(n.construction)}|${n.damage.toFixed(2)}|${n.owner.toString(16)}|${n.lod}|${n.gate}|${n.breach}${n.leaves ? '' : '|nl'}`;
 }
 
+/**
+ * LOD0 triangle budgets (docs/ART.md §Budgets; tests/assets/assets.test.ts holds them too). The richer detail of the
+ * Valheim pass (Ctx.rich: deep reveals, wall bands, rafter tails, plinth caps) is dropped step by step where it
+ * would break them, so the heaviest kinds keep the plainer model they had.
+ */
+export function triBudget(kind: BuildingKind, level: number): number {
+  if (kind === 'cathedral') return 12000;
+  if (kind === 'abbey_church' || kind === 'cloister') return 6500;
+  if (kind === 'cottage' && level <= 2) return level === 1 ? 800 : 900;
+  return 3000;
+}
+
 /** Run a recipe and produce the raw builder (before states), for tests and tools. */
-export function runRecipe(n: NormalizedRequest, dry = false): { b: MeshBuilder; ctx: Ctx; def: BuildingDef } {
+export function runRecipe(n: NormalizedRequest, dry = false, rich = 0): { b: MeshBuilder; ctx: Ctx; def: BuildingDef } {
   const def = BUILDINGS[n.kind];
   const seed = hashSeed(n.kind, n.culture, n.seedBucket);
   const b = new MeshBuilder(seed);
   b.dry = dry;
-  const ctx: Ctx = { b, s: STYLES[n.culture], level: n.level, lod: n.lod, r: prng(seed ^ 0x5bd1e995), seed, owner: n.owner, out: newOut(), gate: n.gate, bucket: n.seedBucket };
+  const ctx: Ctx = { b, s: STYLES[n.culture], level: n.level, lod: n.lod, r: prng(seed ^ 0x5bd1e995), seed, owner: n.owner, out: newOut(), gate: n.gate, bucket: n.seedBucket, rich: n.lod === 0 ? rich : 0 };
   const recipe = RECIPES[n.kind];
   recipe(ctx, def);
   return { b, ctx, def };
@@ -101,8 +117,43 @@ export function runRecipe(n: NormalizedRequest, dry = false): { b: MeshBuilder; 
 /** Kinds dug or heaped rather than built up: no scaffold while they are made. */
 const EARTHWORKS: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['quarry', 'clay_pit', 'mine', 'charcoal_mound', 'motte', 'salt_pan']);
 
+/** Tries in order: [rich detail, eave reach]. The first within budget and on its plot is kept. */
+const TRIES_LOD0: readonly (readonly [number, number])[] = [[2, 1], [1, 1], [0, 1], [0, 0]];
+const TRIES_FAR: readonly (readonly [number, number])[] = [[0, 1], [0, 0]];
+
 export function generateBuilding(n: NormalizedRequest): BuiltBuilding {
-  const { b, ctx, def } = runRecipe(n);
+  const def = BUILDINGS[n.kind];
+  const cap = n.lod === 0 ? triBudget(n.kind, n.level) : Infinity;
+  const tries = n.lod === 0 ? TRIES_LOD0 : TRIES_FAR;
+  for (let i = 0; ; i++) {
+    const [rich, reach] = tries[i];
+    const was = setEaveReach(reach);
+    let g: BuiltBuilding;
+    try { g = buildOnce(n, rich); } finally { setEaveReach(was); }
+    if (i === tries.length - 1 || (g.triangles <= cap && onPlot(g, def))) return g;
+    for (const geo of g.geos) geo?.dispose();
+    for (const a of g.anims) disposeAnim(a);
+  }
+}
+
+/** Within the footprint, less a hair of the 0.15 m the tests allow. */
+function onPlot(g: BuiltBuilding, def: BuildingDef): boolean {
+  const m = 0.13;
+  for (const geo of g.geos) {
+    const bb = geo?.boundingBox;
+    if (!bb) continue;
+    if (bb.min.x < -def.w / 2 - m || bb.max.x > def.w / 2 + m || bb.min.z < -def.d / 2 - m || bb.max.z > def.d / 2 + m) return false;
+  }
+  return true;
+}
+
+function disposeAnim(a: BuiltAnim): void {
+  a.geo?.dispose();
+  for (const c of a.children) disposeAnim(c);
+}
+
+function buildOnce(n: NormalizedRequest, rich: number): BuiltBuilding {
+  const { b, ctx, def } = runRecipe(n, false, rich);
   let src = b;
   const seed = ctx.seed;
   // the leaves hang apart (the renderer swings them) or are baked in; the dark of the doorway goes with the first
@@ -123,10 +174,12 @@ export function generateBuilding(n: NormalizedRequest): BuiltBuilding {
   if (n.damage > 0) src = applyDamage(src, n.damage, info, seed);
   else if (n.construction >= 1) src = src.filter((t) => src.tLayer[t] !== Layer.RoofFrame);
   if (n.breach > 0 && n.construction >= 1) src = applyBreach(src, n.breach, n.kind === 'palisade', info, seed);
+  // the shade of the feet and the eaves, baked into the vertex colours (shading.ts; replaces toGeometry's lighter aoHeight term)
+  const shadeK = bakeShade(src);
   const geos: (THREE.BufferGeometry | null)[] = [];
   let triangles = 0;
   for (let m = 0; m < MAT_COUNT; m++) {
-    const g = src.toGeometry({ mat: m as 0, surf: true, sway: m === Mat.Cloth, aoHeight: 0.9, aoStrength: 0.26 });
+    const g = src.toGeometry({ mat: m as 0, surf: true, sway: m === Mat.Cloth, aoHeight: 0, shade: shadeK });
     if (g) triangles += g.getAttribute('position').count / 3;
     geos.push(g);
   }
@@ -165,6 +218,7 @@ export function generateBuilding(n: NormalizedRequest): BuiltBuilding {
     d: def.d,
     height,
     triangles,
+    rich: ctx.rich ?? 0,
   };
 }
 

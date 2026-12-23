@@ -98,6 +98,8 @@ export class Agent implements ZoneAgent {
   stuck = 0;
   progX = 0; progZ = 0; progT = 0;
   ghostX = 0; ghostZ = 0;
+  /** Passing a shut gate by its wicket: the steps still to go, and the place beyond it. */
+  wicket = 0; wicketX = 0; wicketZ = 0;
   /** When (zone time) the door they stand at was last checked against the schedule. */
   doorCheck = 0;
   runPace = false;

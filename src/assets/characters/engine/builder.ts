@@ -11,6 +11,8 @@ export interface GeometryData {
   color: Uint8Array;      // rgb (sRGB bytes)
   skin: Uint8Array;       // boneA, boneB, weightB (0..255), material flag
   index: Uint32Array;
+  /** Outfit picture coordinates, 4 per vertex (outfit/dress.ts); absent when nothing of it wears one. While building: marks (outfit/layout.ts WEAR). */
+  outfit?: Uint16Array;
 }
 
 /** Material flags interpreted by the crowd shader. */
@@ -74,7 +76,7 @@ function hexB(c: number): number { return c & 255; }
 
 // Scratch storage shared by all builders: building is synchronous and builders are
 // short-lived, so the big arrays are pooled instead of reallocated per mesh.
-const POOL: { pos: Float32Array; nrm: Float32Array; col: Uint8Array; skn: Uint8Array; idx: Uint32Array }[] = [];
+const POOL: { pos: Float32Array; nrm: Float32Array; col: Uint8Array; skn: Uint8Array; out: Uint16Array; idx: Uint32Array }[] = [];
 let poolDepth = 0;
 const SIN = new Float64Array(80), COS = new Float64Array(80);
 
@@ -83,6 +85,9 @@ export class MeshBuilder {
   private nrm: Float32Array;
   private col: Uint8Array;
   private skn: Uint8Array;
+  private out: Uint16Array;
+  private outUsed = false;
+  private wearV = 0;
   private idx: Uint32Array;
   vc = 0;
   ic = 0;
@@ -97,10 +102,10 @@ export class MeshBuilder {
     this.poolSlot = poolDepth++;
     let e = POOL[this.poolSlot];
     if (!e) {
-      e = { pos: new Float32Array(3 * 4096), nrm: new Float32Array(3 * 4096), col: new Uint8Array(3 * 4096), skn: new Uint8Array(4 * 4096), idx: new Uint32Array(3 * 8192) };
+      e = { pos: new Float32Array(3 * 4096), nrm: new Float32Array(3 * 4096), col: new Uint8Array(3 * 4096), skn: new Uint8Array(4 * 4096), out: new Uint16Array(4 * 4096), idx: new Uint32Array(3 * 8192) };
       POOL[this.poolSlot] = e;
     }
-    this.pos = e.pos; this.nrm = e.nrm; this.col = e.col; this.skn = e.skn; this.idx = e.idx;
+    this.pos = e.pos; this.nrm = e.nrm; this.col = e.col; this.skn = e.skn; this.out = e.out; this.idx = e.idx;
   }
   private cr = 200; private cg = 200; private cb = 200;
   private flagV = 0;
@@ -116,6 +121,8 @@ export class MeshBuilder {
   // ----- state -----
   color(c: number): this { this.cr = hexR(c); this.cg = hexG(c); this.cb = hexB(c); return this; }
   flag(f: number): this { this.flagV = f; return this; }
+  /** Mark what follows as part of an outfit (outfit/layout.ts WEAR; 0 = none). */
+  wear(part: number): this { this.wearV = part; if (part) this.outUsed = true; return this; }
   bind(b: Bind): this {
     if (typeof b === 'number') { this.bA = b; this.bB = b; this.bW = 0; }
     else { this.bA = b[0]; this.bB = b[1]; this.bW = b[2]; }
@@ -170,8 +177,9 @@ export class MeshBuilder {
       const nn = new Float32Array(n * 3); nn.set(this.nrm); this.nrm = nn;
       const c = new Uint8Array(n * 3); c.set(this.col); this.col = c;
       const s = new Uint8Array(n * 4); s.set(this.skn); this.skn = s;
+      const o = new Uint16Array(n * 4); o.set(this.out); this.out = o;
       const e = POOL[this.poolSlot];
-      e.pos = this.pos; e.nrm = this.nrm; e.col = this.col; e.skn = this.skn;
+      e.pos = this.pos; e.nrm = this.nrm; e.col = this.col; e.skn = this.skn; e.out = this.out;
     }
     if (this.ic + iNeed > this.idx.length) {
       let n = this.idx.length;
@@ -200,6 +208,7 @@ export class MeshBuilder {
     this.skn[i * 4] = a; this.skn[i * 4 + 1] = b;
     this.skn[i * 4 + 2] = Math.max(0, Math.min(255, Math.round(w * 255)));
     this.skn[i * 4 + 3] = this.flagV;
+    this.out[i * 4] = 0; this.out[i * 4 + 1] = 0; this.out[i * 4 + 2] = this.wearV; this.out[i * 4 + 3] = 0;
     return i;
   }
 
@@ -320,6 +329,45 @@ export class MeshBuilder {
     return this;
   }
 
+  /**
+   * A surface through a grid of points (rows × cols): band quads like a loft's (rows go up, columns go round towards +x),
+   * each point's colour from colorAt; optional fans close the bottom and top rows to a centre point.
+   */
+  grid(rows: number, cols: number, at: (i: number, j: number, out: number[]) => void, colorAt?: (i: number, j: number) => number,
+    capBottom?: readonly [number, number, number], capTop?: readonly [number, number, number]): this {
+    this.beginPrim();
+    const save = this.currentColor;
+    const p = [0, 0, 0];
+    const base = this.vc;
+    for (let i = 0; i < rows; i++) {
+      for (let j = 0; j < cols; j++) {
+        at(i, j, p);
+        if (colorAt) this.color(colorAt(i, j));
+        this.v(p[0], p[1], p[2]);
+      }
+    }
+    for (let i = 0; i < rows - 1; i++) {
+      for (let j = 0; j < cols - 1; j++) {
+        const a = base + i * cols + j;
+        this.quad(a, a + 1, a + cols + 1, a + cols);
+      }
+    }
+    if (capBottom) {
+      this.color(colorAt ? colorAt(0, cols >> 1) : save);
+      const c = this.v(capBottom[0], capBottom[1], capBottom[2]);
+      for (let j = 0; j < cols - 1; j++) this.tri(c, base + j + 1, base + j);
+    }
+    if (capTop) {
+      this.color(colorAt ? colorAt(rows - 1, cols >> 1) : save);
+      const c = this.v(capTop[0], capTop[1], capTop[2]);
+      const top = base + (rows - 1) * cols;
+      for (let j = 0; j < cols - 1; j++) this.tri(c, top + j, top + j + 1);
+    }
+    this.color(save);
+    this.endPrim();
+    return this;
+  }
+
   /** Ellipsoid centred at (cx,cy,cz). */
   sphere(cx: number, cy: number, cz: number, rx: number, ry: number, rz: number, seg = 8, rings = 5): this {
     seg = this.sc(seg, 4); rings = this.sc(rings, 3);
@@ -420,10 +468,65 @@ export class MeshBuilder {
       this.skn[o * 4 + 1] = boneMap ? boneMap[b] : b;
       this.skn[o * 4 + 2] = g.skin[i * 4 + 2];
       this.skn[o * 4 + 3] = g.skin[i * 4 + 3];
+      for (let k = 0; k < 4; k++) this.out[o * 4 + k] = g.outfit ? g.outfit[i * 4 + k] : 0;
     }
+    if (g.outfit) this.outUsed = true;
     for (let i = 0; i < g.indexCount; i++) this.idx[this.ic++] = g.index[i] + base;
     this.endPrim();
     return this;
+  }
+
+  /**
+   * A second skin over what is built so far (a trapper, a face plate): every triangle whose middle `pick` gives a colour for,
+   * copied `off` metres out along the smooth normal, bound as the triangle under it, in the current flag. So it fits any body.
+   */
+  shell(off: number, pick: (x: number, y: number, z: number, bone: number, flag: number, ny: number, nz: number) => number): this {
+    const p = this.pos, end = this.ic, n = new Map<string, [number, number, number]>();
+    const key = (v: number): string => `${Math.round(p[v * 3] * 500)},${Math.round(p[v * 3 + 1] * 500)},${Math.round(p[v * 3 + 2] * 500)}`;
+    const face = (t: number): [number, number, number] => {
+      const q = this.pos, a = this.idx[t] * 3, b = this.idx[t + 1] * 3, c = this.idx[t + 2] * 3;
+      const ax = q[b] - q[a], ay = q[b + 1] - q[a + 1], az = q[b + 2] - q[a + 2], bx = q[c] - q[a], by = q[c + 1] - q[a + 1], bz = q[c + 2] - q[a + 2];
+      return [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
+    };
+    for (let t = 0; t < end; t += 3) {
+      const f = face(t);
+      for (let j = 0; j < 3; j++) {
+        const k = key(this.idx[t + j]), e = n.get(k);
+        if (e) { e[0] += f[0]; e[1] += f[1]; e[2] += f[2]; } else n.set(k, [f[0], f[1], f[2]]);
+      }
+    }
+    const hold = [this.bA, this.bB, this.bW, this.currentColor];
+    const m = this.m.slice();
+    this.identity();
+    this.beginPrim();
+    for (let t = 0; t < end; t += 3) {
+      const v = [this.idx[t], this.idx[t + 1], this.idx[t + 2]], q = this.pos, S = this.skn;
+      const f = face(t), l = Math.hypot(f[0], f[1], f[2]) || 1;
+      const c = pick((q[v[0] * 3] + q[v[1] * 3] + q[v[2] * 3]) / 3, (q[v[0] * 3 + 1] + q[v[1] * 3 + 1] + q[v[2] * 3 + 1]) / 3,
+        (q[v[0] * 3 + 2] + q[v[1] * 3 + 2] + q[v[2] * 3 + 2]) / 3, S[v[0] * 4], S[v[0] * 4 + 3], f[1] / l, f[2] / l);
+      if (c < 0) continue;
+      this.color(c);
+      const o = v.map((i) => {
+        const w = n.get(key(i))!, d = off / (Math.hypot(w[0], w[1], w[2]) || 1);
+        this.bA = this.skn[i * 4]; this.bB = this.skn[i * 4 + 1]; this.bW = this.skn[i * 4 + 2] / 255;
+        return this.v(this.pos[i * 3] + w[0] * d, this.pos[i * 3 + 1] + w[1] * d, this.pos[i * 3 + 2] + w[2] * d);
+      });
+      this.tri(o[0], o[1], o[2]);
+    }
+    this.endPrim();
+    this.m.set(m);
+    this.bA = hold[0]; this.bB = hold[1]; this.bW = hold[2];
+    return this.color(hold[3]);
+  }
+
+  /** The reach of what is built so far where `inside` holds: [widest |x|, least z, greatest z]. */
+  reach(inside: (y: number, bone: number, flag: number) => boolean): [number, number, number] {
+    let w = 0, z0 = Infinity, z1 = -Infinity;
+    for (let i = 0; i < this.vc; i++) {
+      if (!inside(this.pos[i * 3 + 1], this.skn[i * 4], this.skn[i * 4 + 3])) continue;
+      w = Math.max(w, Math.abs(this.pos[i * 3])); z0 = Math.min(z0, this.pos[i * 3 + 2]); z1 = Math.max(z1, this.pos[i * 3 + 2]);
+    }
+    return [w, z0, z1];
   }
 
   finish(): GeometryData {
@@ -449,6 +552,7 @@ export class MeshBuilder {
       color: this.col.slice(0, vc * 3),
       skin: this.skn.slice(0, vc * 4),
       index: this.idx.slice(0, this.ic),
+      ...(this.outUsed ? { outfit: this.out.slice(0, vc * 4) } : {}),
     };
   }
 }

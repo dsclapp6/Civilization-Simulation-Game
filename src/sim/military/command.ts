@@ -13,11 +13,13 @@ export function commandSpan(level: CommandLevel): number {
 
 const NO_GROUPS: readonly BattleGroupView[] = [];
 
-/** The troop groups of the fight the player is in: his own commanded men (by rank) or the enemy's as far as they are in sight. */
+/**
+ * The troop groups of the fight the player is in. (Whether he commands any was settled when it began: by his rank in an army's battle,
+ * `commandSpan`; and a hero who leads his own men against a village commands them all, hero/seize.ts.)
+ * That is: his own commanded men (by rank) or the enemy's as far as they are in sight. */
 export function battleGroupsOf(M: Mil, side: 'own' | 'enemy' = 'own'): readonly BattleGroupView[] {
   const c = M.combat;
   if (!isWarCombat(c)) return NO_GROUPS;
-  if (side === 'own' && M.career.commandLevel() === 'self') return NO_GROUPS;
   return c.groups(side);
 }
 
@@ -26,7 +28,7 @@ export function orderGroupOf(M: Mil, group: GroupKey, order: GroupOrder): Result
   const c = M.combat;
   if (!isWarCombat(c)) return { ok: false, reason: 'There is no battle to command' };
   const level = M.career.commandLevel();
-  if (level === 'self') return { ok: false, reason: 'You follow orders; only a sergeant or above commands men' };
+  if (level === 'self' && c.groups('own').length === 0) return { ok: false, reason: 'You follow orders; only a sergeant or above commands men' };
   const r = c.orderGroup(group, order);
   if (r.ok) M.touch();
   return r;

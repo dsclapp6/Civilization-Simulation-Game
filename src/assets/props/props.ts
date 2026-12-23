@@ -6,9 +6,11 @@ import { F, Layer, Mat, MeshBuilder, prng, shade, type V2, type V3 } from '../co
 import { COL } from '../buildings/style';
 import { CIV_PILE_KINDS, CIV_PROPS } from './civProps';
 import { WORK_PILE_KINDS, WORK_PROPS } from './workProps';
+import { glbCauldronPot, glbDecorInto, glbPropInto } from './glbProps';
 
 type WorkPropKind = 'garden_bed' | 'bed_cabbage' | 'bed_onions' | 'bed_leeks' | 'bed_turnips' | 'veg_basket' | 'bread_board' | 'cheese_board'
-  | 'cloth_bolts' | 'anvil_work' | 'dish_pot' | 'pot_rows' | 'leather_rail' | 'target_arrows' | 'berry_bush';
+  | 'cloth_bolts' | 'anvil_work' | 'dish_pot' | 'pot_rows' | 'leather_rail' | 'target_arrows' | 'berry_bush'
+  | 'dungeon_head' | 'sewer_mouth' | 'sewer_grate' | 'torch_post' | 'torch_wall' | 'torch_basket';
 type CivPropKind = 'carcass_hook' | 'carcass_hanging' | 'carcass_block' | 'hide_frame' | 'meat_joints' | 'tallow_pot'
   | 'brick_stack' | 'clay_heap' | 'salt_heap' | 'log_pile' | 'timber_stack' | 'straw_bundles';
 
@@ -17,7 +19,7 @@ export const PROP_KINDS: PropKind[] = [
   'fence_wattle', 'fence_rail', 'gate', 'trough', 'bench', 'table', 'anvil', 'grindstone', 'loom',
   'market_goods', 'banner_pole', 'wayside_cross', 'gravestone', 'scarecrow', 'beehive', 'archery_target',
   'pell', 'campfire', 'cauldron', 'plough', 'harrow', 'boat', 'signpost', 'washing_line', 'dung_heap',
-  'well_bucket', 'lantern_post',
+  'well_bucket', 'lantern_post', 'milestone', 'shrine', 'fence_broken', 'hedgerow', 'field_wall',
   'stook', 'sheaf', 'hay_cock', 'stump', 'logs',
   'carcass_hook', 'carcass_hanging', 'carcass_block', 'hide_frame', 'meat_joints', 'tallow_pot',
   'brick_stack', 'clay_heap', 'salt_heap', 'log_pile', 'timber_stack', 'straw_bundles',
@@ -556,6 +558,13 @@ const P: Record<PropKind, PropFn> = {
     void r;
   },
   cauldron(b, r, lod, meta) {
+    // an imported pot (glbProps.ts) stands on its feet in the embers: the fire, logs and smoke stay
+    if (lod <= 1 && glbCauldronPot(b, r)) {
+      b.state({ mat: Mat.Glow }, () => { b.blob(0, 0.06, 0, 0.3, 0.05, 0.3, COL.ember, 0.2); b.cyl(0, 0, 0.06, 0.2, 0.22, 0.0, 5, COL.fire); });
+      for (let i = 0; i < 3; i++) { const a = i * 2.1 + 0.5; log(b, [Math.cos(a) * 0.45, 0.05, Math.sin(a) * 0.45], [Math.cos(a) * 0.2, 0.1, Math.sin(a) * 0.2], 0.05, 4); }
+      meta.emitters.push({ kind: 'smoke', pos: [0, 0.75, 0], rate: 0.8 });
+      return;
+    }
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * Math.PI * 2;
       b.beam([Math.cos(a) * 0.65, -0.1, Math.sin(a) * 0.65], [0, 1.55, 0], 0.05, 0.05, WOOD_D);
@@ -663,6 +672,71 @@ const P: Record<PropKind, PropFn> = {
     b.beam([-0.19, 0.34, 0], [0, 0.55, 0], 0.02, 0.02, COL.iron);
     b.beam([0, 0.55, 0], [0.19, 0.34, 0], 0.02, 0.02, COL.iron);
     void r;
+  },
+  // ---- road life and field edges (the targeted visual upgrade; render/vegetation/villageClutter.ts lays them) ----
+  milestone(b, r, lod) {
+    // a squat, weathered stone with a rounded head and a cut band, a little sunk and leaning, moss at its foot
+    const g = 0x9b978b, gd = 0x86826f;
+    b.push(); b.rotZ((r() - 0.5) * 0.12); b.rotX((r() - 0.5) * 0.1);
+    b.lathe([[0.2, -0.3], [0.21, 0.2], [0.19, 0.48], [0.15, 0.6], [0.07, 0.68], [0, 0.7]], lod === 0 ? 8 : 6, [gd, g, g, g, shade(g, 1.08)], { sz: 0.72 });
+    if (lod === 0) b.box(-0.205, 0.36, -0.15, 0.205, 0.42, 0.15, shade(gd, 0.85));
+    b.pop();
+    if (lod === 0) b.blob(0.05, 0.02, 0.06, 0.3, 0.08, 0.24, 0x5f7a3c, 0.2, 0, 7);
+  },
+  shrine(b, r, lod) {
+    // a wayside shrine: a stone plinth, a post, a little gabled box with a saint's figure and a votive light
+    const stone = COL.stoneGrey, roof = 0x6a4a30;
+    b.box(-0.42, -0.3, -0.42, 0.42, 0.28, 0.42, { side: stone, top: COL.stone });
+    b.box(-0.09, 0.28, -0.09, 0.09, 1.25, 0.09, { side: WOOD_D, top: WOOD });
+    b.box(-0.3, 1.25, -0.24, 0.3, 1.82, 0.24, { side: WOOD, top: WOOD_D }, 'pz');
+    // the niche: a back panel set in, the figure and a candle
+    b.box(-0.24, 1.3, -0.2, 0.24, 1.76, -0.16, shade(WOOD_D, 0.7));
+    b.box(-0.3, 1.25, 0.2, 0.3, 1.3, 0.24, WOOD_D);
+    if (lod === 0) {
+      b.box(-0.06, 1.3, -0.12, 0.06, 1.58, -0.04, 0xd8cdb4);
+      b.box(-0.045, 1.58, -0.11, 0.045, 1.66, -0.05, 0xd9b48c);
+      b.state({ mat: Mat.Window }, () => b.box(0.12, 1.3, 0.02, 0.16, 1.4, 0.06, 0xffc070));
+    }
+    // a steep little roof of boards
+    b.quad([-0.38, 1.78, -0.32], [-0.38, 1.78, 0.34], [0, 2.08, 0.34], [0, 2.08, -0.32], roof);
+    b.quad([0, 2.08, -0.32], [0, 2.08, 0.34], [0.38, 1.78, 0.34], [0.38, 1.78, -0.32], shade(roof, 0.86));
+    b.poly([[-0.3, 1.82, -0.24], [0.3, 1.82, -0.24], [0, 2.04, -0.24]], WOOD);
+    if (lod === 0) for (let i = 0; i < 3; i++) b.blob(-0.3 + i * 0.3, 0.3, 0.36, 0.09, 0.07, 0.06, [0xb8705a, 0xe8e0c8, 0xd9c060][i], 0.3, 0, 11 + i);
+    void r;
+  },
+  fence_broken(b, r, lod) {
+    // a neglected rail fence: one post leaning, one rail dropped to the grass, the other sagging off its peg
+    const L = 3;
+    post(b, -L / 2 + 0.06, 0, 1.12, 0.12);
+    b.push(); b.translate(L / 2 - 0.06, 0, 0); b.rotZ(-0.32 - r() * 0.15); post(b, 0, 0, 1.0, 0.12); b.pop();
+    b.beam([-L / 2, 0.9, 0.08], [L / 2 - 0.35, 0.42, 0.1], 0.08, 0.1, WOOD_L);
+    b.beam([-L / 2 + 0.4, 0.05, 0.4], [L / 2 - 0.2, 0.05, 0.62], 0.08, 0.1, shade(WOOD_L, 0.88));
+    if (lod === 0) b.beam([-L / 2 + 0.06, 0.45, 0.08], [-0.2, 0.47, 0.08], 0.08, 0.1, WOOD_L);
+  },
+  hedgerow(b, r, lod) {
+    // 2.6 m of field hedge: a bank of leafy masses, darker in the hollows, a hawthorn stem showing here and there
+    const n = lod === 0 ? 5 : 2;
+    for (let i = 0; i < n; i++) {
+      const x = -1.3 + (i + 0.5) * (2.6 / n) + (r() - 0.5) * 0.16, h = 0.5 + r() * 0.25, rx = (2.6 / n) * 0.8;
+      // dark, as a hedge reads against the sward and the plough: the lit props' colours come out bright
+      b.blob(x, h * 0.7, (r() - 0.5) * 0.12, rx, h * 0.7, 0.42 + r() * 0.08, (_nx, ny) => (ny > 0.4 ? 0x2e4219 : ny > -0.15 ? 0x253616 : 0x1a2710), 0.08, lod === 0 ? 1 : 0, 31 + i);
+    }
+    if (lod === 0) b.beam([0.4, -0.1, 0.35], [0.5, 0.6, 0.55], 0.06, 0.06, WOOD_D);
+  },
+  field_wall(b, r, lod) {
+    // 2.6 m of dry-stone wall: courses of rough stones, battered sides, upright coping stones along the top
+    const n = lod === 0 ? 3 : 1;
+    for (let c = 0; c < n; c++) {
+      const y0 = c * (0.72 / n), y1 = (c + 1) * (0.72 / n), w = 0.34 - c * 0.05;
+      const k = lod === 0 ? 4 : 1;
+      for (let i = 0; i < k; i++) {
+        const x0 = -1.3 + (i * 2.6) / k + (c % 2) * 0.12 * (i > 0 ? 1 : 0), x1 = -1.3 + ((i + 1) * 2.6) / k;
+        const g = shade(0x8f8a7c, 0.86 + r() * 0.24);
+        b.box(x0, y0, -w + (r() - 0.5) * 0.04, x1 - 0.02, y1 - 0.01, w + (r() - 0.5) * 0.04, { side: g, top: shade(g, 1.1) });
+      }
+    }
+    if (lod === 0) for (let i = 0; i < 9; i++) b.box(-1.3 + i * 0.29, 0.72, -0.13, -1.3 + i * 0.29 + 0.2, 0.9 + r() * 0.06, 0.13, shade(0x8a8576, 0.85 + r() * 0.2));
+    b.blob(0, 0.02, 0.36, 1.3, 0.08, 0.14, 0x55702f, 0.3, 0, 41);
   },
   lantern_post(b, r, lod) {
     b.box(-0.08, -0.4, -0.08, 0.08, 2.6, 0.08, { side: WOOD_D, top: WOOD });
@@ -810,7 +884,11 @@ export function propInto(b: MeshBuilder, kind: PropKind, seed: number, lod: 0 | 
   const m = meta ?? { emitters: [] };
   const r = prng(seed * 31 + kind.length * 7);
   const s = PILE_KINDS.has(kind) ? size : 0;
-  b.state({ jitter: 0.04, flags: b.flags | F.Snow }, () => P[kind](b, r, lod, m, s));
+  b.state({ jitter: 0.04, flags: b.flags | F.Snow }, () => {
+    // imported models (glbProps.ts) for the kinds that have them, near and middle distance
+    if (lod <= 1 && glbPropInto(b, kind, r, s)) return;
+    P[kind](b, r, lod, m, s);
+  });
   return m;
 }
 
@@ -830,6 +908,7 @@ export function buildProp(kind: PropKind, seed: number, lod: 0 | 1 | 2 = 0, size
 export function decorInto(b: MeshBuilder, kind: PropKind, seed: number): void {
   const r = prng(seed * 97 + kind.length);
   b.state({ jitter: 0.05, flags: b.flags | F.Snow }, () => {
+    if (glbDecorInto(b, kind, r)) return;
     switch (kind) {
       case 'woodpile': {
         const w = 1.3, d = 0.48, h = 0.8;

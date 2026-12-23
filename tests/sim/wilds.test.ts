@@ -1,6 +1,7 @@
 // The open country and what each place thinks of the player (owner's pass, Dec 2026; docs/ROADS.md): sim/standing, sim/wilds.
 import { describe, expect, it } from 'vitest';
 import { installStanding, standingWord, tollFor } from '../../src/sim/standing';
+import type { ActionOption } from '../../src/sim/actions';
 import { installWilds } from '../../src/sim/wilds';
 import { nearestRoad } from '../../src/sim/wilds/roads';
 import { combatRig } from '../combat/helpers';
@@ -36,6 +37,32 @@ describe('standing', () => {
     expect(standing.toll(id)!.paid).toBe(false);
     standing.payToll(id);
     expect(standing.toll(id)!.paid).toBe(true);
+  });
+});
+
+describe('a shut gate', () => {
+  it('is opened to a friend who calls, not to a hated man, and not while the walls are stormed', () => {
+    const { sim, wilds, standing, player, zone } = rig('wicket1');
+    const s = sim.world.settlements.find((x) => x.walls && x.gates?.length && (x.kind === 'city' || x.kind === 'town'))!;
+    const gate = { building: [...sim.state.buildings.values()].find((b) => b.settlement === s.id)!.id, x: s.gates![0].x, z: s.gates![0].z };
+    const dx = s.x - gate.x, dz = s.z - gate.z, l = Math.hypot(dx, dz);
+    const inside = { x: gate.x + (dx / l) * 6, z: gate.z + (dz / l) * 6 }, before = { x: gate.x - (dx / l) * 6, z: gate.z - (dz / l) * 6 };
+    zone.nav.shutGate = () => ({ building: gate.building, x: before.x, z: before.z, ox: inside.x, oz: inside.z });
+    let level = 'watch';
+    const mil = sim.services.military;
+    sim.services.military = { ...mil, alertOf: () => level } as unknown as NonNullable<typeof mil>;
+    player!.placeAt(before.x, before.z);
+    const wicket = () => { const out: ActionOption[] = []; wilds.gates.list({ kind: 'self' }, out); return out.find((o) => o.id === 'wilds.wicket')!; };
+    expect(wicket().enabled).toBe(true);
+    level = 'assault';
+    expect(wicket().enabled).toBe(false);
+    level = 'watch';
+    standing.change(s.id, -90, 'a test');
+    expect(wicket().enabled).toBe(false);
+    standing.change(s.id, 90, 'a test');
+    expect(wilds.gates.complete(wicket(), 1)!.ok).toBe(true);
+    const at = player!.body()!;
+    expect(Math.hypot(at.x - inside.x, at.z - inside.z)).toBeLessThan(3);
   });
 });
 

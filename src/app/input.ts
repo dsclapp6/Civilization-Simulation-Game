@@ -10,6 +10,7 @@
 // everything while the UI holds the focus (`ui.capturesInput()`).
 import type { GameRenderer } from '../render/types';
 import { EMPTY_INPUT, KEYMAP, type InputState } from '../player/types';
+import { canon } from '../player/keybinds';
 import type { Speed } from '../core/time';
 import { InputMapper, MouseModes, WheelGesture, effectiveButton, escapeFor, mouseLook, scrollsByItself, wheelPixels, type LookState, type MouseCtx, type MouseOut } from './inputLogic';
 
@@ -29,6 +30,8 @@ export interface InputHost {
   togglePause(): void;
   /** The weapon is drawn (G, or a fight began). */
   drawn(): boolean;
+  /** A hero run: few keys. The clock is not hurried or stopped by keys, and walking off is what stops a job of work. */
+  simple?(): boolean;
   /** Civilization pass: the player is riding (a hold of F is then a slow dismount, not a call). */
   mounted?(): boolean;
   /** How fast the player is going (m/s), for how wide the keys steer. */
@@ -176,6 +179,7 @@ export class InputLayer {
         block: (this.locked && this.modes.block) || (this.host.drawn() && this.down.has(KEYMAP.input.guard)),
         aim: r && mode === 'follow' ? this.cameraRay(r) : null,
         riding: !!this.host.mounted?.(),
+        simple: !!this.host.simple?.(),
         faceCamera: !!r && mode === 'follow' && r.inFirstPerson(),
         // A and D steer, whether or not the mouse is looking: forward and right together run a curve to the right, right alone
         // turns you where you stand. Only with steel out on foot do they step aside, to circle a foe (the view turns to the foe by
@@ -293,17 +297,19 @@ export class InputLayer {
     if (t && (TYPING.has(t.tagName) || t.isContentEditable)) return;
     if (e.code === 'AltLeft' || e.code === 'AltRight') { this.onAltKey(e); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const code = canon(e.code);
     if (this.host.captured() || !this.host.inGame()) return;
-    if (GAME_KEYS.has(e.code)) e.preventDefault();
+    if (GAME_KEYS.has(e.code) || GAME_KEYS.has(code)) e.preventDefault();
     // a window that opened let go of every key; the one still held down walks on when it closes
-    if (e.repeat) { if (MOVE_KEYS.has(e.code)) this.down.add(e.code); return; }
-    if (e.code === KEYMAP.input.weapon) { this.onWeaponKey(); return; }
-    this.down.add(e.code);
-    this.pressed.add(e.code);
+    if (e.repeat) { if (MOVE_KEYS.has(code)) this.down.add(code); return; }
+    if (code === KEYMAP.input.weapon) { this.onWeaponKey(); return; }
+    this.down.add(code);
+    this.pressed.add(code);
   }
 
   private onKeyUp(e: KeyboardEvent): void {
-    if (this.down.delete(e.code)) this.released.add(e.code);
+    const code = canon(e.code);
+    if (this.down.delete(code)) this.released.add(code);
   }
 
   /** Left Alt / Option: free the cursor to point and click, or take the mouse back (a key press is allowed to take it). */

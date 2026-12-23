@@ -206,7 +206,7 @@ const PLACE_KINDS: ReadonlyArray<{ kinds: readonly BuildingKind[]; name: string;
   { kinds: ['alehouse', 'tavern'], name: 'The alehouse', icon: 'cup' },
   { kinds: ['bakehouse'], name: 'The bakehouse', icon: 'bread' },
   { kinds: ['carpenter', 'sawpit'], name: 'The carpenter', icon: 'carpentry' },
-  { kinds: ['manor_house', 'great_hall', 'keep_stone', 'motte'], name: 'The manor', icon: 'crown' },
+  { kinds: ['manor_house', 'palace', 'great_hall', 'keep_stone', 'motte'], name: 'The manor', icon: 'crown' },
   { kinds: ['archery_butts'], name: 'The archery butts', icon: 'archery' },
   { kinds: ['school'], name: 'The school', icon: 'book' },
   { kinds: ['tithe_barn'], name: 'The tithe barn', icon: 'box' },

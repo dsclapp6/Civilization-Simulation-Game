@@ -81,7 +81,7 @@ export class InputMapper {
    * `keysTurn`: A and D steer (they turn the view, and the body with it: on the spot standing still, in a curve on the move)
    * instead of stepping aside; the input layer decides. ← and → always turn.
    */
-  map(raw: RawKeys, ctx: { cameraYaw: number; attack: boolean; block: boolean; aim?: InputState['aim']; riding?: boolean; faceCamera?: boolean; keysTurn?: boolean }, dt: number): FrameIntent {
+  map(raw: RawKeys, ctx: { cameraYaw: number; attack: boolean; block: boolean; aim?: InputState['aim']; riding?: boolean; simple?: boolean; faceCamera?: boolean; keysTurn?: boolean }, dt: number): FrameIntent {
     const { down, pressed, released } = raw;
     const i = this.intent.input;
     i.forward = (any(down, MOVE_FORWARD) ? 1 : 0) - (any(down, MOVE_BACK) ? 1 : 0);
@@ -108,15 +108,15 @@ export class InputMapper {
       } else this.mountActive = false;
     }
     i.dodge = pressed.has(KEYMAP.input.dodge);
-    i.cancel = pressed.has(KEYMAP.input.cancel);
+    i.cancel = !ctx.simple && pressed.has(KEYMAP.input.cancel);
     i.skill = pressed.has(KEYMAP.hero.skill1) ? 1 : pressed.has(KEYMAP.hero.skill2) ? 2 : undefined;
     i.attack = ctx.attack;
     i.block = ctx.block;
     i.aim = ctx.aim ?? null;
     i.faceCamera = !!ctx.faceCamera;
     this.intent.openWheel = this.tap.openWheel;
-    this.intent.speed = pressed.has(KEYMAP.input.speed1) ? 1 : pressed.has(KEYMAP.input.speed2) ? 3 : pressed.has(KEYMAP.input.speed3) ? 8 : null;
-    this.intent.togglePause = pressed.has(KEYMAP.input.pause);
+    this.intent.speed = ctx.simple ? null : pressed.has(KEYMAP.input.speed1) ? 1 : pressed.has(KEYMAP.input.speed2) ? 3 : pressed.has(KEYMAP.input.speed3) ? 8 : null;
+    this.intent.togglePause = !ctx.simple && pressed.has(KEYMAP.input.pause);
     return this.intent;
   }
 

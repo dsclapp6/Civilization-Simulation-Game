@@ -72,7 +72,7 @@ export function maxStamina(endurance: number): number { return Math.round(30 + 7
 export const SPRINT_DRAIN = 3.4;
 export const GALLOP_DRAIN = 1.6;
 export const CANTER_DRAIN = 0.5;
-export const DODGE_COST = 12;
+export const DODGE_COST = 9;
 /** Out of breath until this share of the pool is back. */
 export const RECOVER_FRACTION = 0.25;
 

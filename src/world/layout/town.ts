@@ -3,7 +3,7 @@ import { BUILDINGS, type BuildingKind } from '../../content/types';
 import { dist, pointInPolygon, type P2 } from '../../core/math';
 import { ccwFromAbove, normAngle, obbPoly, makeObb, segSegIntersect, polylineLength } from '../geom';
 import { TAG, type LayoutCtx, type Street, resampleStreet, streetAt, yawOf } from './common';
-import { castleSpecs, tryCompound, cutRoadsAtCompound } from './castle';
+import { PALACE_BAILEY, castleSpecs, palaceSpecs, tryCompound, cutRoadsAtCompound } from './castle';
 import { connectToRoad, fillFrontage, incidentStreets, makeLane, placeAtRiver, plotsRadius, topUpHomes } from './helpers';
 import { placeChurch, tryFront } from './village';
 import type { Plot } from '../types';
@@ -54,6 +54,8 @@ interface Gate { x: number; z: number; tx: number; tz: number; road: number; ran
 
 function findGates(ctx: LayoutCtx, id: number, poly: P2[], cx: number, cz: number, R: number): Gate[] {
   const gates: Gate[] = [];
+  // walls without holes: two roads that come in close together each get their gate, unless the gatehouses would touch
+  const closed = ctx.s.opts.closedWalls === true, apart = closed ? 17 : 28;
   const rank = (k: string): number => (k === 'highway' ? 3 : k === 'road' ? 2 : k === 'track' ? 1 : 0);
   for (const r of ctx.s.roads) {
     if (r.points.length < 2) continue;
@@ -72,14 +74,33 @@ function findGates(ctx: LayoutCtx, id: number, poly: P2[], cx: number, cz: numbe
         tx /= l; tz /= l;
         // outward = away from the centre
         if ((x - cx) * tx + (z - cz) * tz < 0) { tx = -tx; tz = -tz; }
-        if (gates.some((g) => dist(g.x, g.z, x, z) < 28)) continue;
+        if (gates.some((g) => dist(g.x, g.z, x, z) < apart)) continue;
         gates.push({ x, z, tx, tz, road: r.id, rank: rank(r.kind) });
       }
     }
   }
   gates.sort((a, b) => b.rank - a.rank);
   void id;
-  return gates.slice(0, 7);
+  return gates.slice(0, closed ? 9 : 7);
+}
+
+/** The most a gatehouse turns out of the line of its wall towards the road (rad). */
+const ASKEW = 0.36;
+
+/** Which way the gatehouse of a gate faces: along its road, held to within ASKEW of square to the side of the wall it stands in. */
+function squareTo(poly: P2[], g: Gate): { tx: number; tz: number } {
+  let nx = g.tx, nz = g.tz, near = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length], ex = b.x - a.x, ez = b.z - a.z, l = Math.hypot(ex, ez) || 1;
+    const t = Math.max(0, Math.min(1, ((g.x - a.x) * ex + (g.z - a.z) * ez) / (l * l)));
+    const d = dist(a.x + ex * t, a.z + ez * t, g.x, g.z);
+    if (d < near) { near = d; nx = -ez / l; nz = ex / l; }
+  }
+  if (nx * g.tx + nz * g.tz < 0) { nx = -nx; nz = -nz; }
+  let turn = Math.atan2(nz * g.tx - nx * g.tz, nx * g.tx + nz * g.tz);
+  turn = Math.max(-ASKEW, Math.min(ASKEW, turn));
+  const c = Math.cos(turn), s = Math.sin(turn);
+  return { tx: nx * c + nz * s, tz: nz * c - nx * s };
 }
 
 function placeWalls(ctx: LayoutCtx, id: number, poly: P2[], gates: Gate[], stone: boolean): void {
@@ -88,15 +109,22 @@ function placeWalls(ctx: LayoutCtx, id: number, poly: P2[], gates: Gate[], stone
   const w = BUILDINGS[wallKind].w;
   const n = poly.length;
   const group = ctx.newGroup();
+  const towered: boolean[] = new Array(n).fill(false);
   const cx = poly.reduce((a, p) => a + p.x, 0) / n, cz = poly.reduce((a, p) => a + p.z, 0) / n;
   // gatehouses first
-  for (const g of gates) ctx.place(id, 'gatehouse', g.x, g.z, yawOf(g.tx, g.tz), { role: 'gate', level: stone ? 2 : 1, gap: 0.2, roadMargin: -4, waterMargin: 1, maxRange: 6, wallGroup: group });
+  const closed = ctx.s.opts.closedWalls === true;
+  // (a road that comes in aslant: the gatehouse turns towards it, but not so far that it stands askew in the wall)
+  const faces = gates.map((g) => (closed ? squareTo(poly, g) : { tx: g.tx, tz: g.tz }));
+  const stands = gates.map((g, k) => !!ctx.place(id, 'gatehouse', g.x, g.z, yawOf(faces[k].tx, faces[k].tz), { role: 'gate', level: stone ? 2 : 1, gap: 0.2, roadMargin: -4, waterMargin: 1, maxRange: 6, wallGroup: group, ...(closed ? { overRoad: true } : {}) }));
   for (let i = 0; i < n; i++) {
     const a = poly[i], b = poly[(i + 1) % n];
     const len = dist(a.x, a.z, b.x, b.z);
     const ex = (b.x - a.x) / len, ez = (b.z - a.z) / len;
     // tower at the vertex
-    if (stone || rng.chance(0.5)) ctx.place(id, 'tower', a.x, a.z, yawOf(ex, ez), { role: 'defence', level: stone ? 2 : 1, gap: 0.2, waterMargin: 1, maxRange: 8, roadMargin: 0.5, wallGroup: group });
+    const wants = stone || rng.chance(0.5);
+    const tower = wants && !!ctx.place(id, 'tower', a.x, a.z, yawOf(ex, ez), { role: 'defence', level: stone ? 2 : 1, gap: 0.2, waterMargin: 1, maxRange: 8, roadMargin: 0.5, wallGroup: group });
+    if (closed) towered[i] = tower;
+    if (closed) continue;
     const trim = stone ? 6.2 : 3 + w * 0.25;
     const usable = len - 2 * trim;
     const cnt = Math.floor(usable / w);
@@ -112,6 +140,44 @@ function placeWalls(ctx: LayoutCtx, id: number, poly: P2[], gates: Gate[], stone
       const x = a.x + ex * d, z = a.z + ez * d;
       if (gates.some((g) => dist(g.x, g.z, x, z) < 9.5)) continue;
       ctx.place(id, wallKind, x, z, rot, { role: 'defence', level: stone ? 2 : 1, gap: 0, waterMargin: 0.4, roadMargin: 0.1, wallGroup: group });
+    }
+  }
+  if (!closed) return;
+  // walls without holes: along each side, from tower to gatehouse to tower, in pieces that lap a little where they must
+  const thick = BUILDINGS[wallKind].d / 2;
+  /** How far a house (half width hw, half depth hd), turned by `phi` from the line of the wall, reaches along that line. */
+  const reach = (hw: number, hd: number, phi: number): number => {
+    const c = Math.abs(Math.cos(phi)), q = Math.abs(Math.sin(phi));
+    return Math.min(hw * c + hd * q, (hw + thick * q) / Math.max(0.2, c));
+  };
+  for (let i = 0; i < n; i++) {
+    const a = poly[i], b = poly[(i + 1) % n];
+    const len = dist(a.x, a.z, b.x, b.z);
+    const ex = (b.x - a.x) / len, ez = (b.z - a.z) / len;
+    let rot = Math.atan2(-ez, ex);
+    if (((a.x + b.x) / 2 - cx) * Math.sin(rot) + ((a.z + b.z) / 2 - cz) * Math.cos(rot) < 0) rot += Math.PI;
+    // what stands in the line: the gatehouses on this side, from where to where
+    const cuts: Array<[number, number]> = [];
+    gates.forEach((g, k) => {
+      const at = (g.x - a.x) * ex + (g.z - a.z) * ez;
+      if (Math.abs((g.x - a.x) * -ez + (g.z - a.z) * ex) > 2 || at < -4 || at > len + 4) return;
+      const r = stands[k] ? reach(4.4, 3.4, Math.acos(Math.min(1, Math.abs(faces[k].tx * -ez + faces[k].tz * ex)))) : 4;
+      cuts.push([at - r, at + r]);
+    });
+    cuts.sort((p, q) => p[0] - q[0]);
+    // (at a corner that has no tower the two sides meet)
+    // (a tower may be a round one: the wall runs well into its foot, whichever way it comes)
+    let from = towered[i] ? 2 : 0;
+    const end = len - (towered[(i + 1) % n] ? 2 : 0);
+    for (const [c0, c1] of [...cuts, [end, end] as [number, number]]) {
+      const to = Math.min(c0, end), m = Math.max(1, Math.ceil((to - from) / w - 0.02));
+      if (to - from > 0.4) {
+        for (let k = 0; k < m; k++) {
+          const d = m === 1 ? (from + to) / 2 : from + w / 2 + ((to - from - w) * k) / (m - 1), off = (k % 2) * 0.03;
+          ctx.place(id, wallKind, a.x + ex * d - ez * off, a.z + ez * d + ex * off, rot, { role: 'defence', level: stone ? 2 : 1, gap: 0, waterMargin: 0.4, roadMargin: 0.1, wallGroup: group, joins: true, overRoad: true });
+        }
+      }
+      from = Math.max(from, c1);
     }
   }
 }
@@ -398,9 +464,27 @@ function placeCathedralNear(ctx: LayoutCtx, id: number, cx: number, cz: number, 
 function placeCityCastle(ctx: LayoutCtx, id: number, cx: number, cz: number, R: number, poly: P2[]): void {
   const rng = ctx.rng;
   const off = rng.range(0, Math.PI * 2);
+  if (ctx.s.opts.greatCastles) {
+    // a royal castle, its bailey as large as it needs: inside the walls towards the edge of the city, or else against them outside
+    let ravg = 0;
+    for (const p of poly) ravg += Math.hypot(p.x - cx, p.z - cz);
+    ravg /= poly.length;
+    for (const [inside, rings] of [[true, [R * 0.55, R * 0.62, R * 0.48, R * 0.68, R * 0.4]], [false, [ravg + 60, ravg + 80, ravg + 105, ravg + 135]]] as Array<[boolean, number[]]>) {
+      for (const k of [1, PALACE_BAILEY.min]) {
+        const W = PALACE_BAILEY.W * k, D = PALACE_BAILEY.D * k;
+        const { specs } = palaceSpecs(W, D, ctx.s.opts.closedWalls);
+        for (const range of inside ? [6, 10, 14] : [8, 13]) for (const rr of rings) for (let a = 0; a < 18; a++) {
+          const ang = off + (a / 18) * Math.PI * 2;
+          const x = cx + Math.cos(ang) * rr, z = cz + Math.sin(ang) * rr;
+          if (pointInPolygon(x, z, poly) !== inside) continue;
+          if (tryCompound(ctx, id, specs, x, z, yawOf(cx - x, cz - z), { hw: W / 2 + 6, hd: D / 2 + 6 }, range)) { ctx.bump(inside ? 'city.palace' : 'city.palace.outside'); return; }
+        }
+      }
+    }
+  }
   for (const scale of [1, 0.85, 0.72]) {
     const W = 78 * scale, D = 60 * scale;
-    const { specs } = castleSpecs(false, W, D);
+    const { specs } = castleSpecs(false, W, D, true, ctx.s.opts.closedWalls);
     for (const range of [5, 8, 12]) {
       for (const rr of [R * 0.52, R * 0.45, R * 0.6, R * 0.38, R * 0.68, R * 0.3]) {
         for (let a = 0; a < 14; a++) {
@@ -419,7 +503,7 @@ function placeCityCastle(ctx: LayoutCtx, id: number, cx: number, cz: number, R: 
   rAvg /= poly.length;
   for (const scale of [0.85, 0.72]) {
     const W = 78 * scale, D = 60 * scale;
-    const { specs } = castleSpecs(false, W, D);
+    const { specs } = castleSpecs(false, W, D, true, ctx.s.opts.closedWalls);
     for (const range of [6, 10, 14]) {
       for (const rr of [rAvg + 45, rAvg + 65, rAvg + 90, rAvg + 120]) {
         for (let a = 0; a < 16; a++) {

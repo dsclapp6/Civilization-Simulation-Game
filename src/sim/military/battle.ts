@@ -5,7 +5,8 @@
 import { applyPlan, assignCompanies, defaultPlan, TASK_CODE } from './plan';
 import { dist } from '../../core/math';
 import { skillLevel } from '../people';
-import { adjustOpinion, type HouseId, type Person, type PersonId } from '../state';
+import { BUILDINGS, type BuildingKind } from '../../content/types';
+import { adjustOpinion, type BuildingState, type HouseId, type Person, type PersonId } from '../state';
 import type { FightResult, FightSide } from '../wave3';
 import { addMan, countKinds, disband, giveOrder, kindAt, nearestSettlementId, removeMen } from './armies';
 import { CFG, UNIT_EXPOSURE, isMounted, isRanged } from './config';
@@ -452,12 +453,33 @@ function subsetOf(M: Mil, army: Army, f: Fighters, nearIndex: number, cap: numbe
   const mine = army.men.indexOf(nearIndex);
   const centre = mine >= 0 ? mine : Math.floor(idxs.length / 2);
   const ordered = idxs.slice().sort((x, y) => Math.abs(army.men.indexOf(x.p.id) - centre) - Math.abs(army.men.indexOf(y.p.id) - centre));
-  for (const { p } of ordered) {
-    if (out.length >= cap) break;
-    if (seen.has(p.id)) continue;
+  return takeEven(ordered.map(({ p, i }) => ({ p, k: f.kinds[i] })), cap, out);
+}
+
+/**
+ * The first `cap` of the men in their order, but each kind of soldier in the share it has of the whole body: a line picked from one end
+ * of a roster may be all bows or none (and then only one side shoots), or all knights against the other's levy.
+ */
+export function takeEven(line: ReadonlyArray<{ p: Person; k: UnitKind }>, cap: number, out: Person[] = []): Person[] {
+  const seen = new Set<PersonId>(out.map((p) => p.id));
+  const n = Math.min(cap, new Set([...seen, ...line.map((x) => x.p.id)]).size);
+  const have = new Map<UnitKind, number>();
+  for (const x of line) have.set(x.k, (have.get(x.k) ?? 0) + 1);
+  // so many of each kind; what the rounding leaves over goes to the kinds that lost most by it
+  const share = [...have].map(([k, m]) => ({ k, n: Math.floor((n * m) / line.length), rest: ((n * m) / line.length) % 1 }));
+  let over = n - share.reduce((t, x) => t + x.n, 0);
+  for (const x of share.slice().sort((u, v) => v.rest - u.rest)) if (over > 0) { x.n++; over--; }
+  const left = new Map(share.map((x) => [x.k, x.n]));
+  for (const x of line) if (seen.has(x.p.id)) left.set(x.k, (left.get(x.k) ?? 0) - 1);
+  for (const { p, k } of line) {
+    if (out.length >= n) break;
+    const l = left.get(k) ?? 0;
+    if (seen.has(p.id) || l <= 0) continue;
+    left.set(k, l - 1);
     seen.add(p.id);
     out.push(p);
   }
+  for (const { p } of line) if (out.length < n && !seen.has(p.id)) { seen.add(p.id); out.push(p); }
   return out;
 }
 
@@ -472,7 +494,7 @@ function beginDetail(M: Mil, rec: BattleRec, a: Army, d: Army, mine: Army): void
   const other = mine === a ? d : a;
   // a spread of the enemy line facing him: professionals first
   const order = otherF.people.map((p, i) => ({ p, k: otherF.kinds[i] })).sort((x, y) => (x.k === 'levy' ? 1 : 0) - (y.k === 'levy' ? 1 : 0) || x.p.id - y.p.id);
-  const detailOther = order.slice(0, Math.min(cap, Math.max(8, Math.round(detailMine.length * 1.0)))).map((x) => x.p);
+  const detailOther = takeEven(order, Math.min(cap, Math.max(8, Math.round(detailMine.length * 1.0))));
   void other;
   const detA = mine === a ? detailMine : detailOther;
   const detD = mine === a ? detailOther : detailMine;
@@ -496,14 +518,14 @@ function beginDetail(M: Mil, rec: BattleRec, a: Army, d: Army, mine: Army): void
   const level = M.career.commandLevel();
   const span = commandSpan(level);
   if (span > 0) opts.command = { side: mine === a ? 0 : 1, span };
-  if (storm) opts.siege = siegeSetup(M, rec, a, detailMine.length, detA);
+  if (storm) opts.siege = siegeSetup(M, rec, a, detailMine.length, detA, detD);
   rec.fight = combat.engage(sides, opts);
   M.notify(`Battle is joined at ${M.placeName(rec.settlement)}! ${M.houseName(a.house)} against ${M.houseName(d.house)}.`, 'danger', pid);
   M.touch();
 }
 
 /** What the besiegers brought to this storm, from the siege record: rams, ladders, engines. */
-function siegeSetup(M: Mil, rec: BattleRec, a: Army, attackers: number, people: readonly Person[]): SiegeSetup {
+function siegeSetup(M: Mil, rec: BattleRec, a: Army, attackers: number, people: readonly Person[], def: readonly Person[]): SiegeSetup {
   const siege = M.data.sieges.find((s) => s.settlement === rec.siege);
   const setup: SiegeSetup = {
     settlement: rec.siege, attackers: 0, defenders: 1,
@@ -516,7 +538,27 @@ function siegeSetup(M: Mil, rec: BattleRec, a: Army, attackers: number, people: 
   // the army's plan: who is in which company, and what the company is to do (the player's army or the enemy's, the same)
   if (!a.plan) a.plan = defaultPlan(M, a);
   Object.assign(setup, planTasks(a, people));
+  Object.assign(setup, whoHolds(M, rec, def));
   return setup;
+}
+
+/** The one who holds the place: its lord if he is among its defenders, else the first man of them; and the door of his hall (else the green). */
+export function whoHolds(M: Mil, rec: { settlement: number }, def: readonly Person[]): Pick<SiegeSetup, 'lord' | 'lordAt'> {
+  const head = M.state.houses.get(M.realm.holderOf(rec.settlement))?.head ?? 0;
+  const best = def.find((p) => p.id === head) ?? def.slice().sort((p, q) => q.rankTier - p.rankTier || (q.lvl ?? 0) - (p.lvl ?? 0) || p.id - q.id)[0];
+  return { lord: best && best.id !== M.playerId ? best.id : undefined, lordAt: hallDoor(M.state.buildingsAt.get(rec.settlement) ?? []) };
+}
+
+const HALL_ORDER: readonly BuildingKind[] = ['palace', 'keep_stone', 'great_hall', 'manor_house', 'motte'];
+/** The ground before the door of a place's hall. */
+export function hallDoor(list: readonly BuildingState[]): { x: number; z: number } | undefined {
+  for (const kind of HALL_ORDER) {
+    const b = list.find((x) => x.kind === kind && x.construction >= 1);
+    if (!b) continue;
+    const out = BUILDINGS[kind].d / 2 + 3.5;
+    return { x: b.x + Math.sin(b.rot) * out, z: b.z + Math.cos(b.rot) * out };
+  }
+  return undefined;
 }
 
 /** The tasks, companies and captains of the plan for these men of an army (for the detail storm and for re-tasking it). */
@@ -543,6 +585,7 @@ export function onFightEnded(M: Mil, r: FightResult): void {
   const a = M.army(rec.a), d = M.army(rec.d);
   rec.result = winner === `house:${a?.house}` ? 'a' : winner === `house:${d?.house}` ? 'd' : 'draw';
   M.detailResults.set(rec.id, r);
+  if (r.taken && rec.siege >= 0 && rec.result === 'a') rec.taken = r.taken;
   M.touch();
 }
 
@@ -591,6 +634,8 @@ function concludeDetail(M: Mil, rec: BattleRec): void {
   const detailWon = rec.result === 'a' || rec.result === 'd' ? rec.result : '';
   if (detailWon && res.margin < 0.25) res.attWon = detailWon === 'a';
   else if (detailWon && ((detailWon === 'a') !== res.attWon) && res.margin < 0.5 && M.rng('military.battle').next() < 0.5) res.attWon = detailWon === 'a';
+  // the place was taken in the fight itself: the rest of its garrison, out of the player's sight, gives up with it
+  if (rec.taken) { res.attWon = true; res.attLoss *= 0.4; res.defLoss *= 0.5; }
   if (!fa.people.length && !fd.people.length) res.attWon = detailWon ? detailWon === 'a' : res.attWon;
   conclude(M, rec, a, d, fa, fd, res, { excluded: exclude, result: fr, wonBy: rec.result });
 }
@@ -652,33 +697,70 @@ export function retaskStorm(M: Mil, a: Army): void {
 // The retreat
 // ---------------------------------------------------------------------------------------------
 
+/** Breaks off the battle the army is in, in good order; the men it cost. */
+function breakOff(M: Mil, army: Army): number {
+  const rec = M.data.battles.find((b) => (b.a === army.id || b.d === army.id) && b.result === '');
+  if (!rec) return 0;
+  const a = M.army(rec.a), d = M.army(rec.d);
+  if (!a || !d) { dropBattle(M, rec); return 0; }
+  if (rec.fight && M.combat?.disperse) M.combat.disperse(rec.fight);
+  M.detailResults.delete(rec.id);
+  const ours = rec.a === army.id ? 'a' : 'd';
+  const before = army.men.length;
+  const [fa, fd] = fieldFighters(M, rec, a, d);
+  const res = resolve(M, fa, fd, { x: rec.x, z: rec.z });
+  res.attWon = ours === 'd';
+  // the rearguard holds: a fraction of what a rout would cost, the enemy's loss small (they did not press home)
+  if (ours === 'a') { res.attLoss = Math.min(res.attLoss, 0.03 + res.attLoss * 0.35); res.defLoss *= 0.4; }
+  else { res.defLoss = Math.min(res.defLoss, 0.03 + res.defLoss * 0.35); res.attLoss *= 0.4; }
+  res.routed = 'none';
+  res.margin = Math.min(res.margin, 0.2);
+  conclude(M, rec, a, d, fa, fd, res, undefined);
+  return Math.max(0, before - (M.army(army.id)?.men.length ?? 0));
+}
+
+/** Heart a garrison loses when a storm is broken off, and for the whole of it lost in it. */
+const STORMED_HEART = 0.18, GARRISON_HEART = 0.8;
+
+/**
+ * The host falls back out of bowshot and keeps the siege (docs/WAR.md §Falling back to the camp): the storm is broken off in good
+ * order, the ring stays closed, and the place is left with the men it has lost and less heart to go on. Tried again and again, it
+ * gives up in the end.
+ */
+export function fallBack(M: Mil, army: Army, from: { settlement?: number; had?: number; heart?: number } = {}): { ok: boolean; reason?: string; lost?: number } {
+  let siege = M.data.sieges.find((s) => s.army === army.id);
+  const sid = siege?.settlement ?? from.settlement ?? army.target?.settlement ?? army.objective;
+  const inside = (): number => (sid === undefined ? 0 : defendersOf(M, sid, M.realm.holderOf(sid)).people.length);
+  const fight = M.data.battles.find((b) => b.a === army.id && b.result === '');
+  if (!siege && !fight) {
+    if (sid === undefined || M.realm.holderOf(sid) === army.house) return { ok: false, reason: 'There is no place here to lay siege to' };
+    siege = M.sieges.begin(army, sid) ?? undefined;
+    if (!siege) return { ok: false, reason: 'The place cannot be besieged' };
+    if (from.heart !== undefined) siege.morale = from.heart;
+  }
+  // (beaten off already: what the storm cost them is told by how many they were before it)
+  const stormed = !!fight || from.had !== undefined;
+  const had = from.had ?? (fight ? M.army(fight.d)?.men.length ?? inside() : inside());
+  army.morale = Math.max(army.morale, 0.7); // (an ordered withdrawal is no rout)
+  const lost = breakOff(M, army);
+  const still = M.army(army.id);
+  siege = M.data.sieges.find((s) => s.army === army.id);
+  if (!still) return { ok: true, lost };
+  if (!siege) return { ok: false, reason: 'Too few are left to keep the siege', lost };
+  siege.press = true;
+  if (stormed) siege.morale = Math.max(0, siege.morale - STORMED_HEART - GARRISON_HEART * Math.max(0, 1 - inside() / Math.max(1, had)));
+  still.task = 'siege'; still.intent = 'siege'; still.stance = 'hold'; still.target = undefined; still.from = undefined; still.progress = 0;
+  M.touch();
+  if (siege.morale < 0.12) M.sieges.fall(siege, still, 'surrender');
+  return { ok: true, lost };
+}
+
 /**
  * The army sounds the retreat: from a battle (the field is lost, but an orderly withdrawal costs far fewer men than a
  * rout: the rearguard holds while the rest fall back), from a siege (it is lifted), or from the march (it turns home).
  */
 export function soundRetreat(M: Mil, army: Army): { ok: boolean; reason?: string; lost?: number } {
-  const rec = M.data.battles.find((b) => (b.a === army.id || b.d === army.id) && b.result === '');
-  let lost = 0;
-  if (rec) {
-    const a = M.army(rec.a), d = M.army(rec.d);
-    if (!a || !d) { dropBattle(M, rec); }
-    else {
-      if (rec.fight && M.combat?.disperse) M.combat.disperse(rec.fight);
-      M.detailResults.delete(rec.id);
-      const ours = rec.a === army.id ? 'a' : 'd';
-      const before = army.men.length;
-      const [fa, fd] = fieldFighters(M, rec, a, d);
-      const res = resolve(M, fa, fd, { x: rec.x, z: rec.z });
-      res.attWon = ours === 'd';
-      // the rearguard holds: a fraction of what a rout would cost, the enemy's loss small (they did not press home)
-      if (ours === 'a') { res.attLoss = Math.min(res.attLoss, 0.03 + res.attLoss * 0.35); res.defLoss *= 0.4; }
-      else { res.defLoss = Math.min(res.defLoss, 0.03 + res.defLoss * 0.35); res.attLoss *= 0.4; }
-      res.routed = 'none';
-      res.margin = Math.min(res.margin, 0.2);
-      conclude(M, rec, a, d, fa, fd, res, undefined);
-      lost = Math.max(0, before - (M.army(army.id)?.men.length ?? 0));
-    }
-  }
+  const lost = breakOff(M, army);
   const siege = M.data.sieges.find((s) => s.army === army.id);
   if (siege) M.sieges.lift(siege, 'the besiegers sounded the retreat');
   const still = M.army(army.id);

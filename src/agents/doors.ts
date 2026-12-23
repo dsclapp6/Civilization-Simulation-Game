@@ -83,8 +83,7 @@ export class DoorBook {
   /** The renderer's question: the leaf of the door at (lx, lz) in the building's frame. */
   angleAt(building: number, lx: number, lz: number): number {
     const b = this.state.buildings.get(building);
-    if (!b) return 0;
-    const l = this.interiors.placed(b);
+    const l = this.interiors.loaded.get(building) ?? (b ? this.interiors.placed(b) : null);
     if (!l) return 0;
     const i = doorIndexAt(l, lx, lz);
     return i < 0 ? 0 : this.angle(building, i);
@@ -160,6 +159,8 @@ export class DoorBook {
   }
 
   clear(): void { this.recs.clear(); this.invites.clear(); }
+  /** Every leaf of one place shut again. */
+  forget(building: number): void { for (const k of [...this.recs.keys()]) if (Math.floor(k / 256) === building) this.recs.delete(k); }
 }
 
 /** The index of the door of a plan whose threshold is at (lx, lz) (−1 none within 0.4 m). */

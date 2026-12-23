@@ -2,6 +2,9 @@
 // All geometry is in model space (bind pose) and bound to the head bone unless noted.
 import type { CharacterLook, HelmetLook } from '../../../core/view';
 import { type MeshBuilder, MAT, type Ring, mix, shade } from '../engine/builder';
+import { crownModel, type Outfit } from '../outfit/choose';
+import { WEAR } from '../outfit/layout';
+import type { HelmetModel } from '../outfit/wardrobe';
 import { HB, type HumanDims } from './skeleton';
 
 const TAU = Math.PI * 2;
@@ -16,6 +19,56 @@ const HEAD_PROFILE: readonly (readonly [number, number, number, number])[] = [
   [0.86, 0.242, 0.282, -0.022],
   [0.97, 0.132, 0.16, -0.022],
 ];
+
+/** Rows of the carved face (fractions of head height from the chin): dense through the mouth, nose, eyes and brow. */
+const FACE_F = [0, 0.05, 0.1, 0.14, 0.17, 0.195, 0.215, 0.24, 0.28, 0.31, 0.34, 0.37, 0.4, 0.43, 0.455, 0.47, 0.49, 0.515, 0.545, 0.575, 0.605, 0.64, 0.68, 0.75, 0.86, 0.97];
+const FACE_F_FAR = [0, 0.1, 0.2, 0.28, 0.36, 0.43, 0.47, 0.52, 0.58, 0.68, 0.86, 0.97];
+
+/** Weights out of faceRelief: d = relief (head heights, + out), and how much of a socket, lip, nostril and brow a point is. */
+export interface FaceWeights { d: number; socket: number; lip: number; nostril: number; brow: number }
+
+const g2 = (t: number): number => Math.exp(-t * t);
+
+/**
+ * The carved face as relief over the skull: X across (head heights, + = the body's left), f up from the chin. A heavier brow
+ * and cheekbone on men, softer on women, little on children; a deeper socket with age.
+ */
+export function faceRelief(d: HumanDims): (X: number, f: number, w: FaceWeights) => void {
+  const man = d.female ? 0.6 : 1;
+  const young = 1 - 0.55 * d.child;
+  const old = 1 + 0.35 * d.elder;
+  return (X, f, w) => {
+    const ax = Math.abs(X);
+    // brow ridge: an arch across the forehead, jutting over the eyes
+    const browF = 0.585 + 0.25 * (X * X);
+    const brow = 0.032 * man * young * g2((f - browF) / 0.04) * Math.max(0, 1 - (ax / 0.26) ** 4);
+    // sockets: hollows under the ridge round each eye, and the upper lid's fold at their top
+    const sock = g2((ax - 0.108) / 0.072) * g2((f - 0.47) / 0.055);
+    const socket = -0.042 * sock * old * (0.75 + 0.25 * man);
+    const lid = 0.011 * g2((ax - 0.108) / 0.05) * g2((f - 0.5) / 0.018);
+    // nose: a bridge from between the eyes, rising to a broad tip, then sharply under to the lip; the wings beside the tip
+    let noseH: number;
+    if (f >= 0.305) noseH = f > 0.56 ? 0 : 0.016 + 0.07 * Math.pow(Math.max(0, (0.56 - f) / 0.255), 1.35);
+    else noseH = 0.086 * g2((0.305 - f) / 0.03);
+    const noseW = 0.03 + 0.026 * g2((f - 0.31) / 0.06);
+    const nose = noseH * g2(X / noseW);
+    const wings = 0.026 * g2((ax - 0.042) / 0.02) * g2((f - 0.3) / 0.026);
+    const nostril = g2((ax - 0.022) / 0.014) * g2((f - 0.28) / 0.012);
+    // cheekbones, and the hollow under them
+    const cheek = 0.022 * man * g2((ax - 0.175) / 0.06) * g2((f - 0.37) / 0.05);
+    const hollow = -0.012 * man * young * g2((ax - 0.16) / 0.05) * g2((f - 0.24) / 0.05);
+    // lips (upper, lower) and the line between them; the chin
+    const upper = g2(X / 0.068) * g2((f - 0.217) / 0.017);
+    const lower = g2(X / 0.058) * g2((f - 0.176) / 0.019);
+    const line = -0.007 * g2(X / 0.07) * g2((f - 0.197) / 0.008);
+    const chin = 0.024 * (0.75 + 0.25 * man) * g2(X / 0.085) * g2((f - 0.07) / 0.045);
+    w.d = brow + socket + lid + nose + wings - nostril * 0.008 + cheek + hollow + upper * 0.013 + lower * 0.017 + line + chin;
+    w.socket = Math.max(0, -socket / 0.042) * 0.9;
+    w.lip = Math.max(upper, lower);
+    w.nostril = nostril;
+    w.brow = g2((f - browF + 0.01) / 0.02) * g2((ax - 0.11) / 0.06);
+  };
+}
 
 export interface HeadFrame {
   hh: number;
@@ -65,7 +118,25 @@ function coverage(look: CharacterLook): { hair: 'all' | 'cap' | 'none'; face: bo
   }
 }
 
-export function buildHead(b: MeshBuilder, look: CharacterLook, d: HumanDims, lod: 0 | 1 = 0): void {
+/** Where an imported helmet sits, in head heights: per unit of its source across, up and along; the height its brow (y 0.27) comes to; a shift back. */
+const HELMET_FIT = { x: 1.86, y: 1.42, z: 1.52, browY: 0.27, brow: 0.53, back: 0.03 };
+
+/** An imported helmet or crown on the head bone, wearing its own picture. `grow` leaves room for a coif under it. */
+function wearHelmet(b: MeshBuilder, m: HelmetModel, hf: HeadFrame, grow = 0): void {
+  const n = m.position.length / 3, k = HELMET_FIT, hh = hf.hh;
+  const g = { vertexCount: n, indexCount: m.index.length, position: new Float32Array(n * 3), normal: new Int8Array(n * 3), color: new Uint8Array(n * 3).fill(200), skin: new Uint8Array(n * 4), index: Uint32Array.from(m.index), outfit: new Uint16Array(n * 4) };
+  for (let i = 0; i < n; i++) {
+    g.position[i * 3] = m.position[i * 3] * (k.x + grow) * hh;
+    g.position[i * 3 + 1] = hf.chinY + (k.brow + (m.position[i * 3 + 1] - k.browY) * (k.y + grow)) * hh;
+    g.position[i * 3 + 2] = hf.cz + (m.position[i * 3 + 2] * (k.z + grow) - k.back) * hh;
+    g.skin[i * 4] = HB.head; g.skin[i * 4 + 1] = HB.head; g.skin[i * 4 + 3] = MAT.steel;
+    g.outfit[i * 4] = Math.round(m.uv[i * 2] * 65535); g.outfit[i * 4 + 1] = Math.round(m.uv[i * 2 + 1] * 65535); g.outfit[i * 4 + 2] = WEAR.given; g.outfit[i * 4 + 3] = m.layer + 1;
+  }
+  b.append(g);
+}
+
+export function buildHead(b: MeshBuilder, look: CharacterLook, d: HumanDims, lod: 0 | 1 = 0, outfit: Outfit | null = null): void {
+  const mark = (part: number): number => (outfit ? part : 0);
   const hf = headFrame(d);
   const hh = hf.hh;
   const skin = look.skin;
@@ -82,110 +153,102 @@ export function buildHead(b: MeshBuilder, look: CharacterLook, d: HumanDims, lod
     { y: neckTop, rx: 0.12 * hh, rz: 0.13 * hh, z: hf.cz - 0.02 * hh, b: HB.head },
   ], { seg: 7 });
 
-  // ---- skull ----
+  // ---- skull: the back half a loft; the front half one sculpted surface (sculpt pass) ----
+  // The face is carved into the skull's own front instead of stuck on as parts: a brow ridge over hollow sockets, a wedge of a
+  // nose, cheekbones over a hollow cheek, lips and a squared chin, all as relief on one mesh, so it reads as a face at a
+  // glance and no feature floats. The skin shader keeps half the facets, so the planes stay crisp.
+  // Under a helmet the crown is drawn in a little, so that no head is too big for its hat.
+  const skullAt = (f: number): ReturnType<HeadFrame['at']> => {
+    const r = hf.at(f);
+    if (look.helmet === 'none' || f <= 0.6) return r;
+    const t = Math.min(1, (f - 0.6) / 0.16);
+    return { ...r, y: r.y - 0.07 * hh * t, rx: r.rx * (1 - 0.17 * t), rz: r.rz * (1 - 0.17 * t) };
+  };
   const rings: Ring[] = [];
   for (const [f] of HEAD_PROFILE) {
-    const r = hf.at(f);
+    const r = skullAt(f);
     rings.push({ y: r.y, rx: r.rx, rz: r.rz, z: r.z });
   }
-  b.color(skin).loft(rings, { seg: 10, capStart: true, capEnd: 0.03 * hh });
-
-  // ---- face (far LOD: only a nose and dark eye band survive at a few pixels) ----
-  if (cov.face && lod === 1) {
-    const eye = hf.at(0.47);
-    b.bind(HB.eyes).color(0x2a1c14).flag(MAT.cloth);
-    b.box(0, eye.y, eye.z + eye.rz * 0.92, 0.3 * hh, 0.045 * hh, 0.05 * hh);
-    b.bind(HB.head);
-    const nose = hf.at(0.36);
-    b.color(shade(skin, 0.94)).box(0, nose.y, nose.z + nose.rz, 0.07 * hh, 0.15 * hh, 0.06 * hh, 0.5, 0.4);
-  }
-  if (cov.face && lod === 0) {
-    const eye = hf.at(0.47);
-    const eyeX = 0.108 * hh;
-    const eyeZ = eye.z + eye.rz * Math.cos(Math.asin(eyeX / eye.rx)) - 0.012 * hh;
-    // eyes (characters pass): whites, a coloured iris, the pupil and a catch-light on the eye bone (blink = scale y), set
-    // under a skin lid with a dark lash line, so a close look meets a real gaze
-    const iris = eyeColour(look);
-    const lidSkin = shade(skin, 0.97);
-    b.bind(HB.eyes);
-    for (const s of [1, -1]) {
-      const ex = s * eyeX;
-      b.push().translate(ex, eye.y, eyeZ).rotate(0, s * 0.18, s * 0.07);
-      b.color(0xe6ddcf).flag(MAT.glossy).sphere(0, 0, 0.004 * hh, 0.058 * hh, 0.031 * hh, 0.026 * hh, 8, 5);
-      b.color(iris).sphere(0, -0.002 * hh, 0.022 * hh, 0.024 * hh, 0.024 * hh, 0.011 * hh, 8, 4);
-      b.color(0x0a0705).sphere(0, -0.002 * hh, 0.029 * hh, 0.0115 * hh, 0.0115 * hh, 0.006 * hh, 6, 3);
-      b.color(0xfaf6ee).sphere(-s * 0.008 * hh, 0.008 * hh, 0.034 * hh, 0.0055 * hh, 0.0055 * hh, 0.003 * hh, 4, 3);
-      // the lash line rides the top of the eye and closes with it
-      b.color(mix(shade(hair, 0.45), 0x140c08, 0.5)).flag(MAT.hair);
-      b.push().translate(0, 0.024 * hh, 0.02 * hh).rotate(0.35, 0, 0);
-      b.box(0, 0, 0, 0.122 * hh, 0.009 * hh, 0.016 * hh, 0.85, 1);
-      b.pop();
-      b.pop();
+  if (!cov.face) {
+    b.color(skin).loft(rings, { seg: 10, capStart: true, capEnd: 0.03 * hh });
+  } else {
+    b.color(skin).loft(rings, { seg: lod ? 6 : 8, arc: [Math.PI / 2, Math.PI * 1.5], capStart: true, capEnd: 0.03 * hh });
+    const fs = lod ? FACE_F_FAR : FACE_F;
+    const cols = lod ? 9 : 21;
+    const relief = faceRelief(d);
+    const socket = mix(skin, 0x2e1c12, 0.5);
+    const lip = mix(skin, d.female ? 0xa8433f : 0x8e4a42, d.female ? 0.42 : 0.3);
+    const brows = mix(shade(hair, 0.78), 0x3a2a1e, 0.25);
+    const w = { d: 0, socket: 0, lip: 0, nostril: 0, brow: 0 };
+    const colors: number[] = [];
+    const surf = (i: number, j: number, out: number[]): void => {
+      const f = fs[i];
+      const th = -Math.PI / 2 + (Math.PI * j) / (cols - 1);
+      const r = skullAt(f);
+      const sx = Math.sin(th), cz = Math.cos(th);
+      const X = (sx * r.rx) / hh;
+      relief(X, f, w);
+      const k = Math.max(0, Math.min(1, cz * 3)) * w.d * hh; // no relief at the seam with the loft
+      // outward along the ellipse's normal in the horizontal plane
+      const nx = sx * r.rz, nz = cz * r.rx, nl = Math.hypot(nx, nz) || 1;
+      out[0] = sx * r.rx + (nx / nl) * k;
+      out[1] = r.y;
+      out[2] = r.z + cz * r.rz + (nz / nl) * k;
+      let c = skin;
+      if (w.socket > 0.02) c = mix(c, socket, Math.min(0.85, w.socket));
+      if (w.lip > 0.3) c = mix(c, lip, Math.min(1, (w.lip - 0.3) * 1.6));
+      if (w.nostril > 0.3) c = mix(c, shade(skin, 0.45), Math.min(0.8, w.nostril - 0.2));
+      if (lod && w.brow > 0.4) c = mix(c, brows, 0.6);
+      colors[i * cols + j] = c;
+    };
+    const top = skullAt(0.97), chin = hf.at(0);
+    b.grid(fs.length, cols, surf, (i, j) => colors[i * cols + j], [0, chin.y, chin.z], [0, top.y + 0.03 * hh, top.z]);
+    if (lod === 0) {
+      // the point on the carved face at (X across, f up), pushed out by `out` head-heights
+      const at = (X: number, f: number, out: number, p: number[]): void => {
+        const r = hf.at(f);
+        const th = Math.asin(Math.max(-0.99, Math.min(0.99, (X * hh) / r.rx)));
+        relief(X, f, w);
+        const k = (w.d + out) * hh;
+        const nx = Math.sin(th) * r.rz, nz = Math.cos(th) * r.rx, nl = Math.hypot(nx, nz) || 1;
+        p[0] = Math.sin(th) * r.rx + (nx / nl) * k; p[1] = r.y; p[2] = r.z + Math.cos(th) * r.rz + (nz / nl) * k;
+      };
+      const p = [0, 0, 0];
+      // eyes in the sockets (eye bone: blink = scale y): an almond of white under the lid, a dark iris, the lash line
+      const iris = mix(eyeColour(look), 0x0a0705, 0.35);
+      b.bind(HB.eyes);
+      for (const s of [1, -1]) {
+        at(s * 0.108, 0.47, 0.012, p);
+        b.push().translate(p[0], p[1], p[2]).rotate(0, s * 0.3, s * 0.05);
+        b.color(0xdcd3c4).flag(MAT.glossy).box(0, 0, -0.004 * hh, 0.1 * hh, 0.036 * hh, 0.02 * hh, 0.55, 0.8);
+        b.color(iris).box(0, -0.002 * hh, 0.004 * hh, 0.036 * hh, 0.032 * hh, 0.01 * hh, 0.75, 1);
+        b.color(mix(shade(hair, 0.45), 0x140c08, 0.5)).flag(MAT.hair).push().translate(0, 0.019 * hh, 0.002 * hh).rotate(0.4, 0, 0);
+        b.box(0, 0, 0, 0.108 * hh, 0.009 * hh, 0.016 * hh, 0.8, 1);
+        b.pop();
+        b.pop();
+      }
+      // brows on the ridge
+      b.bind(HB.head).color(brows).flag(MAT.hair);
+      for (const s of [1, -1]) {
+        at(s * 0.11, 0.565, 0.006, p);
+        b.push().translate(p[0], p[1], p[2]).rotate(0.15, s * 0.35, s * -0.12);
+        b.box(0, 0, 0, 0.115 * hh, 0.022 * hh, 0.026 * hh, 0.65, 1);
+        b.pop();
+      }
+      b.flag(MAT.skin);
+      // the dark of the mouth on its own bone (talk/eat open it), in the line between the carved lips
+      at(0, 0.197, 0.004, p);
+      b.bind(HB.mouth).color(0x3a1612).box(0, p[1], p[2] - 0.006 * hh, 0.1 * hh, 0.01 * hh, 0.02 * hh);
+      b.bind(HB.head);
     }
-    b.bind(HB.head).flag(MAT.skin);
-    // lids: an upper lid over the top of the iris, a soft lower lid
-    for (const s of [1, -1]) {
-      const ex = s * eyeX;
-      b.color(lidSkin).push().translate(ex, eye.y + 0.037 * hh, eyeZ + 0.003 * hh).rotate(0.25, s * 0.18, s * 0.07);
-      b.sphere(0, 0, 0, 0.064 * hh, 0.019 * hh, 0.027 * hh, 8, 4);
-      b.pop();
-      b.color(shade(skin, 0.93)).push().translate(ex, eye.y - 0.031 * hh, eyeZ + 0.001 * hh).rotate(-0.2, s * 0.18, s * 0.05);
-      b.sphere(0, 0, 0, 0.058 * hh, 0.012 * hh, 0.024 * hh, 7, 3);
-      b.pop();
-    }
-    // brows (hair-coloured, slim, slightly arched) on a brow ridge
-    const brow = hf.at(0.6);
-    b.color(skin);
-    for (const s of [1, -1]) b.sphere(s * 0.105 * hh, brow.y - 0.01 * hh, brow.z + brow.rz * 0.88, 0.085 * hh, 0.022 * hh, 0.026 * hh, 7, 3);
-    b.color(mix(shade(hair, 0.78), 0x3a2a1e, 0.25)).flag(MAT.hair);
-    for (const s of [1, -1]) {
-      b.push().translate(s * 0.112 * hh, brow.y, brow.z + brow.rz * 0.95).rotate(0.15, s * 0.32, s * -0.1);
-      b.box(0, 0, 0, 0.105 * hh, 0.022 * hh, 0.026 * hh, 0.7, 1);
-      b.pop();
-    }
-    b.flag(MAT.skin);
-    // nose: the bridge, a rounded tip, the wings and the nostrils under them
-    const nose = hf.at(0.36);
-    const nz = nose.z + nose.rz * 0.975;
-    b.color(shade(skin, 0.95));
-    b.push().translate(0, nose.y, nz).rotate(-0.2, 0, 0);
-    b.box(0, 0, 0.012 * hh, 0.062 * hh, 0.16 * hh, 0.058 * hh, 0.45, 0.32, -0.02 * hh);
-    b.pop();
-    const tipY = hf.chinY + 0.295 * hh;
-    b.color(shade(skin, 0.97)).sphere(0, tipY, nz + 0.034 * hh, 0.031 * hh, 0.029 * hh, 0.028 * hh, 7, 4);
-    b.color(shade(skin, 0.92));
-    for (const s of [1, -1]) b.sphere(s * 0.036 * hh, tipY - 0.008 * hh, nz + 0.014 * hh, 0.024 * hh, 0.021 * hh, 0.022 * hh, 6, 3);
-    b.color(shade(skin, 0.42));
-    for (const s of [1, -1]) b.sphere(s * 0.017 * hh, tipY - 0.024 * hh, nz + 0.024 * hh, 0.011 * hh, 0.005 * hh, 0.009 * hh, 5, 3);
-    // ears, with the hollow of the bowl
+    // ears: a shell with the hollow of the bowl
     const ear = hf.at(0.43);
     for (const s of [1, -1]) {
-      b.color(shade(skin, 0.95)).sphere(s * ear.rx * 0.97, ear.y, ear.z - 0.03 * hh, 0.035 * hh, 0.09 * hh, 0.058 * hh, 6, 4);
-      b.color(shade(skin, 0.72)).sphere(s * (ear.rx * 0.97 + 0.02 * hh), ear.y, ear.z - 0.024 * hh, 0.014 * hh, 0.05 * hh, 0.03 * hh, 5, 3);
+      b.color(shade(skin, 0.95)).push().translate(s * ear.rx * 0.97, ear.y, ear.z - 0.03 * hh).rotate(0, s * 0.3, 0);
+      b.sphere(0, 0, 0, 0.035 * hh, 0.09 * hh, 0.058 * hh, lod ? 4 : 6, 3);
+      b.pop();
+      if (!lod) b.color(shade(skin, 0.72)).sphere(s * (ear.rx * 0.97 + 0.02 * hh), ear.y, ear.z - 0.024 * hh, 0.014 * hh, 0.05 * hh, 0.03 * hh, 5, 3);
     }
-    // rosy cheeks for women and children (embedded: reads as colour, not as a bump); a cheekbone for the men
-    const cheek = hf.at(0.3);
-    for (const s of [1, -1]) {
-      const cx = s * 0.165 * hh;
-      const cz = cheek.z + cheek.rz * Math.cos(Math.asin(Math.min(0.95, 0.165 * hh / cheek.rx))) - 0.022 * hh;
-      if (d.female || d.child > 0.3) b.color(mix(skin, 0xd8705e, 0.2 + d.child * 0.12)).sphere(cx, cheek.y, cz, 0.06 * hh, 0.04 * hh, 0.025 * hh, 5, 3);
-      else b.color(shade(skin, 0.97)).sphere(cx * 1.02, cheek.y + 0.04 * hh, cz - 0.004 * hh, 0.055 * hh, 0.03 * hh, 0.026 * hh, 5, 3);
-    }
-    // chin
-    const chin = hf.at(0.07);
-    b.color(shade(skin, 0.985)).sphere(0, chin.y, chin.z + chin.rz * 0.9, 0.07 * hh, 0.045 * hh, 0.04 * hh, 6, 3);
-    // lips on the head; the dark of the mouth on its own bone (talk/eat open it)
-    const mouth = hf.at(0.2);
-    const mz = mouth.z + mouth.rz * 0.93;
-    const lip = mix(skin, d.female ? 0xa8433f : 0x8e4a42, d.female ? 0.46 : 0.34);
-    b.color(shade(lip, 0.9));
-    b.push().translate(0, mouth.y + 0.016 * hh, mz + 0.004 * hh).rotate(0.3, 0, 0);
-    b.sphere(0, 0, 0, 0.06 * hh, 0.011 * hh, 0.017 * hh, 8, 3);
-    b.pop();
-    b.color(lip).sphere(0, mouth.y - 0.018 * hh, mz + 0.003 * hh, 0.052 * hh, 0.015 * hh, 0.019 * hh, 8, 3);
-    b.bind(HB.mouth).color(0x3a1612);
-    b.box(0, mouth.y, mz + 0.008 * hh, 0.104 * hh, 0.01 * hh, 0.026 * hh);
-    b.bind(HB.head);
   }
 
   b.flag(MAT.cloth);
@@ -193,21 +256,29 @@ export function buildHead(b: MeshBuilder, look: CharacterLook, d: HumanDims, lod
   if (look.beard > 0 && look.sex === 'm' && d.child < 0.3 && cov.face) buildBeard(b, look, hf, hair);
 
   // ---- hair ----
-  if (cov.hair !== 'none') buildHair(b, look, d, hf, hair, false);
+  if (cov.hair !== 'none') buildHair(b, look, d, hf, hair, false, lod);
   else if (look.clothing.headwear === 'veil' || look.clothing.headwear === 'wimple') {
-    if (look.hairStyle === 4) buildHair(b, look, d, hf, hair, true); // braids peek out under a veil
+    if (look.hairStyle === 4) buildHair(b, look, d, hf, hair, true, lod); // braids peek out under a veil
   }
 
   // ---- coif of mail ----
-  if (mailCoif) buildHoodShell(b, d, hf, 0x8d9299, true);
+  if (mailCoif) { b.wear(mark(WEAR.mailHood)); buildHoodShell(b, d, hf, 0x8d9299, true); b.wear(0); }
 
   // ---- headwear ----
   if (look.helmet !== 'none') {
-    buildHelmet(b, look.helmet, d, hf, look);
+    if (outfit?.helmet) wearHelmet(b, outfit.helmet, hf, look.armour === 'mail' ? 0.1 : 0);
+    else { b.wear(mark(WEAR.helm)); buildHelmet(b, look.helmet, d, hf, look, outfit !== null); b.wear(0); }
     const hw = look.clothing.headwear;
     if (hw === 'crown' || hw === 'circlet') buildCrown(b, hf, hw === 'crown', 0.07 * hh, look);
   } else {
-    buildHeadwear(b, look, d, hf, hair);
+    const crown = outfit && look.clothing.headwear === 'crown' ? crownModel() : null;
+    if (crown) wearHelmet(b, crown, hf);
+    else {
+      const hw = look.clothing.headwear;
+      b.wear(hw === 'hood' || hw === 'coif' || hw === 'veil' || hw === 'wimple' || hw === 'felt_hat' ? mark(WEAR.hood) : 0);
+      buildHeadwear(b, look, d, hf, hair);
+      b.wear(0);
+    }
   }
   b.bind(HB.head).flag(MAT.cloth);
 }
@@ -231,9 +302,11 @@ function buildBeard(b: MeshBuilder, look: CharacterLook, hf: HeadFrame, hair: nu
   const hh = hf.hh;
   const lvl = Math.min(4, look.beard);
   const col = lvl === 1 ? mix(look.skin, hair, 0.42) : shade(hair, 0.95);
-  const thick = [0, 0.012, 0.03, 0.045, 0.05][lvl] * hh;
+  // (stubble too stands clear of the face: the two are cut into different facets, and a thinner shell sinks in stripes)
+  const thick = [0, 0.027, 0.034, 0.045, 0.05][lvl] * hh;
   const len = [0, 0, 0.05, 0.12, 0.32][lvl] * hh;
-  b.bind(HB.head).color(col).flag(MAT.hair);
+  // (stubble is a shadow on the skin; only a beard has strands)
+  b.bind(HB.head).color(col).flag(lvl === 1 ? MAT.skin : MAT.hair);
   const ring = (f: number, k = 1): Ring => { const r = hf.at(f); return { y: r.y, rx: r.rx + thick * k, rz: r.rz + thick * k, z: r.z }; };
   // sideburns + cheeks (leave the mouth free)
   for (const s of [1, -1]) {
@@ -263,10 +336,11 @@ function hairRing(hf: HeadFrame, f: number, add: number, tilt = 0, extra: Partia
   return { y: r.y, rx: r.rx + add, rz: r.rz + add, z: r.z, tilt, ...extra };
 }
 
-function buildHair(b: MeshBuilder, look: CharacterLook, d: HumanDims, hf: HeadFrame, hair: number, braidsOnly: boolean): void {
+function buildHair(b: MeshBuilder, look: CharacterLook, d: HumanDims, hf: HeadFrame, hair: number, braidsOnly: boolean, lod: 0 | 1 = 0): void {
   const hh = hf.hh;
   const style = ((look.hairStyle % 8) + 8) % 8;
-  const t = 0.032 * hh;
+  // (the far head has so few facets that its forehead would come through a cap of the near one's thickness)
+  const t = (lod ? 0.062 : 0.034) * hh;
   b.bind(HB.head).color(hair).flag(MAT.hair);
   const bald = style !== 7 && d.elder > 0.6 && look.sex === 'm' && (look.hairStyle & 1) === 1;
   if (!braidsOnly) {
@@ -278,8 +352,9 @@ function buildHair(b: MeshBuilder, look: CharacterLook, d: HumanDims, hf: HeadFr
       b.loft([
         hairRing(hf, 0.48, t * 1.35, 0.075 * hh),
         hairRing(hf, 0.58, t * 1.3, 0.04 * hh),
-        hairRing(hf, 0.75, t * 1.2, 0.02 * hh),
-        hairRing(hf, 0.9, t),
+        hairRing(hf, 0.75, t * 1.3, 0.02 * hh),
+        hairRing(hf, 0.87, t * 1.35),
+        hairRing(hf, 0.93, t * 1.1),
         hairRing(hf, 0.98, t * 0.6),
       ], { seg: 10, capEnd: 0.04 * hh });
     } else {
@@ -287,8 +362,9 @@ function buildHair(b: MeshBuilder, look: CharacterLook, d: HumanDims, hf: HeadFr
       b.loft([
         hairRing(hf, 0.44, t * (style === 0 ? 0.6 : 1.1), front),
         hairRing(hf, 0.6, t, 0.12 * hh),
-        hairRing(hf, 0.76, t, 0.04 * hh),
-        hairRing(hf, 0.9, t * 0.9),
+        hairRing(hf, 0.76, t * 1.2, 0.04 * hh),
+        hairRing(hf, 0.87, t * 1.35),
+        hairRing(hf, 0.93, t * 1.1),
         hairRing(hf, 0.98, t * 0.55),
       ], { seg: 10, capEnd: 0.035 * hh });
       if (style === 0 && look.sex === 'm') {
@@ -564,7 +640,7 @@ function buildCrown(b: MeshBuilder, hf: HeadFrame, full: boolean, lift: number, 
 }
 
 const STEEL = 0xaab0b8;
-function buildHelmet(b: MeshBuilder, kind: HelmetLook, d: HumanDims, hf: HeadFrame, look: CharacterLook): void {
+function buildHelmet(b: MeshBuilder, kind: HelmetLook, d: HumanDims, hf: HeadFrame, look: CharacterLook, painted = false): void {
   const hh = hf.hh;
   const t = (look.armour === 'mail' ? 0.085 : 0.055) * hh;
   b.bind(HB.head).color(STEEL).flag(MAT.steel);
@@ -596,7 +672,7 @@ function buildHelmet(b: MeshBuilder, kind: HelmetLook, d: HumanDims, hf: HeadFra
       ], { seg: 12, capStart: true, capEnd: true, phase: Math.PI / 12 });
       const e = hf.at(0.5);
       // eye slits
-      b.color(0x141414).flag(MAT.cloth);
+      b.wear(0).color(0x141414).flag(MAT.cloth);
       for (const s of [1, -1]) b.box(s * 0.15 * hh, e.y, hf.cz + 0.02 * hh + w * 1.06, 0.2 * hh, 0.035 * hh, 0.03 * hh);
       // breaths
       for (let i = 0; i < 4; i++) b.box(0.13 * hh, e.y - 0.16 * hh - i * 0.055 * hh, hf.cz + 0.02 * hh + w * 1.04, 0.025 * hh, 0.025 * hh, 0.03 * hh);
@@ -631,14 +707,14 @@ function buildHelmet(b: MeshBuilder, kind: HelmetLook, d: HumanDims, hf: HeadFra
         { y: 0.42 * hh, rx: 0.03 * hh, rz: 0.03 * hh },
       ], { seg: 8, capEnd: true, phase: Math.PI / 8 });
       b.pop();
-      b.color(0x151515).flag(MAT.cloth);
+      b.wear(0).color(0x151515).flag(MAT.cloth);
       for (const s of [1, -1]) {
         b.push().translate(s * 0.11 * hh, e.y + 0.04 * hh, e.z + e.rz + 0.12 * hh).rotate(0, s * 0.45, 0);
         b.box(0, 0, 0, 0.16 * hh, 0.03 * hh, 0.03 * hh);
         b.pop();
       }
       // mail aventail over the shoulders
-      b.color(0x8d9299).flag(MAT.steel);
+      b.color(0x8d9299).flag(MAT.steel).wear(painted ? WEAR.mailHood : 0);
       b.loft([
         { y: hf.at(0.35).y, rx: e.rx + t * 1.1, rz: e.rz + t * 1.1, z: hf.cz - 0.02 * hh, b: HB.head },
         { y: d.neckY, rx: 0.42 * hh, rz: 0.44 * hh, z: hf.cz - 0.02 * hh, b: [HB.head, HB.chest, 0.7] },

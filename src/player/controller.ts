@@ -2,8 +2,9 @@
 // the interaction target and prompt, the HUD model, map travel with encounters, and the hand-over when the
 // character dies or the player switches to someone else. Input arrives as an InputState (src/app/input.ts);
 // the body is advanced in the sim's fixed sub-steps and smoothed between them for drawing.
+import { SPLIT, shieldKeyOf, shieldState } from '../sim/shield';
 import type { InteractCandidate, ZoneApi } from '../agents/types';
-import { angleDiff, clamp, dist, hash01, type P2, yawTo } from '../core/math';
+import { angleDiff, clamp, dist, hash01, sideOf, type P2, yawTo } from '../core/math';
 import { SIM_DT, isNight } from '../core/time';
 import type {
   AnimState, CarryLook, CharacterDrawItem, HeldItem, MapMarker, MountLook, PlayerView, ViewMode,
@@ -22,8 +23,7 @@ import type { PlayerCombatHud } from './types';
 import { applyHeroVisual, heroVisualKey, type HeroVisual } from '../sim/hero/visual';
 import type { WorldModel } from '../world/types';
 import {
-  DISMOUNT_SECONDS, MOUNT_SECONDS, createBody, placeBody, stepBody, type BodyEnv, type BodyState, type BodyTraits,
-} from './body';
+  DISMOUNT_SECONDS, MOUNT_SECONDS, createBody, placeBody, stepBody, type BodyEnv, type BodyState, type BodyTraits, type MountState } from './body';
 import {
   buildChoices, encounterRate, escapeChoice, makeEncounter, participantCount, payMoney, pickEncounterKind, pickParticipants, pressOnChoice, sampleDanger, takeGoods, type ChoiceDef, type DangerSample,
   type EncounterData, type EncounterEnv,
@@ -73,7 +73,7 @@ interface PlayerExt {
   mount?: { animal: number; coat: number };
 }
 
-const BENCH_KINDS: ReadonlySet<string> = new Set(['alehouse', 'tavern', 'inn', 'church', 'chapel', 'great_hall', 'market_hall', 'manor_house', 'guildhall']);
+const BENCH_KINDS: ReadonlySet<string> = new Set(['alehouse', 'tavern', 'inn', 'church', 'chapel', 'great_hall', 'palace', 'market_hall', 'manor_house', 'guildhall']);
 
 /** A click-to-act order being carried out: the walk and, on arrival, the act. */
 interface GoState {
@@ -339,7 +339,7 @@ export class PlayerController implements PlayerApi {
     if (how === 'load' && ext && ext.mount && ext.person === id) {
       // riding when the run was saved: take the same horse back if the zone still has it
       const claimed = this.zone.claimAnimal ? this.zone.claimAnimal(ext.mount.animal) : false;
-      if (claimed || !this.zone.claimAnimal) this.avatar.mounted = { animal: ext.mount.animal, coat: ext.mount.coat, claimed };
+      if (claimed || !this.zone.claimAnimal) this.avatar.mounted = { animal: ext.mount.animal, coat: ext.mount.coat, claimed, ...this.mountTraits(ext.mount.animal) };
     }
     this.syncDraw(1);
     this.zone.attachPlayer(id, this.draw);
@@ -509,6 +509,11 @@ export class PlayerController implements PlayerApi {
     c.riposte = cp?.riposte ?? 0;
     c.breath = cp?.breath ?? 1;
     c.combo = cp?.combo ?? 0;
+    c.shield = cp?.shield ?? null;
+    c.foeShield = cp?.foeShield ?? null;
+    c.move = cp?.move ?? null;
+    c.next = cp?.next ?? null;
+    c.power = cp?.power ?? 1;
     const main = cp?.mainHand ?? null;
     c.ranged = state === 'draw' || state === 'aim' || state === 'shoot' || state === 'reload' || main === 'longbow' || main === 'shortbow' || main === 'crossbow';
     return c;
@@ -633,6 +638,7 @@ export class PlayerController implements PlayerApi {
     if (this.dead || !p) return { ok: false, reason: 'You cannot travel now.' };
     if (p.flags.captive || this.restraintNow) return { ok: false, reason: 'You are a prisoner; your ransom must be paid first.' };
     if (this.avatar.lock) return { ok: false, reason: 'Wait a moment.' };
+    if (this.sim.services.below?.inside()) return { ok: false, reason: 'Not from down here. Get up into the air first.' };
     // an encounter is open: asking to go on (or elsewhere) settles it the way a traveller would — pressing on
     // runs past the outlaws or pays the patrol, going elsewhere gets away from them
     const open = this.journey?.encounter;
@@ -835,11 +841,14 @@ export class PlayerController implements PlayerApi {
     } else if (this.go && !frozen) driver = this.goDriver(dt) ?? input;
     const env: BodyEnv = {
       nav: this.zone.nav, traits: this.traits, frozen, effort: working && active ? workEffort(active.option.anim) : 0,
-      dodge: eDodge && !frozen && !rs,
+      dodge: (eDodge || !!this.combat()?.dodgeWaits?.()) && !frozen && !rs,
     };
     if (combatPose !== null) {
       env.speedScale = combatPose.moveScale;
       env.effort = Math.max(env.effort, combatPose.effort);
+      if (combatPose.faceYaw !== null && !combatPose.aiming) env.faceTo = combatPose.faceYaw;
+      const go = combatPose.lunge ?? 0;
+      env.driveX = (combatPose.pushX ?? 0) + Math.sin(b.yaw) * go; env.driveZ = (combatPose.pushZ ?? 0) + Math.cos(b.yaw) * go;
       // the roll costs breath in the body; the combat port only says whether this is the moment for one
       if (env.dodge && !(this.combat()?.dodge() ?? true)) env.dodge = false;
       if (combatPose.staminaCost > 0) b.stamina.value = Math.max(0, b.stamina.value - combatPose.staminaCost);
@@ -890,13 +899,13 @@ export class PlayerController implements PlayerApi {
     if (!port || this.journey?.state.phase === 'travelling') { this.combatHud(); return null; }
     const b = this.avatar;
     const f = this.cframe;
-    f.person = p.id; f.x = b.x; f.y = b.y; f.z = b.z; f.yaw = b.yaw; f.speed = b.speed; f.mounted = b.mounted !== null;
-    f.dodgeT = b.dodgeT; f.stamina = b.stamina.value; f.staminaMax = b.stamina.max;
+    f.person = p.id; f.x = b.x; f.y = b.y; f.z = b.z; f.yaw = b.yaw; f.speed = b.speed; f.mounted = b.mounted !== null; f.mountHp = b.mounted?.hp;
+    f.dodgeT = b.dodgeT; f.dodgeDur = b.dodgeDur; f.stamina = b.stamina.value; f.staminaMax = b.stamina.max;
     f.busy = working || held || b.lock !== null || b.sitting;
     f.dt = dt;
     port.step(f, this.cpose);
     const pose = this.cpose;
-    if (!pose.engaged && pose.anim === null && pose.moveScale === 1 && pose.staminaCost === 0 && pose.effort === 0 && pose.faceYaw === null) { this.combatHud(); return null; }
+    if (!pose.engaged && pose.anim === null && pose.moveScale === 1 && pose.staminaCost === 0 && pose.effort === 0 && pose.faceYaw === null && !pose.pushX && !pose.pushZ) { this.combatHud(); return null; }
     this.combatPose = pose;
     this.combatHud();
     return pose;
@@ -1073,10 +1082,21 @@ export class PlayerController implements PlayerApi {
     b.sitting = false;
     // the rider steps up on the horse's near side: the body takes the horse's place
     placeBody(b, a.x, a.z, a.draw.yaw, this.zone.nav);
-    b.mounted = { animal: a.id, coat: a.draw.coat, claimed };
+    b.mounted = { animal: a.id, coat: a.draw.coat, claimed, ...this.mountTraits(a.id) };
     b.lock = { kind: 'mount', t: 0, dur: MOUNT_SECONDS * this.lockScale() };
     this.interaction.invalidate();
     return { ok: true, message: 'You swing up into the saddle.' };
+  }
+
+  /** What the horse under him is like: his own by its kind (hero/mounts.ts), a livery horse a little slow, any other an ordinary one. */
+  private mountTraits(animalId: number): Partial<MountState> {
+    const hero = this.sim.services.hero;
+    const a = this.zone.animals().find((x) => x.id === animalId);
+    if (!hero?.mount || !hero.active() || !a) return {};
+    if (a.livery) return { pace: 0.86 };
+    const k = a.owner === this.person()?.household ? hero.mount() : null;
+    if (!k) return {};
+    return { coat: k.coat, pace: k.speed, hp: k.hp, ...(k.barded ? { barding: this.draw?.look.heraldry?.field ?? 0x7a2a22, plate: k.tier >= 4 } : {}) };
   }
 
   /** Mount and dismount clips run in real time, so the lock lasts longer in sim seconds at 3×/8×. */
@@ -2047,12 +2067,23 @@ export class PlayerController implements PlayerApi {
     if (this.drawnWeapon && !working && main === 'none' && !this.dead) main = this.heldWeapon;
     if (this.drawnWeapon && !working && off === 'none' && !this.dead) off = this.heldShield;
     if (anim === 'walk' && b.turning && b.speed < 0.15 && !mounted && !working) d.moveSpeed = 0.7;
+    // a lit torch, in the hand while there is nothing else in it
+    if (main === 'none' && !working && !this.dead && carry === 'none' && this.sim.services.hero?.torchLit?.()) main = 'torch';
     d.aimPitch = cp !== null && cp.aimPitch !== null ? cp.aimPitch : undefined;
     d.twist = mounted && combatAnim && cp !== null && cp.faceYaw !== null ? angleDiff(b.yaw, cp.faceYaw) : undefined;
     d.mainHand = main; d.offHand = off; d.carry = carry;
     // the chain of blows (the form of this blow) and the guard held between them while the fight is on
     d.animVariant = combatAnim && cp !== null ? cp.animVariant ?? 0 : 0;
-    d.fightStance = cp !== null && cp.engaged && !working && !mounted && !this.dead && main !== 'none' ? true : undefined;
+    if (anim === 'dodge') {
+      // a quick step to a side or back with the face to the foe, or a roll the way he goes; the clip is fitted to how long it lasts
+      const gone = 1 - b.dodgeT / Math.max(0.01, b.dodgeDur);
+      d.animVariant = b.dodgeRoll ? 5 : sideOf(b.dodgeDx, b.dodgeDz, b.yaw);
+      d.animTime = gone * (b.dodgeRoll ? 1.12 : 0.4);
+    }
+    // the way the feet go against the way he faces (circling a foe, giving ground)
+    const sp2 = b.vx * b.vx + b.vz * b.vz;
+    d.moveYaw = !mounted && d.moveSpeed > 0 && sp2 > 0.04 ? angleDiff(b.yaw, Math.atan2(b.vx, b.vz)) : 0;
+    d.fightStance = cp !== null && cp.engaged && !working && !mounted && !this.dead ? true : undefined;
     // a heavy load shows as a pack on the back
     d.back = !mounted && this.traits.capacity > 0 && this.traits.weight > 0.25 * this.traits.capacity ? 'pack' : 'none';
     // hero pass (gear on the body): the worn weapon at the belt or across the back, the shield slung in its own shape, the
@@ -2060,7 +2091,7 @@ export class PlayerController implements PlayerApi {
     const hv = this.heroLook;
     if (hv && !this.dead) {
       const handsFree = !working && carry === 'none';
-      d.gearTier = Math.max(hv.weaponTier, this.heldShield !== 'none' ? hv.shieldTier : 0);
+      d.gearTier = hv.weaponTier < 0 ? -1 : Math.max(hv.weaponTier, this.heldShield !== 'none' ? hv.shieldTier : 0);
       d.sheathed = handsFree && main === 'none' && this.heldWeapon !== 'none' ? this.heldWeapon : undefined;
       if (hv.back === 'quiver') d.back = 'quiver';
       else if (handsFree && off === 'none' && this.heldShield !== 'none') d.back = 'shield';
@@ -2068,7 +2099,7 @@ export class PlayerController implements PlayerApi {
     } else { d.sheathed = undefined; d.backShield = undefined; d.gearTier = undefined; }
     if (mounted && b.mounted) {
       const ml = d.mount;
-      if (ml) { ml.coat = b.mounted.coat; ml.anim = horse; ml.animTime = this.animT; ml.barding = b.mounted.barding; }
+      if (ml) { ml.coat = b.mounted.coat; ml.anim = horse; ml.animTime = this.animT; ml.barding = b.mounted.barding; ml.plate = b.mounted.plate; }
       else d.mount = { coat: b.mounted.coat, anim: horse, animTime: this.animT };
     } else if (d.mount) d.mount = undefined;
 
@@ -2157,6 +2188,13 @@ export class PlayerController implements PlayerApi {
     const doors = this.zone.doorBook;
     const hit = this.zone.nav.doorAgainst?.(b.x, b.z, b.y);
     if (!doors || !hit) return;
+    const below = this.sim.services.below;
+    if (below?.inside()) {
+      const why = below.barred(hit.door);
+      if (!why) doors.pass(hit.building, hit.door, 2.4);
+      else if (this.sim.absDay - this.doorSaid > 0.004) { this.doorSaid = this.sim.absDay; this.notify('info', why); }
+      return;
+    }
     const bs = this.sim.state.buildings.get(hit.building);
     const me = this.sim.state.persons.get(this.personId);
     if (!bs || !me) return;
@@ -2198,7 +2236,7 @@ export class PlayerController implements PlayerApi {
       const w = kit.ranged || (kit.weapon === 'fists' ? '' : kit.weapon === 'axe' ? 'war_axe' : kit.weapon) || '';
       this.heldWeapon = (w || 'none') as HeldItem;
       this.weaponName = w ? (kit.name ?? w.replace(/_/g, ' ')) : '';
-      this.heldShield = kit.ranged ? 'none' : kit.shield === 'shield' ? 'shield_round' : kit.shield === 'shield_heater' || kit.shield === 'shield_kite' ? kit.shield : 'none';
+      this.heldShield = kit.ranged || (kit.shield && shieldState(this.sim.state, p.id, shieldKeyOf(p)) <= SPLIT) ? 'none' : kit.shield === 'shield' ? 'shield_round' : kit.shield === 'shield_heater' || kit.shield === 'shield_kite' ? kit.shield : 'none';
     }
     const max = maxStamina(p.trained.end);
     const s = this.avatar.stamina;

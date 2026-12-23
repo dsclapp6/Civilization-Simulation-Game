@@ -40,7 +40,7 @@ export interface GameServices {
 }
 
 export interface CampaignApi {
-  /** 'march' | 'camp' | 'before' | 'storm', or null when there is no campaign. */
+  /** 'march' | 'camp' | 'before' | 'storm' | 'siege', or null when there is no campaign. */
   phase(): string | null;
   army(): number;
   target(): number;
@@ -52,6 +52,8 @@ export interface CampaignApi {
   rideWith?(army: number): { ok: boolean; reason?: string };
   /** Sound the retreat: break off the storm or the march and turn for home. */
   retreat?(): { ok: boolean; reason?: string };
+  /** Fall back to a camp out of bowshot and keep the siege. */
+  fallBack?(): { ok: boolean; reason?: string };
 }
 
 export type QualitySetting = 'low' | 'medium' | 'high';
@@ -90,6 +92,10 @@ export interface Settings {
   hudScale?: number;
   /** A and D turn the view (instead of stepping aside), except with the weapon drawn on foot; ← and → always turn. Default true. */
   keysTurn?: boolean;
+  /** The pixel look: crisp pixel textures and a warmer light (Settings → Pixel textures); off, the photo detail. Default true. */
+  pixelTextures?: boolean;
+  /** Keys moved off their defaults: the action's default code → the key it sits on (player/keybinds.ts). */
+  keys?: Record<string, string>;
 }
 
 /** The default camera: over the shoulder, close enough to read the character, far enough to see round them (m). */
@@ -98,7 +104,7 @@ export const THIRD_PERSON_DISTANCE = 5.5;
 export const DEFAULT_SETTINGS: Settings = {
   quality: 'medium', adaptiveResolution: true, mouseSensitivity: 1, invertY: false, volume: 0.7, labels: true, uiScale: 1, pauseInMenus: true, hints: true,
   alwaysLook: false, viewDistance: THIRD_PERSON_DISTANCE, thirdPersonDefault: true, headBob: true, cornerMap: false, askBeforeLiveAs: false,
-  compactHud: true, hudScale: 0.78,
+  compactHud: true, hudScale: 0.78, keysTurn: true, pixelTextures: true, keys: {},
 };
 
 /** Renderer controls the UI may use (map panel, settings). */

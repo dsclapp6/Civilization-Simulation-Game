@@ -146,7 +146,9 @@ export function findInteractables(zone: Zone, x: number, z: number, yaw: number,
     push({ kind: 'animal', id: an.id }, an.x, an.z, Math.sqrt(d2), zone.fauna.labelOf(an), -0.2);
   }
   // what lies and grows in the open country, and the wagons on the road (sim/wilds)
-  for (const w of zone.wildThings(x, z, range)) push({ kind: 'item', id: w.id }, w.x, w.z, Math.hypot(w.x - x, w.z - z), w.label, w.first ? -2.2 : w.kind === 'carcass' ? -0.6 : -0.1);
+  for (const w of zone.wildThings(x, z, range)) push({ kind: 'item', id: w.id }, w.x, w.z, Math.hypot(w.x - x, w.z - z), w.label, w.first ? -2.2 : w.kind === 'carcass' || w.kind === 'body' ? -0.6 : w.kind === 'berries' ? -0.9 : -0.1);
+  // (underground there is nothing else: no house, no tree, no field)
+  if (zone.below) return best(out);
   // building doors
   const ix = indexFor(zone);
   const door = zone.door;
@@ -220,7 +222,11 @@ export function findInteractables(zone: Zone, x: number, z: number, yaw: number,
       push({ kind: 'parcel', id }, inHere ? x : fx, inHere ? z : fz, inHere ? 0 : 1.1, parcelName(p.use), 3.8, false);
     }
   }
-  // best first
+  return best(out);
+}
+
+/** Best first. */
+function best(out: InteractCandidate[]): InteractCandidate[] {
   const n = used;
   const order: number[] = [];
   for (let i = 0; i < n; i++) order.push(i);

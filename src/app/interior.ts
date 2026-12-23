@@ -44,6 +44,7 @@ export class InteriorMode {
 
   /** Inside a building now (the one whose rooms the player stands in), or null. */
   get where(): BuildingState | null {
+    if (this.zone.below) return null;
     const r = this.zone.indoors.drawn.find((q) => q.inside);
     return r ? r.loaded.b : null;
   }
@@ -51,9 +52,10 @@ export class InteriorMode {
   get active(): boolean { return false; }
 
   private frameView(): InteriorsView {
-    const rooms = this.view.rooms as Array<{ id: number; plan: Loaded['plan']; inside: boolean; level: number }>;
+    const rooms = this.view.rooms as InteriorsView['rooms'][number][];
     rooms.length = 0;
-    for (const r of this.zone.indoors.drawn) rooms.push({ id: r.id, plan: r.loaded.plan, inside: r.inside, level: r.level });
+    const u = this.zone.below;
+    for (const r of this.zone.indoors.drawn) rooms.push({ id: r.id, plan: r.loaded.plan, inside: r.inside, level: r.level, ...(u && u.id === r.id ? { at: { x: u.x, y: u.y, z: u.z, rot: u.rot } } : {}) });
     return this.view;
   }
 

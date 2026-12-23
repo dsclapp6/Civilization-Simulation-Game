@@ -1,8 +1,8 @@
 // Help and controls (pause menu, F1): the keys, the first steps, fighting and the realm, as parchment pages.
 import { h } from '../core/dom';
-import { BASICS, COMBAT_HELP, CONTROL_GROUPS, HERO_BASICS, HERO_CONTROL_GROUPS, REALM_HELP, type HelpSection } from '../core/controls';
+import { BASICS, COMBAT_HELP, CONTROL_GROUPS, HERO_BASICS, HERO_CONTROL_GROUPS, REALM_HELP, keyed, type HelpSection } from '../core/controls';
 import { isHeroRun } from '../core/modules';
-import { tabs } from '../components/widgets';
+import { tabs, keycap } from '../components/widgets';
 import { createWindow } from '../components/window';
 import type { PanelCtx, UiPanel } from '../app/panel';
 import { tabKeys } from '../core/tabkeys';
@@ -17,14 +17,14 @@ const TABS: ReadonlyArray<{ id: Tab; label: string; icon: 'hand' | 'book' | 'swo
 ];
 
 function sections(list: readonly HelpSection[]): HTMLElement {
-  return h('div.mu-help-text', null, list.map((s) => h('section', null, h('h4', null, s.title), s.paragraphs.map((p) => h('p', null, p)))));
+  return h('div.mu-help-text', null, list.map((s) => h('section', null, h('h4', null, s.title), s.paragraphs.map((p) => h('p', null, keyed(p))))));
 }
 
 function controls(hero: boolean): HTMLElement {
   return h('div.mu-help-controls', null, (hero ? HERO_CONTROL_GROUPS : CONTROL_GROUPS).map((g) => h('section.mu-help-group', null,
     h('h4', null, g.title),
     h('dl', null, g.rows.flatMap((r) => [
-      h('dt', null, r.keys.map((k) => h('span.mu-key', null, k))),
+      h('dt', null, r.keys.map((k) => keycap(k))),
       h('dd', null, r.what),
     ])))));
 }

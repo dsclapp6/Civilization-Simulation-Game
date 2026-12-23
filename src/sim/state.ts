@@ -96,7 +96,13 @@ export type FlagId = 'player' | 'captive' | 'outlaw' | 'keep' | 'bastard' | 'reg
   /** One of the story's own people (sim/hero/story.ts), with 'camp': blows bring them down, but the tale still needs them. */
   | 'tale'
   /** Somebody the tale under way still needs (the lord, the king, his rival…): nothing kills them or carries them off till it is told. */
-  | 'needed';
+  | 'needed'
+  /** Held in a dungeon (sim/hero/below.ts), with 'camp': in the rags they left him, till he is armed again or out. */
+  | 'cell'
+  // the keeper of a dungeon (sim/hero/below.ts): in his apron, with the keys and a mace, and dressed for no fight
+  | 'gaoler'
+  /** Hired for a week from his lord: he keeps his lord's coat on (hero/companions.ts). */
+  | 'lent';
 export type PersonFlags = Partial<Record<FlagId, true>>;
 
 export interface Person {
@@ -538,7 +544,9 @@ export class GameState {
   touch(p: Person): void { this.dirty.sets.persons.add(p.id >> CHUNK_SHIFT.persons); }
   touchHousehold(h: Household): void { this.dirty.sets.households.add(h.id >> CHUNK_SHIFT.households); this.householdRevision++; }
   touchHouse(h: House): void { this.dirty.sets.houses.add(h.id >> CHUNK_SHIFT.houses); }
-  touchTitle(t: Title): void { this.dirty.sets.titles.add(t.id >> CHUNK_SHIFT.titles); }
+  /** Counts every change of a title (its holder, its liege): the flags look again when it moves. */
+  titleRevision = 0;
+  touchTitle(t: Title): void { this.titleRevision++; this.dirty.sets.titles.add(t.id >> CHUNK_SHIFT.titles); }
   touchBuilding(b: BuildingState): void { this.dirty.sets.buildings.add(b.id >> CHUNK_SHIFT.buildings); this.buildingRevision++; }
   touchStrip(s: StripState): void { this.dirty.sets.strips.add(s.id >> CHUNK_SHIFT.strips); this.stripRevision++; }
   touchSettlement(s: SettlementState): void { this.dirty.sets.settlements.add(s.id >> CHUNK_SHIFT.settlements); }

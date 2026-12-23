@@ -1,0 +1,28 @@
+{
+  "_about": "Imported CC0 models (src/assets/glbRegistry.ts; sources and licences in public/models/CREDITS.md). List each file present under public/models. Listed models are fetched before the world is built and drawn in place of the procedural animal, held weapon or prop they stand for (re-fitted to the game's own rigs and sizes); unlisted files are never requested, and the procedural ones stay wherever a model is missing.",
+  "models": [
+    "animals/cow.glb",
+    "animals/deer.glb",
+    "animals/fox.glb",
+    "animals/horse.glb",
+    "animals/horse_white.glb",
+    "animals/ox.glb",
+    "animals/pig.glb",
+    "animals/sheep.glb",
+    "animals/stag.glb",
+    "animals/wolf.glb",
+    "props/barrel.glb",
+    "props/bench.glb",
+    "props/bench_plain.glb",
+    "props/cauldron.glb",
+    "props/crate.glb",
+    "props/sacks.glb",
+    "weapons/axe.glb",
+    "weapons/longsword.glb",
+    "weapons/shield_heater.glb",
+    "weapons/shield_round.glb",
+    "weapons/spear.glb",
+    "weapons/sword.glb",
+    "weapons/war_axe.glb"
+  ]
+}

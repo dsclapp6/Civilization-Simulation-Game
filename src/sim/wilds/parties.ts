@@ -9,6 +9,8 @@ import { clamp, hash01, hash3 } from '../../core/math';
 import { isNight } from '../../core/time';
 import type { AnimalDrawItem, HeldItem, SiegeWorkDrawItem } from '../../core/view';
 import type { CareerId } from '../careers';
+import type { ActionGain } from '../actions';
+import { GOODS } from '../economy/data';
 import { itemKey } from '../economy/types';
 import { formatMoney } from '../money';
 import { createPerson, type PersonSpec } from '../people';
@@ -16,9 +18,10 @@ import type { Simulation } from '../sim';
 import { fullName, NONE, type Person, type PersonId } from '../state';
 import type { CombatApi } from '../wave3';
 import type { Wave3Deps } from '../wave3deps';
+import { footing, judge, questionOf, type Asker } from './question';
 import { nearestRoad, reversed, sample, turnTowards, wayThrough, type Way, type WaySample } from './roads';
 
-export type PartyKind = 'traders' | 'noble' | 'folk' | 'highwaymen' | 'ambush';
+export type PartyKind = 'traders' | 'noble' | 'folk' | 'highwaymen' | 'ambush' | 'patrol';
 export type PartyState = 'travel' | 'lurk' | 'demand' | 'fight' | 'broken' | 'leaving';
 
 interface Member {
@@ -48,6 +51,8 @@ export interface Party {
   label: string;
   /** The tale asked for it: what it was about is told there, not by the place it was bound for. */
   tale?: boolean;
+  /** Sent after the hero by a conqueror (sim/hero/tide.ts): they have no questions. */
+  hunt?: boolean;
   way: Way;
   /** Where the party's point (the wagon's middle, or the first walker) is along the way. */
   s: number;
@@ -93,7 +98,7 @@ const NEAR_MIN = 120, NEAR_MAX = 210, FORGET = 420;
 const GAP_MIN = 34, GAP_MAX = 70;
 const MAX_PARTIES = 3;
 /** What comes along the road, in turn (a shuffled bag after the first round, so nothing is missing for long). */
-const BAG: readonly PartyKind[] = ['traders', 'folk', 'highwaymen', 'noble', 'folk', 'ambush', 'traders', 'noble', 'highwaymen', 'folk'];
+const BAG: readonly PartyKind[] = ['traders', 'folk', 'highwaymen', 'noble', 'folk', 'ambush', 'traders', 'noble', 'highwaymen', 'folk', 'patrol', 'patrol'];
 
 const CARGO: ReadonlyArray<{ good: string; n: [number, number]; name: string }> = [
   { good: 'cloth', n: [5, 10], name: 'cloth' }, { good: 'wool', n: [14, 26], name: 'wool' }, { good: 'salt', n: [20, 40], name: 'salt' },
@@ -106,6 +111,7 @@ const GREET: Record<PartyKind, readonly string[]> = {
   noble: ['Make way for your betters!', 'Stand aside there.', 'Hands off that sword while we pass.'],
   folk: ['Good day to you!', 'Are you for the market too?', 'God keep you on the road.', 'Fine weather for walking.'],
   highwaymen: ['Stand and deliver!'],
+  patrol: ['The road is watched, traveller. Go in peace.', 'Seen any robbers? We have been after them since dawn.', 'All quiet behind us.'],
   ambush: ['Help! Robbers!', 'To us! For pity\'s sake!', 'They will kill us all!'],
 };
 
@@ -170,7 +176,7 @@ export class Roads {
   }
 
   /** Puts a party on the road about `ahead` metres from the player; null when there is no road near or no room on it. */
-  raise(kind: PartyKind, ahead?: number, tale?: { from: number; label: string }): Party | null {
+  raise(kind: PartyKind, ahead?: number, tale?: { from: number; label: string; hunt?: boolean }): Party | null {
     const b = this.deps.player?.body();
     const zone = this.deps.zone;
     if (!b || !zone?.summon) return null;
@@ -206,7 +212,7 @@ export class Roads {
       inside: 0, goods: [], coin: 0, robbed: false, wronged: false, fight: 0, hailed: false, thanked: false, demand: 0, spot, level: lvl,
     };
     this.fill(p, lvl);
-    if (tale) { p.label = tale.label; p.tale = true; }
+    if (tale) { p.label = tale.label; if (tale.hunt) p.hunt = true; else p.tale = true; }
     this.place(p);
     for (const m of [...p.members, ...p.robbers]) {
       zone.summon(m.id, m.x, m.z, m.yaw, { mounted: m.mounted, coat: m.coat, main: m.main, off: m.off });
@@ -247,7 +253,7 @@ export class Roads {
           p.members.push(this.member(g, i % 2 ? 1.7 : -1.7, i === 0 ? 4.4 : -3.6 - i * 0.6, { guard: true, main: bow ? 'shortbow' : 'spear' }));
         }
         this.hitch(p, 'wagon', 1);
-        p.coin = Math.round(rng.range(40, 90) * (1 + lvl / 12));
+        p.coin = Math.round(rng.range(70, 150) * (1 + lvl / 12));
         p.label = `${fullName(master)}'s wagon: ${cargo}, from ${from} to ${to}`;
         if (p.kind === 'ambush') this.addRobbers(p, Math.min(5, 2 + Math.floor(lvl / 4)), lvl);
         break;
@@ -266,9 +272,24 @@ export class Roads {
         }
         this.hitch(p, 'coach', 2);
         this.pickCargo(p, 1);
-        p.coin = Math.round(rng.range(260, 520) * (1 + lvl / 10));
+        p.coin = Math.round(rng.range(380, 760) * (1 + lvl / 10));
         p.pace = 2.3;
         p.label = `${lady ? 'Lady' : 'Sir'} ${fullName(noble)} of ${from}, on the road to ${to}`;
+        break;
+      }
+      case 'patrol': {
+        // the lord's men on his road: a sergeant on his horse and three to five on foot, two and two
+        const n = Math.min(6, 4 + Math.floor(lvl / 8));
+        for (let i = 0; i < n; i++) {
+          const g = this.person(way.from, i === 0 ? 'sergeant' : i === n - 1 ? 'archer' : i % 2 ? 'man_at_arms' : 'soldier', { lvl: lvl + (i === 0 ? 2 : 0), tier: i === 0 ? 4 : 3 });
+          const bow = g.career === 'archer';
+          if (bow) g.inventory.shortbow = 1;
+          p.members.push(this.member(g, i === 0 ? 0 : i % 2 ? 0.95 : -0.95, i === 0 ? 0 : -2.6 - Math.floor((i - 1) / 2) * 2.1, {
+            guard: true, mounted: i === 0, coat: 2, main: bow ? 'shortbow' : i === 0 ? 'sword' : 'spear', off: bow ? 'none' : 'shield_heater',
+          }));
+        }
+        p.pace = 1.6;
+        p.label = `A patrol of ${from}`;
         break;
       }
       case 'highwaymen':
@@ -392,7 +413,12 @@ export class Roads {
       case 'travel': this.travel(p, dt, b, d); break;
       case 'lurk': this.lurk(p, dt, b, d); break;
       case 'demand':
-        for (const m of p.robbers) this.face(m, b, dt);
+        for (const m of p.kind === 'patrol' ? p.members : p.robbers) this.face(m, b, dt);
+        if (p.kind === 'patrol') {
+          // one who will not answer, or walks away from the question, has answered it
+          if (d > 26 || p.st > 40) { const v = judge(this.sim, this.asker(p), footing(this.sim, p.way.from) === 'stranger' ? 'honest' : 'fight', 0); this.asked = null; if (v.end === 'fight') this.attack(p); else this.go(p, 'travel'); }
+          break;
+        }
         if (d > 46) { this.asked = null; this.go(p, 'leaving'); } else if (p.st > 20 || d > 34) this.attack(p);
         break;
       case 'leaving':
@@ -460,11 +486,17 @@ export class Roads {
     }
     // the ambush is sprung when there is somebody to see it
     if (p.kind === 'ambush' && p.robbers.length && d < 85) { this.spring(p); return; }
+    if (p.hunt && d < 48 && !this.combat()?.isFighting(this.sim.state.run.playerId)) { this.attack(p); return; }
     this.shout -= dt;
     const voice = p.members.find((m) => (p.kind === 'noble' ? m.guard : true));
     if (!voice) return;
     if (!p.hailed && d < 15) {
       p.hailed = true;
+      if (p.kind === 'patrol') {
+        const f = footing(this.sim, p.way.from);
+        // their own lord's men, and those they think well of, go by with a word; the rest are asked
+        if (f !== 'ours' && f !== 'friend' && !this.combat()?.isFighting(this.sim.state.run.playerId)) { this.question(p); return; }
+      }
       this.shout = 9;
       const hated = (this.sim.services.standing?.of(p.way.from) ?? 0) <= -15;
       const list = GREET[p.kind];
@@ -501,18 +533,35 @@ export class Roads {
     this.sim.events.emit('ui', { panel: 'ext', name: 'meet' });
   }
 
+  private asker(p: Party): Asker {
+    const men = this.able(p.members);
+    const lead = this.sim.state.persons.get(men[0]?.id ?? 0);
+    return { key: `road${p.id}`, title: 'A patrol on the road', who: lead ? `Sergeant ${fullName(lead)} and ${men.length - 1} men of ${this.placeName(p.way.from)}` : p.label, settlement: p.way.from, where: 'road', men: men.length, level: p.level };
+  }
+
+  /** The lord's men stop him and ask who he is. */
+  private question(p: Party): void {
+    this.go(p, 'demand');
+    p.v = 0;
+    this.asked = p;
+    if (p.members[0]) this.deps.zone?.say(p.members[0].id, 'Hold there! A word with you.', 4);
+    if (this.sim.clock.speed > 1) this.sim.dispatch({ type: 'setSpeed', speed: 1 });
+    this.sim.events.emit('ui', { panel: 'ext', name: 'meet' });
+  }
+
   private attack(p: Party): void {
     const combat = this.combat();
-    const men = this.able(p.robbers);
+    const patrol = p.kind === 'patrol';
+    const men = this.able(patrol ? p.members : p.robbers);
     this.asked = null;
     if (!combat || !men.length) { this.go(p, 'leaving'); return; }
     const id = combat.engage(
-      [{ faction: 'player', people: [this.sim.state.run.playerId] }, { faction: 'highwaymen', people: men.map((m) => m.id), mounted: men.filter((m) => m.mounted).map((m) => m.id) }],
-      { at: { x: p.spot.x, z: p.spot.z }, reason: 'highwaymen' });
-    if (!id) { this.go(p, 'leaving'); return; }
+      [{ faction: 'player', people: [this.sim.state.run.playerId] }, { faction: patrol ? 'patrol' : 'highwaymen', people: men.map((m) => m.id), mounted: men.filter((m) => m.mounted).map((m) => m.id) }],
+      { at: { x: p.spot.x, z: p.spot.z }, reason: patrol ? 'patrol' : 'highwaymen' });
+    if (!id) { this.go(p, patrol ? 'travel' : 'leaving'); return; }
     p.fight = id;
     this.go(p, 'fight');
-    this.deps.zone?.say(men[0].id, 'Then we take it off your corpse!', 3);
+    this.deps.zone?.say(men[0].id, p.hunt ? 'There he is! Take him!' : patrol ? 'Take him! In our lord\'s name!' : 'Then we take it off your corpse!', 3);
   }
 
   /** The fight is over: who is left, and what follows. */
@@ -545,6 +594,8 @@ export class Roads {
       if (p.kind === 'highwaymen') { p.s = p.way.total; this.go(p, 'broken'); return; }
       if (p.state === 'broken') return;
     }
+    if (p.hunt && !this.guardsOf(p).length) { p.s = p.way.total; this.go(p, 'broken'); this.notify('gain', `Not one of ${p.label} will ride home.`); return; }
+    if (p.kind === 'patrol' && !this.guardsOf(p).length) { p.s = p.way.total; this.go(p, 'broken'); this.sim.services.standing?.change(p.way.from, -10, 'you cut down their patrol', 0.6); return; }
     if (p.wronged && !this.guardsOf(p).length) this.breakUp(p, b); else this.go(p, 'travel');
   }
 
@@ -710,7 +761,7 @@ export class Roads {
   guardsOf(p: Party): PersonId[] { return this.able(p.members.filter((m) => m.guard && !m.loose)).map((m) => m.id); }
 
   /** The player lays hands on the wagon: its guards draw on him; with none left he takes what is in it. */
-  rob(p: Party): { ok: boolean; message: string; done: boolean } {
+  rob(p: Party): { ok: boolean; message: string; done: boolean; gains?: ActionGain[] } {
     const me = this.me();
     if (!me) return { ok: false, message: 'Nobody there.', done: false };
     const guards = this.guardsOf(p);
@@ -728,16 +779,26 @@ export class Roads {
     if (p.robbed) return { ok: false, message: 'There is nothing left in it.', done: false };
     p.robbed = true;
     const masterless = p.kind === 'ambush' && p.thanked;
+    // the strongbox, the load, what the travellers had with them for the road, and what lies under the seat
+    const rng = this.rng(), noble = p.kind === 'noble';
     me.money += p.coin;
     const got = [formatMoney(p.coin)];
-    for (const g of p.goods) {
-      me.inventory[itemKey(g.good)] = (me.inventory[itemKey(g.good)] ?? 0) + g.n;
-      got.push(`${g.n} ${CARGO.find((c) => c.good === g.good)?.name ?? g.good}`);
-    }
+    const gains: ActionGain[] = [{ label: 'Pence', amount: p.coin }];
+    const take = (good: string, n: number): void => {
+      if (n <= 0) return;
+      const key = itemKey(good);
+      me.inventory[key] = (me.inventory[key] ?? 0) + n;
+      gains.push({ label: GOODS[good]?.name ?? good, amount: n, ref: key });
+      got.push(`${n} ${CARGO.find((c) => c.good === good)?.name ?? GOODS[good]?.name.toLowerCase() ?? good}`);
+    };
+    for (const g of p.goods) take(g.good, g.n);
+    if (noble) { take('cloth', rng.int(2, 5)); take('salve', rng.int(1, 2)); take('honey', rng.int(1, 3)); take('bandage', rng.int(1, 3)); }
+    else { take('bread', rng.int(2, 5)); take('ale', rng.int(1, 3)); take('bandage', rng.int(0, 2)); take('torch', rng.int(1, 3)); }
     this.sim.state.touch(me);
+    // a carriage never goes without a chest of something worth guarding, a wagon seldom
     const hero = this.sim.services.hero;
-    if (p.kind === 'noble') hero?.loot?.('elite', p.level + 1, 'From the carriage');
-    else if (hash01(p.id, 77) < 0.4) hero?.loot?.('chest', p.level, 'From the wagon');
+    const pieces = noble ? [...(hero?.loot?.('chest', p.level + 1, 'From the carriage') ?? []), ...(hero?.loot?.('elite', p.level + 2, 'From the carriage') ?? [])] : hero?.loot?.('chest', p.level, 'From the wagon') ?? [];
+    for (const name of pieces) { got.push(name); gains.push({ label: name, amount: 1 }); }
     // who is left to tell of it? (the dead tell nothing, though a missing carriage is asked after)
     const told = [...p.members.map((m) => m.id), ...(p.inside ? [p.inside] : [])].some((id) => { const q = this.sim.state.persons.get(id); return !!q && !q.death; });
     const base = (p.kind === 'noble' ? -26 : -14) * (told ? 1 : 0.5) * (masterless ? 0.4 : 1);
@@ -745,7 +806,7 @@ export class Roads {
     if (told && p.way.to !== p.way.from && !p.tale) standing?.change(p.way.to, Math.round(base / 3), 'they waited for it in vain', 0.3);
     me.rep.honour = clamp(me.rep.honour - (p.kind === 'noble' ? 10 : 6), -100, 100);
     this.rev++;
-    return { ok: true, message: `You take ${got.join(', ')}.`, done: true };
+    return { ok: true, message: `You take ${got.join(', ')}.`, done: true, gains };
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -756,6 +817,7 @@ export class Roads {
     const p = this.asked;
     const me = this.me();
     if (!p || !me || p.state !== 'demand') return null;
+    if (p.kind === 'patrol') return questionOf(this.sim, this.asker(p));
     const n = this.able(p.robbers).length;
     const feared = this.heroLevel() >= p.level + 3 || me.rep.valour >= 45;
     const pay = Math.min(me.money, p.demand);
@@ -773,6 +835,14 @@ export class Roads {
     const p = this.asked;
     const me = this.me();
     if (!p || !me || p.state !== 'demand') return { ok: false, message: 'They are gone.' };
+    if (p.kind === 'patrol') {
+      const v = judge(this.sim, this.asker(p), id, this.rng().next());
+      if (p.members[0] && v.say) this.deps.zone?.say(p.members[0].id, v.say, 4);
+      if (v.end === 'ask') return { ok: v.ok, message: v.message };
+      this.asked = null;
+      if (v.end === 'fight') this.attack(p); else this.go(p, 'travel');
+      return { ok: v.ok, message: v.message };
+    }
     const lead = p.robbers[0]?.id ?? 0;
     if (id === 'pay') {
       const pay = Math.min(me.money, p.demand);

@@ -2,11 +2,12 @@
 import type { CultureId, SettlementKind } from '../core/domain';
 import type { Rng } from '../core/rng';
 import type { P2 } from '../core/math';
+import type { Shelf } from './greatsites';
 import type {
   Bridge, County, Ford, Kingdom, Lake, LandParcel, Plot, River, Road, RoadGraph, Settlement, Strip,
 } from './types';
 
-export interface GenOptions { kingdoms: number; sparse: boolean; highland?: boolean; moreVillages?: boolean }
+export interface GenOptions { kingdoms: number; sparse: boolean; highland?: boolean; moreVillages?: boolean; greatCastles?: boolean; famedCities?: boolean; closedWalls?: boolean; greatCities?: boolean }
 
 /** A river polyline in generation form (world metres). */
 export interface RiverGen extends River {
@@ -57,6 +58,9 @@ export interface GenState {
   /** Wetness/rain weight per cell (used by hydrology) */
   rain: Float32Array;
   slope: Float32Array;
+  /** Level shelves cut into hillsides for a city, and the ground as it was before (absent = none was cut). */
+  shelves: Shelf[];
+  natural?: Float32Array;
 
   // ---- hydrology ----
   /** 0 land, 1 sea, 2 lake, 3 river */
@@ -117,7 +121,7 @@ export function newState(seed: string, opts: GenOptions, rng: Rng): GenState {
     seed, opts, rng, timings: {},
     height: new Float32Array(0), land: new Uint8Array(0), mainland: new Uint8Array(0),
     coastDist: new Float32Array(0), mountain: new Float32Array(0), mountainDir: { x: 1, z: 0 },
-    rain: new Float32Array(0), slope: new Float32Array(0),
+    rain: new Float32Array(0), slope: new Float32Array(0), shelves: [],
     water: new Uint8Array(0), lakeId: new Int16Array(0), lakeLevelGrid: new Float32Array(0),
     rivers: [], lakes: [], flowAcc: new Float32Array(0), waterDist: new Float32Array(0),
     riverWidth: new Float32Array(0), floodplain: new Float32Array(0), fillDepth: new Float32Array(0),

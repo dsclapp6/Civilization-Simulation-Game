@@ -2,6 +2,7 @@
 // faint wheel ruts, replacing the stair-stepped road colouring of fine terrain tiles (those tiles
 // leave roads out; coarse distant tiles still paint them). Built per 512 m tile, time-sliced and
 // cached; cut where a road crosses a bridge (the bridge deck carries it).
+import { GLSL_FIRE_LIT, GLSL_INDOOR, bindFireLight } from '../assets/core/materials';
 import { BUILD_TINT_PARS, createBuildAreaUniforms, type BuildAreaUniforms } from './feedback/buildArea';
 import * as THREE from 'three';
 import { GLSL_SURF_PARS, SURFACE_TEX } from '../assets/core/surfaceTextures';
@@ -16,7 +17,20 @@ export const ROAD_FADE_END = 230;
 const FADE_START = ROAD_FADE_START;
 const FADE_END = ROAD_FADE_END;
 const STEP = 2.2;
-const VERGE = 0.32;
+/** Width of the verge strip beyond the carriageway (m): the photo look fades over its first 0.32 m, the pixel look crumbles across it. */
+const VERGE = 0.55;
+/**
+ * The cross-section (the targeted visual upgrade), in carriageway halves: the outer verge, the edge, the curb's inner line,
+ * the feather's start (the outer 35 % fades out in vertex alpha), the wheel ruts, the crown, and back out.
+ */
+const ACROSS = [-1, -0.88, -0.65, -0.42, 0, 0.42, 0.65, 0.88, 1];
+/** Height (m) of the crown over the edges, by road kind; cobbled streets are cambered more steeply. */
+const CROWN: Record<string, number> = { path: 0.02, track: 0.025, road: 0.05, highway: 0.06 };
+const CROWN_COBBLES = 0.07;
+/** How deep the wheel ruts are worn (m), times the road's rut strength; curbs stand this proud of the street (m). */
+const RUT_DEPTH = 0.035;
+const CURB = 0.08;
+const COLS = ACROSS.length + 2;
 
 interface Tile { key: number; mesh: THREE.Mesh | null; cx: number; cz: number; lastUsed: number }
 
@@ -31,6 +45,7 @@ export class RoadSystem {
   private readonly roadColor: THREE.Color;
   private readonly pathColor: THREE.Color;
   private readonly cobbleColor: THREE.Color;
+  private readonly grassColor: THREE.Color;
   private readonly cutCentres: { roadId: number; x: number; z: number; r: number }[];
   radius: number;
 
@@ -45,6 +60,7 @@ export class RoadSystem {
     this.roadColor = new THREE.Color(palette.ground[Ground.Road]).multiplyScalar(0.86);
     this.pathColor = new THREE.Color(palette.ground[Ground.Path]).multiplyScalar(0.86);
     this.cobbleColor = new THREE.Color(palette.ground[Ground.Cobbles]).lerp(new THREE.Color(palette.ground[Ground.Road]), 0.3).multiplyScalar(0.88);
+    this.grassColor = new THREE.Color(palette.ground[Ground.Grass]).multiplyScalar(0.9);
     this.cutCentres = world.bridges.map((b) => ({ roadId: b.roadId, x: b.x, z: b.z, r: b.length / 2 + 0.6 }));
     this.material = new THREE.MeshLambertMaterial({
       vertexColors: true, transparent: true, depthWrite: false,
@@ -52,8 +68,10 @@ export class RoadSystem {
     });
     this.material.name = 'roads';
     this.material.onBeforeCompile = (shader) => {
+      bindFireLight(shader);
       Object.assign(shader.uniforms, this.weather, this.build, SURFACE_TEX);
       shader.uniforms.uRoadDirt = { value: this.roadColor.clone() };
+      shader.uniforms.uRoadGrass = { value: this.grassColor.clone() };
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec3 aRoad;\nvarying vec3 vRoad;\nvarying float vRoadFade;\nvarying vec3 vRdWorld;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = aRoad;')
@@ -63,10 +81,13 @@ export class RoadSystem {
 vRdWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
 vRoadFade = 1.0 - smoothstep(${FADE_START.toFixed(1)}, ${FADE_END.toFixed(1)}, distance((modelMatrix * vec4(transformed, 1.0)).xyz, cameraPosition));`);
       shader.fragmentShader = shader.fragmentShader
+        .replace('#include <opaque_fragment>', GLSL_FIRE_LIT)
         .replace('#include <common>', `#include <common>
+${GLSL_INDOOR}
 uniform float uSnowCover;
 uniform float uWetness;
 uniform vec3 uRoadDirt;
+uniform vec3 uRoadGrass;
 varying vec3 vRoad;
 varying float vRoadFade;
 varying vec3 vRdWorld;
@@ -85,6 +106,24 @@ float rdNoise(vec2 p) {
   float rut = smoothstep(0.13, 0.0, abs(a - 0.42)) * max(vRoad.z, 0.0);
   float aa = clamp(1.0 - fwidth(vRoad.x) * 6.0, 0.0, 1.0);
   diffuseColor.rgb *= 1.0 - rut * 0.22 * aa;
+  // the targeted visual upgrade: the crown sheds the light a little towards the edges
+  diffuseColor.rgb *= 0.93 + 0.07 * (1.0 - a * a);
+  if (vRoad.z > 0.0) {
+    vec2 pq = vec2(vRoad.x * 2.0, vRoad.y * 0.5);
+    float n1 = rdNoise(pq * 1.7 + 11.0), n2 = rdNoise(vRdWorld.xz * 0.9);
+    // muddy ruts: darker and wetter where the wheels run, puddled here and there
+    float mud = rut * aa * smoothstep(0.35, 0.75, n2 + vRoad.z * 0.25);
+    diffuseColor.rgb = mix(diffuseColor.rgb, uRoadDirt * 0.52, mud * 0.65);
+    // a twin-rut track: grass grows along the hump between the ruts, patchy
+    float hump = step(0.95, vRoad.z) * smoothstep(0.26, 0.08, a) * smoothstep(0.3, 0.6, n1);
+    diffuseColor.rgb = mix(diffuseColor.rgb, uRoadGrass * (0.85 + 0.3 * n2), hump * 0.85);
+    // gravel worked out to the shoulders: pale stones, a texel each, thickest at the edge
+    vec2 gc = floor(vRdWorld.xz * 14.0);
+    float gh = rdHash(gc * 0.0917 + 0.13);
+    float shoulder = smoothstep(0.62, 0.95, a);
+    float stone = step(1.0 - 0.32 * shoulder, gh);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.4, 0.37) * (0.8 + 0.5 * rdHash(gc + 7.0)), stone * 0.75 * aa);
+  }
   // photo detail (assets/core/surfaceTextures.ts): stony soil with muddy wheel ruts, or the cobbles of a town street
   float rsf = surfFadeAt(distance(vRdWorld, cameraPosition));
   vec2 ruv = vec2(vRdWorld.x, -vRdWorld.z);
@@ -114,15 +153,50 @@ float rdNoise(vec2 p) {
     float mud = rdNoise(pp * 0.35) * 0.65 + rdNoise(pp * 1.3 + 4.0) * 0.35;
     mud = smoothstep(0.5, 0.78, mud + smoothstep(0.55, 1.0, a) * 0.35 + smoothstep(0.18, 0.0, a) * 0.25);
     diffuseColor.rgb = mix(setts, uRoadDirt * (0.92 + 0.12 * stone), mud * 0.85);
+    // curbs: long dressed stones along both edges, paler than the setts, with their joints
+    float curb = smoothstep(0.86, 0.9, a);
+    float cl = fract(vRoad.y / 0.85);
+    float cj = 1.0 - smoothstep(0.0, 0.06 + fwidth(vRoad.y / 0.85), cl) * smoothstep(1.0, 0.94, cl);
+    vec3 curbCol = vec3(0.36, 0.35, 0.33) * (0.9 + 0.2 * rdHash(vec2(floor(vRoad.y / 0.85), sign(vRoad.x))));
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(curbCol, curbCol * 0.55, cj), curb);
   }
   // trodden snow: whiter towards the verges, wheel ruts stay muddy
   float snowy = smoothstep(0.05, 0.6, uSnowCover) * (0.55 + 0.35 * smoothstep(0.2, 0.9, a)) * (1.0 - rut * 0.6);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.8, 0.84), snowy);
   diffuseColor.rgb *= 1.0 - uWetness * 0.28 * (1.0 - snowy);
   diffuseColor.rgb = mlBuildTint(diffuseColor.rgb, mlBuildIn(vRdWorld.xz));
+  // the verge: vertex alpha runs from 1 at the carriageway's edge to 0 at the verge's outer edge
+  float vt = 1.0 - vColor.a;
+  if (uSurfGrime > 0.0) {
+    // pixel look: a crumbling edge in whole texels (16 a metre) that wanders in and out with the noise, with a dark
+    // lip of trodden earth along it, so a lane never ends in a straight, soft seam
+    vec2 tc = floor(vRdWorld.xz * 16.0);
+    float th = rdHash(tc * 0.0731 + 0.37);
+    float en = rdNoise(vRdWorld.xz * 0.8) * 0.65 + rdNoise(vRdWorld.xz * 2.7 + 3.0) * 0.35;
+    // spread across the whole verge, so neither the carriageway's line nor the verge's outer line shows
+    float reach = max(0.0, smoothstep(0.22, 0.78, en) * 0.86 + (th - 0.5) * 0.3);
+    float keep = step(vt, reach);
+    diffuseColor.rgb *= 1.0 - 0.3 * step(reach - 0.17, vt) * step(0.001, vt) * keep;
+    diffuseColor.a = keep;
+  } else {
+    // the outer 35 % and the verge feather out in vertex alpha
+    diffuseColor.a = smoothstep(0.0, 1.0, vColor.a);
+  }
   diffuseColor.a *= vRoadFade;
 }`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{
+  // the wheel ruts catch the light along their lips (surface gradient from screen derivatives, as the field furrows)
+  float ra = abs(vRoad.x);
+  float rk = max(vRoad.z, 0.0) * ${RUT_DEPTH.toFixed(3)} * clamp(1.0 - fwidth(vRoad.x) * 6.0, 0.0, 1.0);
+  // h = -rk exp(-(a - 0.42)^2 / s^2), s = 0.13; dh/dx, its relief exaggerated threefold so the lips read at a glance
+  float dh = rk * sign(vRoad.x) * 6.0 * (ra - 0.42) / 0.0169 * exp(-(ra - 0.42) * (ra - 0.42) / 0.0169);
+  vec2 dHdxy = vec2(dh * dFdx(vRoad.x), dh * dFdy(vRoad.x));
+  vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
+  vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
+  float det = dot(sx, r1);
+  normal = normalize(abs(det) * normal - sign(det) * (dHdxy.x * r1 + dHdxy.y * r2));
+}
 {
   float rsf = surfFadeAt(distance(vRdWorld, cameraPosition));
   if (rsf > 0.0) {
@@ -135,7 +209,7 @@ float rdNoise(vec2 p) {
   }
 }`);
     };
-    this.material.customProgramCacheKey = () => 'millennia-roads-3';
+    this.material.customProgramCacheKey = () => 'millennia-roads-4';
     const roads = world.roads;
     for (let r = 0; r < roads.length; r++) {
       const pts = roads[r].points;
@@ -220,19 +294,28 @@ float rdNoise(vec2 p) {
           const cobbled = this.world.groundAt(clamp(p.x, 0, this.world.size), clamp(p.z, 0, this.world.size)) === Ground.Cobbles;
           c.copy(cobbled ? this.cobbleColor : base).multiplyScalar(shade);
           const v0 = pos.length / 3;
-          // across: outer verge, edge, centre, edge, outer verge
-          for (const u of [-1 - VERGE / hw, -1, 0, 1, 1 + VERGE / hw]) {
+          // across: outer verge, then the cross-section (ACROSS), then the outer verge
+          const crown = cobbled ? CROWN_COBBLES : CROWN[rd.kind] ?? 0.03;
+          for (let q = 0; q < COLS; q++) {
+            const u = q === 0 ? -1 - VERGE / hw : q === COLS - 1 ? 1 + VERGE / hw : ACROSS[q - 1];
+            const au = Math.abs(u);
             const off = u * hw;
             const x = p.x + nx * off, z = p.z + nz * off;
-            const y = this.world.heightAt(clamp(x, 0, this.world.size), clamp(z, 0, this.world.size)) + 0.05;
+            // a crowned way: high in the middle, worn down in the wheel ruts, curbed in the towns
+            let lift = au <= 1 ? crown * (1 - au * au) : 0;
+            if (!cobbled && Math.abs(au - 0.42) < 1e-3) lift -= RUT_DEPTH * ruts;
+            if (cobbled && au >= 0.879 && au <= 1.001) lift += CURB;
+            const y = this.world.heightAt(clamp(x, 0, this.world.size), clamp(z, 0, this.world.size)) + 0.05 + lift;
             pos.push(x, y, z);
-            // soft verge: the outer vertices are transparent, so the edge fades into the grass
-            col.push(c.r, c.g, c.b, Math.abs(u) > 1.001 ? 0 : 1);
+            // feathered edges: solid to 65 % of the half width, fading over the outer 35 % and the verge (a curbed
+            // street keeps its curbs whole and fades only across the verge)
+            const alpha = au > 1.001 ? 0 : cobbled ? 1 : au <= 0.651 ? 1 : au <= 0.881 ? 0.82 : 0.58;
+            col.push(c.r, c.g, c.b, alpha);
             road.push(u, along, cobbled ? -hw : ruts);
           }
           if (prevKept) {
-            for (let q = 0; q < 4; q++) {
-              const a0 = v0 - 5 + q, a1 = a0 + 1, b0 = v0 + q, b1 = b0 + 1;
+            for (let q = 0; q < COLS - 1; q++) {
+              const a0 = v0 - COLS + q, a1 = a0 + 1, b0 = v0 + q, b1 = b0 + 1;
               idx.push(a0, b0, a1, a1, b0, b1);
             }
           }

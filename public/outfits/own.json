@@ -1,0 +1,78 @@
+{
+ "licence": "original to this game, see CREDITS.md",
+ "width": 128,
+ "height": 256,
+ "columns": 8,
+ "belt": 64,
+ "rects": {
+  "body": [
+   0,
+   0,
+   128,
+   160
+  ],
+  "leg": [
+   0,
+   160,
+   48,
+   96
+  ],
+  "arm": [
+   48,
+   160,
+   40,
+   96
+  ],
+  "boot": [
+   88,
+   160,
+   40,
+   32
+  ],
+  "shoe": [
+   88,
+   192,
+   40,
+   24
+  ]
+ },
+ "layers": [
+  "tunic_linen",
+  "tunic_patched",
+  "tunic_cote",
+  "tunic_parti",
+  "gambeson_channel",
+  "gambeson_livery",
+  "jack_studded",
+  "brigandine",
+  "coat_plates",
+  "mail_hauberk",
+  "mail_coif",
+  "plate_white",
+  "plate_gilt",
+  "robe_brocade",
+  "robe_damask",
+  "habit_monk",
+  "vestment",
+  "gown_kirtle",
+  "gown_lady",
+  "apron",
+  "cloak_plain",
+  "cloak_plaid",
+  "cloak_royal",
+  "ermine",
+  "helm_steel",
+  "surcoat_0",
+  "surcoat_1",
+  "surcoat_2",
+  "surcoat_3",
+  "surcoat_4",
+  "surcoat_5",
+  "surcoat_6",
+  "surcoat_7",
+  "surcoat_8",
+  "surcoat_9",
+  "surcoat_10",
+  "surcoat_11"
+ ]
+}

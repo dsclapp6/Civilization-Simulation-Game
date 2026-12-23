@@ -16,9 +16,11 @@ import { buildHumanBody } from './human/body';
 import { arrowGeometry, backGeometry, carryGeometry, cupGeometry, IB, isBow, itemGeometry, ITEMS, propGeometry } from './human/items';
 import { HB, HUMAN_BONES, humanDims } from './human/skeleton';
 import { buildChildCarry } from './human/child';
-import { type QuadDims, QB, Q_BONES, buildQuadruped, quadDims } from '../animals/quadruped';
+import { type QuadDims, QB, Q_BONES, buildQuadruped, buildQuadrupedFrom, quadDims } from '../animals/quadruped';
 import { createQuadState, quadEvaluate, quadFK, type QuadAnim, type QuadState } from '../animals/quadAnim';
 import { quadSpec } from '../animals/kinds';
+import { animalModel, glbQuadBody } from '../animals/glbQuad';
+import { glbAvailable } from '../glbRegistry';
 
 interface HorseRig {
   slot: number;
@@ -105,7 +107,9 @@ function horseKey(item: CharacterDrawItem): string {
   const m = item.mount!;
   const h = item.look.heraldry;
   const war = item.look.armour !== 'none' || item.mainHand === 'lance';
-  return `${m.coat}:${m.barding ?? -1}:${h ? `${h.charge}:${h.pattern}` : ''}:${war ? 1 : 0}`;
+  // a loaded horse model (animals/glbQuad.ts) carries the same saddle, bridle and barding as the procedural horse
+  const model = glbAvailable() ? animalModel('horse', m.coat, true, false) : null;
+  return `${m.coat}:${m.barding ?? -1}:${h ? `${h.charge}:${h.pattern}` : ''}:${war ? 1 : 0}${m.plate ? 'p' : ''}${model ? `:${model.path}` : ''}`;
 }
 
 function horseAnim(a: CharacterDrawItem): QuadAnim {
@@ -192,10 +196,10 @@ export function createCharacterLayer(palette: Palette): CharacterLayer {
     const m = item.mount;
     const shieldS = item.backShield ?? '', sheathS = item.sheathed ?? '', tier = item.gearTier ?? 0;
     if (st.eqMain === item.mainHand && st.eqOff === item.offHand && st.eqBack === item.back && st.eqCarry === item.carry
-      && st.eqLook === item.lookVersion && st.eqMount === (m ? m.coat * 4096 + (m.barding ?? -1) : -2)
+      && st.eqLook === item.lookVersion && st.eqMount === (m ? m.coat * 4096 + (m.barding ?? -1) + (m.plate ? 0.5 : 0) : -2)
       && st.eqShield === shieldS && st.eqSheath === sheathS && st.eqTier === tier) return;
     st.eqMain = item.mainHand; st.eqOff = item.offHand; st.eqBack = item.back; st.eqCarry = item.carry;
-    st.eqLook = item.lookVersion; st.eqMount = m ? m.coat * 4096 + (m.barding ?? -1) : -2;
+    st.eqLook = item.lookVersion; st.eqMount = m ? m.coat * 4096 + (m.barding ?? -1) + (m.plate ? 0.5 : 0) : -2;
     st.eqShield = shieldS; st.eqSheath = sheathS; st.eqTier = tier;
     const h = item.look.heraldry;
     const hk = h ? `${h.field}:${h.charge}:${h.pattern}` : '';
@@ -256,10 +260,13 @@ export function createCharacterLayer(palette: Palette): CharacterLayer {
         const g = (() => {
           let hg = horseCache.get(key);
           if (!hg) {
-            hg = buildQuadruped(dims, {
-              saddle: true, bridle: true, war,
+            const tack = {
+              saddle: true, bridle: true, war, plate: m.plate,
               barding: m.barding, bardingCharge: item.look.heraldry?.charge, bardingPattern: item.look.heraldry?.pattern,
-            });
+            };
+            const model = glbAvailable() ? animalModel('horse', m.coat, true, false) : null;
+            const body = model ? glbQuadBody(model, dims) : null;
+            hg = body ? buildQuadrupedFrom(dims, body, tack) : buildQuadruped(dims, tack);
             if (horseCache.size > 100) horseCache.clear();
             horseCache.set(key, hg);
           }
@@ -279,7 +286,8 @@ export function createCharacterLayer(palette: Palette): CharacterLayer {
     return {
       id: item.id, seed: hash3(item.id >= 0x40000000 ? item.id - 0x40000000 : item.id, 7919) & 0x7fffffff, slot: -1, lookVersion: -1, lookRef: null,
       body: null, main: null, mainKey: '#', off: null, offKey: '#', back: null, backKey: '#', carry: null, carryKey: '#',
-      lod: 0, eqMain: '', eqOff: '', eqBack: '', eqCarry: '', eqLook: -1, eqMount: -3, eqShield: '', eqSheath: '', eqTier: 0, anim: null, horse: null, seen: frame, ready: false, hidden: true, lastFull: -999,
+      lod: 0, eqMain: '', eqOff: '', eqBack: '', eqCarry: '', eqLook: -1, eqMount: -3, eqShield: '', eqSheath: '', eqTier: 0,
+      anim: null, horse: null, seen: frame, ready: false, hidden: true, lastFull: -999,
       lastX: 0, lastY: 0, lastZ: 0, fullX: 0, fullY: 0, fullZ: 0, px: 0, py: 0, pz: 0, top: 1.7, mounted: false, yaw: 0, radius: 0.3,
     };
   }
@@ -361,8 +369,7 @@ export function createCharacterLayer(palette: Palette): CharacterLayer {
         mulEulerT(HW, QB.stirL * 12, HW, QB.body * 12, 0, 0, 0, hd.s.barrelW * hd.scale * 0.55, sy - 0.62, hd.len * 0.12);
         mulEulerT(HW, QB.stirR * 12, HW, QB.body * 12, 0, 0, 0, -hd.s.barrelW * hd.scale * 0.55, sy - 0.62, hd.len * 0.12);
       }
-      if (item.highlight >= 2) { copy12(HW, QB.ring * 12, _place, 0); HW[QB.ring * 12 + 7] += 0.03; for (const i of [0, 1, 2, 4, 5, 6, 8, 9, 10]) HW[QB.ring * 12 + i] *= 1.3; }
-      else setZero(HW, QB.ring * 12);
+      setZero(HW, QB.ring * 12);
       setZero(HW, QB.cloth * 12);
       writeQuadBones(horse.dims, HW, crowd.bones, crowd.boneOffset(horse.slot, 0));
       crowd.setParams(horse.slot, item.highlight, 0);

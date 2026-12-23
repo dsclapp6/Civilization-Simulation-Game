@@ -288,3 +288,79 @@ export function computeAtmosphere(input: AtmosphereInput, palette: Palette, out:
   out.gradeTint.setRGB(((palette.ambient.night >> 16) & 255) / 255 * lift, ((palette.ambient.night >> 8) & 255) / 255 * lift, (palette.ambient.night & 255) / 255 * lift);
   return out;
 }
+
+/**
+ * The pixel look's daylight (gradePixelLook). One table, so the look can be tuned live (renderer debug handle
+ * `__pixelLight`) and tested. Colours are display hex; intensities are three.js light intensities.
+ */
+export const PIXEL_LIGHT = {
+  /** Highest sun (radians): low and golden all day, so even noon shadows fall long (about 21-31 degrees). */
+  sunCap: 0.55,
+  sun: 0xffd9a0,
+  /**
+   * Sun intensity multiplier at full day. The low sun meets flat ground at a grazing angle, so it is stronger than the photo
+   * look's: what matters is the ratio of sun to shade (tuned by eye in the village at noon and late afternoon), not the number.
+   */
+  sunK: 1.6,
+  /** Sky light: cool slate blue over a dark earthy bounce, weak enough that the shaded side stays deep. */
+  hemiSky: 0x6b88a8,
+  hemiGround: 0x3b3024,
+  hemi: 1.2,
+  /** Shadowless side fill from the sky away from the sun. */
+  fill: 0x8aa2c8,
+  fillI: 0.22,
+  exposureK: 1.12,
+  skyTop: 0x2a66ba,
+  skyTopK: 0.7,
+  skyHorizon: 0xe6dcc6,
+  skyHorizonK: 0.35,
+  fog: 0xd9cdb8,
+  fogK: 0.35,
+  /** Fog thickness multiplier at full day. */
+  fogDensityK: 1.9,
+};
+
+/** Lowers a direction above the horizon smoothly towards PIXEL_SUN_CAP (dawn and dusk are hardly moved). */
+function lowerSun(dir: THREE.Vector3): void {
+  const e = Math.asin(clamp(dir.y, -1, 1));
+  if (e <= 0) return;
+  const cap = PIXEL_LIGHT.sunCap;
+  const e2 = cap * Math.tanh(e / cap);
+  const h = Math.hypot(dir.x, dir.z);
+  if (h < 1e-6) { dir.set(Math.cos(e2), Math.sin(e2), 0); return; }
+  const k = Math.cos(e2) / h;
+  dir.set(dir.x * k, Math.sin(e2), dir.z * k);
+}
+
+/**
+ * The pixel look's light (Settings -> Pixel textures, the default), applied after computeAtmosphere. By day it replaces the
+ * balanced, shadow-filling light of the photo look with a moody, high-contrast one: a low golden sun (#ffd9a0) that throws
+ * long shadows, a weak cool slate-blue sky light over a dark earthy bounce, little side fill and dimmer sky reflections, so
+ * the shaded side of roofs, walls and hills stays deep and cool; a deeper blue zenith over a warm peach horizon haze, and
+ * thicker air so far hills fade into it. Nights and storms are left as they are.
+ */
+export function gradePixelLook(out: AtmosphereState): AtmosphereState {
+  if (out.lightIsMoon) return out;
+  const d = out.day * (1 - out.overcast * 0.7);
+  if (d <= 0) return out;
+  const noon = d * (1 - out.dusk);
+  const L = PIXEL_LIGHT;
+  lowerSun(out.sunDir);
+  lowerSun(out.lightDir);
+  out.lightColor.lerp(_a.setHex(L.sun), 0.8 * noon);
+  out.lightIntensity *= 1 + (L.sunK - 1) * d;
+  out.hemiSky.lerp(_b.setHex(L.hemiSky), 0.85 * d);
+  out.hemiGround.lerp(_c.setHex(L.hemiGround), 0.8 * d);
+  out.hemiIntensity = lerp(out.hemiIntensity, L.hemi, d);
+  out.fillColor.lerp(_a.setHex(L.fill), 0.8 * d);
+  out.fillIntensity = lerp(out.fillIntensity, L.fillI * (out.fillIntensity > 0 ? 1 : 0), d);
+  out.exposure *= 1 + (L.exposureK - 1) * d;
+  // sky: a deeper zenith over a warm haze at the horizon (the fog colour is the horizon band, so the two match)
+  out.skyTop.lerp(_b.setHex(L.skyTop), L.skyTopK * d);
+  out.skyHorizon.lerp(_c.setHex(L.skyHorizon), L.skyHorizonK * d);
+  out.fogColor.lerp(_a.setHex(L.fog), L.fogK * d);
+  out.sunFog.multiplyScalar(1 + 0.5 * d);
+  out.fogDensity *= 1 + (L.fogDensityK - 1) * d;
+  out.mistDensity *= 1 + 0.25 * d;
+  return out;
+}

@@ -4,7 +4,7 @@
 // a basket of what was gathered; and the fresh results of a craft at the bench: loaves on a board, cheeses, bolts of
 // cloth and hanks of yarn, a blade or tool on the anvil, a dish steaming on a trestle, pots, tanned leather, iron blooms.
 // Origin at the base centre, front +z, like every prop. `size` (1..8) is the stage or the pile.
-import { shade, type MeshBuilder } from '../core/builder';
+import { F, shade, type MeshBuilder } from '../core/builder';
 import { COL } from '../buildings/style';
 
 type Fn = (b: MeshBuilder, r: () => number, lod: 0 | 1 | 2, meta: { emitters: { kind: 'smoke' | 'fire' | 'sparks' | 'hearth_smoke'; pos: [number, number, number]; rate: number }[] }, size: number) => void;
@@ -144,11 +144,12 @@ function berryBush(b: MeshBuilder, r: () => number, lod: 0 | 1 | 2, _meta: unkno
     b.beam([Math.cos(a) * 0.08, 0, Math.sin(a) * 0.08], [Math.cos(a) * d, H * (0.7 + r() * 0.4), Math.sin(a) * d], 0.03, 0.03, st === 1 ? 0x6b5640 : 0x5a4a30);
   }
   if (st === 1) return;
-  const leafA = st === 5 ? 0x6a7a34 : st === 3 ? 0x6ba03e : 0x4f8a34, leafB = st === 5 ? 0x9a5a30 : st === 3 ? 0x8fbc52 : 0x6ea544;
-  const lobes = lod === 0 ? 6 : 3;
+  // the greens of the hedges and undergrowth round it (brighter ones read as a plastic slab in a field)
+  const leafA = st === 5 ? 0x566430 : st === 3 ? 0x44702c : 0x3b6828, leafB = st === 5 ? 0x86552e : st === 3 ? 0x5c8a38 : 0x4f7f34;
+  const lobes = lod === 0 ? 7 : lod === 1 ? 6 : 4;
   for (let i = 0; i < lobes; i++) {
     const a = (i / lobes) * Math.PI * 2 + 0.4, d = i === 0 ? 0 : R * 0.48;
-    b.blob(Math.cos(a) * d, H * (0.5 + (i % 2) * 0.16), Math.sin(a) * d, R * 0.52, H * 0.46, R * 0.52, (nx, ny) => (ny > 0.35 || nx > 0.6 ? leafB : leafA), 0.22, 0, i * 7 + Math.floor(r() * 40));
+    b.blob(Math.cos(a) * d, H * (0.46 + (i % 3) * 0.17), Math.sin(a) * d, R * (0.4 + (i % 2) * 0.12), H * (0.42 + (i % 3) * 0.08), R * (0.4 + (i % 2) * 0.12), (nx, ny) => (ny > 0.35 || nx > 0.6 ? leafB : leafA), 0.22, 0, i * 7 + Math.floor(r() * 40));
   }
   if (st === 2 || lod === 2) return;
   const fruit = st === 3 ? 0xd0202c : st === 4 ? 0xc2183a : 0x2a1838;
@@ -156,7 +157,7 @@ function berryBush(b: MeshBuilder, r: () => number, lod: 0 | 1 | 2, _meta: unkno
   for (let i = 0; i < n; i++) {
     const a = r() * Math.PI * 2, up = 0.15 + r() * 0.8;
     const d = R * (0.62 + 0.3 * Math.sqrt(1 - Math.abs(up - 0.5) * 1.4)) * (0.95 + r() * 0.12);
-    const x = Math.cos(a) * d, y = H * (0.22 + up * 0.82), z = Math.sin(a) * d, s = 0.034 + r() * 0.016;
+    const x = Math.cos(a) * d, y = H * (0.22 + up * 0.82), z = Math.sin(a) * d, s = 0.024 + r() * 0.014;
     b.box(x - s, y - s, z - s, x + s, y + s, z + s, { side: fruit, top: shade(fruit, 1.35) });
     if (st === 3 && i % 3 === 0) b.box(x * 0.9 - 0.04, y + 0.08, z * 0.9 - 0.04, x * 0.9 + 0.04, y + 0.1, z * 0.9 + 0.04, 0xf6f2e6);
   }
@@ -296,6 +297,103 @@ export const WORK_PROPS: Record<string, Fn> = {
       b.pop();
     }
     void r;
+  },
+  /** A dungeon's stairhead in a castle yard: a low house of stone with an iron-bound door ajar on the dark, a torch beside it. */
+  dungeon_head(b, r, lod, meta) {
+    const S1 = 0x8a8678, S2 = 0x7a766a, S3 = 0x9a9686, DARK = 0x0c0b0a, IRON = 0x35332f, OAK = 0x4a3626;
+    // the walls, and a pitched roof of slabs falling away behind
+    b.state({ flags: b.flags | F.Dressed }, () => {
+      for (const x of [-1, 1]) b.box(Math.min(x * 0.72, x * 1.12), 0, -1.5, Math.max(x * 0.72, x * 1.12), 2.1, 0.56, S1);
+      b.box(-0.72, 0, -1.5, 0.72, 1.3, -1.15, S2);
+    });
+    b.box(-1.18, 2.1, 0.1, 1.18, 2.4, 0.62, { side: S3, top: 0xa6a292 });
+    for (let i = 0; i < 5; i++) b.box(-1.2, 2.06 - i * 0.17, 0.1 - (i + 1) * 0.36, 1.2, 2.3 - i * 0.17, 0.12 - i * 0.36, { side: S2, top: i % 2 ? S1 : S3 });
+    b.box(-0.72, 0, 0.42, -0.6, 2.1, 0.5, S3); b.box(0.6, 0, 0.42, 0.72, 2.1, 0.5, S3);
+    // the way down: steps going into black
+    b.box(-0.72, 0, -1.15, 0.72, 0.03, 0.45, DARK);
+    for (let i = 0; i < 3; i++) b.box(-0.6, 0.02, 0.32 - i * 0.26, 0.6, 0.09 - i * 0.03, 0.5 - i * 0.26, { side: 0x3a382f, top: 0x55524a - i * 0x101010 });
+    b.box(-0.7, 0.03, -1.14, 0.7, 2.0, -1.12, DARK);
+    // the door stands open against the wall, bound with iron
+    b.push(); b.translate(0.72, 0, 0.5); b.rotY(-1.9);
+    b.box(-1.2, 0.04, -0.04, 0, 1.95, 0.04, OAK);
+    if (lod < 2) { for (const y of [0.35, 1.0, 1.65]) b.box(-1.18, y, -0.055, -0.02, y + 0.1, 0.055, IRON); b.box(-1.1, 0.92, 0.05, -1.0, 1.18, 0.1, IRON); }
+    b.pop();
+    // a torch in its bracket
+    b.beam([-0.92, 1.35, 0.56], [-0.92, 1.72, 0.74], 0.05, 0.05, IRON);
+    b.beam([-0.92, 1.5, 0.66], [-0.92, 1.92, 0.8], 0.06, 0.06, OAK);
+    b.box(-0.98, 1.9, 0.75, -0.86, 2.02, 0.87, 0xffa040);
+    meta.emitters.push({ kind: 'fire', pos: [-0.92, 2.05, 0.81], rate: 0.5 });
+    void r;
+  },
+  /** A street torch: a squared post with an iron ring at its head and the torch slanting out of it (its flame stands at TORCH_TIP). */
+  torch_post(b, r, lod) {
+    const IRON = 0x35332f, OAK = 0x5a4430, PITCH = 0x2a211a;
+    b.box(-0.085, -0.4, -0.085, 0.085, 2.05, 0.085, { side: OAK, top: 0x7a6248 });
+    if (lod < 2) {
+      b.box(-0.17, -0.05, -0.17, 0.17, 0.16, 0.17, { side: 0x6b685d, top: 0x7d796c });
+      b.box(-0.105, 1.74, -0.105, 0.105, 1.82, 0.105, IRON);
+      b.beam([0, 1.55, 0.08], [0, 1.86, 0.3], 0.04, 0.04, IRON);
+    }
+    b.beam([0, 1.62, 0.16], [0, 2.2, 0.36], 0.065, 0.065, OAK);
+    b.beam([0, 2.14, 0.34], [0, 2.32, 0.4], 0.12, 0.12, PITCH);
+    void r;
+  },
+  /** The same in a bracket on a wall behind it (its foot is the foot of the wall). */
+  torch_wall(b, r, lod) {
+    const IRON = 0x35332f, OAK = 0x5a4430, PITCH = 0x2a211a;
+    b.box(-0.07, 2.0, -0.02, 0.07, 2.42, 0.05, IRON);
+    if (lod < 2) b.beam([0, 2.1, 0.03], [0, 2.26, 0.27], 0.04, 0.04, IRON);
+    b.beam([0, 2.02, 0.14], [0, 2.62, 0.35], 0.065, 0.065, OAK);
+    b.beam([0, 2.56, 0.33], [0, 2.74, 0.39], 0.12, 0.12, PITCH);
+    void r;
+  },
+  /** An iron basket of fire on three legs, before a gate or a great door. */
+  torch_basket(b, r, lod) {
+    const IRON = 0x33312d;
+    for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2 + 0.5; b.beam([Math.cos(a) * 0.42, -0.1, Math.sin(a) * 0.42], [Math.cos(a) * 0.12, 1.12, Math.sin(a) * 0.12], 0.05, 0.05, IRON); }
+    b.lathe([[0.16, 1.02], [0.26, 1.1], [0.33, 1.34], [0.35, 1.38]], lod === 0 ? 8 : 6, IRON, { capBottom: true });
+    b.cyl(0, 0, 1.2, 1.32, 0.29, 0.27, 6, 0x2a211a);
+    if (lod < 2) for (let i = 0; i < 4; i++) { const a = i * 1.7; b.beam([Math.cos(a) * 0.2, 1.28, Math.sin(a) * 0.2], [Math.cos(a + 2.6) * 0.16, 1.44, Math.sin(a + 2.6) * 0.16], 0.07, 0.07, 0x4a3626); }
+    void r;
+  },
+  /** Where a sewer comes out: a barred arch in a bank of masonry, a dark trickle out of it. */
+  sewer_mouth(b, r, lod) {
+    const S1 = 0x7d796c, S2 = 0x6b685d, IRON = 0x3a3630, DARK = 0x0a0b0a, MOSS = 0x55683a;
+    // the bank it comes out of: turf, falling away to both sides and behind
+    b.state({ flags: b.flags | F.Grass }, () => {
+      b.taperBox(-3.6, -0.7, -4.4, 3.6, 1.62, -0.12, 1.5, 1.3, MOSS);
+      b.taperBox(-2.5, -0.7, -3.4, 2.5, 1.78, 0.0, 0.5, 0.55, shade(MOSS, 0.9));
+    });
+    // its face of masonry, with a coping
+    b.state({ flags: b.flags | F.Dressed }, () => {
+      b.box(-1.9, -0.6, -1.4, -0.75, 1.35, 0.03, S1); b.box(0.75, -0.6, -1.4, 1.9, 1.35, 0.03, S1);
+      b.box(-0.8, 1.2, -1.4, 0.8, 1.35, 0.02, S1);
+    });
+    b.state({ flags: b.flags | F.Plain }, () => { for (let i = 0; i < 5; i++) b.box(-2.0 + i * 0.8, 1.35, -0.5, -2.0 + (i + 1) * 0.8 - 0.015, 1.56, 0.12, { side: i % 2 ? S2 : S1, top: i % 2 ? 0x8a8677 : 0x959180 }); });
+    // the arch: voussoirs in a half ring
+    const n = lod === 0 ? 9 : 5;
+    for (let i = 0; i < n; i++) {
+      const a = Math.PI * ((i + 0.5) / n);
+      b.push(); b.translate(Math.cos(a) * 0.78, 0.55 + Math.sin(a) * 0.78, 0.02); b.rotZ(a - Math.PI / 2);
+      b.state({ flags: b.flags | F.Plain }, () => b.box(-0.17, -0.14, -0.2, 0.17, 0.14, 0.06, i % 2 ? S1 : 0x8c887a));
+      b.pop();
+    }
+    b.box(-0.78, -0.5, -0.5, 0.78, 1.34, -0.46, DARK);
+    for (let i = -2; i <= 2; i++) b.beam([i * 0.28, -0.2, -0.06], [i * 0.28, 1.2 - Math.abs(i) * 0.12, -0.06], 0.05, 0.05, IRON);
+    b.beam([-0.76, 0.5, -0.05], [0.76, 0.5, -0.05], 0.05, 0.05, IRON);
+    // the wet
+    b.state({ flags: b.flags | F.Plain }, () => { b.box(-0.5, 0.0, -0.4, 0.5, 0.035, 1.1, { side: 0x23281f, top: 0x2e3a30 }); b.box(-0.34, 0.0, 1.1, 0.3, 0.03, 2.1, { side: 0x23281f, top: 0x36402f }); });
+    if (lod < 2) for (let i = 0; i < 6; i++) { const x = -1.5 + r() * 3, z = 0.2 + r() * 0.7; b.box(x, 0, z, x + 0.12 + r() * 0.2, 0.1 + r() * 0.12, z + 0.15 + r() * 0.12, S2); }
+  },
+  /** A sewer's grating in a street: an iron lid in a ring of stone. */
+  sewer_grate(b, _r, lod) {
+    const S1 = 0x847f70, IRON = 0x3a3834;
+    for (const [x0, z0, x1, z1] of [[-0.75, -0.75, 0.75, -0.5], [-0.75, 0.5, 0.75, 0.75], [-0.75, -0.5, -0.5, 0.5], [0.5, -0.5, 0.75, 0.5]] as const) b.box(x0, 0, z0, x1, 0.12, z1, S1);
+    b.box(-0.5, 0, -0.5, 0.5, 0.03, 0.5, 0x0a0a0a);
+    const n = lod === 2 ? 3 : 6;
+    for (let i = 0; i <= n; i++) { const x = -0.46 + (i / n) * 0.92; b.beam([x, 0.09, -0.5], [x, 0.09, 0.5], 0.05, 0.05, IRON); }
+    b.beam([-0.5, 0.11, 0], [0.5, 0.11, 0], 0.06, 0.05, IRON);
+    b.beam([-0.12, 0.17, 0.3], [0.12, 0.17, 0.3], 0.03, 0.03, IRON);
   },
   /** Tanned leather over a rail (size: hides). */
   leather_rail(b, r, lod, _meta, size) {

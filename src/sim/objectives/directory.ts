@@ -18,7 +18,7 @@ const KNOWN: ReadonlyArray<{ label: string; kinds: readonly BuildingKind[] }> = 
   { label: 'well', kinds: ['well'] },
   { label: 'bakehouse', kinds: ['bakehouse'] },
   { label: 'carpenter', kinds: ['carpenter'] },
-  { label: 'manor house', kinds: ['manor_house', 'great_hall', 'keep_stone'] },
+  { label: 'manor house', kinds: ['manor_house', 'palace', 'great_hall', 'keep_stone'] },
 ];
 
 /** Notable places around the player, nearest first (home always leads). */

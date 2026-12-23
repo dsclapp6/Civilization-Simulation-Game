@@ -134,6 +134,8 @@ export interface TackOpts {
   bridle: boolean;
   /** Knightly war saddle (high cantle and pommel). */
   war?: boolean;
+  /** Steel over the cloth: a chanfron and a crinet. */
+  plate?: boolean;
 }
 
 /** Build the quadruped mesh in bind pose. */
@@ -156,19 +158,23 @@ export function buildQuadruped(q: QuadDims, tack?: TackOpts): GeometryData {
   // after Rx(+90°): loft y → +z (forward), ring z → -y (down), ring x → x
   const ring = (z: number, rx: number, ry: number, cy: number, c?: number, bind?: Bind): Ring => ({ y: z, rx, rz: ry, z: -cy, c, b: bind });
   // ring "back" (theta = PI → world up) raises the topline at the withers; rounded rump and breast
+  // sculpt pass: rounded hindquarters with the croup above them, a loin that tucks up under the flank, a deep ribcage
+  // (the girth behind the elbows) and a breast that juts between the forelegs. In the rings, `front` is the belly side
+  // (a negative front tucks it up) and `back` the topline.
+  const tuck = s.wool || s.bristles ? 0.3 : 1;
   const bodyRings: Ring[] = [
     ring(-len * 0.575, bw * 0.18, bh * 0.18, bh * 0.15 + rumpY * 0.5, coat, QB.body),
-    ring(-len * 0.535, bw * 0.36, bh * 0.36, bh * 0.1 + rumpY * 0.5, coat, QB.body),
-    ring(-len * 0.45, bw * 0.47, bh * 0.47, bh * 0.07 + rumpY * 0.45, coat, QB.body),
-    ring(-len * 0.28, bw * 0.5, bh * 0.49, bh * 0.06 + rumpY * 0.3, coat, QB.body),
-    ring(-len * 0.04, bw * 0.53, bh * 0.53, 0, coat, QB.body),
-    ring(len * 0.2, bw * 0.51, bh * 0.53, bh * 0.03 + hump * 0.4, coat, [QB.body, QB.chest, 0.5]),
-    { ...ring(len * 0.38, bw * 0.46, bh * 0.51, bh * 0.07 + hump, coat, QB.chest), back: bh * 0.07 },
-    ring(len * 0.5, bw * 0.37, bh * 0.44, bh * 0.1 + hump * 0.6, coat, QB.chest),
+    { ...ring(-len * 0.535, bw * 0.38, bh * 0.36, bh * 0.1 + rumpY * 0.5, coat, QB.body), back: bh * 0.03 },
+    { ...ring(-len * 0.44, bw * 0.5, bh * 0.47, bh * 0.08 + rumpY * 0.45, coat, QB.body), back: bh * 0.05 },
+    { ...ring(-len * 0.27, bw * 0.47, bh * 0.47, bh * 0.07 + rumpY * 0.3, coat, QB.body), front: -bh * 0.1 * tuck },
+    { ...ring(-len * 0.06, bw * 0.52, bh * 0.52, bh * 0.01, coat, QB.body), front: -bh * 0.03 * tuck },
+    { ...ring(len * 0.18, bw * 0.53, bh * 0.54, bh * 0.02 + hump * 0.4, coat, [QB.body, QB.chest, 0.5]), front: bh * 0.03 },
+    { ...ring(len * 0.37, bw * 0.47, bh * 0.52, bh * 0.07 + hump, coat, QB.chest), back: bh * 0.07, front: bh * 0.05 },
+    { ...ring(len * 0.5, bw * 0.37, bh * 0.44, bh * 0.1 + hump * 0.6, coat, QB.chest), front: bh * 0.06 },
     ring(len * 0.565, bw * 0.2, bh * 0.26, bh * 0.12 + hump * 0.3, coat, QB.chest),
   ];
   if (s.wool) for (const r of bodyRings) { r.rx *= 1.12; r.rz *= 1.1; }
-  b.color(coat).loft(bodyRings, { seg: 10, capStart: true, capEnd: true, phase: Math.PI / 10 });
+  b.color(coat).loft(bodyRings, { seg: 12, capStart: true, capEnd: true, phase: Math.PI / 12 });
   // belly panel (lighter underside)
   if (s.colors.belly !== undefined && !s.wool) {
     b.color(belly).loft([
@@ -342,9 +348,19 @@ export function buildQuadruped(q: QuadDims, tack?: TackOpts): GeometryData {
       if (s.feet === 'paw') b.sphere(0, hl0 * 0.97, -hH * 0.2, hW * 0.12, hW * 0.08, hH * 0.09, 6, 3);
       else for (const x of [-1, 1]) b.box(x * hW * 0.11, hl0 * 0.93, -hH * 0.18, hW * 0.08, hW * 0.04, hH * 0.08);
     }
-    // eyes
-    b.color(0x15100c).flag(MAT.glossy);
-    for (const x of [-1, 1]) b.sphere(x * hW * 0.45, hl0 * 0.3, -hH * 0.2, hW * 0.075, hW * 0.075, hH * 0.075, 5, 3);
+    // eyes (sculpt pass): a darker hollow on the side of the skull, an almond eye set into it and the bone of the brow above
+    // (in this frame: x across, y forward along the head, z down)
+    for (const x of [-1, 1]) {
+      b.color(shade(face, 0.62)).push().translate(x * hW * 0.43, hl0 * 0.3, -hH * 0.17).rotate(0, 0, x * 0.25);
+      b.box(0, 0, 0, hW * 0.1, hW * 0.2, hH * 0.16, 1, 1);
+      b.pop();
+      b.color(0x2a1a10).flag(MAT.glossy).push().translate(x * hW * 0.47, hl0 * 0.3, -hH * 0.18).rotate(0, 0, x * 0.25);
+      b.box(0, 0, 0, hW * 0.05, hW * 0.13, hH * 0.075, 1, 0.6);
+      b.pop();
+      b.color(face).flag(MAT.fur).push().translate(x * hW * 0.42, hl0 * 0.28, -hH * 0.3).rotate(0.25, 0, x * 0.35);
+      b.box(0, 0, 0, hW * 0.12, hW * 0.24, hH * 0.07, 0.7, 1);
+      b.pop();
+    }
     b.flag(MAT.fur);
     // jaw (separate bone so mouths can open)
     b.bind(QB.jaw).color(muzzleC);
@@ -450,6 +466,12 @@ export function buildQuadruped(q: QuadDims, tack?: TackOpts): GeometryData {
     b.flag(MAT.fur);
   }
 
+  void mix;
+  return finishQuadruped(b, q, tack);
+}
+
+/** Tack, the selection ring and the baked contact shading: what every quadruped mesh ends with. */
+function finishQuadruped(b: MeshBuilder, q: QuadDims, tack?: TackOpts): GeometryData {
   // ---------------- tack ----------------
   if (tack) buildTack(b, q, tack);
 
@@ -458,8 +480,43 @@ export function buildQuadruped(q: QuadDims, tack?: TackOpts): GeometryData {
   b.loft([{ y: 0, rx: 0.92, rz: 0.92 }, { y: 0.004, rx: 1.0, rz: 1.0 }], { seg: 24 });
   b.flag(MAT.fur);
 
-  void mix;
-  return b.finish();
+  const g = b.finish();
+  bakeQuadAO(g, q);
+  return g;
+}
+
+/**
+ * A quadruped whose body is an imported model already bound to this rig (animals/glbQuad.ts): the model, then the same tack,
+ * selection ring and contact shading as a procedural one, so a ridden or led animal keeps its saddle, reins and halter.
+ */
+export function buildQuadrupedFrom(q: QuadDims, body: GeometryData, tack?: TackOpts): GeometryData {
+  const b = new MeshBuilder();
+  b.append(body);
+  return finishQuadruped(b, q, tack);
+}
+
+/**
+ * Sculpt pass: contact shading baked into the coat (bind pose): the belly's underside and the insides of the legs darker,
+ * the lower legs darkening to the ground. Eyes, rings and tack's metal untouched.
+ */
+export function bakeQuadAO(g: GeometryData, q: QuadDims): void {
+  const bh = q.s.barrelH * q.scale;
+  const under = q.bodyY - bh * 0.15;
+  const legTop = Math.min(q.legF[0] + q.legF[1] + q.legF[2], q.legH[0] + q.legH[1] + q.legH[2]);
+  const halfW = q.s.barrelW * q.scale * 0.5;
+  const P = g.position, C = g.color, S = g.skin;
+  for (let i = 0; i < g.vertexCount; i++) {
+    const flag = S[i * 4 + 3];
+    if (flag === MAT.ring || flag === MAT.glossy || flag === MAT.steel || flag === MAT.gold) continue;
+    const x = P[i * 3], y = P[i * 3 + 1];
+    let k = 1;
+    if (y < under && y > legTop * 0.6) k *= 0.78 + 0.22 * Math.min(1, Math.max(0, (y - (under - bh * 0.45)) / (bh * 0.45)));
+    if (y < legTop) {
+      k *= 0.8 + 0.2 * Math.min(1, y / Math.max(1e-3, legTop));
+      if (Math.abs(x) < halfW * 0.55) k *= 0.9; // the inside of the legs
+    }
+    if (k < 0.999) { C[i * 3] = Math.round(C[i * 3] * k); C[i * 3 + 1] = Math.round(C[i * 3 + 1] * k); C[i * 3 + 2] = Math.round(C[i * 3 + 2] * k); }
+  }
 }
 
 function foot(b: MeshBuilder, kind: Feet, x: number, y: number, z: number, r: number, color: number, bone: number, k: number): void {
@@ -475,56 +532,88 @@ function foot(b: MeshBuilder, kind: Feet, x: number, y: number, z: number, r: nu
   void k;
 }
 
+/**
+ * The caparison: one cloth over the back, falling to the knees all round but for the tail, slit at the flank where the rider's
+ * leg goes, with folds that deepen towards the hem and a border in the second colour. Its upper part is
+ * a second skin over the body itself, so it fits the procedural horse and an imported one alike.
+ */
+function caparison(b: MeshBuilder, q: QuadDims, t: TackOpts): void {
+  const bh = q.s.barrelH * q.scale, len = q.len;
+  const c = t.barding!, ch = t.bardingCharge ?? shade(c, 1.4);
+  const topY = q.bodyY + bh * 0.02, hemY = Math.max(0.2, q.legF[0] * 0.95), drop = topY - hemY;
+  const LEGS: readonly number[] = [QB.fl1, QB.fr1, QB.hl1, QB.hr1];
+  const trunk = (bone: number): boolean => bone === QB.body || bone === QB.chest || LEGS.includes(bone);
+  const [wide, zr, zf] = b.reach((y, bone, flag) => flag === MAT.fur && trunk(bone) && Math.abs(y - topY) < bh * 0.35);
+  b.flag(MAT.cloth);
+  b.shell(0.022, (_x, y, _z, bone, flag) => {
+    if (flag !== MAT.fur) return -1;
+    if (bone === QB.neck1 || bone === QB.neck2) return c;
+    return trunk(bone) && y > topY - bh * (LEGS.includes(bone) ? 0.2 : 0.75) ? c : -1;
+  });
+  // the fall of the cloth: round the breast and along the flank, then from behind the leg round the haunch to the tail
+  const cz = (zf + zr) / 2, W = wide + 0.03, L = (zf - zr) / 2 + 0.03;
+  const rim = (a: number, out: number): [number, number] => {
+    const sa = Math.sin(a), ca = Math.cos(a);
+    return [Math.sign(sa) * Math.abs(sa) ** 0.55 * (W + out), cz + Math.sign(ca) * Math.abs(ca) ** 0.75 * (L + out)];
+  };
+  const fall = (a0: number, a1: number, n: number, bind: Bind): void => {
+    const row = (u: number, col: number, lift = 0): number[] => {
+      const ids: number[] = [];
+      b.color(col);
+      for (let i = 0; i <= n; i++) {
+        const [x, z] = rim(a0 + ((a1 - a0) * i) / n, 0.05 * u + (i % 2 ? 0.055 : -0.01) * u + lift);
+        ids.push(b.v(x, topY - drop * u, z));
+      }
+      return ids;
+    };
+    const sew = (p: number[], r: number[]): void => { for (let i = 0; i < n; i++) b.quad(p[i], p[i + 1], r[i + 1], r[i]); };
+    b.bind(bind);
+    const mid = row(0.5, c);
+    sew(row(0, c), mid);
+    sew(mid, row(0.86, shade(c, 0.9)));
+    sew(row(0.86, ch), row(1, ch));
+  };
+  for (const side of [1, -1]) {
+    fall(0, side * Math.PI * 0.46, 9, QB.chest);
+    fall(side * Math.PI * 0.54, side * Math.PI * 0.93, 8, QB.body);
+    // his charge on breast and haunch: a lozenge with a smaller one of the field in it
+    for (const [z, bone] of [[-len * 0.34, QB.body], [len * 0.36, QB.chest]] as const) {
+      const at = (h: number, w: number, dx: number): void => {
+        const y = topY - drop * 0.36, x = side * (W + 0.045 + dx);
+        b.quad(b.v(x, y + h, z), b.v(x, y, z + w), b.v(x, y - h, z), b.v(x, y, z - w));
+      };
+      b.bind(bone).color(ch); at(bh * 0.3, len * 0.095, 0);
+      b.color(c); at(bh * 0.15, len * 0.048, 0.008);
+    }
+  }
+}
+
 /** Saddle, saddle cloth, bridle, reins, stirrups; optional cloth barding (caparison). */
 function buildTack(b: MeshBuilder, q: QuadDims, t: TackOpts): void {
   const s = q.s, k = q.scale;
   const bh = s.barrelH * k, bw = s.barrelW * k, len = q.len;
   const top = q.bodyY + bh * 0.52;
   const leather = 0x4a3020;
-  if (t.barding !== undefined) {
-    // caparison: cloth over body falling to the knees, front and rear panels
-    const c = t.barding;
-    const ch = t.bardingCharge ?? shade(c, 1.4);
-    b.flag(MAT.fur);
-    const dropY = q.legF[0] * 0.75;
-    b.push().translate(0, q.bodyY, 0).rotate(Math.PI / 2, 0, 0);
-    const R = (z: number, rx: number, ry: number, cy: number, bind: Bind): Ring => ({ y: z, rx, rz: ry, z: -cy, b: bind });
-    b.color(c).loft([
-      R(-len * 0.52, bw * 0.4, bh * 0.4, bh * 0.1, QB.body),
-      R(-len * 0.35, bw * 0.56, bh * 0.56, bh * 0.04, QB.body),
-      R(-len * 0.05, bw * 0.58, bh * 0.58, 0, QB.body),
-      R(len * 0.25, bw * 0.56, bh * 0.58, bh * 0.03, [QB.body, QB.chest, 0.5]),
-      R(len * 0.45, bw * 0.5, bh * 0.56, bh * 0.07, QB.chest),
-      R(len * 0.56, bw * 0.38, bh * 0.44, bh * 0.1, QB.chest),
-    ], { seg: 12, arc: [Math.PI * 0.42, Math.PI * 1.58], phase: 0 });
-    b.pop();
-    // skirts hanging down the flanks
-    for (const side of [1, -1]) {
-      const xs = side * (bw * 0.6);
-      const grid = (z0: number, z1: number, bindTop: Bind, bindLow: Bind): void => {
-        b.color(c).loft([
-          { y: q.bodyY - bh * 0.05, rx: 0.002, rz: (z1 - z0) / 2, x: xs, z: (z0 + z1) / 2, b: bindTop },
-          { y: q.bodyY - bh * 0.5 - dropY, rx: 0.002, rz: (z1 - z0) / 2 * 1.05, x: xs * 1.1, z: (z0 + z1) / 2, b: bindLow, jag: 0.02 },
-        ], { seg: 4 });
-      };
-      grid(-len * 0.55, -len * 0.05, QB.body, QB.body);
-      grid(len * 0.05, len * 0.55, QB.chest, QB.chest);
-      // heraldic charge on the flank
-      b.color(ch);
-      b.bind(QB.body).box(xs * 1.02, q.bodyY - bh * 0.25, -len * 0.3, 0.01, bh * 0.35, len * 0.08);
-      b.box(xs * 1.02, q.bodyY - bh * 0.25, -len * 0.3, 0.012, bh * 0.1, len * 0.24);
-      b.bind(QB.chest).box(xs * 1.02, q.bodyY - bh * 0.2, len * 0.32, 0.01, bh * 0.35, len * 0.08);
-      b.box(xs * 1.02, q.bodyY - bh * 0.2, len * 0.32, 0.012, bh * 0.1, len * 0.24);
-    }
-    // crinet over the neck
-    const n1 = QB.neck1, hd = QB.head;
-    const y0 = q.bind[n1 * 3 + 1], z0 = q.bind[n1 * 3 + 2], y1 = q.bind[hd * 3 + 1], z1 = q.bind[hd * 3 + 2];
-    b.color(c).bind([QB.chest, n1, 0.5]).tube(0, y0 + s.neckR[0] * k * 0.3, z0 - 0.05, 0, (y0 + y1) / 2 + s.neckR[1] * k * 0.4, (z0 + z1) / 2, s.neckR[0] * k * 1.08, s.neckR[1] * k * 1.1, 8, false);
-    b.bind([QB.neck2, hd, 0.5]).tube(0, (y0 + y1) / 2 + s.neckR[1] * k * 0.4, (z0 + z1) / 2, 0, y1, z1, s.neckR[1] * k * 1.1, s.neckR[1] * k * 0.9, 8, false);
+  if (t.barding !== undefined) caparison(b, q, t);
+  if (t.plate) {
+    // a chanfron down the face with a boss on the brow, and lames of steel along the crest of the neck
+    const hd = QB.head, hl = s.headLen * k, pitch = (s.headPitch * Math.PI) / 180;
+    const hy = q.bind[hd * 3 + 1], hz = q.bind[hd * 3 + 2], n = QB.neck1;
+    const ny = hy - q.bind[n * 3 + 1], nz = hz - q.bind[n * 3 + 2], nl = Math.hypot(ny, nz);
+    b.flag(MAT.steel).shell(0.03, (_x, y, z, bone, flag, fy, fz) => {
+      if (flag !== MAT.fur && flag !== MAT.cloth) return -1;
+      if (bone === hd) {
+        const along = (z - hz) * Math.cos(pitch) - (y - hy) * Math.sin(pitch);
+        return along > -hl * 0.05 && along < hl * 0.72 && fy * Math.cos(pitch) + fz * Math.sin(pitch) > 0.3 ? 0xb4bcc6 : -1;
+      }
+      if (flag !== MAT.cloth || (bone !== n && bone !== QB.neck2)) return -1;
+      const u = ((y - q.bind[n * 3 + 1]) * ny + (z - q.bind[n * 3 + 2]) * nz) / nl, over = ((y - q.bind[n * 3 + 1]) * nz - (z - q.bind[n * 3 + 2]) * ny) / nl;
+      return over > -0.02 ? (Math.floor(u / 0.09) & 1 ? 0x98a0aa : 0xb8c0ca) : -1;
+    });
   }
   if (t.saddle) {
     // saddle cloth
-    b.bind(QB.body).color(t.barding !== undefined ? shade(t.barding, 0.7) : 0x7a2a22).flag(MAT.fur);
+    b.bind(QB.body).color(t.barding !== undefined ? shade(t.barding, 0.7) : 0x7a2a22).flag(MAT.cloth);
     b.push().translate(0, top - bh * 0.02, len * 0.08).rotate(Math.PI / 2, 0, 0);
     b.loft([{ y: -len * 0.16, rx: bw * 0.56, rz: bh * 0.15, z: bh * 0.08 }, { y: len * 0.16, rx: bw * 0.56, rz: bh * 0.15, z: bh * 0.08 }], { seg: 8, arc: [Math.PI * 0.5, Math.PI * 1.5] });
     b.pop();

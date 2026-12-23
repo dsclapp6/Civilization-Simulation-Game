@@ -9,6 +9,7 @@
 // cut corn, mown windrows, clean stubble), with a fresh working front at the boundary. The boundary glides
 // to each new value (no jumps between bouts) and standing crops are cut down behind it. Per-strip changes
 // rewrite only that strip's vertices (partial uploads), so a busy harvest costs next to nothing.
+import { GLSL_FIRE_LIT, GLSL_INDOOR, bindFireLight } from '../assets/core/materials';
 import { BUILD_TINT_PARS } from './feedback/buildArea';
 import * as THREE from 'three';
 import type { CropKind } from '../core/domain';
@@ -242,6 +243,7 @@ export class FieldSystem {
       uRowCol: { value: new THREE.Color(WINDROW) },
     };
     this.material.onBeforeCompile = (shader) => {
+      bindFireLight(shader);
       Object.assign(shader.uniforms, { uSnowCover: terrainU.uSnowCover, uWetness: terrainU.uWetness, uBuildMask: terrainU.uBuildMask, uBuildRect: terrainU.uBuildRect, uBuildOn: terrainU.uBuildOn }, uniforms, SURFACE_TEX);
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
@@ -255,7 +257,9 @@ vField = aField;
 vWork = aWork;
 vFWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
       shader.fragmentShader = shader.fragmentShader
+        .replace('#include <opaque_fragment>', GLSL_FIRE_LIT)
         .replace('#include <common>', `#include <common>
+${GLSL_INDOOR}
 ${FIELD_GLSL}
 ${BUILD_TINT_PARS}
 ${GLSL_SURF_PARS}`)

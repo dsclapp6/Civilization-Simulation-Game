@@ -4,6 +4,7 @@
 import { pointInPolygon } from '../../core/math';
 import { formatMoney } from '../money';
 import { createPerson } from '../people';
+import type { ActionOption, ActionOutcome, TargetRef } from '../actions';
 import type { Simulation } from '../sim';
 import { amendsFor, HATED, type StandingRuntime } from '../standing';
 import { NONE, type Person, type PersonId } from '../state';
@@ -132,6 +133,52 @@ export class Gates {
     else if (!gate && this.asked && !this.dodging && dist(this.asked) > ASK + 24 * ASK_AHEAD + 6) this.asked = null;
     if (was && was.inside < 0 && inside >= 0 && this.slipped !== inside) this.entered(inside, near);
     if (this.dodging) this.chase(inside, dist(this.dodging.post), b, me);
+  }
+
+  // ---- a gate that is shut (at night while the lord is at war, or in arms) ----
+
+  /** Why the watch will not open to him, or null. */
+  private whyShut(building: number): string | null {
+    const me = this.me();
+    const b = this.sim.state.buildings.get(building);
+    if (!me || !b) return 'There is nobody at the gate.';
+    const mil = this.sim.services.military;
+    const s = this.sim.world.settlements[b.settlement];
+    const at = this.deps.player?.body();
+    const within = !!at && !!s?.walls && pointInPolygon(at.x, at.z, s.walls);
+    if (this.sim.services.combat?.isFighting(me.id)) return 'Not in the middle of a fight.';
+    if (mil?.alertOf?.(b.settlement) === 'assault') return 'The walls are under attack: nobody lifts the bar now.';
+    if (within) return null;
+    if (this.standing.toll(b.settlement)?.barred) return 'They know what you did here. The bar stays down.';
+    const lord = mil?.holderOf?.(b.settlement) ?? 0;
+    if (lord && me.house && mil?.hostile?.(me.house, lord)) return 'You are of a House they are at war with.';
+    return null;
+  }
+
+  /** Before a shut gate: ask the watch to let him through by the wicket. */
+  list(target: TargetRef, out: ActionOption[]): void {
+    if (target.kind !== 'self') return;
+    const b = this.deps.player?.body();
+    if (!b || b.walk) return;
+    const g = this.deps.zone?.nav.shutGate?.(b.x, b.z, 9.5);
+    if (!g) return;
+    const no = this.whyShut(g.building);
+    out.push({
+      id: 'wilds.wicket', provider: 'wilds', label: 'Call to the watch to open', category: 'talk', target, enabled: !no, reason: no ?? undefined, seconds: 1.6, range: 999, priority: 44,
+      preview: 'The gate is barred. They let a friend through by the wicket.', data: g.building,
+    });
+  }
+
+  complete(o: ActionOption, fraction: number): ActionOutcome | null {
+    if (o.id !== 'wilds.wicket') return null;
+    const p = this.deps.player, b = p?.body();
+    const g = b && this.deps.zone?.nav.shutGate?.(b.x, b.z, 11);
+    if (!p || !b || fraction < 1) return { ok: false };
+    if (!g) return { ok: true, message: 'The gate stands open.' };
+    const no = this.whyShut(g.building);
+    if (no) return { ok: false, message: no };
+    p.placeAt(g.ox, g.oz, Math.atan2(g.ox - g.x, g.oz - g.z));
+    return { ok: true, message: 'The wicket opens, and is barred again behind you.' };
   }
 
   private ask(gate: Post, me: Person): void {

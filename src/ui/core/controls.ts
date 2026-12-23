@@ -1,12 +1,23 @@
 // The controls and first-steps text of the Help page (SPEC §22), kept as data so a test can check it against
 // KEYMAP and the page and the docs say the same thing.
+import { boundTo, keysMoved } from '../../player/keybinds';
 import { KEYMAP } from '../../player/types';
 
 export interface ControlRow { keys: string[]; what: string }
 export interface ControlGroup { title: string; rows: ControlRow[] }
 
 /** Human names for KeyboardEvent codes the keymap uses. */
-export function keyLabel(code: string): string {
+export function keyLabel(code: string): string { return codeLabel(boundTo(code)); }
+
+/** A line of prose that names keys by their defaults ("press E", "(Z)"), with the keys they sit on now. */
+export function keyed(text: string): string {
+  if (!keysMoved()) return text;
+  return text.replace(/\b([Pp]ress|[Hh]old|[Tt]ap) ([A-Z])\b/g, (_m, w: string, c: string) => `${w} ${keyLabel(`Key${c}`)}`).replace(/\(([A-Z])\)/g, (_m, c: string) => `(${keyLabel(`Key${c}`)})`)
+    .replace(/\b([B-HJ-Z]) (is|mounts|opens|takes|does|stops)\b/g, (_m, c: string, w: string) => `${keyLabel(`Key${c}`)} ${w}`);
+}
+
+/** The name of a key as such. */
+export function codeLabel(code: string): string {
   if (code.startsWith('Key')) return code.slice(3);
   if (code.startsWith('Digit')) return code.slice(5);
   switch (code) {
@@ -15,6 +26,16 @@ export function keyLabel(code: string): string {
     case 'Escape': return 'Esc';
     case 'AltLeft': case 'AltRight': return 'Alt';
     case 'Quote': return "'";
+    case 'Semicolon': return ';';
+    case 'Comma': return ',';
+    case 'Period': return '.';
+    case 'Slash': return '/';
+    case 'Backslash': return '\\';
+    case 'BracketLeft': return '[';
+    case 'BracketRight': return ']';
+    case 'Minus': return '-';
+    case 'Equal': return '=';
+    case 'Backquote': return '`';
     default: return code;
   }
 }
@@ -57,16 +78,20 @@ export const CONTROL_GROUPS: readonly ControlGroup[] = [
     title: 'Fighting',
     rows: [
       { keys: [k(K.input.weapon)], what: 'Draw or put away your weapon; a fight draws it by itself.' },
-      { keys: ['LMB'], what: 'Strike (weapon drawn, mouse looking). A tap is a quick blow; hold it for a heavy overhead stroke. The click that takes the mouse is never a blow.' },
+      { keys: ['LMB'], what: 'Strike (weapon drawn, mouse looking). A tap is a quick blow; hold it for a big hit, and the longer you hold the harder it falls. The click that takes the mouse is never a blow.' },
+      { keys: ['Click, click…'], what: 'Chains: strike again as a blow ends to follow it on. Each kind of weapon has its own: three clicks, two clicks and a hold, a click and a hold. The bar over the action names what comes next. A sword is even, an axe hooks and splits shields, a mace staggers, a spear keeps him off and sweeps his legs, a knife finds the gap, a greatsword cuts through several at once.' },
       { keys: ['RMB'], what: 'Guard with a weapon or shield (weapon drawn; a two-finger click on a Mac trackpad). With a bow: draw and aim along the crosshair.' },
       { keys: [k(K.input.strike), k(K.input.guard)], what: 'Fight from the keyboard alone (weapon drawn): J strikes (hold for a heavy blow, or to draw a bow and loose on release), K guards; while the mouse rests you turn to face the nearest foe. W A S D and Space as ever.' },
-      { keys: ['W + J', 'S + J', 'A/D + J'], what: 'The line of a blow: W with it comes over the top at the head, S with it cuts low at the legs, A or D with it thrusts with the point (good against armour). J alone cuts at the body.' },
+      { keys: ['S + J', 'A/D + J'], what: 'The line of a blow: S with it cuts low at the legs, A or D with it thrusts with the point (good against armour). In the saddle W with it comes down at the head.' },
       { keys: ['W + K', 'S + K'], what: 'The line of the guard: a guard covers its own line, the next mostly, the far one hardly at all (a shield covers the body whatever the guard). The bar over the action shows the line of the blow coming at you: match it.' },
+      { keys: ['Hold J'], what: 'Break his shield: a heavy blow brought down on a raised shield hacks it through in a few strokes, an axe soonest. Cuts only spring back off it and leave you open; his blade springs back off yours the same way.' },
+      { keys: ['K, then J'], what: 'Jab from behind your guard: short and quick, it slips past the edge of his shield. W or S with it goes high or low, where his guard is not. Your own shield wears too: a smith, a carpenter or an armoury mends it.' },
       { keys: ['K in a swing'], what: 'Feint: check your own blow early; a foe who guarded against it is drawn wide, and your next blow finds him more surely.' },
       { keys: ['J after a parry'], what: 'Riposte: a guard raised just as the blow comes turns it aside; strike at once for a quicker, surer, harder answer. A tired arm is slow and weak: mind your breath.' },
       { keys: ['E at the stairs'], what: 'Walls and towers: at the foot of a flight of stairs (a door in every tower and gatehouse) E climbs to the wall-walk; up there you walk, shoot and fight, the parapet holds you, and E at a landing goes down (or jump down for a hard fall). A ladder in a storm lands you there too.' },
       { keys: ['RMB then LMB'], what: 'Bow: hold RMB to draw, click LMB to loose. The crosshair in the middle of the screen is where the arrow goes.' },
-      { keys: [k(K.input.dodge)], what: 'Roll out of a blow; for a moment nothing can touch you.' },
+      { keys: [k(K.input.dodge)], what: 'Slip a blow: facing a foe you step aside the way the keys say (back, with none), running you roll; for a moment nothing can touch you. Strike out of it for a rushing blow, and a blow slipped just in time opens him to an answer.' },
+      { keys: ['Guard + ' + k(K.input.dodge)], what: 'Drive him back: the shield in his face, or a boot without one. It opens his guard and does little harm.' },
       { keys: [k(K.input.sprint), 'LMB'], what: 'On a horse with a lance: gallop at someone and hold LMB to couch the lance.' },
     ],
   },
@@ -115,31 +140,37 @@ export const HERO_CONTROL_GROUPS: readonly ControlGroup[] = [
     title: 'Moving',
     rows: [
       { keys: ['W', 'A', 'S', 'D'], what: 'W and S go forward and back; A and D turn you, and bend your way while you run. With your weapon drawn on foot they step aside. The mouse (or ← →) turns the view.' },
-      { keys: [k(K.input.sprint)], what: 'Hold to run. On a horse: gallop.' },
-      { keys: [k(K.input.mount)], what: 'Mount or dismount.' },
-      { keys: [k(K.input.interact)], what: 'Do, talk, take. Hold it for every choice.' },
+      { keys: ['Shift'], what: 'Hold to run. On a horse: gallop.' },
+      { keys: ['F'], what: 'Mount or dismount. Hold it to call your horse.' },
+    ],
+  },
+  {
+    title: 'Doing',
+    rows: [
+      { keys: ['E'], what: 'Do, talk, take, search. Hold it for every choice.' },
+      { keys: ['Tab'], what: 'The quick menu: a number takes a weapon in hand, binds a wound or eats.' },
+      { keys: ['Z'], what: 'Sleep, or wait for an hour.' },
     ],
   },
   {
     title: 'Fighting',
     rows: [
-      { keys: [k(K.input.weapon)], what: 'Draw or put away your weapon.' },
-      { keys: ['LMB', k(K.input.strike)], what: 'Strike; hold for a heavy blow. Three quick blows make a chain. It works from the saddle, and on anyone.' },
-      { keys: ['RMB', k(K.input.guard)], what: 'Guard. With a bow: draw, then the left button looses.' },
-      { keys: [k(K.input.dodge)], what: 'Roll out of the way.' },
+      { keys: ['G'], what: 'Draw or put away your weapon.' },
+      { keys: ['LMB', 'J'], what: 'Strike; hold for a big blow. Clicks and holds in a row make chains, and every kind of weapon has its own. It wears the weapon: a smith mends it.' },
+      { keys: ['RMB', 'K'], what: 'Guard; a strike from behind it is a quick jab. With a bow: draw, then the left button looses.' },
+      { keys: ['Space'], what: 'Slip a blow, the way W A S D say. Best against swords and axes: a spear reaches after you, so guard against it. With the guard up: drive him back with the shield, or kick.' },
       { keys: ['Q', 'V'], what: 'Your two skills, once you have learned them.' },
+      { keys: ['C'], what: 'Command: your own men, or your part of the host in a battle.' },
     ],
   },
   {
     title: 'Pages',
     rows: [
-      { keys: [k(K.ui.map)], what: 'The map. Click to set a marker, Enter to walk to it.' },
-      { keys: [k(K.ui.journal)], what: 'The story: what to do now, and the side quests.' },
-      { keys: [k(K.ui.ruler)], what: 'Your hero: level, gear, skills, tasks.' },
-      { keys: [k(K.ui.inventory)], what: 'Your bag: food, goods, what you picked up.' },
-      { keys: [k(K.ui.rest)], what: 'Sleep, or wait for an hour.' },
+      { keys: ['U'], what: 'You: the story, tasks, gear and skills.' },
+      { keys: ['I'], what: 'Your bag: food, goods, what you picked up.' },
+      { keys: ['M'], what: 'The map. Click to set a marker, Enter to walk to it.' },
       { keys: ['Alt'], what: 'Free the cursor to click on things.' },
-      { keys: [k(K.ui.menu)], what: 'Close a page; with none open, the menu (the other books of the world are in it).' },
+      { keys: ['Esc'], what: 'Close a page; with none open, the menu. Every key can be changed there, under Settings.' },
     ],
   },
 ];
@@ -191,7 +222,7 @@ export const HERO_BASICS: readonly HelpSection[] = [
   {
     title: 'What to do',
     paragraphs: [
-      'You are one man with a sword in somebody else’s service. The card in the top left corner says what to do next, and a gold marker in the world and on the compass shows where. O opens the story: the chapters so far, and side quests people will tell you about.',
+      'You are one man with a sword in somebody else’s service. The card in the top left corner says what to do next, and a gold marker in the world and on the compass shows where. Your own page (U) keeps the story: the chapters so far, and the side quests people tell you about.',
       'Press E on people, doors, bushes and beasts. Press M for the map, click where you want to go, and Enter walks you there along the roads.',
       'Eat when the bread sign under your name turns gold, sleep (Z) when the moon does. A day lasts thirty minutes.',
     ],
@@ -202,6 +233,8 @@ export const HERO_BASICS: readonly HelpSection[] = [
       'Between the villages there are berries in the hedges, deer, boar and hare to hunt (kill one and E takes the meat), and people: carters with goods, pilgrims, lords in carriages with mounted knights about them, and robbers who want your purse.',
       'You can strike anybody. A villager who is hit runs or falls on his knees, and those who see it are frightened for a while; knights and guards fight you. You can stop a carriage, kill its guard and empty it.',
       'It is remembered. Every place has an opinion of you, and it is worst where your victims came from: dearer prices, worse words, and in the end a shut gate and men who attack you on sight. Good deeds, gifts and amends mend it.',
+      'Make a campfire anywhere in the open (the wheel on yourself) and cook what you have hunted: raw meat fills you half as well and may turn your stomach, a hot meal mends you. Pitch a tent by it and sleep. Others camp by the road too: traders, pilgrims and envoys will share their pot, robbers will want your purse.',
+      'The lord’s men walk his roads and the edge of his villages. They ask a stranger with a drawn sword or a company at his back who he is; if your lord is at war with theirs, they attack once you are past their line and seen. By night, or on soft feet, they see less.',
       'A walled city takes a levy at the gate, once a day. The wardens stop you; pay, or turn round. Run past them and they come after you.',
     ],
   },

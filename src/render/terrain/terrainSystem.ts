@@ -89,6 +89,7 @@ export class TerrainSystem implements QuadBoundsSource {
     const farGeo = buildFarTerrainGeometry(world, this.style, this.noise);
     this.horizon = new Horizon(farGeo);
     this.far = new THREE.Mesh(farGeo, this.farMaterial);
+    this.far.renderOrder = 501;
     this.far.name = 'terrain-far';
     this.far.receiveShadow = true;
     this.far.frustumCulled = false;
@@ -252,6 +253,8 @@ export class TerrainSystem implements QuadBoundsSource {
     // terrain only receives: hill shadows would be cut off at the shadow-map range, and Lambert
     // N·L already darkens slopes facing away from the sun
     terrain.castShadow = false;
+    // after whatever stands on it: the ground under a house or a crowd is not shaded
+    terrain.renderOrder = 500;
     terrain.receiveShadow = true;
     terrain.matrixAutoUpdate = false;
     terrain.name = `terrain:${level}:${keyI(key)}:${keyJ(key)}`;

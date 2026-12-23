@@ -6,6 +6,7 @@ import { SEASON_NAMES, toDate } from '../../core/time';
 import { settlementCard } from '../../sim/api';
 import { ageYears, type BuildingState } from '../../sim/state';
 import type { GameServices } from '../types';
+import { keyLabel } from './controls';
 
 export interface TourSpot { kind: 'home' | 'strip' | 'church'; x: number; z: number; label: string; caption: string }
 
@@ -150,8 +151,8 @@ function heroIntro(game: GameServices, me: import('../../sim/state').Person, hom
     `${SEASON_NAMES[d.season]}. You wake in ${place}, ${/^[aeiou]/.test(cls) ? 'an' : 'a'} ${cls} in the service of ${v?.liege?.name ?? 'your lord'}. Your kit is on you and your purse is thin.`,
     sim.state.run.hero?.story === false
       ? `Go to your lord and ask for a mission (E when you stand by him). Villagers pay for a hand with their work, the abbeys have tasks of their own, and outlaws' camps and guarded chests lie further out, harder the further you ride. Ask leave before you leave his lands.`
-      : `The muster bell is ringing: your tale begins with your lord. The marker on the map shows him; E when you stand by him. Between the chapters ask him for missions, lend villagers a hand, take the abbeys' tasks, and hunt the outlaws' camps and guarded chests further out. Ask leave before you leave his lands.`,
-    `U opens the Hero page: ${sim.state.run.hero?.story === false ? '' : 'the story and its side quests, '}your gear, the skill tree, upgrades and the tasks in hand. F or G draws your weapon; Q and V are your class skills.`,
+      : `The muster bell is ringing, and the captain of the garrison wants you in the yard: your tale begins with him. The gold marker shows the way; ${keyLabel('KeyE')} when you stand by him. Between the chapters ask your lord for missions, lend villagers a hand, take the abbeys' tasks, and hunt the outlaws' camps and guarded chests further out. Ask leave before you leave his lands.`,
+    `${keyLabel('KeyU')} opens the Hero page: ${sim.state.run.hero?.story === false ? '' : 'the story and its side quests, '}your gear, the skill tree, upgrades and the tasks in hand. ${keyLabel('KeyG')} draws your weapon, ${keyLabel('KeyQ')} and ${keyLabel('KeyV')} are your class skills, and ${keyLabel('Tab')} brings up your weapons, bandages and food.`,
   ];
   const spots: TourSpot[] = [];
   if (lord) {

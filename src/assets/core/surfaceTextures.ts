@@ -6,7 +6,11 @@
 //
 // One shared set of uniforms (like BUILDING_FADE): the building, terrain, road, field, vegetation and character shaders all
 // read SURFACE_TEX. Until the images are in (or when the quality setting turns them off) uSurfOn is 0 and nothing changes.
+//
+// The other look (Settings → Pixel textures, the default): the same 24 layers painted as crisp 32 × 32 pixel tiles
+// (pixelSurfaces.ts), drawn nearest-neighbour up close, through the very same uniforms and shaders.
 import * as THREE from 'three';
+import { PIXEL_KEYS, paintPixelSurfaces, type PixelSurfaceSet } from './pixelSurfaces';
 
 /** Layer indices in the texture arrays. */
 export const SURF = {
@@ -77,18 +81,49 @@ function placeholder(): THREE.DataArrayTexture {
   return t;
 }
 
-function layerParams(): { params: THREE.Vector4[]; mean: THREE.Vector4[] } {
+/**
+ * Pixel tiles keep their whole pattern: they are painted on a few flat tones on purpose (pixelSurfaces.ts), and the dark
+ * joints and bright lips are the point of them. Only a tile far past any painted one would be toned down.
+ */
+const PIXEL_TARGET_CONTRAST = 1.6;
+
+interface LayerParams { params: THREE.Vector4[]; mean: THREE.Vector4[] }
+
+function paramsOf(layers: readonly { metres: number; mean: readonly number[]; contrast: number; albedo: number; relief: number; hue: number }[], target: number): LayerParams {
   const params: THREE.Vector4[] = [], mean: THREE.Vector4[] = [];
-  for (const d of SURF_LAYERS) {
+  for (const d of layers) {
     const lum = 0.2126 * d.mean[0] + 0.7152 * d.mean[1] + 0.0722 * d.mean[2];
-    const norm = Math.min(1, TARGET_CONTRAST / Math.max(0.05, d.contrast));
-    params.push(new THREE.Vector4(1 / (d.metres * d.grow), d.albedo * norm, d.relief, d.hue));
+    const norm = Math.min(1, target / Math.max(0.05, d.contrast));
+    params.push(new THREE.Vector4(1 / d.metres, d.albedo * norm, d.relief, d.hue));
     mean.push(new THREE.Vector4(d.mean[0], d.mean[1], d.mean[2], 1 / Math.max(1e-4, lum)));
   }
   return { params, mean };
 }
 
+function layerParams(): LayerParams {
+  return paramsOf(SURF_LAYERS.map((d) => ({ ...d, metres: d.metres * d.grow })), TARGET_CONTRAST);
+}
+
 const lp = layerParams();
+/** The photo layers' parameters (the uniforms start as a copy; the pixel look writes its own over them). */
+const PHOTO_PARAMS: LayerParams = { params: lp.params.map((v) => v.clone()), mean: lp.mean.map((v) => v.clone()) };
+
+let pixelSet: PixelSurfaceSet | null = null;
+/** The painted pixel layers (painted once, the first time they are asked for). */
+export function pixelSurfaces(): PixelSurfaceSet {
+  if (!pixelSet) {
+    pixelSet = paintPixelSurfaces();
+    if (pixelSet.layers.length !== SURF_COUNT || PIXEL_KEYS.some((k, i) => SURF[k] !== i)) throw new Error('pixel layers out of step with SURF');
+  }
+  return pixelSet;
+}
+/** The pixel layers' parameters, for the shared uniforms. */
+export function pixelLayerParams(): LayerParams { return paramsOf(pixelSurfaces().layers, PIXEL_TARGET_CONTRAST); }
+
+function useParams(p: LayerParams): void {
+  SURFACE_TEX.uSurfParams.value.forEach((v, i) => v.copy(p.params[i]));
+  SURFACE_TEX.uSurfMean.value.forEach((v, i) => v.copy(p.mean[i]));
+}
 
 /** The shared uniforms (bind them into a shader with Object.assign(shader.uniforms, SURFACE_TEX)). */
 export const SURFACE_TEX = {
@@ -104,6 +139,10 @@ export const SURFACE_TEX = {
   uSurfFade: { value: new THREE.Vector2(70, 190) },
   /** Overall strength (quality / settings). */
   uSurfAmount: { value: 1 },
+  /** The darkest and brightest a layer may make the colour (linear multipliers): the pixel tiles' crevices go deeper. */
+  uSurfRange: { value: new THREE.Vector2(0.25, 2.2) },
+  /** 1 = dirt and rain splash up the foot of walls in whole texels (materials.ts GLSL_SURF_FRAG; the pixel look). */
+  uSurfGrime: { value: 0 },
 };
 
 /** GLSL: uniforms and helpers. `surfColor` returns a multiplier (≈1 on average); `surfRelief` a tangent-space normal. */
@@ -115,6 +154,8 @@ uniform vec4 uSurfParams[${SURF_COUNT}];
 uniform vec4 uSurfMean[${SURF_COUNT}];
 uniform vec2 uSurfFade;
 uniform float uSurfAmount;
+uniform vec2 uSurfRange;
+uniform float uSurfGrime;
 vec2 surfUV(int L, vec2 m) { return m * uSurfParams[L].x; }
 vec3 surfColor(int L, vec2 uv) {
   vec4 P = uSurfParams[L];
@@ -122,7 +163,7 @@ vec3 surfColor(int L, vec2 uv) {
   vec3 t = texture(uSurfAlb, vec3(uv, float(L))).rgb;
   float l = dot(t, vec3(0.2126, 0.7152, 0.0722)) * M.w;
   vec3 r = mix(vec3(l), t / max(M.rgb, vec3(0.03)), P.w);
-  return clamp(mix(vec3(1.0), r, P.y), 0.25, 2.2);
+  return clamp(mix(vec3(1.0), r, P.y), uSurfRange.x, uSurfRange.y);
 }
 vec3 surfRelief(int L, vec2 uv) {
   vec2 n = texture(uSurfNor, vec3(uv, float(L))).xy * 2.0 - 1.0;
@@ -135,8 +176,12 @@ float surfFadeAt(float dist) { return uSurfOn * uSurfAmount * (1.0 - smoothstep(
 // ---------------------------------------------------------------------------------------------------------------------
 // Loading
 
+/** 'photo': the photoscanned layers; 'pixel': the painted pixel tiles (pixelSurfaces.ts). */
+export type SurfaceLook = 'photo' | 'pixel';
+
 let loading: Promise<void> | null = null;
-let loadedSize = 0;
+/** What is loaded or loading: look and size ('' = nothing). */
+let loadedKey = '';
 
 /** Base URL of the images (Vite's base, so a build served from a sub-folder still finds them). */
 function baseUrl(): string {
@@ -192,21 +237,61 @@ async function surfacePixels(size: number): Promise<Pixels> {
   return { alb, nor };
 }
 
+/** Puts the painted pixel layers in: nearest-neighbour up close (crisp texels), trilinear and anisotropic far off (no shimmer). */
+function installPixelLayers(renderer: THREE.WebGLRenderer, size: number): void {
+  const set = pixelSurfaces();
+  const ta = new THREE.DataArrayTexture(set.alb, set.size, set.size, SURF_COUNT);
+  ta.format = THREE.RGBAFormat;
+  ta.colorSpace = THREE.SRGBColorSpace;
+  const tn = new THREE.DataArrayTexture(set.nor, set.size, set.size, SURF_COUNT);
+  tn.format = THREE.RGFormat;
+  const aniso = Math.min(size === 256 ? 2 : 8, renderer.capabilities.getMaxAnisotropy());
+  for (const t of [ta, tn]) {
+    t.type = THREE.UnsignedByteType;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.magFilter = THREE.NearestFilter;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.generateMipmaps = true;
+    t.anisotropy = aniso;
+    t.needsUpdate = true;
+  }
+  const oldA = SURFACE_TEX.uSurfAlb.value, oldN = SURFACE_TEX.uSurfNor.value;
+  SURFACE_TEX.uSurfAlb.value = ta;
+  SURFACE_TEX.uSurfNor.value = tn;
+  useParams(pixelLayerParams());
+  // the pattern carries further than the photos' fine grain before it fades into the plain colours
+  SURFACE_TEX.uSurfFade.value.set(size === 256 ? 36 : 80, size === 256 ? 110 : 220);
+  SURFACE_TEX.uSurfRange.value.set(0.1, 2.8);
+  SURFACE_TEX.uSurfGrime.value = 1;
+  SURFACE_TEX.uSurfOn.value = 1;
+  oldA.dispose(); oldN.dispose();
+}
+
 /**
- * Load the photo layers at `size` px (256, 512 or 1024; 0 turns the detail off) and switch them on. Safe to call again:
- * a new size reloads, the same size does nothing. Browser only (needs Image and a 2D canvas).
+ * Load the surface layers and switch them on: the photo layers at `size` px (256, 512 or 1024), or with `look` 'pixel' the
+ * painted pixel tiles (`size` then only sets how far they carry); `size` 0 turns the detail off. Safe to call again: a new
+ * size or look reloads, the same does nothing. Browser only (needs Image and a 2D canvas).
  */
-export function loadSurfaceTextures(renderer: THREE.WebGLRenderer, size: number): Promise<void> {
-  if (size <= 0) { generation++; loadedSize = 0; SURFACE_TEX.uSurfOn.value = 0; return Promise.resolve(); }
+export function loadSurfaceTextures(renderer: THREE.WebGLRenderer, size: number, look: SurfaceLook = 'photo'): Promise<void> {
+  if (size <= 0) { generation++; loadedKey = ''; SURFACE_TEX.uSurfOn.value = 0; return Promise.resolve(); }
   // inspection hook for the screenshot tools (toggle uSurfOn for before/after pairs)
   (globalThis as { __surfaceTex?: typeof SURFACE_TEX }).__surfaceTex = SURFACE_TEX;
   if (typeof document === 'undefined' || typeof Image === 'undefined') return Promise.resolve();
-  if (loading && loadedSize === size) return loading;
+  const key = `${look}:${size}`;
+  if (loading && loadedKey === key) return loading;
   const batch = ++generation;
-  loadedSize = size;
+  loadedKey = key;
+  if (look === 'pixel') {
+    loading = Promise.resolve().then(() => { if (batch === generation) installPixelLayers(renderer, size); }).catch((e: unknown) => {
+      if (batch !== generation) return;
+      loadedKey = '';
+      console.warn('[millennia] pixel surface textures unavailable:', e);
+      SURFACE_TEX.uSurfOn.value = 0;
+    });
+    return loading;
+  }
   const aniso = Math.min(size === 256 ? 2 : size === 512 ? 4 : 8, renderer.capabilities.getMaxAnisotropy());
   loading = (async () => {
-    SURFACE_TEX.uSurfFade.value.set(size === 256 ? 28 : 68, size === 256 ? 92 : 185);
     const { alb, nor } = await surfacePixels(size);
     if (batch !== generation) return;
     const ta = new THREE.DataArrayTexture(alb, size, size, SURF_COUNT);
@@ -226,11 +311,15 @@ export function loadSurfaceTextures(renderer: THREE.WebGLRenderer, size: number)
     const oldA = SURFACE_TEX.uSurfAlb.value, oldN = SURFACE_TEX.uSurfNor.value;
     SURFACE_TEX.uSurfAlb.value = ta;
     SURFACE_TEX.uSurfNor.value = tn;
+    useParams(PHOTO_PARAMS);
+    SURFACE_TEX.uSurfFade.value.set(size === 256 ? 28 : 68, size === 256 ? 92 : 185);
+    SURFACE_TEX.uSurfRange.value.set(0.25, 2.2);
+    SURFACE_TEX.uSurfGrime.value = 0;
     SURFACE_TEX.uSurfOn.value = 1;
     oldA.dispose(); oldN.dispose();
   })().catch((e: unknown) => {
     if (batch !== generation) return;
-    loadedSize = 0;
+    loadedKey = '';
     // the game is whole without them: keep the plain colours
     console.warn('[millennia] surface textures unavailable:', e);
     SURFACE_TEX.uSurfOn.value = 0;

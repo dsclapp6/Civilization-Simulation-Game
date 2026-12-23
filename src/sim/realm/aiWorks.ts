@@ -275,7 +275,7 @@ function commitPlace(A: Ai, S: Sense, w: Want, spot: PlacementCheck): boolean {
 const UPGRADES: Readonly<Partial<Record<BuildingKind, number>>> = {
   watermill: 0.35, windmill: 0.3, smithy: 0.2, bakehouse: 0.2, brewhouse: 0.18, church: 0.3, barn: 0.18, granary: 0.2,
   market_hall: 0.3, guildhall: 0.25, warehouse: 0.2, tavern: 0.2, school: 0.2, infirmary: 0.2, stable: 0.14, carpenter: 0.16, weaver: 0.16,
-  manor_house: 0.18, great_hall: 0.15,
+  manor_house: 0.18, great_hall: 0.15, palace: 0.2,
   barracks: 0.3, training_yard: 0.2, palisade: 0.3, wall: 0.4, tower: 0.3, gatehouse: 0.3, keep_stone: 0.4, motte: 0.3,
 };
 const FORT_UP: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['palisade', 'wall', 'tower', 'gatehouse', 'keep_stone', 'motte', 'barracks', 'training_yard']);

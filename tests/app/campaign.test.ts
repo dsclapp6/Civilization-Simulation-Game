@@ -51,13 +51,13 @@ describe('the army campaign', () => {
     expect([...t.sim.state.buildings.values()].filter((b) => b.kind === 'tent').length).toBe(0);
   });
 
-  it('first light breaks the camp; the storm goes in and the campaign ends with the storm', () => {
+  it('first light breaks the camp; the storm goes in, and it ends with the place taken, the host gone home, or a camp before the walls', () => {
     const t = rig('camp-b');
     expect(castleScenario({ sim: t.sim, campaign: t.campaign }).ok).toBe(true);
     const seen = new Set<string>();
-    run(t, 4000, () => { const p = t.campaign.phase; if (p) seen.add(p); return !p && seen.size > 0; });
+    run(t, 4000, () => { const p = t.campaign.phase; if (p) seen.add(p); return (!p || p === 'siege') && seen.size > 0; });
     expect(seen.has('storm') || seen.has('before')).toBe(true);
-    expect(t.campaign.phase).toBeNull();
+    expect([null, 'siege']).toContain(t.campaign.phase);
   });
 
   it('sounding the retreat on the march turns the host for home and ends the campaign', () => {
@@ -71,4 +71,33 @@ describe('the army campaign', () => {
     // and with no campaign there is nothing to retreat from
     expect(t.campaign.retreat().ok).toBe(false);
   });
+
+  it('a storm gone ill: the host falls back to a camp out of bowshot, each party under its banner, and the place gives up in time', () => {
+    const t = rig('camp-d');
+    expect(castleScenario({ sim: t.sim, campaign: t.campaign }).ok).toBe(true);
+    const A = t.M.army(t.campaign.army)!, target = t.campaign.target, s = t.sim.world.settlements[target];
+    A.commander = t.sim.state.run.playerId;
+    // men of three other places among them
+    const homes = t.sim.world.settlements.filter((q) => q.id !== target).slice(0, 3);
+    A.men.forEach((id, i) => { const p = t.sim.state.persons.get(id)!; if (id !== t.sim.state.run.playerId && i % 4 !== 0) p.settlement = homes[i % 4 - 1].id; });
+    run(t, 3000, () => t.campaign.phase === 'storm');
+    expect(t.campaign.phase).toBe('storm');
+    const inside = t.M.sieges.recOf(target)?.morale ?? 0.75;
+    expect(t.campaign.fallBack()).toEqual({ ok: true });
+    expect(t.M.sieges.recOf(target)!.morale).toBeLessThan(inside);
+    expect(t.campaign.phase).toBe('siege');
+    const tents = [...t.sim.state.buildings.values()].filter((b) => b.kind === 'tent');
+    expect(tents.length).toBeGreaterThan(12);
+    for (const b of tents) expect(Math.hypot(b.x - s.x, b.z - s.z)).toBeGreaterThan(s.radius + 60);
+    const poles = t.sim.view.worldProps().filter((p) => p.kind === 'banner_pole' && p.id >= 8_800_050 && p.id < 8_800_100);
+    expect(poles.length).toBeGreaterThanOrEqual(2);
+    // his own wheel says what can be done about it
+    const out: Array<{ id: string; enabled: boolean }> = [];
+    t.campaign.provider().list({} as never, t.sim.state.run.playerId, { kind: 'self' } as never, out as never);
+    expect(out.map((o) => o.id)).toEqual(expect.arrayContaining(['siege.storm', 'siege.lift']));
+    for (let d = 0; d < 16 && t.campaign.phase; d++) { const a = t.M.army(t.campaign.army); if (a) a.supplies = a.men.length * 50; t.sim.advanceDays(1); t.campaign.update(0.25); }
+    expect(t.campaign.phase).toBeNull();
+    expect(t.M.realm.holderOf(target)).toBe(A.house);
+    expect([...t.sim.state.buildings.values()].filter((b) => b.kind === 'tent').length).toBe(0);
+  }, 60_000);
 });

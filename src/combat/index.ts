@@ -1,12 +1,14 @@
 // Wave 3 COMBAT: one wound model for everyone, melee and archery in the detail zone, an AI for fighters, the
 // player's controls and the training yard. `installCombat` registers `sim.services.combat` (src/sim/wave3.ts)
 // and chains its corpses, arrows and sparks onto the view.
+import { fireNear } from '../sim/flames';
 import { dist, yawTo, type P2 } from '../core/math';
 import { isNight } from '../core/time';
 import type { ActionOutcome } from '../sim/actions';
 import { gainSkill, skillOf } from '../sim/skills';
 import type { Simulation } from '../sim/sim';
-import { adjustOpinion, ageYears, fullName, type PersonId } from '../sim/state';
+import { adjustOpinion, ageYears, fullName, type BuildingState, type PersonId } from '../sim/state';
+import { BUILDINGS } from '../content/types';
 import type { Wave3Deps } from '../sim/wave3deps';
 import type { CombatApi, FightResult, FightSide, HarmResult, Wound } from '../sim/wave3';
 import type { WarCombatApi, WarEngageOpts } from '../sim/military/war';
@@ -44,6 +46,18 @@ export interface CombatDebug {
 }
 
 const AMBUSH_RADIUS = 85;
+
+/** The building whose walls stand within `margin` of a point (its own ground taken for a rectangle). */
+function buildingUnder(sim: Simulation, x: number, z: number, margin: number): BuildingState | null {
+  const near = sim.world.nearestSettlement(x, z);
+  for (const b of sim.state.buildingsAt.get(near.id) ?? []) {
+    const def = BUILDINGS[b.kind], dx = x - b.x, dz = z - b.z;
+    if (dx * dx + dz * dz > (def.w + def.d) ** 2) continue;
+    const c = Math.cos(b.rot), s = Math.sin(b.rot);
+    if (Math.abs(dx * c - dz * s) <= def.w / 2 + margin && Math.abs(dx * s + dz * c) <= def.d / 2 + margin) return b;
+  }
+  return null;
+}
 
 export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
   const { zone, economy, social, player } = deps;
@@ -85,9 +99,27 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
     fightsChanged: () => syncFightState(),
     onKill: (killer, victim) => onKill(killer, victim),
     fightEnded: (fight, result) => onFightEnd(fight, result),
+    struck: (met) => sim.services.hero?.struck?.(met),
+    fireNear: (x, z, range) => fireNear(sim, x, z, range),
+    burning: () => sim.services.hero?.burning?.() ?? false,
+    fireLands: (x, z, by, storm) => {
+      // thatch catches one time in three; a wall of timber does not from an arrow; and only the hero's arrows burn what there is no storm for
+      const hap = sim.services.happenings, his = by === sim.state.run.playerId;
+      if (!hap?.setFire || (!his && !storm)) return;
+      const b = buildingUnder(sim, x, z, 1.1);
+      if (!b || b.kind === 'palisade' || hap.wouldBurn?.(b.id) || !sim.rng('combat').chance(his ? 0.4 : 0.12)) return;
+      if (his) sim.services.hero?.arson?.(b.id, true); else { hap.setFire(b.id); arena.dismay(b.settlement, 5); }
+    },
+    torchAt: (x, z) => {
+      const hap = sim.services.happenings, b = hap?.setFire ? buildingUnder(sim, x, z, 5) : null;
+      if (!b || !hap?.setFire?.(b.id)) return false;
+      arena.dismay(b.settlement, 5);
+      return true;
+    },
     playerHit: (f, victim, ranged, killed) => {
       const p = f.person;
       if (!p) return;
+      if (ranged) sim.services.hero?.struck?.('flesh');
       gainSkill(sim, p, ranged ? 'archery' : 'melee', killed ? 5 : ranged ? 1.4 : 1.2);
       if (!ranged) { sim.state.touch(p); }
       void victim;
@@ -144,7 +176,7 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
       state.touch(kp);
     }
     if (victim.isPlayer) notify('danger', 'You have been slain.', vp.id);
-    sim.events.emit('slain', { victim: vp.id, killer: kp?.id ?? 0, elite: false });
+    sim.events.emit('slain', { victim: vp.id, killer: kp?.id ?? 0, elite: false, x: victim.x, z: victim.z });
   }
 
   function onFightEnd(fight: Fight, result: FightResult): void {
@@ -298,6 +330,8 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
     groups: (side) => arena.groups(side),
     orderGroup: (group, order) => arena.orderGroup(group, order),
     siegeStatus: () => arena.siegeStatus(),
+    ladderSide: (side) => arena.ladderSide(side),
+    dismay: (settlement, by) => arena.dismay(settlement, by),
     retask: (fight, tasks, companies) => arena.retask(fight, tasks, companies),
     sideOf: (person) => arena.fighterOf(person)?.side ?? -1,
     isFighting: (person) => arena.inFight(person),
@@ -313,10 +347,22 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
     },
     fightOf: (person) => arena.fighterOf(person)?.fight ?? 0,
     reasonOf: (person) => arena.fights.get(arena.fighterOf(person)?.fight ?? 0)?.reason ?? '',
+    fallen: (person) => book.downBy(person),
+    against: (person) => {
+      const me = arena.fighterOf(person), f = me ? arena.fights.get(me.fight) : undefined;
+      if (!me || !f) return null;
+      const sides = f.sides.filter((_, i) => i !== me.side);
+      const up = (s: { members: Fighter[] }): number => s.members.filter((m) => m !== me && m.active && !m.gone).length;
+      return {
+        factions: sides.map((s) => s.faction), people: sides.flatMap((s) => s.members.map((m) => m.personId).filter((id) => id > 0)),
+        beside: f.sides[me.side] ? up(f.sides[me.side]) : 0, facing: sides.reduce((n, s) => n + up(s), 0),
+      };
+    },
     joinAlly: (person, ally) => arena.joinAlly(person, ally),
     disperse: (id) => { const f = arena.fights.get(id); if (f) arena.endFight(f, 'dispersed'); },
     anyFight: () => arena.anyFight(),
     blood: (person) => book.rec(person)?.blood ?? 1,
+    bleeding: (person) => !!book.rec(person)?.wounds.some((w) => w.rate > 0),
     shootBeast: (person, animal) => {
       const a = zone?.agent(person);
       const an = zone?.animals().find((x) => x.id === animal);
@@ -398,8 +444,9 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
   chainProjectiles(sim.view, () => proj.view());
   // the siege works of a storm (rams, ladders, engines) and the stones that fall on the walls
   sim.view.setSource('siegeWorks', () => arena.siegeWorkDraws());
+  proj.onFire = (s) => arena.env.fireLands?.(s.x, s.z, s.shooter, !!arena.fights.get(s.fight)?.scene);
   proj.onLand = (s) => { arena.fights.get(s.fight)?.scene?.stoneLanded(s.x, s.z); };
-  offs.push(() => { sim.view.setSource('siegeWorks', undefined); proj.onLand = null; });
+  offs.push(() => { sim.view.setSource('siegeWorks', undefined); proj.onLand = null; proj.onFire = null; });
 
   // ---- the world around the fights ----
   const prevHostile = sim.hostileNear;

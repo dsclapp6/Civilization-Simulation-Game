@@ -99,6 +99,8 @@ export interface BattleRec {
   clock: number;
   /** Winner of the detail fight: 'a' | 'd' | '' (not finished). */
   result: '' | 'a' | 'd' | 'draw';
+  /** The place was taken in the detail fight: its garrison broken, or its lord beaten (docs/WAR.md §Taking a place). */
+  taken?: 'garrison' | 'lord';
   /** Defence multiplier of the ground (walls and keeps in an assault, 1 in the open). */
   fort: number;
   /** Settlement whose siege this assault belongs to (−1 = a field battle). */
@@ -126,6 +128,8 @@ export interface SiegeRec {
   assaults: number;
   /** Defender morale 0..1. */
   morale: number;
+  /** The commander presses it himself from his camp (`fallBack`): the place loses heart faster, and no storm goes in but at his word. */
+  press?: boolean;
 }
 
 export interface CaptiveRec {
@@ -316,6 +320,8 @@ export interface MilitaryRuntime extends MilitaryApi {
   raid(house: HouseId, settlement: number, opts?: { size?: number }): number;
   /** Day the next raid on the player's lands is due (-1 before the first reckoning). */
   raidsDue?(): number;
+  /** A place taken outside a siege (a village the hero's own men have won): it is this House's to hold until the titles are settled. */
+  occupy?(settlement: number, by: HouseId): void;
   /** Two Houses are enemies in the field without a war (a feud or a raid). */
   declareFeud(a: HouseId, b: HouseId, days?: number, cause?: string): void;
   hostile(a: HouseId, b: HouseId): boolean;
@@ -338,6 +344,11 @@ export interface MilitaryRuntime extends MilitaryApi {
   stormNow?(army: number): Result;
   /** Sound the retreat: break off the battle (an orderly withdrawal), lift the siege, turn the host for home. */
   retreat?(army: number): Result & { lost?: number };
+  /** Fall back out of bowshot and keep the siege: the storm is broken off, the place stays shut in and loses heart. */
+  /** (`from`: the place, and after a storm already beaten off how many it had and with what heart it went into it). */
+  fallBack?(army: number, from?: { settlement?: number; had?: number; heart?: number }): Result & { lost?: number };
+  /** The place gives itself up to the host before it (false: nobody besieges it). */
+  surrender?(settlement: number): boolean;
   /** Brings an army up to strength with fresh men of these kinds (sworn to its House; a muster of hired swords and levies). */
   reinforce?(army: number, counts: Partial<Record<UnitKind, number>>): number;
   /** Puts a garrison of these kinds into a place for its lord (they live there and defend it). */

@@ -74,7 +74,7 @@ export interface GotoEnv {
   sim: Simulation;
   player: Pick<PlayerApi, 'body' | 'placeAt'> & Partial<Pick<PlayerApi, 'mounted' | 'restraint' | 'travel'>>;
   zone: Pick<ZoneApi, 'ledBy'> & Partial<Pick<ZoneApi, 'agents' | 'animals' | 'summon' | 'command' | 'leadAnimal'>> & { nav: Pick<ZoneApi['nav'], 'doorOf'> };
-  /** The campaign's phase ('march' | 'camp' | 'before' | 'storm') or null. */
+  /** The campaign's phase ('march' | 'camp' | 'before' | 'storm' | 'siege') or null. */
   campaignPhase(): string | null;
   economy?: Pick<EconomyApi, 'employment' | 'holding'>;
   social?: Pick<SocialApi, 'relations'>;
@@ -113,7 +113,7 @@ const KINDS: readonly KindDef[] = [
   { kinds: ['carpenter', 'sawpit'], name: 'The carpenter', icon: 'carpentry', group: 'village' },
   { kinds: ['tannery'], name: 'The tannery', icon: 'hammer', group: 'village' },
   { kinds: ['weaver'], name: 'The weaver', icon: 'tailoring', group: 'village' },
-  { kinds: ['manor_house', 'great_hall', 'keep_stone', 'motte'], name: 'The manor', icon: 'crown', group: 'village' },
+  { kinds: ['manor_house', 'palace', 'great_hall', 'keep_stone', 'motte'], name: 'The manor', icon: 'crown', group: 'village' },
   { kinds: ['school', 'library'], name: 'The school', icon: 'book', group: 'village' },
   { kinds: ['archery_butts'], name: 'The archery butts', icon: 'archery', group: 'village' },
   { kinds: ['well'], name: 'The well', icon: 'pin', group: 'village' },

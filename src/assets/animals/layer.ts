@@ -10,8 +10,10 @@ import { type Chunk, SkinnedCrowd } from '../characters/engine/crowd';
 import { rayCapsule } from '../characters/layer';
 import { BB, B_BONES, type BirdDims, birdDims, birdEvaluate, birdFK, type BirdState, buildBird, createBirdState } from './birds';
 import { isBird, quadSpec, type QuadKind } from './kinds';
-import { buildQuadruped, Q_BONES, QB, quadDims, type QuadDims } from './quadruped';
+import { buildQuadruped, buildQuadrupedFrom, Q_BONES, QB, quadDims, type QuadDims } from './quadruped';
 import { createQuadState, quadEvaluate, quadFK, type QuadAnim, type QuadState } from './quadAnim';
+import { animalModel, glbQuadBody } from './glbQuad';
+import { glbAvailable } from '../glbRegistry';
 
 interface AnimalState {
   id: number;
@@ -73,8 +75,14 @@ export function createAnimalLayer(palette: Palette): AnimalLayer {
     return item.male ?? (seed % 2 === 0);
   }
 
+  /** The species' imported model (animals/glbQuad.ts) once it has loaded; null = procedural. Checked only while models are listed. */
+  function modelOf(item: AnimalDrawItem, seed: number) {
+    return !isBird(item.kind) && glbAvailable() ? animalModel(item.kind as QuadKind, item.coat, maleOf(item, seed), !!item.young) : null;
+  }
+
   function keyOf(item: AnimalDrawItem, seed: number): string {
-    return `${item.kind}:${item.coat}:${item.young ? 1 : 0}:${maleOf(item, seed) ? 1 : 0}:${Math.round(item.scale * 20)}`;
+    const m = modelOf(item, seed);
+    return `${item.kind}:${item.coat}:${item.young ? 1 : 0}:${maleOf(item, seed) ? 1 : 0}:${Math.round(item.scale * 20)}${m ? `:${m.path}` : ''}`;
   }
 
   function build(st: AnimalState, item: AnimalDrawItem): void {
@@ -96,7 +104,9 @@ export function createAnimalLayer(palette: Palette): AnimalLayer {
     }
     let g = cache.get(key);
     if (!g) {
-      g = st.bird ? buildBird(st.bd!, !!item.young) : buildQuadruped(st.qd!);
+      const model = st.bird ? null : modelOf(item, st.seed);
+      const body = model ? glbQuadBody(model, st.qd!) : null;
+      g = st.bird ? buildBird(st.bd!, !!item.young) : body ? buildQuadrupedFrom(st.qd!, body) : buildQuadruped(st.qd!);
       if (cache.size > 300) cache.clear();
       cache.set(key, g);
     }

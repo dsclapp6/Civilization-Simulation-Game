@@ -47,6 +47,9 @@ function rulerAt(w: AiWorld, place: number): number {
   throw new Error(`no ruler at ${place}`);
 }
 
+/** New works begun (a house that burnt down is raised again whoever rules: happenings/rebuild.ts). */
+const staked = (w: ReturnType<typeof aiWorld>): number => w.cons.sites().filter((q) => q.work !== 'repair').length;
+
 describe('the AI rulers: who runs, and when', () => {
   it('are installed with the realm unless left out', () => {
     const on = aiWorld({ seed: SEED });
@@ -56,7 +59,7 @@ describe('the AI rulers: who runs, and when', () => {
     const none = aiWorld({ seed: SEED, noAi: true });
     expect(none.realm.ai).toBeUndefined();
     none.sim.advanceDays(6);
-    expect(none.cons.sites().length).toBe(0);
+    expect(staked(none)).toBe(0);
     expect(none.sim.state.ext['realm.ai']).toBeUndefined();
   });
 
@@ -104,7 +107,7 @@ describe('the AI rulers: who runs, and when', () => {
     w.ai.enabled = false;
     w.sim.advanceDays(8);
     expect(w.ai.table().length).toBe(0);
-    expect(w.cons.sites().length).toBe(0);
+    expect(staked(w)).toBe(0);
   });
 });
 

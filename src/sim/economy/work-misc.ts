@@ -15,7 +15,7 @@ import { CAREER_ECON, GOODS, GOOD_LIST, careerEcon, keyOf, pd } from './data';
 import { bagAdd, bagEntries, bagGet, bagTake, countGood } from './items';
 import { employmentOf } from './jobs';
 import { buyFreedom, fleeToTown, manumissionPrice } from './obligations';
-import { DRINK_SLAKE, POTTAGE, consume, drinkWater, eatAtHome } from './needs';
+import { DRINK_SLAKE, POTTAGE, RAW_WORTH, consume, drinkWater, eatAtHome } from './needs';
 import { openChoices, perkSum } from './perks';
 import { butcher, listButchery, slaughter } from './butchery';
 import {
@@ -274,13 +274,14 @@ function listSelf(E: Econ, p: Person, out: ActionOption[]): void {
     const hungry = p.needs.hunger;
     const drink = g.category === 'drink';
     const thirst = p.needs.thirst ?? 1;
-    const needed = drink ? Math.max(0.1, (0.97 - thirst) / DRINK_SLAKE) : Math.max(0.1, (0.95 - hungry) / (g.food ?? 0.3));
+    const worth = (g.food ?? 0.3) * (g.raw ? RAW_WORTH : 1);
+    const needed = drink ? Math.max(0.1, (0.97 - thirst) / DRINK_SLAKE) : Math.max(0.1, (0.95 - hungry) / worth);
     const unit = drink ? 0.25 : 1;
     const qty = Math.min(have, Math.max(unit, Math.ceil(needed / unit) * unit));
     const o = option({
-      id: `eat.${k}`, label: `${drink ? 'Drink' : 'Eat'} ${g.name.toLowerCase()} (${round1(qty)})`, seconds: 3, anim: drink ? 'drink' : 'eat', mainHand: drink ? 'cup' : 'none',
-      preview: drink ? `Slakes thirst by ${Math.round(Math.min(1 - thirst, DRINK_SLAKE * qty) * 100)}%` : `Eases hunger by ${Math.round((g.food ?? 0) * qty * 100)}%`,
-      priority: (drink ? thirst < 0.4 : hungry < 0.5) ? 60 : 10, ...base, data: { act: 'eat', key: k, qty } as WorkData,
+      id: `eat.${k}`, label: `${drink ? 'Drink' : g.raw ? 'Eat raw' : 'Eat'} ${g.name.toLowerCase()} (${round1(qty)})`, seconds: 3, anim: drink ? 'drink' : 'eat', mainHand: drink ? 'cup' : 'none',
+      preview: drink ? `Slakes thirst by ${Math.round(Math.min(1 - thirst, DRINK_SLAKE * qty) * 100)}%` : `Eases hunger by ${Math.round((g.raw ? worth : g.food ?? 0) * qty * 100)}%${g.raw ? ' · it may turn your stomach: better cooked over a fire' : ''}`,
+      priority: g.raw ? (hungry < 0.15 ? 55 : 6) : (drink ? thirst < 0.4 : hungry < 0.5) ? 60 : 10, ...base, data: { act: 'eat', key: k, qty } as WorkData,
     });
     if (drink ? thirst >= 0.95 && hungry >= 0.97 : hungry >= 0.97) { o.enabled = false; o.reason = drink ? 'You are not thirsty' : 'You are not hungry'; }
     out.push(o);
@@ -382,7 +383,7 @@ function listBuilding(E: Econ, p: Person, id: number, out: ActionOption[]): void
     out.push(o);
   }
   // boards and halls
-  if (['market_hall', 'guildhall', 'tavern', 'alehouse', 'manor_house', 'great_hall'].includes(b.kind)) {
+  if (['market_hall', 'guildhall', 'tavern', 'alehouse', 'manor_house', 'great_hall', 'palace'].includes(b.kind)) {
     out.push(option({ id: 'manage.jobs', label: 'Ask about work', seconds: 0, category: 'manage', priority: 6, ...base, data: { act: 'open', ui: { panel: 'jobs', settlement: b.settlement } } as WorkData }));
   }
   if (['market_hall', 'guildhall', 'manor_house', 'church'].includes(b.kind)) {

@@ -14,6 +14,7 @@ import { PROP_KINDS } from '../assets/props/props';
 import { CROP_KINDS } from '../assets/crops';
 import { computeLighting, createStage } from './stage';
 import { loadSurfaceTextures } from '../assets/core/surfaceTextures';
+import { preloadGlbModels } from '../assets/glbRegistry';
 import { checkbox, el, injectCss, LabelLayer, select, slider } from './ui';
 import {
   CATEGORIES, SCATTER_KINDS, decalSnow, disposeView, sheetCrops, sheetCulture, sheetCultures, sheetForts, sheetLevels, sheetProps, sheetSiege, sheetStages, sheetStates,
@@ -61,6 +62,9 @@ export function start(root: AppRoot): void {
   const stage = createStage(root.viewport);
   let surfDone = false;
   void loadSurfaceTextures(stage.renderer, 1024).then(() => { surfDone = true; });
+  // the imported models (public/models): the view is built again once they are in
+  let modelsDone = false;
+  void preloadGlbModels().then(() => { modelsDone = true; build(); });
   const lib = createAssetLibrary();
   const labels = new LabelLayer(root.ui);
   let view: ViewState | null = null;
@@ -307,7 +311,7 @@ export function start(root: AppRoot): void {
     frames++;
     if (frames % 20 === 1) updateStats();
     const need = v.fx ? 75 : 3;
-    if (frames >= need && surfDone && !win.__galleryReady) { updateStats(); win.__galleryReady = true; }
+    if (frames >= need && surfDone && modelsDone && !win.__galleryReady) { updateStats(); win.__galleryReady = true; }
     requestAnimationFrame(render);
   }
   root.ready();

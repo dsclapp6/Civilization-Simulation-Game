@@ -24,7 +24,7 @@ eligible is left the run ends and your Legacy gold stays.
 ## Controls
 
 **A hero run has a much shorter list** (docs/HERO.md, *Keys*): move, run, mount, act, fight, and four pages (**U** hero, **I** bag,
-**M** map, **O** story). The table below is for a full run; what it says of moving, looking, fighting and the map holds for both.
+**M** map, **C** your men), and **Tab** for weapons, healing and food at a touch. Any key can be changed under **Settings → Controls**. The table below is for a full run; what it says of moving, looking, fighting and the map holds for both.
 
 | Key / mouse | Action |
 |---|---|
@@ -289,6 +289,13 @@ and what is asked, and the ways out: **wait for ransom** (your House or family p
 the sentence** on the lord's works, **try to escape** at night (your Agility and Strength against the watch; caught, it goes worse) —
 or live as someone else. Only an enemy soldier who killed the lord's men, at war, under a cruel lord risks the rope, and is warned.
 
+In a hero run you are thrown into a dungeon instead, and get yourself out of it (docs/INTERIORS.md §Taken).
+
+### Under the castles and the cities
+
+A stone stairhead in the yard of a great castle goes down to its **dungeon**: keepers, keys, an armoury, and people in the cells who follow you when you let them out.
+A grating in the bank outside a city's wall goes down to its **sewer**, and up again in a street inside (docs/INTERIORS.md §Below). **E** opens either.
+
 ### Walls, sieges and commanding men
 
 A town at war shuts its gates at night (and always when an army is near), doubles the watch, sends the militia to the walls and, in
@@ -368,9 +375,11 @@ the walls (a night camp, the storm at dawn; by day the storm goes in at once). F
 Fights come from the road (bandits, wolves, a patrol that will not be talked round), from raiders and soldiers at your
 door, and from your own quarrels. When steel is out the weapon appears in your hand and the calendar slows.
 
-- **Melee.** Tap the left button for a quick blow, hold it for a heavy overhead stroke that costs more breath. Hold
-  the right button to guard. **Space** rolls out of the way: for a moment nothing can touch you. Every swing, guard and
-  roll costs **stamina**; out of breath you can only walk (the stamina bar turns amber and pulses).
+- **Melee.** Tap the left button for a quick blow, hold it for a big one that costs more breath. Hold the right button to guard.
+  **Space** slips a blow, the way the keys say (at a run it is a roll): for a moment nothing can touch you, and a blow out of it is a rushing one. Guard and
+  **Space** together drive him back with the shield or the boot. Taps and holds in a row make chains, and each kind of weapon has its own
+  (docs/WAR.md §Every weapon its own way); the fight card names what follows. Every swing, guard and
+  dodge costs **stamina**; out of breath you can only walk (the stamina bar turns amber and pulses).
 - **Bows and crossbows.** Hold the right button to draw. A **reticle** appears in the middle of the screen and its ring
   closes as the string comes back; then it holds steady (a held bow tires the arm). The arrow leaves along the camera:
   click the left button to loose. A long shot drops, so aim a little high. A crossbow must be spanned between shots.
@@ -383,6 +392,24 @@ door, and from your own quarrels. When steel is out the weapon appears in your h
 - **Down.** A heavy blow or loss of blood can knock you down: the screen darkens and says *You are down*. You cannot act
   until you are on your feet again (a few seconds, unless you are dying). A nobleman who yields is held for ransom
   instead of being killed.
+
+- **Shields** (docs/WAR.md §Sword and shield): a sword springs back off a raised shield. Hold the strike to break it, or jab from behind your own guard
+  (**K**, then **J**) to get past it. Raise your guard on the side the blow comes from. A split shield is mended at a smithy.
+
+- **Slip or guard** (docs/WAR.md §Slip or guard): dodge a sword, guard against a spear, and against arrows either will do if you time it.
+- **Things break** (docs/HERO.md §Wear): a blade by hitting, a shield by being hit. A smith mends both.
+
+### Fires, food and the road
+
+- **A campfire**: hold **E** in the open, with firewood. **E** on the fire cooks, warms you, and lets you sleep if you pitch a tent. Raw meat can be
+  eaten, but may make you ill (docs/ROADS.md §Camps).
+- **Patrols and watchmen** ask an armed stranger who he is. Go alone with your sword sheathed and nobody troubles you
+  (docs/ROADS.md §Patrols and watchmen).
+- **A barred gate**: hold **E** before it and call to the watch. They let you through the small door unless you are hated there, at war with them, or
+  there is fighting.
+- **Search the fallen** with **E**; chests and robbed carriages too. What you take from beasts and men a smith can use (docs/HERO.md §Made to order).
+- **Village stalls** sell food, plain clothes, bandages and torches; good armour is in the cities.
+- In a hero run: your own horse, treaties, companies for hire, and what each city is known for making are in docs/HERO.md.
 
 ### Lords, wars and levies
 

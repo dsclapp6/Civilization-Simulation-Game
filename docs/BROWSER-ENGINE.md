@@ -23,6 +23,25 @@ Base commit 047586d includes the merged Hero, story and combat PR. Keep one brow
 
 Track 30 FPS at 1280 × 720 on older integrated hardware, 60 at 1600 × 900 on recent integrated hardware and 60+ at 1920 × 1080 on discrete hardware. Aim for typical main thread work under 6 ms, simulation stalls under 2 ms and laptop memory under 1 GB. Measure warm and cold traversal, busy villages, combat, weather, indoor and map transitions, 1× and fast-forward. Use at least 600 frames for hardware sign-off. Record actual resolution alongside FPS. A missing device or extension leaves its metric unverified. Never equate a software renderer or a short automated sample with device certification.
 
+## Frame budget
+
+Measured on the owner's laptop (Snapdragon X Plus, built-in graphics), at 2304 × 1296, medium.
+
+| | before | after |
+|---|---|---|
+| Worst village view, full sharpness | 42 ms | 27 to 29 ms |
+| The same at the sharpness the game picks by itself | – | about 15 ms |
+| Great city | – | 14 to 17 ms |
+| Longest pause walking into a village | 500 to 700 ms | 275 ms, once |
+| Cold load | 12 s | 9 s |
+
+**What was slow was the graphics chip, not the processor**: 4 to 7 ms a frame of script against 42 ms of drawing. So the work went into the picture: the world is drawn at a sharpness that follows the
+frame rate (`src/render/pacing.ts`) while the text stays sharp, cheaper passes (`src/render/post/postFx.ts`), solid surfaces drawn without the test for holes, and every shader compiled
+behind the loading screen instead of at first sight (`src/render/warm.ts`).
+
+**Rust.** The kernels in `engine/` already do the heavy sums (terrain, long paths, trade). More of it would not raise the frame rate here. It would help next with: crowds of over a hundred people, plant placement while
+riding fast, and the first build of a great city. Building it needs the Rust toolchain.
+
 ## Implementation and maintenance
 
 The cold title starts in `src/app/title.ts`. The browser loads settings and asks IndexedDB whether a save exists. The title has no game loop. Entering a campaign fetches the game, session and background generation modules together. The full UI uses the same menu components on return. The game keeps the simulation, actor control and renderer on one thread so input and gameplay actions do not wait for a second authoritative state. Worker threads generate the continent and decode texture layers before transferring their buffers.

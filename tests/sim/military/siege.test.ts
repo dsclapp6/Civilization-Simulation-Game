@@ -219,4 +219,26 @@ describe('the assault plan (companies, captains, tasks)', () => {
     // and from the march it simply turns back
     expect(mil.retreat!(999999).ok).toBe(false);
   });
+
+  it('falling back keeps the siege: the ring stays shut, the place loses heart with each try and by the day, and gives up', () => {
+    const t = setupSiege('fallback-a', { body: true });
+    const { mil, id, M, sim, castle } = t;
+    const A = M.army(id)!;
+    const me = sim.state.persons.get(sim.state.run.playerId)!;
+    if (!A.men.includes(me.id)) addMan(M, A, me, 'knight');
+    expect(mil.stormNow!(id).ok).toBe(true);
+    const was = M.sieges.recOf(castle.id)!.morale;
+    expect(mil.fallBack!(id).ok).toBe(true);
+    expect(M.data.battles.some((b) => b.a === id)).toBe(false);
+    const rec = M.sieges.recOf(castle.id)!;
+    expect(rec.press).toBe(true);
+    expect(rec.morale).toBeLessThan(was);
+    expect(M.army(id)!.task).toBe('siege');
+    // nobody storms it but at the commander's word, and within two weeks the keys come out
+    let days = 0;
+    while (M.sieges.recOf(castle.id) && days < 14) { const a = M.army(id); if (a) a.supplies = a.men.length * 50; sim.advanceDays(1); days++; expect(M.data.battles.some((b) => b.a === id)).toBe(false); }
+    expect(days).toBeLessThan(14);
+    expect(M.realm.holderOf(castle.id)).toBe(A.house);
+    expect(mil.fallBack!(999999).ok).toBe(false);
+  });
 });

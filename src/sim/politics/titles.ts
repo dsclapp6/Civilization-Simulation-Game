@@ -101,7 +101,7 @@ function installCastellan(core: PoliticsCore, t: Title, to: Person): void {
   });
   state.setHouse(castellan, to.house);
   state.setHead(hh, castellan);
-  const home = pickHome(state, rng, seat.id, ['manor_house', 'keep_stone', 'motte', 'great_hall']);
+  const home = pickHome(state, rng, seat.id, ['palace', 'manor_house', 'keep_stone', 'motte', 'great_hall']);
   if (home) state.setHome(hh, home.id);
   hh.purse = 400 * tier;
   castellan.offices.push({ office: 'castellan', place: seat.id, since: Math.round(core.day) });

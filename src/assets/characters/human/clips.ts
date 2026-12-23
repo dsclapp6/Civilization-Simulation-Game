@@ -2,7 +2,8 @@
 // for axis conventions), root offsets in fractions of body height. Two-handed tools are
 // animated "item first": the tool's frame is keyed (ip/ir) and both hands reach it by IK,
 // which keeps hands glued to shafts and makes swings read clearly.
-import { type Clip, type ClipSpec, type PoseSpec, compileClip, NEUTRAL } from './pose';
+import { type Clip, type ClipSpec, type PoseSpec, compileClip, NEUTRAL, sampleClip } from './pose';
+import { MOTIONS, sampleMotion } from './motions';
 
 export interface ClipDef extends ClipSpec {
   /** Planted feet (ground frame, fractions of H): extra lateral width, z of left/right foot. */
@@ -653,5 +654,18 @@ const SPECS: Record<string, ClipDef> = {
 
 export const CLIPS: Record<string, { def: ClipDef; clip: Clip }> = {};
 for (const [name, def] of Object.entries(SPECS)) CLIPS[name] = { def, clip: compileClip(def) };
+
+// the motions of the fight (motions.ts): the same table, their legs their own; both hands on a two-handed weapon
+for (const [name, m] of Object.entries(MOTIONS)) {
+  CLIPS[name] = {
+    def: { dur: m.clip.dur, loop: m.clip.loop, keys: [], ground: m.ground, ikLAuto: name.startsWith('attack_') || name.startsWith('guard_') },
+    clip: m.clip,
+  };
+}
+
+/** The pose of any clip at time t. */
+export function readClip(clip: Clip, t: number, out: Float32Array): void {
+  if (clip.quats) sampleMotion(clip, t, out); else sampleClip(clip, t, out);
+}
 
 export function clipFor(name: string): { def: ClipDef; clip: Clip } | undefined { return CLIPS[name]; }

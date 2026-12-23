@@ -1,5 +1,6 @@
 // The hint card of the first-minutes guide (see core/guide.ts for what it says and when). A small parchment note
 // under the player plate: one hint at a time, gone when answered, dismissable, and switched off in the settings.
+import { keyed } from '../core/controls';
 import { foldButton, isCollapsed } from '../core/collapse';
 import { ageYears } from '../../sim/state';
 import { dayFlags } from '../core/hudModel';
@@ -135,7 +136,7 @@ export class Guide {
         h('span.mu-guide-title', null, def.title),
         foldButton('hints', 'the hint', (c) => this.el.classList.toggle('folded', c)),
         h('button.mu-guide-x', { type: 'button', tip: 'Got it', 'aria-label': 'Dismiss this hint', onclick: () => this.finish() }, icon('cross', 12))),
-      h('p', null, def.text),
+      h('p', null, keyed(def.text)),
       def.keys?.length ? h('div.mu-guide-keys', null, def.keys.map((x) => h('span.mu-key', null, x))) : null,
       h('div.mu-guide-foot', null,
         link ? h('button.mu-btn.small', { type: 'button', onclick: () => { this.finish(); this.deps.open(link.request); } }, link.label) : null,

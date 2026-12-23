@@ -38,6 +38,7 @@ export function installLaw(sim: Simulation, deps: Wave3Deps): LawRuntime {
   offs.push(sim.registerSystem({
     name: 'law.step', phase: 'perStep', order: 62,
     run: (_c, info) => {
+      if (sim.services.below?.inside()) return;
       patrol.step(info.dt);
       watch.step(info.dt);
     },

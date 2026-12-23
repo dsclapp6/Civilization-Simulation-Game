@@ -10,6 +10,19 @@ import * as THREE from 'three';
 import { hash01, hash3 } from '../../core/math';
 import { CHUNK_SIZE, CHUNKS_PER_SIDE, type ScatterItem, type ScatterKind, type WorldModel } from '../../world/types';
 import type { AssetLibrary, InstancedKit } from '../../assets/types';
+import type { BuildingView } from '../../core/view';
+import { GroundCover } from './groundCover';
+import { VillageClutter } from './villageClutter';
+
+/** Dense ground cover (groundCover.ts) inside most of the grass radius; off on low quality, where that radius is small. */
+function coverRadius(s: VegetationSettings): number {
+  return s.grass >= 20 ? Math.min(42, s.grass * 0.8) : 0;
+}
+
+/** Village clutter (villageClutter.ts) round the camera: nearer on low quality. */
+function clutterRadius(s: VegetationSettings): number {
+  return s.grass >= 20 ? 80 : 45;
+}
 
 const KINDS: ScatterKind[] = [
   'oak', 'beech', 'birch', 'ash', 'willow', 'pine', 'spruce', 'apple', 'bush', 'bramble', 'reeds', 'fern',
@@ -111,8 +124,19 @@ export class VegetationSystem {
   instances = 0;
   loadedChunks = 0;
 
+  /** Valheim pass: render-only grass, flowers, ferns and pebbles round the camera. */
+  readonly cover: GroundCover;
+  /** Valheim pass: render-only barrels, crates, woodpiles and the like round the homes near the camera. */
+  readonly clutter: VillageClutter;
+
   constructor(private readonly world: WorldModel, private readonly assets: AssetLibrary, private settings: VegetationSettings) {
     this.root.name = 'vegetation';
+    this.cover = new GroundCover(world, assets);
+    this.cover.configure(coverRadius(settings));
+    this.root.add(this.cover.root);
+    this.clutter = new VillageClutter(world, assets);
+    this.clutter.configure(clutterRadius(settings));
+    this.root.add(this.clutter.root);
     // hedgerow segments bucketed by the scatter chunks they cross
     const h = world.hedges;
     if (h) {
@@ -137,6 +161,8 @@ export class VegetationSystem {
 
   configure(s: VegetationSettings): void {
     this.settings = s;
+    this.cover.configure(coverRadius(s));
+    this.clutter.configure(clutterRadius(s));
     for (const band of this.meshes) for (const m of band) m.dirty = true;
     this.forceEval = true;
   }
@@ -195,6 +221,8 @@ export class VegetationSystem {
     }
     this.starved = loaded > 0 || !this.queue.length ? 0 : this.starved + 1;
     this.rebuildDirty();
+    this.cover.update(camera, Math.max(0.4, budgetMs - (performance.now() - t0)));
+    this.clutter.update(camera);
     return performance.now() - t0;
   }
 
@@ -208,6 +236,14 @@ export class VegetationSystem {
     }
     this.forceEval = true;
     this.update(camera, 0);
+    this.cover.settle(camera);
+    this.clutter.settle(camera);
+  }
+
+  /** Buildings keep the ground cover out of their footprints and gather the village clutter. */
+  setBuildings(list: readonly BuildingView[], version: number): void {
+    this.cover.setBuildings(list, version);
+    this.clutter.setBuildings(list, version);
   }
 
   private evaluate(camera: THREE.PerspectiveCamera): void {
@@ -483,6 +519,8 @@ export class VegetationSystem {
   }
 
   dispose(): void {
+    this.cover.dispose();
+    this.clutter.dispose();
     for (const band of this.meshes) for (const bm of band) bm.mesh?.dispose();
     this.chunks.clear();
     this.root.clear();

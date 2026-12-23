@@ -4,8 +4,8 @@ A new kind of run: you are one fighting man in a lord's service and you advance 
 household or live as anyone else. New run now goes straight to the class choice (Records and Scenario are gone from the
 menu): pick a class and a difficulty, and whether to play it with the story.
 
-**The story.** "From Spear to Crown" runs through the hero run unless you choose "Open world only": thirty-nine chapters in
-seven acts, from a trainee in your lord's yard to the leader of a host who takes the realm, with thirty-one side quests from
+**The story.** "From Spear to Crown" runs through the hero run unless you choose "Open world only": forty-four chapters in
+seven acts, from a trainee in your lord's yard to the leader of a host who takes the realm, with thirty-two side quests from
 myth and history. It is the first tab of the Hero page. See docs/STORY.md, and docs/STORY-SCRIPT.md for the full script.
 
 **The open road.** Running, riding, hunting, the traffic of the roads, what a place thinks of you and the levy at the gates are in
@@ -47,6 +47,12 @@ arms from a bazaar give extra skill points (below).
   The Hero tab lists them ("What foes carry"). Haggling raises your luck a little.
 - At a smithy you can reforge a piece up to your level + 3. Anywhere you can salvage a piece for 30% of its value. In a
   settlement you can sell (75% without a market). Mythic pieces cannot be sold.
+
+## Armouries
+
+A place's armoury gives a **weapon of a kind you do not carry yet** (another chance to try an axe, a spear, a mace) and a few more pieces from its racks. There are three:
+the racks of a hostile barracks, keep or great hall (docs/WAR.md §Their armoury), the vault in a dungeon (docs/INTERIORS.md §Below), and the armoury of a place
+you have just taken, which is yours to search.
 
 ## The map
 
@@ -97,7 +103,63 @@ arms from a bazaar give extra skill points (below).
 - **Abbeys** have their own tasks: fetch, deliver, clear rebels.
 - **Sieges**: send supplies to your lord's besieging army (60/240/960d) or give to his scholars. When a place your side
   besieged falls, its armoury opens to you (a site with an armoury's loot).
-- **Defeat** is not death: you wake at your lord's seat or the nearest abbey, 15% poorer.
+- **Defeat** is not death: you wake at your lord's seat or the nearest abbey, a fifth of your purse poorer.
+
+## Your horse
+
+A horse of your own comes when you hold **F** (`src/sim/hero/mounts.ts`).
+
+| horse | speed | stands | price | level | where |
+|---|---|---|---|---|---|
+| Old Dapple | × 0.70 | 70 | free | 1 | given to you: by the captain in the tale, at the start in the open world |
+| A rouncey | × 0.88 | 110 | 110d | 2 | any stable |
+| A courser | × 1.04 | 130 | 340d | 7 | a town |
+| A destrier in a quilted trapper | × 0.98 | 220 | 720d | 13 | a town |
+| An armoured destrier | × 1.08 | 340 | 1 600d | 21 | a city |
+
+The last two wear your colours: the trapper is a dyed cloth to the hocks, the armoured one has plate over it. The old horse is taken for half her price.
+**E** on a stable, or on the market cross or market hall of a town or a city. (Not every town has a stable; each has a cross.)
+
+## Treaties
+
+At the hall of a place that is not your lord's (**E** at its door) you can ask for three things, one after the other (`src/sim/hero/treaties.ts`):
+
+| treaty | asks for | gives, every day |
+|---|---|---|
+| Safe conduct | a gift, standing −20 | a little |
+| Trade | level 3, standing 5, a day after the last | four times that |
+| Sworn aid | level 8, standing 25, four days after | nearly seven times, and room for two more men in your pay |
+
+The bigger the place, the more it pays. War between your lords stops the pay. A place that comes to hate you (below −30) tears the treaty up. A
+place you are sworn to may send for you when it is attacked. The War part of the Hero page lists them.
+
+## Men for hire
+
+- **Men of your own** are kept by the day, as before.
+- **A company** (`src/sim/hero/company.ts`) is hired at a tavern for six days: spearmen, archers, men-at-arms, in a city knights too. Paid at once.
+  Better places have bigger and better ones.
+- They wait where they drink. **Sound your horn** and they come up the road at a run, six seconds later, into whatever you are in
+  the middle of. Send them away and they wait again. The same horn calls the men of your own.
+
+## What each place makes
+
+Every city is known for one craft (`src/world/crafts.ts`, `src/sim/hero/makers.ts`):
+
+- **The greatest city** makes everything well and shields best of all. In new worlds it is called **Balgor**.
+- **Other cities** are each known for something else: swords, plate, bows, mail, hammers and so on.
+- **Towns** have a lesser name for something. **Villages** make plain honest gear.
+
+A piece of a place's own craft bears its name ("a steel heater shield of Balgor"), is better, has a mark of its own (a Balgor shield
+stops more and stands 1.4 times the hacking before it splits), costs more, and is cheaper to better in that city. Smiths can only work so high: a village to level 10, a town to 24, a city to 40.
+The Bazaar part of the Hero page lists what the places you know are known for.
+
+## Fit for the task, and levels by place
+
+- **Places** have levels: a city's men are harder than the men of the land about it. The place line in the HUD shows the level, amber when it is hard for
+  you, red when it is beyond you.
+- **Beasts** have levels too, with the land they live in: "Grey wolf, level 9" is bigger and hits harder.
+- **Tasks** weigh your level, arms, armour, shield and wounds against the work (`src/sim/hero/fit.ts`) and say what is short: "You want better armour
+  and your shield mended first". Nothing stops you from going. The tale leads you through places in order; in the open world that is up to you.
 
 ## The price of a fall
 
@@ -112,6 +174,19 @@ When you are killed you do not lose the run, but a fall costs you (`recover` and
 
 The Hero tab shows the last fall and the running count: "The price of a fall: 3 ranks lost; 1 point owed". The tree's
 ranks can be bought back with the points of later levels. Tests: `tests/sim/hero/fall.test.ts`.
+
+**Your men stand over you** (`stoodOver` in `src/sim/hero/index.ts`). If men of yours are still on their feet when you are struck down, they fight on, and nobody
+carries you off while they do. If they win, you are bandaged where you lie: it costs the rank, not the purse. If they lose, or it lasts more than forty seconds, it
+ends as it would have without them.
+
+**Beaten, but not killed** (`lieThere` in `src/sim/hero/index.ts`). When a fight is over and you cannot get up:
+
+- If those who beat you serve a lord with a dungeon, or you are already in one, they carry you off after about two seconds (docs/INTERIORS.md §Taken).
+- If your own side won, or it was only a duel, you are helped to your feet and pay nothing.
+- Otherwise you are found after six seconds and wake at the abbey, for the one price above.
+- If you are only stunned, it passes.
+
+Tests: `tests/sim/hero/down.test.ts`.
 
 ## Gear on the body
 
@@ -173,6 +248,7 @@ What you wear shows on your man, in the world and on the Gear tab (`src/sim/hero
 - **Coming up late.** A man who joins a battle under way takes his place in it, and nobody else is moved.
 - **At a storm** your own men go in by the plan until you give them an order yourself. When the walls are lost and only a handful
   of the garrison is left up there, they throw down their arms. (`src/combat/commander.ts`, `src/combat/scene.ts`)
+- **Each weapon has its own way of fighting**, with its own chains and finishers: the table is in docs/WAR.md §Every weapon its own way.
 - **Combos.** Strike again as a blow ends (within about half a second) and the next blow chains on, up to three:
   - each chained blow is a different form: a forehand cut, then a backhand, then a diagonal finisher; an overhead
     alternates its diagonals; a thrust goes straight, then rising;
@@ -207,28 +283,95 @@ cards are drawn smaller: about three quarters of their old size. **Settings → 
   ground rather than float over it.
 - (`src/assets/characters/engine/crowd.ts`: `CROWD_SMOOTH`, set by the quality preset through `AssetLibrary.setDetail`.)
 
+## Quick menu
+
+Hold nothing, open nothing: **Tab** (`src/ui/hud/quick.ts`, `src/sim/hero/quick.ts`) shows what you may want at once, in short lists.
+
+| list | what is in it |
+|---|---|
+| Weapons | the best you carry of each kind, your shield, your bare hands; the state of each |
+| Fire | light a torch, light your arrows, put them out |
+| Healing | bandage (stops the bleeding, 14% of your health), healing salve (38%); one every seven seconds |
+| Food | the best you carry, and what it does |
+
+Press the number beside it, or click it. What you cannot use now says why.
+
+## Wear
+
+A weapon is used up by **hitting** things (`src/sim/hero/wear.ts`). Carrying it, holding it up and swinging at nothing cost nothing.
+
+| what it meets | costs |
+|---|---|
+| Flesh | 1 |
+| Mail or plate | 1.7 |
+| A shield or a parrying blade | 2.6 |
+
+A common blade is good for about 260 blows into flesh, an uncommon one for 1.4 times that, a rare one for twice. Relics do not break, nor
+does the wood of the yard. Below 45% it cuts a little worse; at nothing it breaks, and is no use until a smith has mended it. A shield wears by the
+blows it stops (docs/WAR.md §Sword and shield). Held up with nothing striking it, it loses nothing.
+
+## Side arms
+
+Anyone may carry another calling's weapon: an archer a blade, a thief a spear, a knight a bow. It is a **side arm**. It has half its attack, none of
+its other gifts, and your class's skills add nothing to it. Every bazaar has one plain one for your class.
+
+## Fire and light
+
+- **Torches** (`src/sim/torches.ts`) stand on posts along the streets, in brackets on the inner face of walls, in iron baskets at the
+  gates, and on the walls of castle rooms. After dark they are what a place is lit by.
+- **A torch in your hand**: Tab, *Light a torch*. You need a torch in the bag (markets and stalls sell
+  them, and you can make some at a campfire). It burns for about a third of a day.
+- **Fire arrows**: with a bow in hand, by a campfire, a street torch, a burning house or your own torch, you light the next ten arrows. They burn a man for a few seconds and set thatch and timber alight. Enemy archers who stand by a fire do
+  the same.
+- **Put fire to it**: with a lit torch in hand, on the wheel of a timber building (docs/WAR.md §Fire and rebuilding).
+
+## Searching the fallen
+
+Nothing jumps out of a dead man any more. **E** searches him where he lies (`src/sim/hero/spoils.ts`). What he has about him goes by what he was: a purse,
+now and then a piece of his gear, and bread, bandages, arrows, leather, iron. A knight and a captain carry most. A wagon or a carriage has
+its strongbox, its load, and what the travellers had with them for the road.
+
+Animals are cut up: a slice of meat, and hide, leather or wool where the beast has it. All of it is stuff a smith or a cook takes.
+
+## Made to order
+
+A smith makes you a piece from what you bring (`src/sim/hero/craft.ts`): iron, planks, leather or hides, cloth or wool, and a fee. It is the cheap way to decent
+gear. Only a city's smiths make rare pieces, for twice the stuff.
+
+## Your men
+
+`src/sim/hero/companions.ts`. **C** opens *Men*, wherever you have any; in a battle it is battle mode.
+
+- **At the tavern** the lord's own men drink. Each can be hired **for a week**, in his lord's colours, after which he goes home; or **for good**, for about
+  twelve times as much. Spearmen from level 3, the better ones later. Where you are hated nobody comes.
+- **Stay here / Follow me**, one by one or all. A man told to stay is there when you come back, weeks later.
+- **Call him** when he is within earshot (450 m). Farther off, **send a pigeon**: choose a place or your own camp fire, pay the bird and his
+  food and drink for the way, and he walks there.
+
 ## Keys
 
-A hero run has one short set of keys, listed under **F1** too:
+One key, one thing. **Settings → Controls** binds any of them to another key; taking a key that is in use makes the two change places.
 
 | Key | What it does |
 |---|---|
-| **W S** | Forward and back |
-| **A D** | Turn left and right: with **W** held you bend round to that side, alone you turn where you stand. With the weapon drawn on foot they step aside |
+| **W S A D** | Forward, back, left, right. With **W** held, A and D bend round; alone they turn you where you stand; with the weapon drawn they step aside |
 | Mouse, or **← →** | Turn the view |
-| **Shift** | Hold to run (gallop on a horse) |
-| **F** | Mount or dismount |
+| **Shift** | Run (gallop on a horse) |
+| **F** | Horse: mount, dismount; hold to call yours |
 | **E** | Do, talk, take; hold it for every choice |
-| **G** | Draw or put away your weapon |
+| **Tab** | Quick menu: weapons, healing, food |
+| **Z** | Sleep or wait |
+| **G** | Draw or put away the weapon |
 | Left button or **J** | Strike; hold for a heavy blow |
 | Right button or **K** | Guard (with a bow: draw) |
-| **Space** | Roll out of the way |
+| **Space** | Dodge |
 | **Q** / **V** | Your two skills |
-| **M** · **O** · **U** · **I** · **Z** | Map · story · hero · bag · sleep or wait |
+| **C** | Command: your men, or the battle |
+| **U** · **I** · **M** | You (story, tasks, gear, skills) · bag · map |
 | **Alt** / **Esc** | Free the cursor / close a page, or open the menu |
 
-In a battle where you command men, **4 to 8** and **C** give orders (PLAYING.md). The keys of the other books (ledger, family,
-realm, builder, ruler, *live as*) do nothing in a hero run; the books that make sense for a hero are in the menu.
+In battle mode, **4 to 7** choose a group. The keys of the other books (ledger, family, realm, builder, ruler, *live as*) do nothing in
+a hero run; the books that make sense for a hero are in the menu. The bar of moves that used to come up with the weapon is gone.
 
 ## Code
 

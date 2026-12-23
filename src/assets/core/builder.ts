@@ -5,6 +5,7 @@
 // channel becomes one mesh with one shared material.
 import * as THREE from 'three';
 import { surfaceFor } from './surfaceClass';
+import { SURF } from './surfaceTextures';
 
 export type V3 = [number, number, number];
 export type V2 = [number, number];
@@ -53,6 +54,8 @@ export const F = {
   Recess: 128,
   /** Painted: keeps its plain colour, whatever material that colour is like (a carriage's panels). */
   Plain: 256,
+  /** Dressed stone, however dark: wears the tile of large squared blocks (the walls under the ground). */
+  Dressed: 512,
 } as const;
 
 export type Col = number;
@@ -106,9 +109,15 @@ export function posHash(x: number, y: number, z: number, salt = 0): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
+/** Leaf atlas layout (core/leafAtlas.ts): u from LEAF_U0 to 1 is the leaf cluster; NO_CARD_UV an opaque white texel. */
+export const LEAF_U0 = 0.125;
+export const NO_CARD_UV: readonly [number, number] = [0.0625, 0.5];
+
 export interface GeometryOptions {
   /** Which material channel to emit. */
   mat?: MatId;
+  /** Emit uv (leaf cards' atlas coordinates; every other face a white texel). */
+  uv?: boolean;
   /** Emit the aSurf attribute (x = snow mask, y = seasonal grass tint mask) and aTex (photo layer + 1, 0 = none: core/surfaceClass.ts). */
   surf?: boolean;
   /** Emit aSway (wind weight). */
@@ -118,6 +127,11 @@ export interface GeometryOptions {
   /** Ground-contact darkening: vertices below this height darken (0 disables). */
   aoHeight?: number;
   aoStrength?: number;
+  /**
+   * Per-vertex shade (index triangle × 3 + vertex) multiplied into the colour after the surface class is read from it,
+   * so a darkened face keeps its material (buildings/shading.ts).
+   */
+  shade?: ArrayLike<number>;
 }
 
 /**
@@ -148,6 +162,8 @@ export class MeshBuilder {
   center: V3 = [0, 0, 0];
   /** Record nothing (a recipe run only for what it says of the building: interior plans). */
   dry = false;
+  /** Atlas UVs of the leaf cards' triangles (by triangle index); all other triangles take NO_CARD_UV. */
+  readonly cardUV = new Map<number, readonly number[]>();
 
   private m = new THREE.Matrix4();
   private stack: THREE.Matrix4[] = [];
@@ -223,6 +239,30 @@ export class MeshBuilder {
     this.triCols(a, b, c, cc, cc, cc);
     this.triCols(a, c, d, cc, cc, cc);
     return this;
+  }
+
+  /**
+   * A leaf card (the targeted visual upgrade): a quad c ± u ± v, two triangles carrying the leaf atlas's cluster in their
+   * UVs (alpha-tested by the cards material), the `bottom` colour along its lower edge and `top` along the upper.
+   */
+  card(c: V3, u: V3, v: V3, bottom: Col, top: Col): this {
+    const k = 1 + (this.rand() - 0.5) * 2 * this.jitter;
+    const f = (h: Col): number[] => { const l = lin(h); return [l[0] * k, l[1] * k, l[2] * k]; };
+    const B = f(bottom), T = f(top);
+    const p = (su: number, sv: number): V3 => [c[0] + u[0] * su + v[0] * sv, c[1] + u[1] * su + v[1] * sv, c[2] + u[2] * su + v[2] * sv];
+    const p00 = p(-1, -1), p10 = p(1, -1), p11 = p(1, 1), p01 = p(-1, 1);
+    this.cardTri(p00, p10, p11, B, B, T, [LEAF_U0, 0, 1, 0, 1, 1]);
+    this.cardTri(p00, p11, p01, B, T, T, [LEAF_U0, 0, 1, 1, LEAF_U0, 1]);
+    return this;
+  }
+
+  private cardTri(a: V3, b: V3, c: V3, ca: readonly number[], cb: readonly number[], cc: readonly number[], uv: readonly number[]): void {
+    const A = this.xf(a);
+    let B = this.xf(b), C = this.xf(c), cB = cb, cC = cc, w = uv;
+    if (this.mirrored) { const t = B; B = C; C = t; const s = cB; cB = cC; cC = s; w = [uv[0], uv[1], uv[4], uv[5], uv[2], uv[3]]; }
+    const t = this.tLayer.length;
+    this.emit(A, B, C, ca, cB, cC);
+    if (!this.dry) this.cardUV.set(t, w);
   }
 
   /** Quad with per-vertex colours (sRGB hex each). */
@@ -529,7 +569,9 @@ export class MeshBuilder {
     const W = opts.sway ? new Float32Array(nv) : null;
     const Lf = opts.leaf ? new Float32Array(nv) : null;
     const Ct = opts.leaf ? new Float32Array(nv * 3) : null;
+    const UV = opts.uv ? new Float32Array(nv * 2) : null;
     const aoH = opts.aoHeight ?? 0, aoS = opts.aoStrength ?? 0.3;
+    const shadeK = opts.shade;
     let w = 0;
     for (const t of idx) {
       const o = t * 9;
@@ -542,7 +584,8 @@ export class MeshBuilder {
       const nl = Math.hypot(nx, ny, nz) || 1;
       nx /= nl; ny /= nl; nz /= nl;
       const fl = this.tFlags[t];
-      const tex = T && !(fl & F.Plain) ? surfaceFor((this.col[o] + this.col[o + 3] + this.col[o + 6]) / 3, (this.col[o + 1] + this.col[o + 4] + this.col[o + 7]) / 3, (this.col[o + 2] + this.col[o + 5] + this.col[o + 8]) / 3, this.tLayer[t]) : 0;
+      // (cloth is woven whatever its dye: a yellow flag is not thatch)
+      const tex = T && fl & F.Dressed ? SURF.ashlar + 1 : T && !(fl & F.Plain) ? opts.mat === Mat.Cloth ? SURF.linen + 1 : surfaceFor((this.col[o] + this.col[o + 3] + this.col[o + 6]) / 3, (this.col[o + 1] + this.col[o + 4] + this.col[o + 7]) / 3, (this.col[o + 2] + this.col[o + 5] + this.col[o + 8]) / 3, this.tLayer[t]) : 0;
       for (let v = 0; v < 3; v++) {
         const pi = o + v * 3, wi = (w + v) * 3;
         P[wi] = this.pos[pi]; P[wi + 1] = this.pos[pi + 1]; P[wi + 2] = this.pos[pi + 2];
@@ -553,12 +596,18 @@ export class MeshBuilder {
           const s = Math.min(1, Math.max(0, y / aoH));
           k = 1 - aoS * (1 - s * s * (3 - 2 * s));
         }
+        if (shadeK) k *= shadeK[t * 3 + v];
         C[wi] = this.col[pi] * k; C[wi + 1] = this.col[pi + 1] * k; C[wi + 2] = this.col[pi + 2] * k;
         if (S) { S[(w + v) * 2] = fl & F.Snow ? 1 : 0; S[(w + v) * 2 + 1] = fl & F.Grass ? 1 : 0; }
         if (T) T[w + v] = tex;
         if (W) W[w + v] = this.sway[t * 3 + v];
         if (Lf) Lf[w + v] = this.leaf[t * 3 + v];
         if (Ct) { Ct[wi] = this.ctr[pi]; Ct[wi + 1] = this.ctr[pi + 1]; Ct[wi + 2] = this.ctr[pi + 2]; }
+        if (UV) {
+          const cu = this.cardUV.get(t);
+          UV[(w + v) * 2] = cu ? cu[v * 2] : NO_CARD_UV[0];
+          UV[(w + v) * 2 + 1] = cu ? cu[v * 2 + 1] : NO_CARD_UV[1];
+        }
       }
       w += 3;
     }
@@ -571,6 +620,7 @@ export class MeshBuilder {
     if (W) g.setAttribute('aSway', new THREE.BufferAttribute(W, 1));
     if (Lf) g.setAttribute('aLeaf', new THREE.BufferAttribute(Lf, 1));
     if (Ct) g.setAttribute('aCenter', new THREE.BufferAttribute(Ct, 3));
+    if (UV) g.setAttribute('uv', new THREE.BufferAttribute(UV, 2));
     g.computeBoundingBox();
     g.computeBoundingSphere();
     return g;

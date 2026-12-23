@@ -14,7 +14,9 @@ import type { BuildingView, FortView, FxEvent } from '../core/view';
 import type { AssetLibrary, BuildingAsset, Palette } from '../assets/types';
 import type { WorldModel } from '../world/types';
 import { adoptObject } from './sky/atmospherePatch';
-import { BUILDING_FADE } from '../assets/core/materials';
+import { BUILDING_FADE, holedOf, solidOf } from '../assets/core/materials';
+import { OCCLUDERS } from './post/postFx';
+import { SEE_RADIUS, SEE_THROUGH } from '../assets/core/seeThrough';
 import { constructionStep } from '../assets/buildings/states';
 import { placedRot, placedY, WALL_PIECES, type WallPiece } from '../assets/buildings/placement';
 
@@ -58,10 +60,12 @@ interface Entry {
   proxyShown: boolean;
   /** Cross-fading from a previous lod (kept out of instanced batches meanwhile). */
   fade: Fade | null;
+  /** Its model wears the solid twins of its materials (assets/core/materials.ts `solidOf`). */
+  solid: boolean;
 }
 
 /** Identical static buildings drawn as one InstancedMesh per sub-mesh (docs/ART.md section 11). */
-interface Batch { meshes: THREE.InstancedMesh[] }
+interface Batch { meshes: THREE.InstancedMesh[]; /** Whose models they are. */ ids: number[]; solid: boolean }
 /** Smallest group worth instancing. */
 const BATCH_MIN = 3;
 
@@ -122,14 +126,16 @@ function unitGable(): THREE.BufferGeometry {
 }
 
 /** Kinds whose lit doorways throw a warm pool of light on the ground at night. */
-const POOL_KINDS = new Set<BuildingKind>(['hovel', 'cottage', 'longhouse', 'townhouse', 'manor_house', 'smithy', 'bakehouse', 'brewhouse', 'alehouse', 'tavern', 'great_hall', 'guildhall', 'market_hall']);
+const POOL_KINDS = new Set<BuildingKind>(['hovel', 'cottage', 'longhouse', 'townhouse', 'manor_house', 'smithy', 'bakehouse', 'brewhouse', 'alehouse', 'tavern', 'great_hall', 'palace', 'guildhall', 'market_hall']);
 const MAX_POOLS = 160;
 
 const POOL_VERT = /* glsl */`
 varying vec2 vUv;
 varying float vK;
+varying float vPh;
 void main() {
   vUv = uv * 2.0 - 1.0;
+  vPh = instanceColor.g;
   vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
   // seen edge-on the flat pool would show its clipped edges: fade it at grazing angles
   float up = abs(normalize(cameraPosition - wp.xyz).y);
@@ -138,22 +144,41 @@ void main() {
 }`;
 const POOL_FRAG = /* glsl */`
 uniform float uNight;
+uniform float uTime;
 varying vec2 vUv;
 varying float vK;
+varying float vPh;
 void main() {
-  // lamplight spilling out of a doorway: a warm, soft pool, brightest by the door (vUv.y = 1)
+  // lamplight spilling out of a doorway: a warm, soft pool, brightest by the door (vUv.y = 1), flickering with the
+  // house's hearth (the same phase and beat as its windows: assets/core/materials.ts createWindowMaterial)
   float r = length(vUv * vec2(1.0, 0.85) - vec2(0.0, 0.25));
-  float a = pow(max(0.0, 1.0 - r), 2.4) * vK * uNight;
+  float fl = 0.93 + 0.05 * sin(uTime * 1.7 + vPh) + 0.02 * sin(uTime * 4.1 + vPh * 2.3);
+  float a = pow(max(0.0, 1.0 - r), 2.4) * vK * uNight * fl;
   gl_FragColor = vec4(vec3(1.0, 0.52, 0.17) * a * 0.62, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
 
-const SMOKE_KINDS = new Set<BuildingKind>(['hovel', 'cottage', 'longhouse', 'townhouse', 'manor_house', 'smithy', 'bakehouse', 'brewhouse', 'alehouse', 'tavern', 'great_hall', 'bloomery', 'kiln', 'charcoal_mound']);
+const SMOKE_KINDS = new Set<BuildingKind>(['hovel', 'cottage', 'longhouse', 'townhouse', 'manor_house', 'smithy', 'bakehouse', 'brewhouse', 'alehouse', 'tavern', 'great_hall', 'palace', 'bloomery', 'kiln', 'charcoal_mound']);
 
 export interface BuildingSettings {
   detailDistance: number;
   drawBudget: number;
+}
+
+/**
+ * Put on the solid or the cuttable twin of every material of a model; a mesh the interiors layer dresses is left alone. A solid
+ * wall is laid down in the depth pass (post/postFx.ts OCCLUDERS), one that is cut or thinned is not.
+ */
+function wear(o: THREE.Object3D, solid: boolean): void {
+  o.traverse((c) => {
+    const mesh = c as THREE.Mesh;
+    if (!mesh.isMesh || mesh.userData.mlCutBase) return;
+    const of = solid ? solidOf : holedOf;
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(of) : of(mesh.material);
+    if (solid && (mesh.material as THREE.Material).name === 'ml-opaque') mesh.layers.enable(OCCLUDERS);
+    else mesh.layers.disable(OCCLUDERS);
+  });
 }
 
 export class BuildingSystem {
@@ -239,7 +264,7 @@ export class BuildingSystem {
     this.roofMesh = mk(this.gableGeo, 'building-proxy-roofs');
     this.towerMesh = mk(this.boxGeo, 'building-proxy-towers');
     this.poolMat = new THREE.ShaderMaterial({
-      uniforms: { uNight: { value: 0 } }, vertexShader: POOL_VERT, fragmentShader: POOL_FRAG,
+      uniforms: { uNight: { value: 0 }, uTime: { value: 0 } }, vertexShader: POOL_VERT, fragmentShader: POOL_FRAG,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -12,
     });
@@ -276,7 +301,8 @@ export class BuildingSystem {
   private requestKey(b: BuildingView): string {
     const c = constructionStep(b.construction);
     const d = Math.round(b.damage * 4);
-    return `${b.kind}|${b.level}|${b.culture}|${b.seed}|${c}|${d}|${b.ownerColor ?? -1}|${this.fortKey(b.id)}`;
+    const a = b.ownerArms;
+    return `${b.kind}|${b.level}|${b.culture}|${b.seed}|${c}|${d}|${b.ownerColor ?? -1}${a ? `:${a.charge}:${a.pattern}` : ''}|${this.fortKey(b.id)}`;
   }
 
   /**
@@ -325,7 +351,7 @@ export class BuildingSystem {
           id: b.id, kind: b.kind, key, x: b.x, y: 0, z: b.z, rot: b.rot, occupied: b.occupied, onFire: b.onFire,
           construction: b.construction, view: b, asset: null, assetLod: -1, assetKey: '', meshes: 3, detailed: false,
           dist: Infinity, smoke: [], emitters: [], fire: [], smokeTimer: hash01(b.id, 7) * 0.5, lit: -1, height: 6, lastDetailed: -1,
-          isStatic: false, batched: false, proxySlots: [-1, -1, -1], proxyShown: false, fade: null,
+          isStatic: false, batched: false, proxySlots: [-1, -1, -1], proxyShown: false, fade: null, solid: false,
         };
         this.entries.set(b.id, e);
         moved = true;
@@ -380,7 +406,7 @@ export class BuildingSystem {
     const f = this.forts.get(b.id);
     const asset = this.assets.building({
       kind: b.kind, level: b.level, culture: b.culture, seed: b.seed,
-      construction: b.construction, damage: b.damage, ownerColor: b.ownerColor, lod, gate: f?.gate, breach: f?.breach,
+      construction: b.construction, damage: b.damage, ownerColor: b.ownerColor, ownerArms: b.ownerArms, lod, gate: f?.gate, breach: f?.breach,
       // near models leave their doorways dark: the interiors layer hangs the leaves that swing (docs/INTERIORS.md)
       doorLeaves: lod > 0,
     });
@@ -393,6 +419,7 @@ export class BuildingSystem {
       fade = { e, old, oldKey: e.assetKey, t0: this.now, t: 0 };
       this.fades.push(fade);
       e.fade = fade;
+      wear(old.object, false);
       this.hookFade(old.object, fade, 2);
     } else if (old) {
       this.detailRoot.remove(old.object);
@@ -400,6 +427,7 @@ export class BuildingSystem {
       this.ref(e.assetKey, -1);
     }
     e.asset = asset;
+    e.solid = false;
     e.assetLod = lod;
     e.assetKey = key;
     this.ref(key, 1);
@@ -486,6 +514,7 @@ export class BuildingSystem {
     budgetMs: number, generous = false): readonly FxEvent[] {
     this.frame++;
     this.now = time;
+    this.poolMat.uniforms.uTime.value = time;
     this.fadeSwaps = dt > 0 && !generous;
     this.fxOut.length = 0;
     const s = this.settings;
@@ -532,7 +561,7 @@ export class BuildingSystem {
         const f = this.forts.get(b.id);
         this.assets.building({
           kind: b.kind, level: b.level, culture: b.culture, seed: b.seed,
-          construction: b.construction, damage: b.damage, ownerColor: b.ownerColor, lod: 2, gate: f?.gate, breach: f?.breach,
+          construction: b.construction, damage: b.damage, ownerColor: b.ownerColor, ownerArms: b.ownerArms, lod: 2, gate: f?.gate, breach: f?.breach,
         }).dispose();
         this.keySeen.set(key, this.frame);
         this.genCooldown = 6;
@@ -542,6 +571,7 @@ export class BuildingSystem {
     if (created) this.applyVisibility();
     this.stepFades();
     let detailed = 0;
+    this.thinned.clear();
     for (const e of this.detailedList) {
       if (!e.asset || !e.detailed) continue;
       detailed++;
@@ -549,7 +579,8 @@ export class BuildingSystem {
       if (d < 700) e.asset.update?.(time, dt);
       // the library multiplies by the night level itself (docs/ART.md section 6)
       const lit = e.occupied ? 1 : 0;
-      if (lit !== e.lit) { e.asset.setLit?.(lit); e.lit = lit; this.batchDirty = true; }
+      if (lit !== e.lit) { e.asset.setLit?.(lit); e.lit = lit; e.solid = false; this.batchDirty = true; }
+      this.dress(e);
       if (d < 450) this.emitFx(e, dt);
     }
     this.detailedCount = detailed;
@@ -563,7 +594,32 @@ export class BuildingSystem {
       this.rebuildProxies();
     }
     if (this.batchDirty && this.frame - this.lastBatch >= 8) this.rebuildBatches();
+    for (const b of this.batches) {
+      let solid = true;
+      if (this.thinned.size) for (const id of b.ids) if (this.thinned.has(id)) { solid = false; break; }
+      if (b.solid === solid) continue;
+      b.solid = solid;
+      for (const m of b.meshes) wear(m, solid);
+    }
     return this.fxOut;
+  }
+
+  /** The buildings the line from the camera to the player passes: their walls thin out (assets/core/seeThrough.ts). */
+  private readonly thinned = new Set<number>();
+  /** A wall that has to be cut or thinned wears the material that can be; every other the solid one, which is far cheaper. */
+  private dress(e: Entry): void {
+    let solid = !e.fade;
+    if (solid && SEE_THROUGH.on.value > 0.5) {
+      const a = SEE_THROUGH.eye.value, b = SEE_THROUGH.focus.value, def = BUILDINGS[e.kind];
+      const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz;
+      const t = l2 > 1e-6 ? Math.max(0, Math.min(1, ((e.x - a.x) * dx + (e.z - a.z) * dz) / l2)) : 0;
+      const r = Math.hypot(def.w, def.d) / 2 + SEE_RADIUS + 1.5;
+      if ((e.x - a.x - dx * t) ** 2 + (e.z - a.z - dz * t) ** 2 < r * r) { solid = false; this.thinned.add(e.id); }
+    }
+    // (a house whose inside is drawn has its materials set by the interiors layer: looked at again every frame)
+    if (e.solid === solid && !this.unbatched.has(e.id)) return;
+    e.solid = solid;
+    wear(e.asset!.object, solid);
   }
 
   /** Warm light pools in front of the doors of lit, occupied homes and inns at night. */
@@ -590,7 +646,7 @@ export class BuildingSystem {
         const oz = ox === 0 ? (Math.sign(dz) || 1) : 0;
         const lx = dx + ox * 1.7, lz = dz + oz * 1.7;
         const wx = e.x + lx * cr + lz * sr, wz = e.z - lx * sr + lz * cr;
-        const r = e.kind === 'tavern' || e.kind === 'alehouse' || e.kind === 'great_hall' ? 4.6 : 3.6;
+        const r = e.kind === 'tavern' || e.kind === 'alehouse' || e.kind === 'great_hall' || e.kind === 'palace' ? 4.6 : 3.6;
         // rest on the highest ground under the pool so the terrain does not slice through it
         let gy = -Infinity;
         for (let j = 0; j < 5; j++) {
@@ -601,7 +657,8 @@ export class BuildingSystem {
         m.compose(p.set(wx, gy + 0.06, wz), q, s.set(r, 1, r * 1.15));
         this.poolMesh.setMatrixAt(n, m);
         // not every hearth burns as bright
-        this.poolMesh.setColorAt(n, c.setRGB(0.6 + 0.4 * hash01(e.id, 11 + k), 0, 0));
+        const ph = (((e.x * 0.37 + e.z * 0.61) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        this.poolMesh.setColorAt(n, c.setRGB(0.6 + 0.4 * hash01(e.id, 11 + k), ph, 0));
         n++;
       }
     }
@@ -665,6 +722,13 @@ export class BuildingSystem {
         for (const p of e.fire) {
           out.push({ kind: 'fire', x: p.x, y: p.y, z: p.z, intensity: 1 });
           out.push({ kind: 'smoke', x: p.x, y: p.y + 1.5, z: p.z, intensity: 1 });
+        }
+        // it runs along the roof as it takes hold: more tongues the longer it burns, on both slopes, and out at the eaves
+        const def = BUILDINGS[e.kind], c = Math.cos(e.rot), s = Math.sin(e.rot), top = e.fire[0].y, tongues = 2 + Math.round(e.view.damage * 7);
+        for (let i = 0; i < tongues; i++) {
+          const u = hash01(e.id * 7 + i, this.frame) - 0.5, v = hash01(e.id * 13 + i, this.frame + 5) - 0.5;
+          const lx = u * def.w * 0.8, lz = v * def.d * 0.7;
+          out.push({ kind: 'fire', x: e.x + lx * c + lz * s, y: top - Math.abs(v) * e.height * 0.55, z: e.z - lx * s + lz * c, intensity: 0.75 });
         }
       }
       return;
@@ -734,7 +798,8 @@ export class BuildingSystem {
         this.batchRoot.add(im);
         meshes.push(im);
       }
-      this.batches.push({ meshes });
+      for (const im of meshes) wear(im, true);
+      this.batches.push({ meshes, ids: list.map((e) => e.id), solid: true });
       for (const e of list) { e.batched = true; e.asset!.object.visible = false; }
       batchedCount += list.length;
     }

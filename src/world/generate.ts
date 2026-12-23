@@ -30,6 +30,10 @@ export function buildWorld(seed: string, opts: WorldGenOptions = {}): World {
     sparse: opts.sparse ?? false,
     ...(opts.highland ? { highland: true } : {}),
     ...(opts.moreVillages ? { moreVillages: true } : {}),
+    ...(opts.greatCastles ? { greatCastles: true } : {}),
+    ...(opts.famedCities ? { famedCities: true } : {}),
+    ...(opts.closedWalls ? { closedWalls: true } : {}),
+    ...(opts.greatCities ? { greatCities: true } : {}),
   };
   const rng = new Rng(`world:${seed}`);
   const s = newState(seed, options, rng);

@@ -56,7 +56,7 @@ describe('the player at the ram', () => {
 
   it('the ram goes faster with the player at its beam than without', () => {
     const timeToGate = (push: boolean): number => {
-      const t = storm('wa-ram-speed', { archers: 0, foot: 8 }, { archers: 0, foot: 2 }, { ladders: 0 }, 'wall', 'attacker');
+      const t = storm('wa-ram-speed', { archers: 0, foot: 8 }, { archers: 0, foot: 2 }, { ladders: 0, unplanned: false }, 'wall', 'attacker');
       const scene = sceneOf(t);
       // only three men on the beam, so one more makes a difference
       const ram = scene.works.find((w) => w.kind === 'ram')!;

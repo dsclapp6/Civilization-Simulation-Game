@@ -1,10 +1,15 @@
 // The settings form, shared by the main menu and the pause menu.
 import { h } from '../core/dom';
 import { button, seg, slider, toggle } from '../components/widgets';
+import { BINDS, bindable, boundTo, rebind, setKeybinds } from '../../player/keybinds';
+import { codeLabel } from '../core/controls';
 import { DEFAULT_SETTINGS, type QualitySetting, type Settings, type UiHost } from '../types';
 
 export function settingsBody(host: UiHost, onChange: () => void): HTMLElement {
   const root = h('div.mu-col.mu-gap-4.mu-settings');
+  /** The action waiting for its new key. */
+  let asking: string | null = null;
+  let note = '';
   const render = (): void => {
     const s = host.settings();
     const set = (change: Partial<Settings>): void => {
@@ -25,6 +30,8 @@ export function settingsBody(host: UiHost, onChange: () => void): HTMLElement {
         { id: 'medium', label: 'Medium' },
         { id: 'high', label: 'High', tip: 'Soft shadows and full draw distance' },
       ], s.quality, (q) => set({ quality: q }))),
+      field('Pixel textures', toggle(s.pixelTextures !== false, (v) => set({ pixelTextures: v }), 'Pixel textures'), undefined,
+        'Crisp, low-resolution pixel textures on the ground, buildings and clothes, with a warmer light and more haze in the distance. Off: the photo-scanned detail'),
       field('Adaptive resolution', toggle(s.adaptiveResolution !== false, (v) => set({ adaptiveResolution: v }), 'Adaptive resolution')),
       field('Mouse sensitivity', slider(0.2, 3, 0.05, s.mouseSensitivity, (v) => { sens.textContent = `${v.toFixed(2)}×`; set({ mouseSensitivity: v }); }), sens),
       field('Invert vertical look', toggle(s.invertY, (v) => set({ invertY: v }), 'Invert vertical look')),
@@ -42,6 +49,8 @@ export function settingsBody(host: UiHost, onChange: () => void): HTMLElement {
       field('HUD size', slider(0.6, 1.2, 0.02, s.hudScale ?? 0.78, (v) => { hudSize.textContent = `${Math.round(v * 100)}%`; set({ hudScale: v }); }), hudSize,
         'The clock, your plate, the task card, the button bar and the fight cards round the edges of the screen'),
       field('Compact HUD', toggle(s.compactHud ?? false, (v) => set({ compactHud: v }), 'Compact HUD'), undefined, 'Flat soft cards, narrower columns and a slim button bar: more of the world, less of the frame'),
+      h('h4.mu-field-head', null, 'Controls'),
+      controls(set),
       h('h4.mu-field-head', null, 'Play'),
       field('Pause in menus', toggle(s.pauseInMenus ?? true, (v) => set({ pauseInMenus: v }), 'Pause in menus'), undefined, 'Time stands still while the character sheet, inventory and similar panels are open'),
       field('Ask before living as someone', toggle(s.askBeforeLiveAs ?? true, (v) => set({ askBeforeLiveAs: v }), 'Ask before living as someone'), undefined,
@@ -50,6 +59,41 @@ export function settingsBody(host: UiHost, onChange: () => void): HTMLElement {
       h('div.mu-row.mu-end', { style: { marginTop: '10px' } },
         button('Restore defaults', { size: 'small', onClick: () => { host.setSettings({ ...DEFAULT_SETTINGS }); onChange(); render(); } })),
     );
+  };
+  // one key, one thing: pressing a key that is taken makes the two change places
+  const listen = (e: KeyboardEvent): void => {
+    if (!asking) return;
+    if (!root.isConnected) { asking = null; window.removeEventListener('keydown', listen, true); return; }
+    e.preventDefault(); e.stopImmediatePropagation();
+    const code = asking;
+    asking = null;
+    window.removeEventListener('keydown', listen, true);
+    note = '';
+    if (e.code !== 'Escape') {
+      if (!bindable(e.code)) note = `${codeLabel(e.code)} cannot be used: it belongs to the browser or the menus.`;
+      else {
+        const taken = BINDS.find((b) => b.code !== code && boundTo(b.code) === e.code);
+        const keys = rebind(host.settings().keys, code, e.code);
+        host.setSettings({ keys });
+        setKeybinds(keys);
+        onChange();
+        if (taken) note = `${codeLabel(e.code)} was “${taken.label}”: that is on ${codeLabel(boundTo(taken.code))} now.`;
+      }
+    }
+    render();
+  };
+  const controls = (set: (c: Partial<Settings>) => void): HTMLElement => {
+    const groups = [...new Set(BINDS.map((b) => b.group))];
+    return h('div.mu-binds', null,
+      ...groups.map((g) => h('div.mu-binds-col', null, h('h5', null, g), ...BINDS.filter((b) => b.group === g).map((b) => {
+        const at = boundTo(b.code);
+        const key = h<HTMLButtonElement>('button.mu-bind-key', { type: 'button', class: asking === b.code ? 'ask' : at !== b.code ? 'moved' : '', 'aria-label': `${b.label}: ${codeLabel(at)}` }, asking === b.code ? 'press a key…' : codeLabel(at));
+        key.addEventListener('click', () => { asking = b.code; note = ''; window.removeEventListener('keydown', listen, true); window.addEventListener('keydown', listen, true); key.blur(); render(); });
+        return h('div.mu-bind', null, h('span', null, b.label), key);
+      }))),
+      h('div.mu-binds-foot', null,
+        h('span.mu-dim.mu-small', null, note || 'Click a key, then press the one you want. Fixed: the mouse looks, its buttons strike and guard, ← → turn, Alt frees the cursor, Esc is the menu.'),
+        button('Default keys', { size: 'small', onClick: () => { asking = null; note = ''; setKeybinds({}); set({ keys: {} }); render(); } })));
   };
   render();
   return root;

@@ -7,18 +7,18 @@
 // Pure data: no imports but types, so tools/storydoc.mjs can read it with node and print the whole script. The engine is
 // story.ts. Text is templated: {hero} (first name), {Hero} ("Sir" once knighted), {lord}, {seat}, {captain}, {priest},
 // {hermit}, {abbey}, {rival}, {rivalSeat}, {king}, {court}, {dest}, {town}, {held}, {heldList}, {city}, {site}.
-import type { HeroClass } from './types';
+import type { GearSlot, HeroClass } from './types';
 
 /** People the story is told through, bound to real people of the world when the story begins (story.ts castOf). */
 export type Role = 'lord' | 'captain' | 'priest' | 'hermit' | 'rival' | 'king' | 'smith' | 'shepherd' | 'tavern' | 'merchant' | 'herald' | 'lady' | Band;
 /** The companions the tale makes itself: they stand about the green of the seat, and go with the hero on the steps that name them. */
 export type Band = 'perrin' | 'maud' | 'cuddy';
 /** Places in the wild found for the story (story.ts spots). */
-export type SpotId = 'den' | 'green' | 'chapel' | 'boar' | 'lake' | 'stone' | 'barrow' | 'moor' | 'herne' | 'glen' | 'relic' | 'road' | 'robin' | 'tourney' | 'ambush' | 'well' | 'fisher'
+export type SpotId = 'den' | 'green' | 'chapel' | 'boar' | 'lake' | 'stone' | 'barrow' | 'moor' | 'herne' | 'glen' | 'relic' | 'road' | 'robin' | 'tourney' | 'ambush' | 'lane' | 'well' | 'fisher'
   | 'beacon' | 'ford' | 'bridge' | 'raid' | 'field' | 'fountain' | 'isle' | 'beast' | 'wash' | 'commons' | 'fen'
   | 'fold' | 'barley' | 'chase' | 'ditch' | 'lists' | 'kingswood' | 'kingsway' | 'hostfield' | 'crossing';
 /** Settlements the story names. */
-export type PlaceId = 'dest' | 'town' | 'abbey' | 'court' | 'rivalSeat' | 'city' | 'held' | 'seat';
+export type PlaceId = 'dest' | 'town' | 'abbey' | 'court' | 'rivalSeat' | 'city' | 'held' | 'seat' | 'shields';
 
 export interface Line { who: Role | 'narrator' | 'you' | string; text: string }
 export interface Choice { id: string; text: string; reply?: Line[] }
@@ -47,6 +47,8 @@ interface StepBase {
   band?: Band[];
   /** Shown when the step is done. */
   scene?: SceneRef;
+  /** What is put into his hands when the step is done: a piece by class (at his own level), goods into the bag, a horse of at least this kind (mounts.ts). */
+  gain?: { items?: Partial<Record<HeroClass | 'any', string>>; /** A plain weapon of another calling, beside it. */ side?: Partial<Record<HeroClass, string>>; goods?: Record<string, number>; horse?: number; pence?: number };
   /** Only when a choice was made ("robin.fight"), or not made (`not`). */
   when?: { flag: string; not?: boolean };
 }
@@ -62,6 +64,10 @@ export type Step = StepBase & (
   /** A carriage from there with knights about it, met on the road and robbed. */
   | { k: 'carriage'; from: PlaceId; label: string }
   | { k: 'fight'; at: SpotId; foes?: FoeSpec[]; beasts?: { kind: 'wolf' | 'boar'; n: number }; faction: string; warn: string; hours?: [number, number]; /** Men of the hero's side who wait there. */ allies?: FoeSpec[] }
+  /** Set upon by far more than he can beat, and carried off to a dungeon of {rival}'s, whatever he does (docs/INTERIORS.md §Taken). */
+  | { k: 'taken'; at: SpotId; foes: FoeSpec[]; warn: string }
+  /** Out of that dungeon, on his own feet and with his arms. */
+  | { k: 'escape' }
   /** `who`: against someone of the tale. `friendly`: a bout, not a killing; both are whole again after it. */
   | { k: 'duel'; at: SpotId; foe?: FoeSpec; who?: Role; warn: string; friendly?: boolean }
   | { k: 'clear'; site: 'camp' | 'cache' }
@@ -72,6 +78,14 @@ export type Step = StepBase & (
   | { k: 'vigil'; label: string; hours: [number, number]; seconds: number; at?: PlaceId }
   | { k: 'choice'; scene: string }
   | { k: 'found' }
+  /** Something better than training gear worn in the slot; `made`: and made in that place. */
+  | { k: 'wear'; slot: GearSlot; made?: PlaceId }
+  /** Up on a horse. */
+  | { k: 'mount' }
+  /** A horse of at least this kind of his own (mounts.ts). */
+  | { k: 'horse'; tier: number }
+  /** So many treaties with other places (treaties.ts). */
+  | { k: 'treaty'; n: number }
   | { k: 'own'; target: 'rivalSeat' | 'city' | 'court' }
 );
 
@@ -145,16 +159,40 @@ const SCENE_LIST: Scene[] = [
   // ---- Act I: The Yard ----
   { id: 'yardFirst', title: 'The Yard', lines: [
     { who: 'narrator', text: 'Spring. Four of you stand in the mud of the yard at {seat}: two farm boys, a fletcher\'s daughter, and you, with a borrowed spear that is a good deal taller than you would like.' },
-    { who: 'captain', text: 'I am {captain}. You are not soldiers. You are four mouths the kitchen did not ask for. Anybody can hold a spear. I want to see who is still holding it at sundown.' },
+    { who: 'captain', text: 'I am {captain}. You are not soldiers. You are four mouths the kitchen did not ask for. Lean those spears on the wall before somebody loses an eye. Here you begin with wood.' },
+    { who: 'narrator', text: 'He puts {wood} in your hand. It has belonged to a great many people, and none of them were gentle with it.' },
     { who: 'Perrin', text: 'He says that every year. My cousin was a mouth for two winters. Now he has a horse.' },
     { who: 'Old Cuddy', text: 'Your cousin has a horse because the man in front of him had an arrow. Stand up straight, lad.' },
-    { who: 'captain', text: '{hero}, Perrin. Staves, on the green. Whoever sits down first scours the other one\'s mail for a month.' },
+    { who: 'captain', text: '{hero}, Perrin. On the green. Whoever sits down first scours the other one\'s mail for a month.' },
   ] },
-  { id: 'yardBout', title: 'Staves', lines: [
+  { id: 'yardBout', title: 'Wood', lines: [
     { who: 'narrator', text: 'Perrin sits in the grass and laughs until he has to hold his ribs. He is the first friend you make at {seat}.' },
     { who: 'Perrin', text: 'A month of scouring mail. Listen. Whichever of us gets on in the world first, he pulls the other one up after him. Agreed?' },
     { who: 'you', text: 'Agreed.' },
     { who: 'Old Cuddy', text: 'I have one eye, and I saw that. I have seen it before, too.' },
+  ] },
+  { id: 'armoury', title: 'The Armoury', lines: [
+    { who: 'smith', text: 'So you are the one who sat Perrin down. The captain says you may have steel. He says it as if it were his.' },
+    { who: 'narrator', text: '{smith} goes along the rack with a finger, past the good ones, past the fair ones, and stops at the end.' },
+    { who: 'smith', text: 'This. It is plain, it is straight, and it has never belonged to anybody important. Bring it back when it is dull and I will put the edge on again. Bring it back in two pieces and I will put you on again.' },
+    { who: 'smith', text: 'And take this one as well. It is not your trade and you will never be good with it. But the day will come when what you do well is no use, and you will be glad of something you do badly. Tab puts either in your hand.' },
+    { who: 'smith', text: 'Village work, mind. I make an honest blade. If you ever want a great one you must go to the cities. Each of them is proud of something. They say a shield of {shieldCity} has never been split by one man in one day.' },
+  ] },
+  { id: 'dapple', title: 'Old Dapple', lines: [
+    { who: 'captain', text: 'That is a better noise than the wood made. Now. Come round to the stable.' },
+    { who: 'narrator', text: 'She is grey, and wide, and asleep. Her name is Dapple. She pulled the plough at {seat} for eleven years, and then she stopped, and nobody has been able to change her mind.' },
+    { who: 'captain', text: 'Nobody else will have her, so she is yours. She is slow, and she has a blanket where a war horse has mail. But she is a horse, and it is a long way to anywhere.' },
+    { who: 'Perrin', text: 'My cousin\'s horse is faster than that.' },
+    { who: 'Old Cuddy', text: 'Your cousin\'s horse is not here. When you have silver, {hero}, any stable will take her in part payment for something with legs.' },
+  ] },
+  { id: 'tavernFirst', title: 'The Bench by the Fire', lines: [
+    { who: 'tavern', text: 'New one? Sit. Everybody who carries a blade in {seat} sits on that bench sooner or later, and most of them owe me for it.' },
+    { who: 'tavern', text: 'Look well at who else sits here. Sellswords. One day you will want men behind you, and this is where they are kept. You will pay them, and they will come when you blow for them.' },
+    { who: 'tavern', text: 'But you will be hungry before you are a captain. Here: three cuts of raw meat and some wood. Put them in your bag. You can eat the meat as it is, and be sorry all night. Or you can make a fire and learn something. There is no roast without meat to put over it, and nobody else will hand you any: after this you hunt for it, or you buy it.' },
+  ] },
+  { id: 'tavernFed', title: 'A Cook of Sorts', lines: [
+    { who: 'tavern', text: 'Black on one side, red on the other. I have been paid for worse.' },
+    { who: 'tavern', text: 'Now you will not starve on the road. A hot meal does you twice the good of a cold one, and mends you besides. Anybody camped by the way will let you use their fire, if they are honest. If they are not, you will know it by the second question.' },
   ] },
   { id: 'acresGive', title: 'The Lord\'s Acres', lines: [
     { who: 'lord', text: 'So you are the new one. I have thirty men and two hundred acres, and the acres come first. A man who will not bend his back for the barley will not bend it behind a shield either.' },
@@ -294,6 +332,15 @@ const SCENE_LIST: Scene[] = [
     { who: 'lord', text: 'Rolled, and never spent. Nobody robs a man of rolled silver and leaves the paper on it. This is not loot, it is a wage.' },
     { who: 'captain', text: 'Then this is not thieving at all. Somebody is making war on us, and he has been too polite to mention it.' },
   ] },
+  { id: 'sealsGive', title: 'Hands and Seals', lines: [
+    { who: 'lord', text: 'I have been counting. I have so many men, and the road is so long. If I put one man on every furlong of it I should have nobody left to be robbed.' },
+    { who: 'lord', text: 'So we shall ask the neighbours. Go to two of them, to the hall, with a gift, and be civil. Ask for safe conduct first. It costs them nothing. When they know you, ask for a share in the market tolls, and that will cost them something, and they will give it.' },
+    { who: 'captain', text: 'And keep what they pay you. I mean it. A man with a purse can hire an archer. A man with two can hire a knight. That is all a great lord is, {hero}: a man whom a great many people pay a little.' },
+  ] },
+  { id: 'sealsDone', title: 'Wax', lines: [
+    { who: 'lord', text: 'Two seals. And nobody shouted? I once came back from a treaty with a black eye.' },
+    { who: 'lord', text: 'They will pay you by the week, for as long as you are welcome there. Do no harm in a place you have sealed with. They burn the parchment first and ask about it afterwards.' },
+  ] },
   { id: 'skerryAsk', title: 'Tom Skerry', lines: [
     { who: 'captain', text: 'The man who led that camp was not in it. Tom Skerry. He was a sergeant once, and a good one. I know, because I was the sergeant who stood next to him.' },
     { who: 'captain', text: 'He has sent word. He is at the standing stone, and he will settle it with one of us, man to man, so that no more of his boys have to burn. He was always fair about that sort of thing.' },
@@ -412,6 +459,14 @@ const SCENE_LIST: Scene[] = [
     { who: 'lord', text: 'You did that well and you did not enjoy it. Try to keep both.' },
     { who: 'captain', text: 'The king\'s new tax was in a barrel in the reeve\'s house, counted and ready to go. We gave it back to the people it came from. Some of them wept. One of them asked for a receipt.' },
   ] },
+  { id: 'horseAsk', title: 'Something with Legs', lines: [
+    { who: 'captain', text: 'I watched you ride yesterday. It was like watching a man argue with a chair. A war is won by whoever is somewhere first.' },
+    { who: 'captain', text: 'Here is money. Go to a town with a proper stable. A courser runs like a hare, and has nothing on her. A destrier in a quilted coat is slower, and will still be standing when the arrows stop. If ever you are rich, the cities have them in plate.' },
+  ] },
+  { id: 'horseDone', title: 'A Horse for the War', lines: [
+    { who: 'captain', text: 'Ah. Now that is a horse. Look at her. She is thinking of killing me.' },
+    { who: 'Perrin', text: 'It is faster than my cousin\'s.' },
+  ] },
   { id: 'indenture', title: 'A Company of Lances', lines: [
     { who: 'lord', text: 'Wars are won by men who are paid on Saturday. Here is an indenture: one skin, cut in two along a crooked line. Half for you and half for me. When the two halves fit, so does the money.' },
     { who: 'lord', text: 'Raise me a company. Look in the taverns. You will want men who are too poor to say no and too proud to run.' },
@@ -466,6 +521,22 @@ const SCENE_LIST: Scene[] = [
   { id: 'second', title: 'A Promise', lines: [
     { who: 'lord', text: 'Two places taken, and {rival} has not come out from behind his walls. So here is my word, in front of all of you. The next one is not mine to keep and yours to guard. It is yours.' },
     { who: 'narrator', text: 'They cheer you until the dogs start. Perrin is by the door. He is clapping, too. When you look again there is only the door.' },
+  ] },
+  { id: 'laneAsk', title: 'A Man in the Sunken Lane', lines: [
+    { who: 'captain', text: 'There is a man who cooks for {rival}. He will sell us the count of the host, down to the last kettle. He will meet you in the sunken lane, and nobody else, and you are to come alone.' },
+    { who: 'you', text: 'That is a trap.' },
+    { who: 'captain', text: 'Very likely. It is also the count of the host. I have told nobody. You know it, I know it, {lord} knows it, and Perrin has saddled your horse.' },
+  ] },
+  { id: 'laneOut', title: 'An Ordinary Day', lines: [
+    { who: 'narrator', text: 'Up here it is an ordinary day. A boy is carrying water across the yard. He looks at you, and at what you have in your hand, and he puts both buckets down very gently and goes back the way he came.' },
+    { who: 'narrator', text: 'You had forgotten how much sky there is.' },
+  ] },
+  { id: 'laneBack', title: 'Four People', lines: [
+    { who: 'narrator', text: 'They have been laying your place at the table. {captain} has a sheet of paper in front of him, with your armour on it in a list, and he turns it over when you come in.' },
+    { who: 'captain', text: 'Your horse came home by itself. One has to write these things down. Sit. Eat something. Do not tell me about it yet.' },
+    { who: 'you', text: 'They were waiting in the lane before I was. They knew the day. Four people knew the day.' },
+    { who: 'captain', text: 'I can count, {hero}. I have been trying not to.' },
+    { who: 'Maud', text: 'Perrin was sick in the straw when the mare came in without you. I held his head. I thought, well, he is fond of you.' },
   ] },
   { id: 'gateAsk', title: 'Boots On', lines: [
     { who: 'captain', text: 'Somebody has been going over the wall at night and coming back before morning. I do not want to say who, because I do not want to have said it.' },
@@ -790,6 +861,21 @@ const SCENE_LIST: Scene[] = [
   { id: 'waylandBack', title: 'Wayland\'s Work', lines: [
     { who: 'narrator', text: 'The penny is gone. Your blade lies where you left it, with a new edge. You would swear it is sharper than any edge a smith ever put on it.' },
   ] },
+  { id: 'shieldsOffer', title: 'The Shields of {shieldCity}', lines: [
+    { who: 'captain', text: 'Show me yours. Hm. Lime wood, and a rim of rawhide. It will stop three blows from an axe, and the fourth will come in to see you.' },
+    { who: 'captain', text: 'At {shieldCity} they glue it in seven plies and bind it in iron, and there is a mark burned on the inside, so. My captain had one. He died in his bed at seventy, and it was hanging over the bed.' },
+    { who: 'captain', text: 'I never had the money. Then I had the money, and never had the time. You go. And when you come back, let me hold it for a moment.' },
+  ] },
+  { id: 'shieldsCity', title: '{shieldCity}', lines: [
+    { who: 'narrator', text: 'You hear {shieldCity} before you see it. There are forges on both sides of every street, and the river comes out of the city a different colour from the one it went in.' },
+    { who: 'narrator', text: 'A shield hangs over the gate. There is an axe in it. The gatekeeper says that the axe has been there for a hundred years, because nobody can get it out.' },
+  ] },
+  { id: 'shieldsHome', title: 'For a Moment', lines: [
+    { who: 'narrator', text: '{captain} turns it over, and finds the mark on the inside with a thumb. The captain puts an arm through the straps and stands there, in the yard, with the rain coming on.' },
+    { who: 'captain', text: 'Lighter than I thought.' },
+    { who: 'Old Cuddy', text: 'Everything is, by the time you get it.' },
+    { who: 'captain', text: 'Take it back. Take it back, before I forget whose it is. And lift it in time. The best shield in the world is no use at your knee.' },
+  ] },
   { id: 'gelertOffer', title: 'The Faithful Hound', lines: [
     { who: 'shepherd', text: 'My dog went into the glen after the wolves last night, and he hasn\'t come back.' },
     { who: 'shepherd', text: 'In my grandfather\'s tale, a prince killed his hound Gelert because he found it bloody beside his son\'s empty cradle. Then he heard the child crying, and found the dead wolf the dog had killed to save it.' },
@@ -1076,9 +1162,26 @@ export const CHAPTERS: readonly Chapter[] = [
   { id: 'muster', act: 1, title: 'The Trainee', blurb: 'You have been taken on at {seat}, on trial. The captain wants you in the yard.',
     steps: [
       { k: 'talk', who: 'captain', label: 'Report for training', text: 'Report to {captain}, the captain of the garrison', hint: 'Walk to the gold marker and press E.', scene: 'yardFirst' },
-      { k: 'duel', at: 'green', who: 'perrin', friendly: true, warn: 'Perrin grins and raises his staff!', text: 'Cross staves with Perrin on the green', hint: 'Left button strikes, right button guards, Space rolls.', scene: 'yardBout' },
+      { k: 'duel', at: 'green', who: 'perrin', friendly: true, warn: 'Perrin grins and raises his stick!', text: 'Cross wooden blades with Perrin on the green', hint: 'Left button strikes, right button guards, Space rolls. Lift your guard on the side the blow comes from.', scene: 'yardBout' },
     ],
     reward: { xp: 50 } },
+  { id: 'armoury', act: 1, title: 'Steel', blurb: 'Wood is for the yard. The smith of {seat} has something for you.',
+    steps: [
+      { k: 'talk', who: 'smith', label: 'Ask for steel', text: 'Go to {smith} at the forge', hint: 'The gold marker shows the way.', scene: 'armoury',
+        gain: { items: { knight: 'knight_arming_sword.3', archer: 'archer_short_bow.3', thief: 'thief_dagger.3' }, side: { knight: 'archer_short_bow.1', archer: 'knight_arming_sword.1', thief: 'archer_short_bow.1' } } },
+      { k: 'wear', slot: 'main', text: 'Put away the wood, and take up the steel', hint: 'U opens your Hero page: under Gear, press Wear on it.' },
+      { k: 'talk', who: 'captain', label: 'Show him the blade', text: 'Show it to {captain}', scene: 'dapple', gain: { horse: 0 } },
+      { k: 'mount', text: 'Get up on Old Dapple', hint: 'Hold F and she comes to you. F beside her puts you in the saddle; F again gets you down.' },
+    ],
+    reward: { xp: 40 } },
+  { id: 'hearth', act: 1, title: 'The Bench by the Fire', blurb: 'There is a bench in every tavern where men with blades sit.',
+    steps: [
+      { k: 'talk', who: 'tavern', label: 'Sit down by the fire', text: 'Find {tavern}, who keeps the tavern', scene: 'tavernFirst', gain: { goods: { meat: 3, firewood: 2 } } },
+      { k: 'work', n: 1, acts: ['wilds.fire'], text: 'Make a campfire in the open', hint: 'Go a few steps clear of the houses, hold E on nothing in particular, and choose Make a campfire.' },
+      { k: 'work', n: 1, acts: ['wilds.cook'], text: 'Roast the meat over it', hint: 'Press E on the fire. The raw meat in your bag (I) is what goes over it. If you have none left, {tavern} will cut you more: E on them.' },
+      { k: 'talk', who: 'tavern', label: 'Show what you have made of it', text: 'Go back to {tavern}', scene: 'tavernFed' },
+    ],
+    reward: { xp: 60, pence: 8 } },
   { id: 'acres', act: 1, title: 'The Lord\'s Acres', blurb: 'A spearman in training works the land like everybody else.',
     steps: [
       { k: 'talk', who: 'lord', label: 'Ask what he wants of you', text: 'Present yourself to {lord}', scene: 'acresGive' },
@@ -1151,6 +1254,13 @@ export const CHAPTERS: readonly Chapter[] = [
     ],
     reward: { pence: 40, xp: 280, renown: 5, loot: 'quest' },
     choiceRewards: { 'pennies.give': { renown: 3 }, 'pennies.share': { pence: 10 } } },
+  { id: 'seals', act: 2, title: 'Hands and Seals', blurb: '{lord} would like to have friends along the road, and has nobody else to send.',
+    steps: [
+      { k: 'talk', who: 'lord', label: 'Ask about the neighbours', text: 'See {lord} about the neighbours', scene: 'sealsGive' },
+      { k: 'treaty', n: 2, text: 'Seal a treaty with two other places', hint: 'Go to the hall of a place that is not your lord\'s and press E at its door. The Hero page (U) shows your treaties under War.' },
+      { k: 'talk', who: 'lord', label: 'Show him the seals', text: 'Bring the seals to {lord}', scene: 'sealsDone' },
+    ],
+    reward: { pence: 60, xp: 260, renown: 5 } },
   { id: 'skerry', act: 2, title: 'Tom Skerry', blurb: 'The robbers\' captain offers to settle it man to man.',
     steps: [
       { k: 'talk', who: 'captain', label: 'Hear the challenge', text: 'Hear the challenge from {captain}', scene: 'skerryAsk' },
@@ -1202,10 +1312,17 @@ export const CHAPTERS: readonly Chapter[] = [
   // ---- Act IV: The March ----
   { id: 'firstblood', act: 4, title: 'First Blood', blurb: '{lord} goes to war, and you with him.',
     steps: [
-      { k: 'march', n: 1, text: 'Ride with {lord}\'s host and take a village', hint: 'Tell {lord} you are ready (E), or open the story (O).' },
+      { k: 'march', n: 1, text: 'Ride with {lord}\'s host and take a village', hint: 'Tell {lord} you are ready (E), or open your story (U).' },
       { k: 'talk', who: 'lord', label: 'Report the village taken', text: 'Report to {lord}', scene: 'firstBlood' },
     ],
     reward: { pence: 80, xp: 600, renown: 10 } },
+  { id: 'warhorse', act: 4, title: 'A Horse for the War', blurb: 'The captain has watched you ride.',
+    steps: [
+      { k: 'talk', who: 'captain', label: 'Ask what he is looking at', text: 'See {captain}: he has been watching you ride', scene: 'horseAsk', gain: { pence: 300 } },
+      { k: 'horse', tier: 2, text: 'Buy a better horse in a town', hint: 'Press E on a stable or a market in a town or a city. Your old horse goes in part payment. A courser is quickest; a destrier wears a quilted coat.' },
+      { k: 'talk', who: 'captain', label: 'Let him look at her', text: 'Show her to {captain}', scene: 'horseDone' },
+    ],
+    reward: { xp: 400, renown: 5 } },
   { id: 'company', act: 4, title: 'A Company of Lances', blurb: 'You are to raise and pay your own men.',
     steps: [
       { k: 'talk', who: 'lord', label: 'Sign the indenture', text: 'Sign {lord}\'s indenture', scene: 'indenture' },
@@ -1231,10 +1348,18 @@ export const CHAPTERS: readonly Chapter[] = [
     choiceRewards: { 'barns.burn': { renown: 6, standing: { at: 'rivalSeat', by: -25, why: 'you burned their barley' } }, 'barns.leave': { standing: { at: 'rivalSeat', by: 18, why: 'you left them their barley' } } } },
   { id: 'secondvillage', act: 4, title: 'A Promise', blurb: 'A second place for {lord}.',
     steps: [
-      { k: 'march', n: 2, text: 'Take a second place with {lord}\'s host', hint: 'Tell {lord} you are ready (E), or open the story (O).' },
+      { k: 'march', n: 2, text: 'Take a second place with {lord}\'s host', hint: 'Tell {lord} you are ready (E), or open your story (U).' },
       { k: 'talk', who: 'lord', label: 'Report to your lord', text: 'Report to {lord}', scene: 'second' },
     ],
     reward: { pence: 120, xp: 800, renown: 12 } },
+  { id: 'taken', act: 4, title: 'The Sunken Lane', blurb: 'Somebody has something to sell, and will sell it only to you.',
+    steps: [
+      { k: 'talk', who: 'captain', label: 'Ask about the letter', text: 'See {captain}: a letter has come for you', scene: 'laneAsk' },
+      { k: 'taken', at: 'lane', foes: [{ career: 'man_at_arms', n: 7, lvl: 3 }, { career: 'soldier', n: 8, lvl: 2 }, { career: 'knight', n: 1, lvl: 4 }], warn: 'They come over both banks at once. There is no end of them!', text: 'Go alone to the sunken lane, and meet the man', hint: 'The gold marker shows the way. Your company stays at home for this one.' },
+      { k: 'escape', text: 'Get out of the dungeon, and not without your arms', scene: 'laneOut' },
+      { k: 'talk', who: 'captain', label: 'Come in and sit down', text: 'Go home to {captain} at {seat}', scene: 'laneBack' },
+    ],
+    reward: { xp: 900, renown: 10, pence: 60 } },
   { id: 'opengate', act: 4, title: 'The Open Gate', blurb: 'Somebody has been going over the wall at night.',
     steps: [
       { k: 'talk', who: 'captain', label: 'Ask what is wrong', text: 'Ask {captain} what is wrong', scene: 'gateAsk' },
@@ -1250,13 +1375,13 @@ export const CHAPTERS: readonly Chapter[] = [
     reward: { pence: 150, xp: 1000, renown: 20 } },
   { id: 'lands', act: 4, title: 'Homage', blurb: 'The third place you take is to be yours.',
     steps: [
-      { k: 'march', n: 3, text: 'Take a third place with {lord}\'s host: it will be yours', hint: 'Tell {lord} you are ready (E), or open the story (O).' },
+      { k: 'march', n: 3, text: 'Take a third place with {lord}\'s host: it will be yours', hint: 'Tell {lord} you are ready (E), or open your story (U).' },
       { k: 'talk', who: 'lord', label: 'Do homage', text: 'Do homage to {lord} for {held}', scene: 'homage' },
     ],
     reward: { xp: 1000, renown: 20, pence: 120 } },
   // ---- Act V: The Banner ----
   { id: 'banner', act: 5, title: 'A Banner of Your Own', blurb: 'A house needs a sign over the door.',
-    steps: [{ k: 'found', text: 'Raise your banner in {held}', hint: 'Stand in {held}, open the story (O) and press the button.', scene: 'bannerScene' }],
+    steps: [{ k: 'found', text: 'Raise your banner in {held}', hint: 'Stand in {held}, open your story (U) and press the button.', scene: 'bannerScene' }],
     reward: { xp: 700, renown: 20 } },
   { id: 'charter', act: 5, title: 'The Charter', blurb: 'The people of {held} have something to ask their new lord.',
     steps: [
@@ -1276,7 +1401,7 @@ export const CHAPTERS: readonly Chapter[] = [
   { id: 'blackknight', act: 5, title: 'The Black Shields', blurb: '{rival} burns your farms. This war is yours.',
     steps: [
       { k: 'talk', who: 'lord', label: 'Hear the news', text: 'Go to {lord}: there is news from {held}', scene: 'warCall' },
-      { k: 'own', target: 'rivalSeat', text: 'Lead your host against {rivalSeat}, and take it', hint: 'Give {captain} the word (E), or open the story (O).', scene: 'rivalFalls' },
+      { k: 'own', target: 'rivalSeat', text: 'Lead your host against {rivalSeat}, and take it', hint: 'Give {captain} the word (E), or open your story (U).', scene: 'rivalFalls' },
       { k: 'reach', at: 'rivalSeat', band: ['maud'], text: 'Open the iron box in {rival}\'s chamber at {rivalSeat}', scene: [{ flag: 'box.open', scene: 'mintOpened' }, { scene: 'mintShut' }] },
     ],
     reward: { xp: 2400, renown: 40, pence: 300, flag: 'rivalFallen' } },
@@ -1323,7 +1448,7 @@ export const CHAPTERS: readonly Chapter[] = [
     reward: { xp: 1800, renown: 15 } },
   { id: 'walls', act: 6, title: 'The Walls of {court}', blurb: 'There is only the city left.',
     steps: [
-      { k: 'own', target: 'court', text: 'Lead your host against {court}, and take it', hint: 'Give {captain} the word (E), or open the story (O).', scene: [{ flag: 'perrinEnd.spare', scene: 'wallsPerrin' }, { scene: 'wallsTaken' }] },
+      { k: 'own', target: 'court', text: 'Lead your host against {court}, and take it', hint: 'Give {captain} the word (E), or open your story (U). If the walls hold, fall back to a camp: E there sends you in by the drain, to lift the bar of a gate from inside.', scene: [{ flag: 'perrinEnd.spare', scene: 'wallsPerrin' }, { scene: 'wallsTaken' }] },
     ],
     reward: { xp: 3500, renown: 50, points: 2 } },
   { id: 'crown', act: 6, title: 'The Crown', blurb: 'A small room, a fire, and a chessboard.',
@@ -1344,6 +1469,14 @@ export const CHAPTERS: readonly Chapter[] = [
 // ---------------------------------------------------------------------------------------------
 
 export const SIDE_QUESTS: readonly SideQuest[] = [
+  { id: 'shields', title: 'The Shields of {shieldCity}', blurb: 'The captain has wanted one for thirty years, and has never been able to say so.', giver: 'captain', gate: { level: 8, flag: 'sworn', after: 'your oath' }, offer: 'shieldsOffer',
+    source: 'The city guilds, and the marks they struck in their work: Cologne swords, Milanese harness, Bordeaux steel',
+    steps: [
+      { k: 'reach', at: 'shields', text: 'Ride to {shieldCity}, where the great shields are made', scene: 'shieldsCity' },
+      { k: 'wear', slot: 'off', made: 'shields', text: 'Buy a piece of {shieldCity} work, and wear it', hint: 'Press E on a forge or the market there. Each city is known for one kind of work: the Hero page (U) lists them under Bazaar.' },
+      { k: 'talk', who: 'captain', label: 'Let him hold it', text: 'Show it to {captain}', scene: 'shieldsHome' },
+    ],
+    reward: { pence: 120, xp: 700, renown: 10, points: 1 } },
   { id: 'gelert', title: 'The Faithful Hound', blurb: 'A shepherd\'s dog went after the wolves and did not come back.', giver: 'shepherd', gate: { level: 2 }, offer: 'gelertOffer',
     source: 'Welsh legend: Gelert, Llywelyn\'s hound, at Beddgelert',
     steps: [

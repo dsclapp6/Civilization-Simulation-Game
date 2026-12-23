@@ -40,7 +40,7 @@ const NEAR = 45;
 const LOCKUPS: ReadonlyArray<readonly [string, string]> = [
   ['gaol', 'the gaol of'], ['keep_stone', 'the keep of'], ['motte', 'the keep of'], ['tower', 'the tower cell at'],
   ['gatehouse', 'the gatehouse cell at'], ['barracks', 'the guardroom at'], ['manor_house', "the manor's lock-up at"],
-  ['great_hall', 'the guardroom at'], ['tithe_barn', 'a locked barn at'], ['barn', 'a locked barn at'], ['granary', 'a locked store at'],
+  ['palace', 'the dungeon of'], ['great_hall', 'the guardroom at'], ['tithe_barn', 'a locked barn at'], ['barn', 'a locked barn at'], ['granary', 'a locked store at'],
 ];
 const LOCKRANK: ReadonlyMap<string, number> = new Map(LOCKUPS.map(([k], i) => [k, i]));
 const ARMED = new Set(['knight', 'sergeant', 'man_at_arms', 'soldier', 'archer', 'crossbowman', 'squire', 'bailiff']);

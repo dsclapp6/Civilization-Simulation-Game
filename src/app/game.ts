@@ -96,6 +96,7 @@ export async function start(root: AppRoot, host: AppHost, request?: 'continue' |
       if (!r.ok) g.sim.events.emit('notify', { kind: 'warn', text: commandRefusal(r.reason) });
     },
     drawn: () => !!host.session?.services.player.drawn?.(),
+    simple: () => !!host.session?.sim.services.hero?.active(),
     mounted: () => !!host.session?.services.player.mounted?.(),
     pace: () => host.session?.services.player.hud()?.speed ?? 0,
     // hold F: the horse comes to you (a refusal says why: no horse, it is too far…)
@@ -178,7 +179,7 @@ export async function start(root: AppRoot, host: AppHost, request?: 'continue' |
   let last = 0;
   let worstWindow = 0;
   let worstClock = 0;
-  const adaptive = !params.has('shots') && !params.has('autostart');
+  const adaptive = params.has('adaptive') || (!params.has('shots') && !params.has('autostart'));
   const phases = params.has('profile') ? [0, 0, 0, 0, 0] : null;
   let queued = false;
   const wake = () => {

@@ -32,6 +32,7 @@ import { Compass } from './compass';
 import { Destination } from './destination';
 import { EdgeArrows } from './edgearrows';
 import { HoverCard } from './hover';
+import { craftLine, craftOf } from '../../world/crafts';
 import { Minimap } from './minimap';
 import { NavState } from './navstate';
 import { Tracker } from './tracker';
@@ -60,6 +61,10 @@ export interface HudDeps {
 
 const NEED_ICON: Record<NeedView['id'], IconName> = { hunger: 'bread', thirst: 'drop', rest: 'moon_z', warmth: 'flame', mood: 'face' };
 const SPEEDS: readonly Speed[] = [1, 3, 8];
+
+/** Where a great city stands, after its name (world/greatsites.ts). */
+const LIES = { water: 'on the water', mountain: 'cut into the mountain', plain: 'on the plain' } as const;
+const GROUND = { water: 'the city on the water', mountain: 'the city in the mountain', plain: 'the city of the plain' } as const;
 
 export class Hud {
   readonly el = h('div.mu-hud');
@@ -178,12 +183,8 @@ export class Hud {
   private readonly bloodBar: BarHandle = bar('vermilion');
   private readonly bloodNum = h('span.mu-hud-num');
   private readonly stRow = h('div.mu-hud-bar', { tip: 'Stamina' });
-  private readonly combatChip = h('div.mu-hud-combat.mu-hide');
   /** "Weapon drawn": what the mouse does now and how to put it away (clarity pass). */
-  private readonly drawnChip = h('div.mu-hud-drawn.mu-hide');
-  private lastDrawnKey = '';
   private lastHitSeq = -1;
-  private lastCombatKey = '';
 
   // cached values
   private readonly setName = textBinder(this.nameEl);
@@ -275,7 +276,7 @@ export class Hud {
     this.rightCol.append(this.clockPlate, this.minimap.el);
     this.el.append(
       this.leftCol, this.rightCol, this.compass.el, this.banner.el, this.dangerEl, this.deps.toasts.el, this.travelEl, this.edge.el, this.dest.el,
-      this.gainsEl, this.mini.el, this.actionEl, this.promptEl, this.feedEl, this.dockEl, this.savedEl, this.reticle, this.hitFlash, this.downEl, this.combatChip, this.drawnChip,
+      this.gainsEl, this.mini.el, this.actionEl, this.promptEl, this.feedEl, this.dockEl, this.savedEl, this.reticle, this.hitFlash, this.downEl,
       this.hoverCard.el, this.sleepEl, this.mountEl,
     );
     this.downEl.append(h('div.mu-hud-down-card', null, icon('skull', 30), h('div.mu-hud-down-title', null, 'You are down'), this.downText));
@@ -382,7 +383,7 @@ export class Hud {
     if (this.dockEl.classList.contains('hero-bar') !== hero) {
       this.dockEl.classList.toggle('hero-bar', hero);
       this.el.classList.toggle('mu-hero-run', hero);
-      this.dockBtns.get('journal')?.setAttribute('data-tip', hero ? 'The story: chapters, side quests and the chronicle  (O)' : 'Journal: tasks, the day, people, places  (O)');
+      this.dockBtns.get('journal')?.setAttribute('data-tip', hero ? 'The story: chapters, side quests and the chronicle  (U)' : 'Journal: tasks, the day, people, places  (O)');
     }
     const badges = dockBadges(sim, sim.state.run.playerId);
     // dangers on the lands are marked on the ruler's button
@@ -679,31 +680,9 @@ export class Hud {
     this.bloodRow.classList.toggle('mu-hide', !showBlood);
     this.plate.classList.toggle('bleeding', bleeding > 0);
     if (showBlood) { this.bloodBar.set(blood); this.bloodNum.textContent = `${Math.round(blood * 100)}`; }
-    if (down) this.downText.textContent = bleeding > 0 || blood < 0.5 ? 'You are bleeding. You cannot act until you are on your feet again.' : 'Knocked flat. Catch your breath; you will be up in a moment.';
+    if (down) this.downText.textContent = game.sim.services.hero?.stoodOver?.() ? 'You are struck down. Your men are fighting on over you.' : bleeding > 0 || blood < 0.5 ? 'You are bleeding. You cannot act until you are on your feet again.' : 'Knocked flat. Catch your breath; you will be up in a moment.';
     // out of breath
     this.stRow.classList.toggle('winded', !!hud?.exhausted);
-    // the weapon is out: say what the mouse does now, and how to put it away
-    const drawnState = !hud?.drawn || state === 'down' ? '' : this.deps.host.mouseLooking?.() === false ? 'free' : 'look';
-    if (drawnState !== this.lastDrawnKey) {
-      this.lastDrawnKey = drawnState;
-      this.drawnChip.classList.toggle('mu-hide', !drawnState);
-      this.drawnChip.classList.toggle('free', drawnState === 'free');
-      if (drawnState) {
-        this.drawnChip.replaceChildren(
-          icon('swords', 15), h('b', null, 'Weapon drawn'),
-          h('span', null, drawnState === 'free' ? 'Cursor free: Alt takes the mouse back' : 'Left strikes, right guards'),
-          h('span.mu-dim', null, keycap('G', true), ' puts it away', drawnState === 'look' ? [' · ', keycap('Alt', true), ' frees the cursor'] : null));
-      }
-    }
-    // stance chip
-    const label = state === 'down' ? '' : stateLabel(state, !!hud?.exhausted);
-    const key = `${c?.engaged ? 1 : 0}|${label}`;
-    if (key !== this.lastCombatKey) {
-      this.lastCombatKey = key;
-      this.combatChip.classList.toggle('mu-hide', !label);
-      if (label) this.combatChip.replaceChildren(icon(state === 'draw' || state === 'aim' || state === 'shoot' ? 'target' : state === 'guard' ? 'shield' : 'swords', 14), label);
-      this.combatChip.className = `mu-hud-combat${label ? '' : ' mu-hide'}${state === 'hit' || state === 'stagger' || state === 'down' ? ' hurt' : ''}`;
-    }
   }
 
   private updatePrompt(hud: ReturnType<GameServices['player']['hud']>): void {
@@ -882,10 +861,17 @@ export class Hud {
       const near = s ?? sim.world.nearestSettlement(pos.x, pos.z);
       const kingdom = sim.world.kingdomAt(pos.x, pos.z);
       if (s?.market) marketId = s.id;
-      placeKey = `${s ? '' : 'near '}${near.name}|${kingdom?.name ?? ''}`;
+      // a hero's eye: the level of the place's men, or of the land he stands on, against his own (docs/HERO.md §Levels by place)
+      const he = isHeroRun(sim) ? sim.services.hero : undefined;
+      const lvl = he ? (s ? he.placeLevel?.(s.id) : he.landLevel?.(pos.x, pos.z)) ?? 0 : 0;
+      const mine = he?.save()?.level ?? 0;
+      const over = lvl - mine >= 5 ? 'beyond' : lvl - mine >= 2 ? 'hard' : '';
+      const craft = s && he ? craftOf(sim.world, s.id) : null;
+      placeKey = `${s ? '' : 'near '}${near.name}|${kingdom?.name ?? ''}|${lvl}${over}`;
       if (placeKey !== this.lastPlace) {
         this.lastPlace = placeKey;
-        replace(this.placeEl,icon('pin', 14), h('span.mu-hud-placename', null, `${s ? '' : 'Near '}${near.name}`), kingdom ? h('span.mu-dim', null, ` · ${kingdom.name}`) : '');
+        replace(this.placeEl,icon('pin', 14), h('span.mu-hud-placename', null, `${s ? '' : 'Near '}${near.name}`), s?.setting ? h('span.mu-dim', null, `, ${GROUND[s.setting]}`) : '', kingdom ? h('span.mu-dim', null, ` · ${kingdom.name}`) : '',
+          lvl > 0 ? h('span.mu-hud-lvl', { class: over, tip: `${s ? `The soldiers of ${s.name} are about level ${lvl}` : `The beasts and outlaws of this country are about level ${lvl}`}; you are level ${mine}.${craft ? ` ${craftLine(craft)}.` : ''}` }, `level ${lvl}`) : '');
       }
     }
     const flags = dayFlags(sim.absDay, marketId);
@@ -916,7 +902,8 @@ export class Hud {
         this.lastBannerAt = this.clockNow;
         const c = settlementCard(sim, nav.settlementId);
         const lord = c && c.lord ? sim.state.persons.get(c.lord) : undefined;
-        if (c) this.banner.show({ name: c.name, kind: c.kind, county: c.county, kingdom: c.kingdom, lord: lord ? fullName(lord) : '' }, this.clockNow);
+        const lies = sim.world.settlements[nav.settlementId]?.setting;
+        if (c) this.banner.show({ name: c.name, kind: lies ? `${c.kind} ${LIES[lies]}` : c.kind, county: c.county, kingdom: c.kingdom, lord: lord ? fullName(lord) : '', settlement: nav.settlementId }, this.clockNow);
       }
       this.suppressBanner = false;
     }
@@ -932,21 +919,6 @@ export class Hud {
 
 }
 
-function stateLabel(state: string, winded: boolean): string {
-  switch (state) {
-    case 'guard': return 'On guard';
-    case 'attack': return 'Striking';
-    case 'draw': return 'Drawing';
-    case 'aim': return 'Aiming';
-    case 'shoot': return 'Loosed';
-    case 'reload': return 'Spanning the crossbow';
-    case 'roll': return 'Rolling';
-    case 'hit': return 'Hit';
-    case 'stagger': return 'Staggered';
-    case 'down': return 'Down';
-    default: return winded ? 'Out of breath' : '';
-  }
-}
 
 function dockIcon(d: DockEntry): IconName {
   switch (d.id) {

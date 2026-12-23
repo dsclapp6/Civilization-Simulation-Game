@@ -18,7 +18,7 @@ const DOOR_X: Partial<Record<BuildingKind, number>> = {
   slaughterhouse: -0.2, salt_pan: 4.78, library: -3.1,
   weaver: -1.7, fulling_mill: -3.2, bakehouse: -2.1, brewhouse: 1.8, alehouse: 0.8, tavern: -2.7,
   chapel: -2.9, church: -3.1, abbey_church: 8.8, cathedral: 12, infirmary: -6, keep_stone: 4.4,
-  great_hall: -7.7, barracks: -3.3,
+  great_hall: -7.7, palace: 0, barracks: -3.3,
 };
 
 /** Distance from the front face to where a person stands to use the door. */

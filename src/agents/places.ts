@@ -13,7 +13,7 @@ export interface Spot { x: number; z: number; yaw: number; building: number }
 
 const CHURCH_KINDS: readonly BuildingKind[] = ['church', 'chapel', 'abbey_church', 'cathedral'];
 const ALE_KINDS: readonly BuildingKind[] = ['alehouse', 'tavern'];
-const LORD_KINDS: readonly BuildingKind[] = ['manor_house', 'keep_stone', 'motte', 'great_hall'];
+const LORD_KINDS: readonly BuildingKind[] = ['manor_house', 'palace', 'keep_stone', 'motte', 'great_hall'];
 
 export class SettlementPlaces {
   readonly buildings: readonly BuildingState[];

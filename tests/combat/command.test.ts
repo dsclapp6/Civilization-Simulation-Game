@@ -78,6 +78,29 @@ const centre = (b: Battle, ids: number[]): { x: number; z: number } => {
   return { x: sx / Math.max(1, n), z: sz / Math.max(1, n) };
 };
 
+describe('a way round their flank', () => {
+  it('the men march by the points given without stopping for a fight, and fall on at the end of it', () => {
+    const b = battle('cmd-flank', { player: true, commandSpan: 8, foot: 8, bows: 0, horse: 0 });
+    stepFor(b.r.sim, 1);
+    const cmd = b.r.combat.arena.fights.get(b.id)!.cmd!, g = cmd.commanded('foot')[0], foe = { x: 0, z: 0 };
+    cmd.enemyCentre(0, foe);
+    const dx = foe.x - g.cx, dz = foe.z - g.cz, d = Math.hypot(dx, dz), side = { x: -dz / d, z: dx / d };
+    const legs = [{ x: g.cx + side.x * 22, z: g.cz + side.z * 22 }, { x: g.cx + side.x * 24 + dx * 0.5, z: g.cz + side.z * 24 + dz * 0.5 }];
+    expect(b.r.combat.orderGroup('foot', { kind: 'advance', at: legs[0], via: [legs[1], { ...foe }], then: 'charge' }).ok).toBe(true);
+    expect(g.order).toBe('move');
+    let wide = 0, charged = false;
+    for (let i = 0; i < 20 * 70 && !charged; i++) {
+      b.r.sim.step(SIM_DT);
+      if (g.count === 0) break;
+      wide = Math.max(wide, Math.abs((g.cx - (foe.x - dx)) * side.x + (g.cz - (foe.z - dz)) * side.z));
+      charged = g.order === 'charge';
+    }
+    expect(wide).toBeGreaterThan(14);
+    expect(charged).toBe(true);
+    expect(g.via?.length ?? 0).toBe(0);
+  });
+});
+
 describe('a battle has groups and an AI commander', () => {
   it('sorts each side into foot, archers and horse and gives them orders; the fight runs to a result', () => {
     const b = battle('cmd-ai');

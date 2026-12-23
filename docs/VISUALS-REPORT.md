@@ -29,6 +29,12 @@ Side-by-side before/after images are in `docs/visuals/compare/`; the raw frames 
 - **Interface type.** EB Garamond for text and Cinzel for titles, both under the SIL Open Font License and self-hosted
   in `public/fonts/`.
 
+## The pixel look (2026-12-22)
+
+Settings → **Pixel textures** (on by default) swaps the photos for procedurally painted 32 × 32 pixel tiles of the same 24
+surfaces (`src/assets/core/pixelSurfaces.ts`), with nearest-neighbour magnification and a warmer daylight grade
+(`gradePixelLook`). The photos above remain the other look and load only when it is chosen. See `docs/OVERHAUL-NOTES.md`.
+
 ## Checks
 
 - `npx tsc --noEmit` passes.

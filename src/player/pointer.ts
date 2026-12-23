@@ -157,7 +157,9 @@ export class PointerController {
       const role = roleLabel(p.career, p.careerStage, p.sex);
       sub = [rel, role && role.toLowerCase() !== rel.toLowerCase() ? role.toLowerCase() : ''].filter(Boolean).join(', ');
     }
-    f.sublabel = sub;
+    // a hero reads a man's measure at a glance (docs/HERO.md §Levels by place)
+    const lvl = this.host.sim.services.hero?.levelFor(id) ?? 0;
+    f.sublabel = lvl > 0 ? `${sub}${sub ? ' · ' : ''}level ${lvl}` : sub;
     f.tone = d?.labelTone;
     f.ring = { kind: 'person', id };
     return f;

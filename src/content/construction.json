@@ -482,6 +482,14 @@
         { "goods": { "planks": 40, "stone": 40, "nails": 20 }, "labour": 50, "pence": 40 }
       ]
     },
+    "palace": {
+      "cat": "defence", "rank": 6, "own": 0, "max": 1, "slope": 0.6, "skill": "masonry",
+      "does": "A king's house of stone: the great hall, the throne room behind it, kitchens, council chamber and the royal rooms above.",
+      "levels": [
+        { "goods": { "stone": 3600, "timber": 160, "planks": 240, "iron": 60, "nails": 240 }, "labour": 2800, "pence": 2400 },
+        { "goods": { "stone": 1600, "planks": 120, "iron": 40, "nails": 100 }, "labour": 1200, "pence": 1200 }
+      ]
+    },
     "barracks": {
       "cat": "military", "rank": 4, "own": 0, "max": 2, "skill": "carpentry",
       "does": "Bunks and a mess for the garrison: more men can be kept under arms.",
@@ -510,7 +518,8 @@
       "cat": "military", "rank": 1, "own": 1, "wild": true, "slope": 0.4, "skill": "carpentry",
       "does": "A canvas tent: a night's shelter for an army or a camp in the wild.",
       "levels": [
-        { "goods": { "cloth": 4, "timber": 1 }, "labour": 0.5, "pence": 0 }
+        { "goods": { "cloth": 4, "timber": 1 }, "labour": 0.5, "pence": 0 },
+        { "goods": { "cloth": 8, "timber": 2 }, "labour": 1, "pence": 12 }
       ]
     }
   }

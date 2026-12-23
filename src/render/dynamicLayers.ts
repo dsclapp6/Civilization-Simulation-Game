@@ -31,12 +31,19 @@ export class DynamicLayers {
           vOffset = uv * 2.0 - 1.0;
           gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
         }`,
+      uniforms: { uStrength: { value: 0.38 }, uSteps: { value: 0 } },
       fragmentShader: `varying vec2 vOffset;
+        uniform float uStrength;
+        uniform float uSteps;
         void main() {
           float a = max(0.0, 1.0 - dot(vOffset, vOffset));
-          gl_FragColor = vec4(0.034, 0.022, 0.018, 0.38 * a * a);
+          a *= a;
+          // the pixel look: a few hard steps of shade, like a painted sprite's shadow, and a darker core
+          if (uSteps > 0.0) a = ceil(a * uSteps - 0.15) / uSteps;
+          gl_FragColor = vec4(0.034, 0.022, 0.018, uStrength * a);
         }`,
     }), MAX_CONTACTS);
+  private readonly v3 = new THREE.Vector3();
   private readonly rings: THREE.InstancedMesh;
   private readonly ringGeo: THREE.BufferGeometry;
   private readonly ringMat: THREE.MeshBasicMaterial;
@@ -71,7 +78,7 @@ export class DynamicLayers {
     this.fx = assets.createFxLayer();
     this.root.add(this.characters.object, this.animals.object, this.projectiles.object, this.fx.object);
     this.ringGeo = new THREE.RingGeometry(0.42, 0.55, 32).rotateX(-Math.PI / 2);
-    this.ringMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85, depthWrite: false, fog: true, toneMapped: false });
+    this.ringMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.6, depthWrite: false, fog: true, toneMapped: false });
     this.rings = new THREE.InstancedMesh(this.ringGeo, this.ringMat, MAX_RINGS);
     this.rings.count = 0;
     this.rings.frustumCulled = false;
@@ -175,6 +182,13 @@ export class DynamicLayers {
     this.contacts.setMatrixAt(this.contacts.count++, this.m);
   }
 
+  /** The pixel look: deeper contact shadows at the feet, in hard steps; otherwise soft and light. */
+  setPixelLook(on: boolean): void {
+    const u = (this.contacts.material as THREE.ShaderMaterial).uniforms;
+    u.uStrength.value = on ? 0.6 : 0.38;
+    u.uSteps.value = on ? 3 : 0;
+  }
+
   /** Loading screens: let the layers build every body now (they build a few per frame otherwise). */
   warm(chars: readonly CharacterDrawItem[], animals: readonly AnimalDrawItem[], camera: THREE.Camera, rounds: number): void {
     for (let i = 0; i < rounds; i++) {
@@ -202,13 +216,14 @@ export class DynamicLayers {
       if (it.highlight !== 3 || !this.hideOwnRing) this.contact(it, cp, it.mount ? 0.86 : 0.49);
       const hl = it.highlight || (it.id === this.hoverPerson ? 1 : 0);
       if (!hl || n >= MAX_RINGS) continue;
-      if (hl === 3 && this.hideOwnRing) continue;
+      // his own only from high up, where he is one of many
+      if (hl === 3 && (this.hideOwnRing || cp.distanceToSquared(this.v3.set(it.x, it.y, it.z)) < 900)) continue;
       if (Math.abs(it.x - cp.x) > 200 || Math.abs(it.z - cp.z) > 200) continue;
       const s = hl === 3 ? 0.9 : hl === 2 ? 1.15 : 1.0;
       const y = Math.max(it.y, this.heightAt(it.x, it.z)) + 0.04;
       this.m.makeScale(s * (it.mount ? 2.2 : 1), 1, s * (it.mount ? 2.2 : 1)).setPosition(it.x, y, it.z);
       this.rings.setMatrixAt(n, this.m);
-      this.rings.setColorAt(n, this.c.setHex(hl === 2 ? 0xf2c14e : hl === 3 ? 0x9fd0ff : 0xf6ecd2).multiplyScalar(hl === 1 ? 0.7 : 1.2));
+      this.rings.setColorAt(n, this.c.setHex(hl === 2 ? 0xf2c14e : hl === 3 ? 0x9fd0ff : 0xf6ecd2).multiplyScalar(hl === 1 ? 0.5 : 0.8));
       n++;
     }
     for (const it of animals) {
@@ -218,7 +233,7 @@ export class DynamicLayers {
       const y = Math.max(it.y, this.heightAt(it.x, it.z)) + 0.04;
       this.m.makeScale(1.6 * it.scale, 1, 1.6 * it.scale).setPosition(it.x, y, it.z);
       this.rings.setMatrixAt(n, this.m);
-      this.rings.setColorAt(n, this.c.setHex(hl === 2 ? 0xf2c14e : 0xf6ecd2));
+      this.rings.setColorAt(n, this.c.setHex(hl === 2 ? 0xf2c14e : 0xf6ecd2).multiplyScalar(0.6));
       n++;
     }
     this.contacts.visible = this.contacts.count > 0;

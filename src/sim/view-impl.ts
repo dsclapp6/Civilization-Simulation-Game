@@ -6,12 +6,15 @@ import type { P2 } from '../core/math';
 import { yawTo } from '../core/math';
 import { DAY_SECONDS, isNight, toDate } from '../core/time';
 import type {
-  AnimalDrawItem, BuildingView, CharacterDrawItem, ClockView, FloatText, FortView, FxEvent, MapMarker, PlayerView, ProjectileDrawItem,
+  AnimalDrawItem, BannerView, TorchView, BuildingView, CharacterDrawItem, ClockView, FloatText, FortView, FxEvent, Heraldry, MapMarker, PlayerView, ProjectileDrawItem,
   SiegeWorkDrawItem, SimView, StripTask, StripView, ViewMode, WeatherView, WorldMarker, WorldPropView,
 } from '../core/view';
 import type { WorldModel } from '../world/types';
 import { AppearanceCache } from './appearance';
+import { bannerSpots, type BannerSpot } from './banners';
+import { torchSpots, type TorchSpot } from './torches';
 import type { Clock } from './clock';
+import { armsOfPlace } from './heraldry';
 import type { BuildingState, GameState, Person } from './state';
 import { fullName } from './state';
 import { weatherView, type WeatherSample } from './weather';
@@ -43,6 +46,7 @@ export interface ViewHost {
   readonly state: GameState;
   readonly world: WorldModel;
   readonly clock: Clock;
+  readonly services?: { military?: { holderOf?(settlement: number): number; lordHouse?(settlement: number): number } };
 }
 
 const EMPTY_ANIMALS: readonly AnimalDrawItem[] = [];
@@ -53,6 +57,13 @@ const EMPTY_MARKERS: readonly WorldMarker[] = [];
 const EMPTY_FLOATERS: readonly FloatText[] = [];
 const EMPTY_WORKS: readonly SiegeWorkDrawItem[] = [];
 const EMPTY_FORTS: readonly FortView[] = [];
+
+/** Buildings that fly a flag of their own: the lord's of the place where their owner bears no arms. */
+const FLAGGED: ReadonlySet<string> = new Set(['manor_house', 'gatehouse', 'tower', 'motte', 'keep_stone', 'great_hall', 'palace', 'barracks', 'guildhall', 'library']);
+/** How far round the focus the flags of a place are listed (m beyond its edge). */
+const BANNER_RANGE = 620;
+/** How far round the focus torches are listed (m). */
+const TORCH_RANGE = 420;
 
 /** World position in front of a building's door (door is on local +z, yaw `rot`). */
 export function doorPoint(b: BuildingState, extra = 1.5): { x: number; z: number; yaw: number } {
@@ -102,6 +113,7 @@ export class SimViewImpl implements SimView {
   private felledVer = 0;
 
   constructor(private readonly host: ViewHost) {
+    this.appearance.armsAt = (sid) => this.armsAt(sid);
     const ids = host.state.ext['felled'];
     if (Array.isArray(ids)) for (const id of ids) if (typeof id === 'number') this.felledSet.add(id);
   }
@@ -256,8 +268,10 @@ export class SimViewImpl implements SimView {
   // ---- buildings ----
   private refreshBuildings(): void {
     const st = this.host.state;
-    if (st.buildingRevision === this.lastBuildingRev) return;
+    this.refreshArms();
+    if (st.buildingRevision === this.lastBuildingRev && this.armsVer === this.lastBuildingArms) return;
     this.lastBuildingRev = st.buildingRevision;
+    this.lastBuildingArms = this.armsVer;
     const list: BuildingView[] = [];
     for (const b of st.buildings.values()) {
       let v = this.buildingViews.get(b.id);
@@ -271,7 +285,8 @@ export class SimViewImpl implements SimView {
       v.kind = b.kind; v.level = b.level; v.construction = b.construction; v.damage = b.damage;
       v.onFire = b.onFire; v.occupied = b.occupied;
       const house = b.owner ? st.houses.get(b.owner) : undefined;
-      if (house?.heraldry) v.ownerColor = house.heraldry.field; else delete v.ownerColor;
+      const arms = house?.heraldry ?? (FLAGGED.has(b.kind) ? this.armsAt(b.settlement) : undefined);
+      if (arms) { v.ownerColor = arms.field; v.ownerArms = arms; } else { delete v.ownerColor; delete v.ownerArms; }
       list.push(v);
     }
     this.buildingList = list;
@@ -280,6 +295,112 @@ export class SimViewImpl implements SimView {
 
   buildingsVersion(): number { this.refreshBuildings(); return this.buildingsVer; }
   buildings(): readonly BuildingView[] { this.refreshBuildings(); return this.buildingList; }
+
+  // ---- the lords' arms and flags (heraldry.ts, banners.ts) ----
+  private readonly arms = new Map<number, Heraldry>();
+  private armsHour = NaN;
+  private armsVer = 0;
+  private lastBuildingArms = -1;
+  private readonly spots = new Map<number, { key: number; list: BannerSpot[] }>();
+  private bannerList: BannerView[] = [];
+  private bannerKey = '';
+  private bannersVer = 0;
+
+  private armsTitles = -1;
+  /** Something happened that may have changed who holds a place (a storm, a surrender): look again now, not at the next hour. */
+  lordsChanged(): void { this.armsHour = -1; }
+
+  /** Once an hour of the calendar, and when a title or a place changes hands: who holds each place, and so whose arms it shows. */
+  private refreshArms(): void {
+    const hour = Math.floor(this.host.clock.absDay * 24);
+    const titles = this.host.state.titleRevision;
+    if (hour === this.armsHour && titles === this.armsTitles) return;
+    this.armsHour = hour;
+    this.armsTitles = titles;
+    const mil = this.host.services?.military;
+    let changed = false;
+    for (const s of this.world.settlements) {
+      // (only a holder who is not its lord: a lord's own arms come by his title, a vassal's before his liege's)
+      const holder = mil?.holderOf?.(s.id) ?? 0, taken = holder && holder !== mil?.lordHouse?.(s.id) ? holder : 0;
+      const a = armsOfPlace(this.host.state, this.world, s, this.host.clock.absDay, taken), was = this.arms.get(s.id);
+      if (was && was.field === a.field && was.charge === a.charge && was.pattern === a.pattern) continue;
+      this.arms.set(s.id, a);
+      changed = true;
+    }
+    if (changed) this.armsVer++;
+  }
+
+  /** The arms flown over a settlement. */
+  armsAt(settlement: number): Heraldry | undefined { this.refreshArms(); return this.arms.get(settlement); }
+
+  /** Where the flags of a place stand (made again when its buildings change). */
+  bannersOf(settlement: number): readonly BannerSpot[] {
+    const s = this.world.settlements[settlement];
+    if (!s) return [];
+    const list = this.host.state.buildingsAt.get(settlement) ?? [];
+    let key = list.length;
+    for (const b of list) key = (Math.imul(key, 31) + b.id) | 0;
+    let c = this.spots.get(settlement);
+    if (!c || c.key !== key) this.spots.set(settlement, (c = { key, list: bannerSpots(this.world, s, list) }));
+    return c.list;
+  }
+
+  private refreshBanners(): void {
+    this.refreshArms();
+    const f = this.focus();
+    // (looked at again when the focus has gone a good way, a lord has changed or something was built)
+    const key = `${Math.round(f.x / 80)}:${Math.round(f.z / 80)}:${this.armsVer}:${this.host.state.buildingRevision}`;
+    if (key === this.bannerKey) return;
+    this.bannerKey = key;
+    const list: BannerView[] = [];
+    for (const s of this.world.settlements) {
+      if (Math.hypot(s.x - f.x, s.z - f.z) > s.radius + BANNER_RANGE) continue;
+      const arms = this.arms.get(s.id);
+      if (arms) for (const b of this.bannersOf(s.id)) list.push({ ...b, settlement: s.id, arms });
+    }
+    const same = list.length === this.bannerList.length && list.every((b, i) => { const o = this.bannerList[i]; return o.x === b.x && o.z === b.z && o.form === b.form && o.arms === b.arms; });
+    if (same) return;
+    this.bannerList = list;
+    this.bannersVer++;
+  }
+
+  // ---- torches ----
+  private readonly torchCache = new Map<number, { key: number; list: TorchSpot[] }>();
+  private torchKey = '';
+  private torchList: TorchView[] = [];
+  private torchVer = 1;
+
+  /** Where the torches of a place stand (made again when its buildings change). */
+  torchesOf(settlement: number): readonly TorchSpot[] {
+    const s = this.world.settlements[settlement];
+    if (!s) return [];
+    const list = this.host.state.buildingsAt.get(settlement) ?? [];
+    let key = list.length;
+    for (const b of list) key = (Math.imul(key, 31) + b.id + (b.construction >= 1 ? 7 : 0)) | 0;
+    let c = this.torchCache.get(settlement);
+    if (!c || c.key !== key) this.torchCache.set(settlement, (c = { key, list: torchSpots(this.world, s, list.filter((b) => b.construction >= 1 || b.kind !== 'wall'), this.bannersOf(settlement)) }));
+    return c.list;
+  }
+
+  private refreshTorches(): void {
+    const f = this.focus();
+    const key = `${Math.round(f.x / 60)}:${Math.round(f.z / 60)}:${this.host.state.buildingRevision}`;
+    if (key === this.torchKey) return;
+    this.torchKey = key;
+    const list: TorchView[] = [];
+    for (const s of this.world.settlements) {
+      if (Math.hypot(s.x - f.x, s.z - f.z) > s.radius + TORCH_RANGE) continue;
+      for (const t of this.torchesOf(s.id)) if (Math.hypot(t.x - f.x, t.z - f.z) < TORCH_RANGE + 60) list.push(t);
+    }
+    if (list.length === this.torchList.length && list.every((t, i) => t === this.torchList[i])) return;
+    this.torchList = list;
+    this.torchVer++;
+  }
+  torchesVersion(): number { this.refreshTorches(); return this.torchVer; }
+  torches(): readonly TorchView[] { this.refreshTorches(); return this.torchList; }
+
+  bannersVersion(): number { this.refreshBanners(); return this.bannersVer; }
+  banners(): readonly BannerView[] { this.refreshBanners(); return this.bannerList; }
 
   // ---- strips ----
   private refreshStrips(): void {

@@ -180,3 +180,17 @@ describe('horses', () => {
     expect(plain).toBe(0);
   });
 });
+
+describe('coming late to a fight', () => {
+  it('a man who joins it on a horse fights from the saddle; one on foot does not', () => {
+    const r = combatRig({ seed: 'late-rider' });
+    const [a, b, rider, walker] = adultMen(r.sim, 4);
+    r.combat.engage([{ faction: 'a', people: [a.id] }, { faction: 'b', people: [b.id] }], { at: { x: 500, z: 500 } });
+    r.zone.addAgent(rider.id, 480, 500).draw.mount = { coat: 0x4a3626, anim: 'idle', animTime: 0 };
+    r.zone.addAgent(walker.id, 482, 500);
+    expect(r.combat.joinAlly!(rider.id, a.id)).toBe(true);
+    expect(r.combat.joinAlly!(walker.id, a.id)).toBe(true);
+    expect(r.combat.arena.fighterOf(rider.id)!.mounted).toBe(true);
+    expect(r.combat.arena.fighterOf(walker.id)!.mounted).toBe(false);
+  });
+});

@@ -74,7 +74,7 @@ export const DOCK_ENTRIES: readonly DockEntry[] = [
   { id: 'ruler', label: 'Rule: fields, labour, research, men and trade', key: 'U', panelId: 'ruler', request: { panel: 'ext', name: 'ruler' }, needs: 'realm', group: 'core', primary: true, notHero: true },
   { id: 'inventory', label: 'Inventory', key: 'I', panelId: 'inventory', request: { panel: 'inventory' }, group: 'core', short: 'Bag', primary: true, heroBar: true },
   { id: 'map', label: 'Map', key: 'M', panelId: 'map', request: { panel: 'map' }, group: 'core', primary: true, short: 'Map', heroBar: true },
-  { id: 'journal', label: 'Journal: tasks, the day, people, places', key: 'O', panelId: 'journal', request: { panel: 'journal' }, group: 'core', primary: true, short: 'Story', heroBar: true },
+  { id: 'journal', label: 'Journal: tasks, the day, people, places', key: 'O', panelId: 'journal', request: { panel: 'journal' }, group: 'core', primary: true, short: 'Story' },
   { id: 'people', label: 'People: live as anyone of your town', key: 'V', panelId: 'liveAs', request: { panel: 'ext', name: 'liveAs' }, group: 'core', notHero: true },
   { id: 'army', label: 'War: your men, and an attack on a place', key: 'C', panelId: 'army', request: { panel: 'ext', name: 'army' }, needs: 'military', group: 'core', short: 'War' },
   { id: 'character', label: 'Character', key: 'Tab', panelId: 'character', request: { panel: 'character' }, group: 'core', short: 'Character and wounds' },

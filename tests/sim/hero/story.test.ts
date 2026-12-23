@@ -14,11 +14,11 @@ const sceneRefs = (s: Step): string[] => {
   return out;
 };
 
-const PLACES: ReadonlySet<string> = new Set(['dest', 'town', 'abbey', 'court', 'rivalSeat', 'city', 'held', 'seat']);
+const PLACES: ReadonlySet<string> = new Set(['dest', 'town', 'abbey', 'court', 'rivalSeat', 'city', 'held', 'seat', 'shields']);
 
 describe('the script', () => {
-  it('seven acts and thirty-nine chapters, from a trainee in the yard to the crown', () => {
-    expect(CHAPTERS.length).toBe(39);
+  it('seven acts and forty-four chapters, from a trainee in the yard to the crown', () => {
+    expect(CHAPTERS.length).toBe(44);
     expect(CHAPTERS[0].id).toBe('muster');
     expect(CHAPTERS[CHAPTERS.length - 1].id).toBe('yard');
     expect(CHAPTERS[CHAPTERS.length - 1].end).toBe('finale');
@@ -30,7 +30,7 @@ describe('the script', () => {
 
   it('it is one road: the land, the beasts, the highwaymen, the king\'s city, the king\'s errand, the war, the realm', () => {
     const ids = CHAPTERS.map((c) => c.id);
-    const order = ['muster', 'acres', 'hunt', 'wolves', 'oath', 'highwaymen', 'embassy', 'errand', 'vigil', 'firstblood', 'company', 'ford', 'lands', 'banner', 'captain', 'blackknight', 'question', 'kingshost', 'walls', 'crown', 'yard'];
+    const order = ['muster', 'armoury', 'hearth', 'acres', 'hunt', 'wolves', 'oath', 'highwaymen', 'seals', 'embassy', 'errand', 'vigil', 'firstblood', 'warhorse', 'company', 'ford', 'lands', 'banner', 'captain', 'blackknight', 'question', 'kingshost', 'walls', 'crown', 'yard'];
     const at = order.map((id) => ids.indexOf(id));
     expect(at.every((i) => i >= 0)).toBe(true);
     for (let i = 1; i < at.length; i++) expect(at[i], order[i]).toBeGreaterThan(at[i - 1]);
@@ -73,8 +73,8 @@ describe('the script', () => {
     }
   });
 
-  it('thirty-one side quests, each with a giver, a source and a level', () => {
-    expect(SIDE_QUESTS.length).toBe(31);
+  it('thirty-two side quests, each with a giver, a source and a level', () => {
+    expect(SIDE_QUESTS.length).toBe(32);
     for (const id of ['fountain', 'balin', 'questing', 'wash', 'commons', 'plague', 'hereward', 'domesday', 'robin', 'ragnelle']) expect(SIDE_QUESTS.some((q) => q.id === id), id).toBe(true);
     expect(new Set(SIDE_QUESTS.map((q) => q.id)).size).toBe(SIDE_QUESTS.length);
     for (const q of SIDE_QUESTS) {
@@ -96,6 +96,8 @@ interface Rig {
   sim: Simulation; d: HeroSave; P: ST.StoryPorts; at: { x: number; z: number }; animals: Set<number>; engaged: number; fighting: boolean; xp: number; skip: number;
   about: Map<PersonId, { x: number; z: number }>; goods: Map<string, number>; opened: number; ridden: boolean; carriage: { id: number; robbed: boolean } | null; crowned: number; horses: number;
   lastSides: Array<{ faction: string; people: PersonId[] }>; here: number; following: Set<PersonId>;
+  /** How far he has got with leaving the dungeon (null: he is in none), and how often he was put in one. */
+  stage: 'cell' | 'gear' | 'out' | null; taken: number;
 }
 
 function rig(seed: string): Rig {
@@ -112,7 +114,7 @@ function rig(seed: string): Rig {
   const s = sim.world.settlements[home];
   const R: Rig = {
     sim, d, at: { x: s.x, z: s.z }, animals: new Set(), engaged: 0, fighting: false, xp: 0, skip: 0, about: new Map(), goods: new Map(), opened: 0, ridden: false,
-    carriage: null, crowned: -1, horses: 0, lastSides: [], here: -1, following: new Set(), P: null as unknown as ST.StoryPorts,
+    carriage: null, crowned: -1, horses: 0, lastSides: [], here: -1, following: new Set(), stage: null, taken: 0, P: null as unknown as ST.StoryPorts,
   };
   let nextAnimal = 1000, nextCarriage = 1;
   const H = {
@@ -138,6 +140,7 @@ function rig(seed: string): Rig {
     take: (goods, n) => { for (const g of goods) { const k = Math.min(n, R.goods.get(g) ?? 0); R.goods.set(g, (R.goods.get(g) ?? 0) - k); n -= k; } },
     bush: (x, z) => ({ x: x + 30, z }),
     carriage: { raise: () => { R.carriage = { id: nextCarriage++, robbed: false }; return R.carriage.id; }, get: (id) => (R.carriage?.id === id ? { x: R.at.x, z: R.at.z, robbed: R.carriage.robbed } : null) },
+    below: { take: () => { R.taken++; R.stage = 'cell'; return true; }, stage: () => R.stage },
     horse: () => { R.horses++; }, crown: (c) => { R.crowned = c; },
   };
   return R;
@@ -193,6 +196,23 @@ function doStep(R: Rig, q: { key: string; st: Step }, pick: (scene: string, ids:
       for (const id of S.foes[q.key] ?? []) { const p = R.sim.state.persons.get(id); if (p && !p.death) R.sim.state.markDead(p, R.sim.absDay, 'battle'); }
       break;
     }
+    case 'taken': {
+      go(ST.spotOf(P, S, st.at));
+      R.skip += 0.01;
+      const n = R.engaged, was = R.taken;
+      ST.storyTick(P);
+      expect(R.engaged, `${q.key}: nobody came`).toBeGreaterThan(n);
+      expect(R.taken).toBe(was);
+      expect(ST.storyFell(P)).toBe(true);
+      expect(R.taken).toBe(was + 1);
+      break;
+    }
+    case 'escape': {
+      const hints = (['cell', 'gear', 'out'] as const).map((x) => { R.stage = x; ST.storyTick(P); return ST.storyTale(P)!.steps.find((s) => !s.done)!.hint; });
+      expect(new Set(hints).size).toBe(3);
+      R.stage = null;
+      break;
+    }
     case 'duel': {
       go(ST.spotOf(P, S, st.at));
       R.skip += 0.01;
@@ -205,6 +225,14 @@ function doStep(R: Rig, q: { key: string; st: Step }, pick: (scene: string, ids:
     case 'march': d.conquests = st.n; if (st.n >= 3) d.held = [...new Set([...(d.held ?? []), ST.placeOf(P, S, 'held') >= 0 ? ST.placeOf(P, S, 'held') : d.home])]; break;
     case 'retinue': d.retinue = R.sim.state.residentsOf(d.home).filter((p) => !p.death && p.id !== d.person && p.id !== d.liege).slice(0, st.n).map((p) => p.id); break;
     case 'level': d.level = st.n; break;
+    case 'wear': {
+      const it = { uid: d.nextUid++, def: st.slot === 'off' ? 'knight_heater_shield.3' : 'knight_arming_sword.3', level: 1, ...(st.made ? { by: { at: R.sim.world.settlements[ST.placeOf(P, S, st.made)].name, q: 1.2, f: 1 as const } } : {}) };
+      d.bag.push(it); d.equip[st.slot] = it.uid;
+      break;
+    }
+    case 'mount': R.ridden = true; ST.storyTick(P); R.ridden = false; return;
+    case 'horse': d.mount = st.tier; break;
+    case 'treaty': d.treaties = Array.from({ length: st.n }, (_x, i) => ({ sid: 1000 + i, kind: 'passage' as const, since: 0, paid: 0 })); break;
     case 'wait': R.skip += st.days + 0.01; break;
     case 'vigil': night(st.hours); expect(ST.storyVigil(P, q.key).ok).toBe(true); return;
     case 'found': S.flags.house = 1; break; // founding a house wants a title: covered by the campaign's tests
@@ -409,7 +437,7 @@ describe('the story engine', () => {
     for (const id of read) expect(SCENES.get(id)?.choices, `${id} read again after it was answered`).toBeFalsy();
     expect(read).toContain('accolade');
     expect(read[read.length - 1]).toBe('finale');
-    expect(R.horses).toBe(1);
+    expect(R.horses).toBe(2); // Old Dapple, and Tom Skerry's
     expect(R.crowned).toBe(ST.placeOf(R.P, R.d.story!, 'court'));
     expect(ST.fill(R.P, R.d.story!, '{Hero}')).toMatch(/^King /);
     expect(R.xp).toBeGreaterThan(25000);

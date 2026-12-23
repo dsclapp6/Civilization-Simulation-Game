@@ -7,6 +7,7 @@ import { MemorySaveStore } from '../sim/save-memory';
 import { hasSavedRun, saveProfile, type SaveStore } from '../sim/save';
 import type { Simulation } from '../sim/sim';
 import type { CameraPose, GameServices, GameUI, Settings, UiHost, UiRendererControls, UiScreen } from '../ui/types';
+import { setKeybinds } from '../player/keybinds';
 import { qualityParam, readSettings, writeSettings } from './settings';
 import type { Session } from './session';
 
@@ -20,7 +21,9 @@ export interface HostEnv {
 /** Lets the browser paint (a loading screen update) before a long synchronous step. */
 export function paint(): Promise<void> {
   return new Promise((resolve) => {
-    requestAnimationFrame(() => setTimeout(resolve, 0));
+    // a window behind another one, or a tab in the background, gets no frames: loading goes on there all the same
+    const late = setTimeout(resolve, 250);
+    requestAnimationFrame(() => { clearTimeout(late); setTimeout(resolve, 0); });
   });
 }
 
@@ -51,6 +54,7 @@ export class AppHost implements UiHost {
   constructor(private readonly env: HostEnv) {
     this.profileObj = env.profile;
     this.settingsObj = readSettings(env.profile);
+    setKeybinds(this.settingsObj.keys);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -102,8 +106,10 @@ export class AppHost implements UiHost {
     writeSettings(this.profileObj, this.settingsObj);
     if (this.session) this.session.sim.state.dirty.profile = true;
     void saveProfile(this.env.store, this.profileObj).catch((e) => console.warn('settings not saved', e));
+    if (change.keys !== undefined) setKeybinds(this.settingsObj.keys);
     if (change.labels !== undefined) this.session?.renderer.setLabels?.(change.labels);
     if (change.quality && this.session) this.session.renderer.setQuality(this.quality());
+    if (change.pixelTextures !== undefined) this.session?.renderer.setLook?.(change.pixelTextures ? 'pixel' : 'photo');
   }
 
   /** `practice`: a scenario's throwaway run, kept in memory only (the saved run and the records are untouched). */
@@ -117,7 +123,7 @@ export class AppHost implements UiHost {
       const seed = this.env.params.get('seed') ?? randomSeed();
       const t0 = performance.now();
       // new games have the hero pass's highland villages; the option is saved, so the world regenerates the same on load
-      const worldOptions = { highland: true, moreVillages: true };
+      const worldOptions = { highland: true, moreVillages: true, greatCastles: true, famedCities: true, closedWalls: true, greatCities: true };
       const [{ backgroundWorld }, { Simulation }] = await Promise.all([import('../world/background'), import('../sim/sim')]);
       const world = await backgroundWorld(seed, worldOptions);
       const t1 = performance.now();
@@ -160,6 +166,7 @@ export class AppHost implements UiHost {
       // the loaded run carries its own copy of the profile; from here on that is the one
       this.profileObj = sim.profile;
       this.settingsObj = readSettings(this.profileObj);
+      setKeybinds(this.settingsObj.keys);
       await this.begin(sim);
       this.reportLoad('continue', t0, { 'world+state': t1 - t0 });
     } catch (err) {
@@ -228,8 +235,9 @@ export class AppHost implements UiHost {
       container: this.env.viewport,
       quality: this.quality(),
       profile: params.has('profile') || params.has('debug') || params.has('shots'),
-      adaptive: !params.has('shots') && !params.has('autostart') && this.settingsObj.adaptiveResolution !== false,
+      adaptive: (params.has('adaptive') || (!params.has('shots') && !params.has('autostart'))) && this.settingsObj.adaptiveResolution !== false,
       labels: this.settingsObj.labels,
+      look: this.settingsObj.pixelTextures === false ? 'photo' : 'pixel',
       preserveDrawingBuffer: params.has('shots') || params.has('autostart'),
       devZone: params.has('devzone'),
       fakeObjectives: params.has('fakeobjectives'),

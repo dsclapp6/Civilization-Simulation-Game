@@ -10,6 +10,8 @@ import { createCharacterLayer } from '../assets/characters/layer';
 import { createAnimalLayer } from '../assets/animals/layer';
 import { createStage } from './characters/env';
 import { loadSurfaceTextures } from '../assets/core/surfaceTextures';
+import { preloadWardrobe } from '../assets/characters/outfit/wardrobe';
+import { preloadGlbModels } from '../assets/glbRegistry';
 import { ALL_ANIMAL_ANIMS, ALL_ANIMS, buildScene, type SceneDef, type SceneOptions, VIGNETTES } from './characters/scenes';
 
 type LayerStats = { updateMs: number; animated: number; culled: number; built: number };
@@ -21,7 +23,7 @@ declare global {
   }
 }
 
-const SCENES = ['lineup', 'faces', 'anims', 'riders', 'action', 'crowd', 'animals', 'solo'] as const;
+const SCENES = ['lineup', 'faces', 'anims', 'strip', 'riders', 'action', 'crowd', 'animals', 'solo', 'wardrobe'] as const;
 
 export function start(root: AppRoot): void {
   const params = root.params;
@@ -46,6 +48,7 @@ export function start(root: AppRoot): void {
     items: params.get('items') !== '0',
     count: params.get('count') ? Number(params.get('count')) : undefined,
     animals: params.get('animals') ? Number(params.get('animals')) : undefined,
+    row: params.get('row') ? Number(params.get('row')) : undefined,
     solo: {
       tier: Number(params.get('tier') ?? 3) as 1,
       sex: params.get('sex') === 'f' ? 'f' : 'm',
@@ -257,7 +260,13 @@ export function start(root: AppRoot): void {
   };
 
   if (shot) {
-    // deterministic capture
+    // deterministic capture, once the imported models (public/models) are in
+    const ready = params.get('plain') ? preloadGlbModels() : Promise.all([preloadGlbModels(), preloadWardrobe()]);
+    void ready.then(() => shoot(), () => shoot());
+    root.ready();
+    return;
+  }
+  function shoot(): void {
     const T = Number(params.get('t') ?? 1.0);
     const dt = 1 / 30;
     const n = Math.max(1, Math.round(T / dt));
@@ -275,15 +284,16 @@ export function start(root: AppRoot): void {
     // the photo detail (assets/core/surfaceTextures.ts) streams in: shoot once it is there
     const finish = (): void => { renderer.render(scene, camera); placeLabels(); renderer.render(scene, camera); window.__charsReady = true; };
     void surf.then(finish, finish);
-    root.ready();
-    return;
   }
 
   root.ready();
+  let ready = false; // (nobody is built before the outfits are in: a body keeps what it was built with)
+  void preloadWardrobe().then(() => { ready = true; });
   let last = performance.now();
   let fpsAcc = 0, fpsN = 0, fps = 0, msC = 0, msA = 0;
   function loop(): void {
     requestAnimationFrame(loop);
+    if (!ready) return;
     const now = performance.now();
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;

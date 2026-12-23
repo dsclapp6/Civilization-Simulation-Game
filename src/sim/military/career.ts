@@ -17,6 +17,9 @@ import type { Army, BattleOrder, CommandLevel, PlayerService, Result } from './t
 /** Valour needed for each step up. */
 const STEPS = { soldier: 5, sergeant: 12, captain: 22, knight: CFG.valour.knightAt };
 
+/** From these levels a hero is given men to lead in his lord's battles: a squad, then a company. */
+export const SERGEANT_LEVEL = 7, CAPTAIN_LEVEL = 13;
+
 export class CareerSystem {
   /** Where the army's displayed position was when the player's body last followed it. */
   private carryX = 0;
@@ -49,6 +52,9 @@ export class CareerSystem {
     const a = M.army(M.armyOfPerson.get(id) ?? 0);
     if (!p || !a) return 'self';
     if (a.commander === id) return 'army';
+    // a hero in somebody else's host: his name is his rank (docs/WAR.md §Battle mode)
+    const hero = id === M.playerId ? M.sim.services.hero : undefined;
+    if (hero?.active()) { const l = hero.level?.() ?? 1; if (l >= CAPTAIN_LEVEL) return 'company'; if (l >= SERGEANT_LEVEL) return 'squad'; }
     if (p.career === 'knight' || (p.career === 'sergeant' && p.careerStage >= 3)) return 'company';
     if (p.career === 'sergeant') return 'squad';
     return 'self';

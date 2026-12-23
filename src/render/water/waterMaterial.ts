@@ -22,6 +22,8 @@ export interface WaterShared {
   uWorldSize: { value: number };
   uMask: { value: THREE.Texture | null };
   uDepthTex: { value: THREE.Texture | null };
+  /** Valheim pass: 1 in the pixel look (crisp, ragged shore line in whole texels), 0 in the photo look. */
+  uPixel: { value: number };
 }
 
 export function createWaterShared(worldSize: number): WaterShared {
@@ -40,6 +42,7 @@ export function createWaterShared(worldSize: number): WaterShared {
     uWorldSize: { value: worldSize },
     uMask: { value: null },
     uDepthTex: { value: null },
+    uPixel: { value: 0 },
   };
 }
 
@@ -50,6 +53,7 @@ attribute float aSpeed;
 attribute float aWidth;
 uniform float uTime;
 uniform float uPixelAngle;
+varying float vWidth;
 varying float vFade;
 uniform float uWaveAmp;
 uniform float uWorldSize;
@@ -84,6 +88,7 @@ void main() {
 #ifdef RIVER
   vFlow = aFlow;
   vSpeed = aSpeed;
+  vWidth = aWidth;
   // streams thinner than ~2 px alias into bright dashes: fade them out with distance
   float px = aWidth / max(1.0, distance(wp.xyz, cameraPosition) * uPixelAngle);
   vFade = smoothstep(0.9, 2.6, px);
@@ -91,6 +96,7 @@ void main() {
   vFade = 1.0;
   vFlow = vec2(0.0);
   vSpeed = 0.0;
+  vWidth = 0.0;
 #endif
   vec4 mvPosition = viewMatrix * wp;
   gl_Position = projectionMatrix * mvPosition;
@@ -120,6 +126,8 @@ varying vec3 vWorld;
 varying float vDepth;
 varying vec2 vFlow;
 varying float vSpeed;
+varying float vWidth;
+uniform float uPixel;
 #include <common>
 #include <fog_pars_fragment>
 #include <logdepthbuf_pars_fragment>
@@ -183,6 +191,23 @@ void main() {
   col += uFoam * smoothstep(0.68, 0.92, streak) * 0.05 * (uAmbient + uSunColor * 0.5);
   float bank = smoothstep(0.38, 0.5, abs(vFlow.y - 0.5));
   foam = max(foam, bank * smoothstep(0.35, 0.8, streak) * 0.6 * (1.0 - smoothstep(150.0, 320.0, camDist)));
+#endif
+#ifndef FAR_WATER
+  if (uPixel > 0.5 && camDist < 260.0) {
+    // Pixel look: the shore is a crisp, ragged line in whole texels (16 a metre), never a straight seam. The
+    // shallowest water breaks up so the bank shows through, a rim of foam wanders along it with the noise, and
+    // the rolling foam is stepped into flat tones like the ground textures.
+    vec2 tc = floor(vWorld.xz * 16.0);
+    float th = wHash(tc * 0.0731 + 0.17);
+    float wn = wNoise(vWorld.xz * 0.9 + uTime * 0.05) * 0.6 + wNoise(vWorld.xz * 3.1 + 5.0) * 0.4;
+    float sd = depth;
+#ifdef RIVER
+    sd = min(sd, (0.5 - abs(vFlow.y - 0.5)) * vWidth * 0.6);
+#endif
+    float rim = 0.1 + wn * 0.32 + (th - 0.5) * 0.12;
+    if (sd < rim * 0.4 && th < 0.65) discard;
+    foam = max(floor(foam * 3.0 + th * 0.9) / 3.0, step(sd, rim) * step(0.4, th * 0.6 + wn * 0.6) * 0.9);
+  }
 #endif
   col = mix(col, uFoam * (uAmbient * 0.85 + uSunColor * (0.2 + ndl * 0.5)), clamp(foam, 0.0, 1.0));
   float alpha = mix(0.5, 0.93, smoothstep(0.0, 2.5, depth));

@@ -75,6 +75,11 @@ interface Slope {
   along: V3;
 }
 
+/** How far roofs reach past the overhang their layout reserved: 1 = the deep eaves, 0 = as laid out.
+ *  `generateBuilding` drops it for the few models it would push over budget or off their plot. */
+let eaveReach = 1;
+export function setEaveReach(k: number): number { const was = eaveReach; eaveReach = k; return was; }
+
 export interface RoofSpec {
   /** Wall-plate rectangle (outer wall faces of the storey the roof sits on). */
   x0: number; x1: number; z0: number; z1: number;
@@ -99,6 +104,8 @@ export interface RoofSpec {
   ridgeColor?: number;
   /** Ridge sag in metres (default: thatch 0.12, hard roofs 0.05). */
   sag?: number;
+  /** Rafter tails under the eaves of a hard roof (LOD0; house() sets it where the budget allows). */
+  tails?: boolean;
 }
 
 export interface RoofResult {
@@ -140,7 +147,10 @@ export function buildRoof(b: MeshBuilder, spec: RoofSpec, look: RoofLook, lod: 0
   };
 
   const tp = Math.tan(spec.pitch * DEG);
-  const ov = spec.ov ?? 0.4, gov = spec.gov ?? 0.3;
+  // Deep eaves (the Valheim pass): the roof reaches past the overhang the layout reserved, into the
+  // margin left for thatch bulge, so walls stand in a band of shade. Layouts (doors, rooms) are unchanged.
+  const ov0 = spec.ov ?? 0.4, gov0 = spec.gov ?? 0.3;
+  const ov = ov0 + eaveReach * Math.min(0.1, ov0 * 0.25), gov = gov0 + eaveReach * Math.min(0.06, gov0 * 0.25);
   const eY = spec.eaveY;
   const zc = (lz0 + lz1) / 2;
   const half = (lz1 - lz0) / 2;
@@ -248,6 +258,7 @@ export function buildRoof(b: MeshBuilder, spec: RoofSpec, look: RoofLook, lod: 0
   const ridgeStyle = spec.ridge ?? 'auto';
   if (lod < 2 && type !== 'shed') emitRidge(b, spec, look, slopes, tv, ridgeStyle, lod, deform);
   if ((spec.frame ?? true) && lod === 0) emitFrame(b, slopes, eY, spec.pitch);
+  if (spec.tails && lod === 0 && !soft) emitTails(b, slopes, eY, tp, shade(look.under, 0.8));
 
   b.pop();
 
@@ -496,6 +507,43 @@ function emitRidge(b: MeshBuilder, spec: RoofSpec, look: RoofLook, slopes: Slope
         if (hs.has(key)) continue;
         hs.add(key);
         b.beam([lo[0], lo[1] + tv + 0.03, lo[2]], [hi[0], hi[1] + tv + 0.03, hi[2]], 0.2, 0.1, ridgeCol);
+      }
+    }
+  });
+}
+
+/**
+ * Rafter tails under a hard roof's eaves: a row of dark timber ends running from inside the wall plate down the
+ * soffit to just short of the eave, so the overhang reads as a deep, framed shadow line (Valheim pass, LOD0).
+ */
+function emitTails(b: MeshBuilder, slopes: Slope[], eaveY: number, tp: number, col: number): void {
+  b.state({ layer: Layer.Roof, flags: F.Burn | F.NoAO }, () => {
+    for (const s of slopes) {
+      const m = s.pts.length;
+      let cx = 0, cz = 0;
+      for (const p of s.pts) { cx += p[0] / m; cz += p[2] / m; }
+      for (let i = 0; i < m; i++) {
+        if (s.edges[i] !== 'eave') continue;
+        const a = s.pts[i], c = s.pts[(i + 1) % m];
+        const ex = c[0] - a[0], ez = c[2] - a[2];
+        const len = Math.hypot(ex, ez);
+        // horizontal reach of the overhang (the upper eaves of a half-hip sit above the plate: none there)
+        const run = (eaveY - a[1]) / Math.max(0.05, tp);
+        if (len < 1 || run < 0.15) continue;
+        const ux = ex / len, uz = ez / len;
+        let ix = -uz, iz = ux;
+        if ((cx - (a[0] + c[0]) / 2) * ix + (cz - (a[2] + c[2]) / 2) * iz < 0) { ix = -ix; iz = -iz; }
+        // clear of the hips and the verges at the ends
+        const inset = run + 0.15, usable = len - inset * 2;
+        if (usable < 0.3) continue;
+        const n = Math.max(1, Math.round(usable / 0.6));
+        for (let k = 0; k <= n; k++) {
+          const t = inset + (usable * k) / n;
+          const px = a[0] + ux * t, pz = a[2] + uz * t;
+          const p0: V3 = [px + ix * (run + 0.12), eaveY + 0.12 * tp - 0.065, pz + iz * (run + 0.12)];
+          const p1: V3 = [px + ix * 0.04, a[1] + 0.04 * tp - 0.065, pz + iz * 0.04];
+          b.beam(p0, p1, 0.09, 0.12, col, [0, 1, 0], 'tnz');
+        }
       }
     }
   });

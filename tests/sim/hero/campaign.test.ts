@@ -93,7 +93,9 @@ describe('bazaars', () => {
     const a = bazaarStock('s', town, tier, 3, 'knight', 10, new Set(), 1, 0, []);
     const b = bazaarStock('s', town, tier, 3, 'knight', 10, new Set(), 1, 0, []);
     expect(JSON.stringify(a)).toBe(JSON.stringify(b)); // the same stall for everyone who looks this week
-    const items = a.filter((w) => w.kind === 'item');
+    // (and one plain weapon of another calling, for a side arm: loot.ts sideArmFor)
+    expect(a.filter((w) => w.index === 90)).toHaveLength(1);
+    const items = a.filter((w) => w.kind === 'item' && w.index !== 90);
     expect(items.length).toBeGreaterThan(3);
     for (const w of items) {
       const def = itemDef(w.def!)!;

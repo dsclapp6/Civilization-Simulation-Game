@@ -35,7 +35,7 @@ export function textOf(L: Law, rec: CaptiveRec): string {
 export function placeOf(L: Law, rec: CaptiveRec): string {
   const b = rec.building >= 0 ? L.state.buildings.get(rec.building) : undefined;
   if (b) {
-    for (const [kind, prefix] of [['gaol', 'the gaol of'], ['keep_stone', 'the keep of'], ['motte', 'the keep of'], ['manor_house', "the manor's lock-up at"], ['great_hall', 'the guardroom at'], ['barracks', 'the guardroom at'], ['gatehouse', 'the gatehouse cell at'], ['tower', 'the tower cell at']] as const) {
+    for (const [kind, prefix] of [['gaol', 'the gaol of'], ['keep_stone', 'the keep of'], ['motte', 'the keep of'], ['manor_house', "the manor's lock-up at"], ['palace', 'the dungeon of'], ['great_hall', 'the guardroom at'], ['barracks', 'the guardroom at'], ['gatehouse', 'the gatehouse cell at'], ['tower', 'the tower cell at']] as const) {
       if (b.kind === kind) return `${prefix} ${L.placeName(rec.settlement)}`;
     }
   }

@@ -59,7 +59,7 @@
       "learn": { "titles": ["town", "manor"], "market": true, "rate": 0.05 },
       "teach": { "fee": 240 },
       "effects": { "market.depth": 0.15 },
-      "research": { "goods": { "timber": 30, "planks": 20 }, "pence": 600, "days": 8, "place": ["market_cross", "market_hall", "manor_house", "great_hall", "library"] }
+      "research": { "goods": { "timber": 30, "planks": 20 }, "pence": 600, "days": 8, "place": ["market_cross", "market_hall", "manor_house", "great_hall", "palace", "library"] }
     },
     {
       "id": "fair_charter", "branch": "economy", "name": "Fair charter", "points": 40,
@@ -150,7 +150,7 @@
       "learn": { "titles": ["manor", "barony", "county", "kingdom"], "building": ["keep_stone"], "rate": 0.03, "careers": ["mason"], "skill": "masonry", "minSkill": 6 },
       "teach": { "skill": "masonry", "min": 7, "fee": 480 },
       "effects": { "defence.keep": 1 },
-      "research": { "goods": { "stone": 400, "timber": 80, "iron": 20 }, "pence": 1500, "days": 32, "place": ["motte", "manor_house", "great_hall", "tower", "library"] }
+      "research": { "goods": { "stone": 400, "timber": 80, "iron": 20 }, "pence": 1500, "days": 32, "place": ["motte", "manor_house", "great_hall", "palace", "tower", "library"] }
     },
     {
       "id": "curtain_walls", "branch": "military", "name": "Curtain walls", "points": 40,
@@ -186,7 +186,7 @@
       "learn": { "titles": ["manor", "barony", "county", "kingdom"], "skill": "stewardship", "minSkill": 4, "rate": 0.03 },
       "teach": { "skill": "stewardship", "min": 5, "fee": 480 },
       "effects": { "levy.retinue": 0.2 },
-      "research": { "goods": { "iron": 10 }, "pence": 1200, "days": 10, "place": ["barracks", "great_hall", "manor_house", "library"] }
+      "research": { "goods": { "iron": 10 }, "pence": 1200, "days": 10, "place": ["barracks", "great_hall", "palace", "manor_house", "library"] }
     },
     {
       "id": "bombards", "branch": "military", "name": "Bombards", "points": 50, "year": 10,
@@ -205,7 +205,7 @@
       "learn": { "estates": ["noble"], "minTier": 4, "rate": 0.05 },
       "teach": { "fee": 240 },
       "effects": { "marriage.dowry": 0.1 },
-      "research": { "goods": { "cloth": 10, "ale": 40 }, "pence": 300, "days": 8, "place": ["manor_house", "great_hall", "church", "library"] }
+      "research": { "goods": { "cloth": 10, "ale": 40 }, "pence": 300, "days": 8, "place": ["manor_house", "great_hall", "palace", "church", "library"] }
     },
     {
       "id": "wardship", "branch": "kinship", "name": "Wardship", "points": 20,
@@ -214,7 +214,7 @@
       "learn": { "titles": ["manor", "barony", "county", "kingdom", "abbey"], "rate": 0.04 },
       "teach": { "fee": 240 },
       "effects": { "ward.income": 0.2 },
-      "research": { "goods": { "cloth": 8, "ale": 30 }, "pence": 300, "days": 8, "place": ["great_hall", "manor_house", "library"] }
+      "research": { "goods": { "cloth": 8, "ale": 30 }, "pence": 300, "days": 8, "place": ["great_hall", "palace", "manor_house", "library"] }
     },
     {
       "id": "oaths", "branch": "kinship", "name": "Oaths of fealty", "points": 20,
@@ -223,7 +223,7 @@
       "learn": { "estates": ["noble"], "minTier": 5, "rate": 0.05 },
       "teach": { "fee": 120 },
       "effects": { "vassal.levy": 0.1 },
-      "research": { "goods": { "cloth": 6, "ale": 30 }, "pence": 200, "days": 6, "place": ["church", "chapel", "great_hall", "library"] }
+      "research": { "goods": { "cloth": 6, "ale": 30 }, "pence": 200, "days": 6, "place": ["church", "chapel", "great_hall", "palace", "library"] }
     },
     {
       "id": "truces", "branch": "kinship", "name": "Truces", "points": 25,
@@ -232,7 +232,7 @@
       "learn": { "estates": ["noble", "clergy"], "minTier": 5, "skill": "persuasion", "minSkill": 3, "rate": 0.03 },
       "teach": { "skill": "persuasion", "min": 4, "fee": 360 },
       "effects": { "diplomacy.truce": 1 },
-      "research": { "goods": { "cloth": 12, "ale": 60 }, "pence": 400, "days": 10, "place": ["church", "abbey_church", "great_hall", "library"] }
+      "research": { "goods": { "cloth": 12, "ale": 60 }, "pence": 400, "days": 10, "place": ["church", "abbey_church", "great_hall", "palace", "library"] }
     },
     {
       "id": "heralds", "branch": "kinship", "name": "Heralds", "points": 25,
@@ -241,7 +241,7 @@
       "learn": { "careers": ["knight", "squire", "lord", "noble"], "skill": "persuasion", "minSkill": 3, "rate": 0.025 },
       "teach": { "skill": "persuasion", "min": 4, "fee": 240 },
       "effects": { "diplomacy.contact": 1 },
-      "research": { "goods": { "cloth": 24, "ale": 40 }, "pence": 500, "days": 10, "place": ["great_hall", "manor_house", "library"] }
+      "research": { "goods": { "cloth": 24, "ale": 40 }, "pence": 500, "days": 10, "place": ["great_hall", "palace", "manor_house", "library"] }
     },
     {
       "id": "tournaments", "branch": "kinship", "name": "Tournaments", "points": 30,
@@ -250,7 +250,7 @@
       "learn": { "careers": ["knight", "squire", "lord"], "skill": "melee", "minSkill": 6, "rate": 0.02 },
       "teach": { "skill": "melee", "min": 7, "fee": 480 },
       "effects": { "tournament": 1 },
-      "research": { "goods": { "cloth": 30, "ale": 150 }, "pence": 900, "days": 14, "place": ["training_yard", "archery_butts", "great_hall", "library"] }
+      "research": { "goods": { "cloth": 30, "ale": 150 }, "pence": 900, "days": 14, "place": ["training_yard", "archery_butts", "great_hall", "palace", "library"] }
     },
     {
       "id": "alliance_treaties", "branch": "kinship", "name": "Alliance treaties", "points": 35,
@@ -259,7 +259,7 @@
       "learn": { "titles": ["barony", "county", "kingdom"], "skill": "persuasion", "minSkill": 5, "rate": 0.02 },
       "teach": { "skill": "persuasion", "min": 6, "fee": 720 },
       "effects": { "diplomacy.alliance": 1 },
-      "research": { "goods": { "cloth": 30, "ale": 100 }, "pence": 1200, "days": 16, "place": ["great_hall", "keep_stone", "church", "library"] }
+      "research": { "goods": { "cloth": 30, "ale": 100 }, "pence": 1200, "days": 16, "place": ["great_hall", "palace", "keep_stone", "church", "library"] }
     },
     {
       "id": "council_of_the_realm", "branch": "kinship", "name": "Council of the realm", "points": 50,
@@ -268,7 +268,7 @@
       "learn": { "titles": ["county", "kingdom"], "skill": "stewardship", "minSkill": 6, "rate": 0.015 },
       "teach": { "skill": "stewardship", "min": 7, "fee": 1440 },
       "effects": { "realm.council": 1 },
-      "research": { "goods": { "cloth": 60, "ale": 300 }, "pence": 3000, "days": 28, "place": ["great_hall", "cathedral", "keep_stone", "library"] }
+      "research": { "goods": { "cloth": 60, "ale": 300 }, "pence": 3000, "days": 28, "place": ["great_hall", "palace", "cathedral", "keep_stone", "library"] }
     },
 
     {

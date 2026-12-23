@@ -29,6 +29,8 @@ export const KEYMAP = {
    *  keys on purpose with cancel (Q: only a timed action listens) and live-as (V: a hero run lives as no one else, ui.ts). */
   hero: {
     skill1: 'KeyQ', skill2: 'KeyV',
+    /** Weapons, healing and food at a touch (ui/hud/quick.ts); in a run without a hero it is the character sheet. */
+    quick: 'Tab',
   },
   ui: {
     menu: 'Escape', character: 'Tab', inventory: 'KeyI', ledger: 'KeyJ', map: 'KeyM', command: 'KeyC',
@@ -186,6 +188,13 @@ export interface PlayerCombatHud {
   breath?: number;
   /** The chain of blows: the place of the blow in a combo (1..3, 3 the finisher), 0 when no chain is open. */
   combo?: number;
+  /** What is left of the shield on his arm and of the one he is facing (0..1); null = none. */
+  shield?: number | null;
+  foeShield?: number | null;
+  /** The named move under way, what the chain can go on to with a click (L) or a held blow (H), how far a held blow is drawn (1 = not). */
+  move?: string | null;
+  next?: readonly { press: 'L' | 'H'; name: string }[] | null;
+  power?: number;
 }
 
 export interface Result { ok: boolean; reason?: string }

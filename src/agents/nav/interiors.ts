@@ -47,6 +47,8 @@ export type DoorShut = (building: number, door: number) => boolean;
 export class Interiors {
   private source: InteriorSource | null = null;
   readonly loaded = new Map<number, Loaded>();
+  /** Underground (under.ts): the one place there is, instead of the houses round about. */
+  private only: Loaded | null = null;
   private list: Loaded[] = [];
   private lastX = NaN;
   private lastZ = NaN;
@@ -86,7 +88,7 @@ export class Interiors {
 
   /** Loads the plans round the focus (cheap to call every step: it only looks again when the focus or the buildings moved). */
   refresh(fx: number, fz: number, onChange?: (ids: ReadonlySet<number>) => void): void {
-    if (!this.source) return;
+    if (this.only || !this.source) return;
     const st = this.state;
     const moved = !(Math.abs(fx - this.lastX) < 3 && Math.abs(fz - this.lastZ) < 3);
     if (!moved && st.buildingRevision === this.lastRev && st.buildings.size === this.lastCount) return;
@@ -111,6 +113,20 @@ export class Interiors {
     for (const [id, l] of keep) this.loaded.set(id, l);
     this.list = [...keep.values()];
     if (changed) onChange?.(new Set(keep.keys()));
+  }
+
+  /** A place under the ground, set where it lies (docs/INTERIORS.md §Below). */
+  make2(id: number, b: BuildingState, plan: InteriorPlan, x: number, y: number, z: number, rot: number): Loaded {
+    return { id, b, plan, x, y, z, rot, c: Math.cos(rot), s: Math.sin(rot), sill: plan.floors.map(() => false) };
+  }
+
+  /** Down into a place under the ground (nothing else is loaded while one is there), or up again (null). */
+  setOnly(l: Loaded | null): void {
+    this.only = l;
+    this.loaded.clear();
+    this.list = [];
+    this.lastX = NaN;
+    if (l) { this.loaded.set(l.id, l); this.list = [l]; }
   }
 
   /** World → a building's frame. */
