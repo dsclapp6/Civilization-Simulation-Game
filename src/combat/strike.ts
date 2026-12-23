@@ -624,7 +624,8 @@ export function releaseShot(a: Arena, f: Fighter): void {
     }
   }
   // scatter: skill, perception, breath, motion, wounds, a drawn arm that has begun to shake
-  const sigma = (scatterOf(f, r.id === 'crossbow' ? 0.6 : 1) + f.wobble) * scatterMult(f);
+  const straw = f.isPlayer && f.atStraw;
+  const sigma = (scatterOf(f, r.id === 'crossbow' ? 0.6 : 1) * (straw ? STRAW_STEADY : 1) + f.wobble * (straw ? 0.5 : 1)) * scatterMult(f);
   const wind = env.wind();
   const yaw = Math.atan2(dx, dz) + rng.gauss(0, sigma) + (wind.x * Math.cos(Math.atan2(dx, dz)) - wind.z * Math.sin(Math.atan2(dx, dz))) * 0.0016;
   const pitch = Math.asin(clamp(dy, -1, 1)) + rng.gauss(0, sigma * 0.8);
@@ -640,7 +641,7 @@ export function releaseShot(a: Arena, f: Fighter): void {
   env.proj.launch({
     kind: r.type === 'crossbow' ? 'bolt' : 'arrow', x: ox, y: oy, z: oz,
     vx: Math.sin(yaw) * cp * speed, vy: Math.sin(pitch) * speed, vz: Math.cos(yaw) * cp * speed,
-    shooter: f.key, side: f.side, fight: f.fight, dmg: pierce ? dmg * 3 : dmg, ap: r.ap + (pierce ? 0.6 : 0), weapon: r.id, range: r.range, fire,
+    shooter: f.key, side: f.side, fight: f.fight, dmg: pierce ? dmg * 3 : dmg, ap: r.ap + (pierce ? 0.6 : 0), weapon: r.id, range: r.range, fire, straw,
   });
   // the hero's sheaf (heroic.ts): more arrows fanned about the first, each a little weaker; one arrow from the quiver
   const extra = extraArrows(f);
@@ -677,6 +678,9 @@ function archerPerk(f: Fighter): number {
   if (p.perks.includes('archery.master_bowman')) m += 0.1;
   return m;
 }
+
+/** What is left of the scatter when a man stands at the mark with nobody at him, and shoots at straw. */
+const STRAW_STEADY = 0.22;
 
 /** Aim scatter (rad, one standard deviation). */
 export function scatterOf(f: Fighter, kindFactor = 1): number {

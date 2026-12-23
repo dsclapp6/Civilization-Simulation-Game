@@ -271,7 +271,7 @@ function taskBout(E: Econ, p: Person, st: StripState, task: StripTask, acc: Extr
       let horses = 0;
       if (hh) for (const q of [0, 1, 2, 3, 4]) horses += bagGet(hh.stores, `horse#${q}`);
       const spade = toolFor(E, p, 'spade');
-      let method: string, toolQ: number, mult: number, fee = 0, anim: ActionOption['anim'] = 'work_hoe', held: ActionOption['mainHand'] = 'staff', tool: ToolRef | null = plough;
+      let method: string, toolQ: number, mult: number, fee = 0, anim: ActionOption['anim'] = 'work_plough', held: ActionOption['mainHand'] = 'none', tool: ToolRef | null = plough;
       if (plough && (oxen >= 2 || horses >= 1)) { method = 'team'; toolQ = plough.quality; mult = 1; }
       else if (E.canAfford(p, 4)) { method = 'hire'; toolQ = 1; mult = 0.85; fee = 4; tool = null; }
       else if (spade) { method = 'spade'; toolQ = spade.quality; mult = 0.22; anim = 'work_dig'; held = 'spade'; tool = spade; }

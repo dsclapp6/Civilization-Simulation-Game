@@ -46,6 +46,8 @@ export interface ZoneAgent {
   /** 'ai' routine · 'held' paused by a conversation/trade · 'script' following an order. */
   control: 'ai' | 'held' | 'script';
   visible: boolean;
+  /** Additive: the order he is following now (null / absent: none, or it is done). */
+  readonly order?: AgentOrder | null;
   /** The draw item handed to the renderer (reused). */
   readonly draw: CharacterDrawItem;
 }
@@ -76,7 +78,8 @@ export interface ZoneAnimal {
 export type AgentGait = 'walk' | 'jog' | 'trot' | 'canter' | 'gallop';
 
 export type AgentOrder =
-  | { kind: 'goto'; x: number; z: number; run?: boolean; gait?: AgentGait }
+  /** `main`: what he carries in his hand on the way. */
+  | { kind: 'goto'; x: number; z: number; run?: boolean; gait?: AgentGait; main?: HeldItem }
   /** Follows a person: on foot at their pace, on a horse at the leader's speed (never faster than the horse allows). */
   | { kind: 'follow'; leader: PersonId; distance?: number }
   /**
@@ -86,7 +89,8 @@ export type AgentOrder =
    */
   | { kind: 'approach'; target: PersonId; distance?: number; gait?: AgentGait; side?: number }
   | { kind: 'face'; target: PersonId }
-  | { kind: 'perform'; anim: AnimState; mainHand?: HeldItem; seconds: number }
+  /** `yaw`: he turns that way for it (absent: as he stands). */
+  | { kind: 'perform'; anim: AnimState; mainHand?: HeldItem; seconds: number; yaw?: number }
   | { kind: 'flee'; from: P2 }
   | { kind: 'resume' };
 
@@ -220,6 +224,10 @@ export interface ZoneApi {
   dismissAnimal?(id: number): void;
   /** A beast was killed outside the household's slaughtering (a blade, an arrow): it is out of the zone, and not put back today. */
   slayAnimal?(id: number): void;
+  /** A crash, a fire: the beasts within `range` bolt from it. */
+  frighten?(x: number, z: number, range: number): void;
+  /** Where the plough has the player while they plough with a team (docs/WORKSHOPS.md §The plough team): the stilts, going at `speed`; null when they do not. */
+  ploughStand?(): { x: number; z: number; yaw: number; speed: number } | null;
   /** Speech bubble over a person for `seconds`. */
   say(person: PersonId, text: string, seconds?: number): void;
   /** The player's body: position is read every step, draw item is included in the view. */
@@ -265,7 +273,7 @@ export interface ZoneApi {
   /** The player dismounted: the animal is a household animal again, standing here. */
   releaseAnimal?(id: number, x: number, z: number, yaw: number): void;
   /**
-   * Civilization pass (hold F): the person's household horse comes to them at a trot — from where it stands in the zone, from the stable
+   * Civilization pass (X, the whistle): the person's household horse comes to them at a trot — from where it stands in the zone, from the stable
    * at the edge of sight when it was stabled or left far off. `eta` is the seconds it will take; refused (with a reason) when the
    * household keeps no horse or it is too far to hear the whistle (about 900 m).
    */

@@ -116,6 +116,8 @@ const RULES: readonly Rule[] = [
   { kind: 'wall', group: 'defence', f: (c) => (fortGap(c) && c.has('curtain_walls') ? [0.45 + 0.5 * c.S.fear, 'curtain wall against the danger'] : 0) },
   // (three pieces of wall fill the sum the siege counts, so towers and the gate go with the wall that stands, not with the gap)
   { kind: 'tower', group: 'defence', f: (c) => (c.S.fear >= 0.3 && c.has('stone_keep') && c.p.pieces >= 3 && c.n('tower') < c.p.pieces / 4 ? [0.3 + 0.3 * c.S.fear, 'a tower on the wall'] : 0) },
+  // (a lookout costs little: a place that fears a raid puts one up before it can pay for walls)
+  { kind: 'watchtower', group: 'defence', f: (c) => (c.S.fear >= 0.2 && c.p.pop >= 50 && c.n('watchtower') < (c.p.kind === 'town' || c.p.kind === 'city' ? 2 : 1) ? [0.26 + 0.34 * c.S.fear, 'a watchtower to see who comes'] : 0) },
   { kind: 'gatehouse', group: 'defence', f: (c) => (c.S.fear >= 0.3 && c.has('curtain_walls') && c.n('wall') >= 3 && c.n('gatehouse') < 1 ? [0.3 + 0.2 * c.S.fear, 'a gatehouse'] : 0) },
   { kind: 'keep_stone', group: 'defence', f: (c) => (fortGap(c) && c.has('stone_keep') && c.S.fear > 0.4 && c.n('keep_stone') < 1 && c.n('motte') < 1 && (c.p.kind === 'castle' || c.p.id === c.S.seat) ? [0.4 + 0.4 * c.S.fear, 'a stone keep'] : 0) },
   { kind: 'motte', group: 'defence', f: (c) => (fortGap(c) && !c.has('stone_keep') && c.S.fear > 0.45 && c.S.tier >= 5 && c.p.pop >= 60 && c.n('motte') < 1 && c.n('keep_stone') < 1 ? [0.35 + 0.3 * c.S.fear, 'a motte and keep'] : 0) },
@@ -276,9 +278,9 @@ const UPGRADES: Readonly<Partial<Record<BuildingKind, number>>> = {
   watermill: 0.35, windmill: 0.3, smithy: 0.2, bakehouse: 0.2, brewhouse: 0.18, church: 0.3, barn: 0.18, granary: 0.2,
   market_hall: 0.3, guildhall: 0.25, warehouse: 0.2, tavern: 0.2, school: 0.2, infirmary: 0.2, stable: 0.14, carpenter: 0.16, weaver: 0.16,
   manor_house: 0.18, great_hall: 0.15, palace: 0.2,
-  barracks: 0.3, training_yard: 0.2, palisade: 0.3, wall: 0.4, tower: 0.3, gatehouse: 0.3, keep_stone: 0.4, motte: 0.3,
+  barracks: 0.3, training_yard: 0.2, palisade: 0.3, wall: 0.4, tower: 0.3, watchtower: 0.2, gatehouse: 0.3, keep_stone: 0.4, motte: 0.3,
 };
-const FORT_UP: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['palisade', 'wall', 'tower', 'gatehouse', 'keep_stone', 'motte', 'barracks', 'training_yard']);
+const FORT_UP: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['palisade', 'wall', 'tower', 'watchtower', 'gatehouse', 'keep_stone', 'motte', 'barracks', 'training_yard']);
 
 function commitRepair(A: Ai, S: Sense, p: Place): boolean {
   const C = A.R.construction;

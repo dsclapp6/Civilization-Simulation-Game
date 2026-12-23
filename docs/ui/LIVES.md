@@ -91,8 +91,8 @@ butchery (a cleaver), the digs, crafts (an anvil), *Live as*.
   their own men when the player dubbed them (ruler mode); in a fight it waits as a notice with *Read it*. "Sir …" in the HUD plate and
   the cards for any knight (`titles.ts`).
 * **Keys and the dock.** B builder (a hammer), U ruler (a castle; the crown is the realm and politics page's), V live as (KEYMAP.ui, from the contract commit); dock buttons for Builder and Ruler (they
-  need `sim.services.construction` / `realm`; the panels are B1's). Hold **F** for your horse: the input layer calls `PlayerApi.callHorse`
-  once after 0.35 s of holding F when you are not riding (tap F still mounts at once). Help (F1) and the controls table are updated.
+  need `sim.services.construction` / `realm`; the panels are B1's). **X** whistles for your horse: the
+  input layer calls `PlayerApi.callHorse` on the press (it was once a long hold of F, which was too easily taken for the short one). F mounts. Help (F1) and the controls table are updated.
 
 ## Contract changes (all additive)
 

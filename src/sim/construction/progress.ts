@@ -283,9 +283,22 @@ function planSite(C: Construction, ctx: PlanCtx, rec: SiteRec): void {
       week = got + unseen;
       units += week;
     }
+    // the parish's own work: whoever's turn it is, unpaid (common.ts)
+    if (rec.common) {
+      const pool = poolFor(C, ctx, rec.settlement);
+      let n = Math.min(Math.floor(Math.min(cap, crewCap) - units + 0.999), Math.max(2, Math.floor(pool.length * 0.12)));
+      for (let i = pool.length - 1; i >= 0 && n > 0; i--) {
+        const p = pool[i];
+        if (ctx.busy.has(p.id)) continue;
+        const f = workFactor(C, p);
+        if (f <= 0) continue;
+        rec.crew.push(p.id); ctx.busy.add(p.id);
+        units += f; hired += f; n--;
+      }
+    }
     // 3. paid labourers
     const want = rec.hired === 'auto' ? crewCap : Math.min(crewCap, rec.hired);
-    const slots = Math.min(want, Math.floor(Math.min(cap, crewCap) - units + 0.999));
+    const slots = rec.common ? 0 : Math.min(want, Math.floor(Math.min(cap, crewCap) - units + 0.999));
     if (slots > 0) {
       const wage = wageFor(rec.kind);
       const funds = C.funds(payer);
@@ -562,7 +575,7 @@ function finish(C: Construction, rec: SiteRec): void {
       }
       C.state.touchBuilding(b);
       // the beasts that came with it are led into the payer's yard
-      if (payer) deliverStock(C, payer, rec.kind);
+      if (payer && !rec.common) deliverStock(C, payer, rec.kind);
       break;
     }
     case 'upgrade':
@@ -593,6 +606,9 @@ function finish(C: Construction, rec: SiteRec): void {
   const big = levelCost(rec.kind, rec.level).labour >= 60 || def.cat === 'defence' || def.cat === 'church';
   if (big || isPlayersHouse(C, rec)) C.state.log(C.absDay, 'construction', text, rec.builder ? [rec.builder] : []);
 }
+
+/** It stands: what a place had raised before the game began. */
+export function completeNow(C: Construction, rec: SiteRec): void { rec.done = rec.labour; rec.started = true; rec.told = 3; finish(C, rec); }
 
 function isPlayersHouse(C: Construction, rec: SiteRec): boolean {
   return rec.house !== 0 && rec.house === C.state.run.houseId;

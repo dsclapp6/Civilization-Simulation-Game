@@ -6,6 +6,7 @@ import { F, Layer, Mat, MeshBuilder, prng, shade, type V2, type V3 } from '../co
 import { COL } from '../buildings/style';
 import { CIV_PILE_KINDS, CIV_PROPS } from './civProps';
 import { WORK_PILE_KINDS, WORK_PROPS } from './workProps';
+import { YARD_PILE_KINDS, YARD_PROPS, type YardPropKind } from './yardProps';
 import { glbCauldronPot, glbDecorInto, glbPropInto } from './glbProps';
 
 type WorkPropKind = 'garden_bed' | 'bed_cabbage' | 'bed_onions' | 'bed_leeks' | 'bed_turnips' | 'veg_basket' | 'bread_board' | 'cheese_board'
@@ -25,10 +26,12 @@ export const PROP_KINDS: PropKind[] = [
   'brick_stack', 'clay_heap', 'salt_heap', 'log_pile', 'timber_stack', 'straw_bundles',
   // work pass (docs/WORK.md): garden beds and the fresh results of crafts (assets/props/workProps.ts)
   ...(Object.keys(WORK_PROPS) as PropKind[]),
+  // working world pass (docs/WORKSHOPS.md): the workshops' yards (assets/props/yardProps.ts)
+  ...(Object.keys(YARD_PROPS) as PropKind[]),
 ];
 
 /** Kinds whose model grows with a pile size (WorldPropView.count, 1 = small … 8 = full). */
-export const PILE_KINDS: ReadonlySet<PropKind> = new Set<PropKind>(['woodpile', 'sack_pile', 'stone_pile', 'logs', 'plank_pile', ...CIV_PILE_KINDS as PropKind[], ...WORK_PILE_KINDS as PropKind[]]);
+export const PILE_KINDS: ReadonlySet<PropKind> = new Set<PropKind>(['woodpile', 'sack_pile', 'stone_pile', 'logs', 'plank_pile', ...CIV_PILE_KINDS as PropKind[], ...WORK_PILE_KINDS as PropKind[], ...YARD_PILE_KINDS as PropKind[]]);
 
 export interface PropMeta {
   /** Local-space emitter points for continuous FX (campfire smoke, etc.). */
@@ -859,6 +862,8 @@ const P: Record<PropKind, PropFn> = {
   ...(CIV_PROPS as Record<CivPropKind, PropFn>),
   // work pass: garden beds, baskets, loaves, cheeses, cloth, the anvil's fresh blade, a dish, pots, leather
   ...(WORK_PROPS as Record<WorkPropKind, PropFn>),
+  // working world pass: hearths, moulds, benches, tubs; the heaps where a building came down
+  ...(YARD_PROPS as Record<YardPropKind, PropFn>),
 };
 
 function pick<T>(r: () => number, arr: readonly T[]): T { return arr[Math.floor(r() * arr.length) % arr.length]; }

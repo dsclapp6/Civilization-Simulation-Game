@@ -419,6 +419,7 @@ the two sides can do just then:
 | A volley at the walls | The besiegers' archers answer. The men on the wall-walk duck and stop shooting for a while. |
 | A sortie | The gate opens and up to fourteen of the best come out at the ram. They fight for about 20 s and fall back. If enough besiegers are in the gateway by then, it cannot be shut. Two at most in a storm. |
 | Stones from the gate | What is piled over the gate goes down on the ram and its men. Another ram is brought up if there is one. |
+| The mine | A stone wall only, once in a storm, and only after the ladders and rams have had their turn (75 s). The sappers fire the props. Smoke comes out of the ground for 10 s, those on the wall with the wit get off it, and it goes down. |
 
 The rolls come from the fight's own random stream, so the same storm happens the same way twice.
 
@@ -432,6 +433,16 @@ behind the gate. Archers near a breach step back from it to shoot. A man on a la
 
 **Which gate.** A storm goes for a gate in the town's own wall, not the one of the castle inside it: the gate with the most open ground before it, and of two as
 good the nearer (`storm`, `src/app/campaign.ts`).
+
+## What gives way
+
+`src/combat/scene.ts`, with docs/WORKSHOPS.md §What gives way for how it looks and who is hurt.
+
+- **The second ram** is set to the weakest length of wall near the gate. Each blow on stone does about three fifths of what one on a
+  gate does (`RAM_WALL`); a palisade gives about twice as fast as stone (`RAM_STAKES`). The wall cracks, then at half its strength comes down, and the men on it fall with it.
+- **An engine's stone** strikes whoever it lands on. One in five goes over the wall and into a house, and a house hit often enough falls in.
+- **A watchtower** is a mark for the engines. It topples with its men.
+- **The breach** is a way in like a gate: the besiegers make for it, and the garrison forms behind it.
 
 ## Falling back to the camp
 

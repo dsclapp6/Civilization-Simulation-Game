@@ -6,7 +6,11 @@ import type { AnimState } from '../../core/view';
 export type SfxName =
   | 'swish' | 'chop' | 'clank' | 'pick' | 'dig' | 'saw' | 'coins' | 'chime' | 'ding' | 'bell' | 'click' | 'thud'
   // civilization pass (CIV §8): the cues of the steps of hands-on work
-  | 'bellows' | 'quench' | 'cut' | 'stir' | 'fire' | 'grind' | 'scrape' | 'knead';
+  | 'bellows' | 'quench' | 'cut' | 'stir' | 'fire' | 'grind' | 'scrape' | 'knead'
+  // the whistle for the horse
+  | 'whistle'
+  // what gives way: timber creaking and cracking, the crash of a house or a wall, water on a fire
+  | 'creak' | 'crash' | 'splash';
 
 export interface WorkSound {
   sfx: SfxName;
@@ -27,6 +31,11 @@ const WORK: Partial<Record<AnimState, WorkSound>> = {
   work_pick: { sfx: 'pick', period: 1.15, gain: 0.9 },
   work_saw: { sfx: 'saw', period: 0.75, gain: 0.6 },
   work_lift: { sfx: 'thud', period: 1.6, gain: 0.5 },
+  work_rake: { sfx: 'scrape', period: 1.7, gain: 0.5 },
+  work_plough: { sfx: 'scrape', period: 1.6, gain: 0.35 },
+  work_sledge: { sfx: 'clank', period: 1.7, gain: 1 },
+  work_bellows: { sfx: 'bellows', period: 1.8, gain: 0.7 },
+  work_grind: { sfx: 'grind', period: 0.95, gain: 0.7 },
 };
 
 /** The sound of an animation of work, or null for the quiet kinds (stirring, kneading, spinning). */

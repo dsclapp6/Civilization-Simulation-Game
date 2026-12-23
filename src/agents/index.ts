@@ -16,6 +16,7 @@ export function installAgents(sim: Simulation, deps: AgentsDeps): Zone {
   sim.actions.register(createLeadProvider(zone));
   sim.view.setSource('characters', () => zone.viewCharacters());
   sim.view.setSource('animals', () => zone.viewAnimals());
+  sim.view.setSource('ploughing', () => zone.viewPloughs());
   const previous = sim.hostileNear;
   sim.hostileNear = () => zone.fauna.hostileNear(FAST_SPEED_HOSTILE_RADIUS) || previous();
   return zone;

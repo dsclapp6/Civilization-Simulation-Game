@@ -53,6 +53,7 @@ export const ITEMS: Record<Exclude<HeldItem, 'none'>, ItemDef> = {
   bucket: { grip: 'container', hand: 'R', len: 0.45 },
   sack: { grip: 'container', hand: 'R', len: 0.5 },
   staff: { grip: 'upright', hand: 'R', len: 1.7 },
+  goad: { grip: 'upright', hand: 'R', len: 2.5 },
   crook: { grip: 'upright', hand: 'R', len: 1.8 },
   book: { grip: 'book', hand: 'R', len: 0.3 },
   cup: { grip: 'light', hand: 'R', len: 0.15 },
@@ -74,6 +75,10 @@ export const ITEMS: Record<Exclude<HeldItem, 'none'>, ItemDef> = {
   shield_kite: { grip: 'shield', hand: 'forearmL', len: 1.05 },
   banner: { grip: 'upright', grip2: { z: -0.45, min: -0.6, max: -0.3 }, hand: 'R', len: 2.6 },
   cleaver: { grip: 'light', hand: 'R', len: 0.34 },
+  rake: { grip: 'shoulder', grip2: { z: 0.5, min: 0.3, max: 0.75 }, hand: 'R', len: 1.6 },
+  sledge: { grip: 'shoulder', grip2: { z: -0.18, min: -0.24, max: 0.2 }, hand: 'R', len: 0.9 },
+  crucible: { grip: 'light', grip2: { z: 0.16, min: 0.1, max: 0.24 }, hand: 'R', len: 0.75 },
+  crucible_pour: { grip: 'light', grip2: { z: 0.16, min: 0.1, max: 0.24 }, hand: 'R', len: 0.75 },
 };
 
 export function isShield(h: HeldItem): boolean { return h === 'shield_round' || h === 'shield_heater' || h === 'shield_kite'; }
@@ -372,6 +377,10 @@ function buildItem(kind: Exclude<HeldItem, 'none'>, look: CharacterLook | null):
     case 'staff':
       shaft(b, -0.55, 1.15, 0.02, 0.018, 6, WOOD);
       break;
+    case 'goad':
+      // a long hazel rod with an iron point
+      shaft(b, -0.35, 2.05, 0.014, 0.009, 5, WOOD_LIGHT);
+      break;
     case 'crook':
       shaft(b, -0.55, 1.1, 0.018, 0.016, 6, WOOD_LIGHT);
       b.color(WOOD_LIGHT).flag(MAT.wood);
@@ -408,6 +417,41 @@ function buildItem(kind: Exclude<HeldItem, 'none'>, look: CharacterLook | null):
       shaft(b, -0.08, 0.38, 0.012, 0.01, 5, WOOD_LIGHT);
       b.color(WOOD_LIGHT).flag(MAT.wood).sphere(0, -0.03, 0.42, 0.05, 0.04, 0.05, 6, 3);
       break;
+    case 'rake':
+      // a hay rake: a long ash shaft, the head-board across it and a row of wooden teeth
+      shaft(b, -0.18, 1.42, 0.017, 0.015, 6, WOOD_LIGHT);
+      b.color(WOOD).flag(MAT.wood).box(0, 0, 1.42, 0.68, 0.035, 0.04);
+      for (const s of [-1, 1]) b.color(WOOD).tube(s * 0.02, 0, 1.12, s * 0.2, 0, 1.41, 0.007, 0.007, 4);
+      for (let i = 0; i < 9; i++) b.color(WOOD_LIGHT).tube(-0.3 + i * 0.075, -0.01, 1.42, -0.3 + i * 0.075, -0.11, 1.425, 0.008, 0.005, 4);
+      break;
+    case 'sledge':
+      // the striker's hammer: a long haft and a heavy square head, face down
+      shaft(b, -0.3, 0.6, 0.017, 0.019, 6, WOOD_LIGHT);
+      b.color(IRON).flag(MAT.steel).box(0, 0, 0.55, 0.075, 0.2, 0.075);
+      b.color(shade(IRON, 1.25)).box(0, -0.1, 0.55, 0.068, 0.012, 0.068);
+      b.color(shade(IRON, 1.25)).box(0, 0.1, 0.55, 0.068, 0.012, 0.068);
+      break;
+    case 'crucible': case 'crucible_pour': {
+      // ring tongs round a clay pot of melted bronze; tipped, the metal runs over its lip in a thin bright string
+      b.color(IRON).flag(MAT.steel);
+      for (const x of [-0.02, 0.02]) b.tube(x, 0, -0.1, x * 0.8, 0, 0.5, 0.009, 0.008, 4);
+      for (let i = 0; i < 8; i++) {
+        const a0 = (i / 8) * Math.PI * 2, a1 = ((i + 1) / 8) * Math.PI * 2;
+        b.tube(Math.cos(a0) * 0.085, 0, 0.58 + Math.sin(a0) * 0.085, Math.cos(a1) * 0.085, 0, 0.58 + Math.sin(a1) * 0.085, 0.009, 0.009, 4, false);
+      }
+      b.push().translate(0, 0, 0.58);
+      b.color(0x6e5c4c).flag(MAT.wood).loft([{ y: -0.1, rx: 0.04, rz: 0.04 }, { y: -0.04, rx: 0.075, rz: 0.075 }, { y: 0.07, rx: 0.08, rz: 0.08 }], { seg: 8, capStart: true });
+      b.color(0xffa53a).flag(MAT.glow).loft([{ y: 0.052, rx: 0.072, rz: 0.072 }], { seg: 8, capStart: true });
+      b.color(0xffd27a).flag(MAT.glow).box(0, 0.056, 0, 0.07, 0.006, 0.06);
+      b.pop();
+      if (kind === 'crucible_pour') {
+        // (the pot is tipped about 56° in work_pour: straight down in the world is this way in the hand's frame)
+        const c = Math.cos(0.97), s = Math.sin(0.97), y0 = 0.075, z0 = 0.665;
+        b.color(0xffb84a).flag(MAT.glow).tube(0, 0.06, 0.62, 0, y0, z0, 0.02, 0.014, 5);
+        b.color(0xffc45a).tube(0, y0, z0, 0, y0 - c * 0.22, z0 + s * 0.22, 0.013, 0.008, 5);
+      }
+      break;
+    }
     case 'cleaver':
       // a butcher's cleaver (CIV §8): a riveted wooden grip and iron bolster, a broad deep blade hanging below its thick
       // spine with a bright ground edge, the hanging hole in the far corner

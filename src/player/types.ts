@@ -17,7 +17,7 @@ import type { PersonId } from '../sim/state';
 export const KEYMAP = {
   input: {
     forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', sprint: 'ShiftLeft',
-    interact: 'KeyE', mount: 'KeyF', dodge: 'Space', speed1: 'Digit1', speed2: 'Digit2', speed3: 'Digit3', pause: 'KeyP',
+    interact: 'KeyE', mount: 'KeyF', /** Whistle for your horse: one press. */ whistle: 'KeyX', dodge: 'Space', speed1: 'Digit1', speed2: 'Digit2', speed3: 'Digit3', pause: 'KeyP',
     /** Stop the timed action in progress (added by the player module; moving also cancels). */
     cancel: 'KeyQ',
     /** Clarity pass: draw / sheathe your weapon (combat mouse-look while drawn). */
@@ -167,7 +167,7 @@ export interface PlayerHud {
   // ---- civilization pass ----
   /** What binds the body (captivity, an escort): the HUD says "Bound and led to the gaol of Dromore". */
   restraint?: Restraint | null;
-  /** Seconds the horse call has been held (F held with no horse near), and the horse is coming: the HUD shows it. */
+  /** The horse has been whistled for (X) and is coming: seconds until she is here. The HUD shows it. */
   horseCall?: { eta: number } | null;
 }
 
@@ -255,7 +255,7 @@ export interface PlayerApi {
    *  (led behind a person at their pace, held at a spot, escorted towards a point). null frees them. */
   restrain?(r: Restraint | null): void;
   restraint?(): Restraint | null;
-  /** Call your horse (hold F): it comes to you at a trot from where it is stabled or was left. */
+  /** Whistle for your horse (X): it comes to you at a trot from where it is stabled or was left. */
   callHorse?(): Result;
   /** Test and dev hooks (the dev overlay, screenshots, unit tests). */
   debug?: PlayerDebug;

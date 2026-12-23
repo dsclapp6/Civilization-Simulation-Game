@@ -15,7 +15,7 @@ what it has. Saved in `state.ext['law']` (`LAW_VERSION` 1), deterministic (`sim.
 | `ai.ts` | the AI's poachers, outlaws and scouts, off-screen, once a day |
 | `store.ts`, `context.ts`, `names.ts` | the saved section; what the parts share; "Sir Hugh" |
 | `src/agents/` | the zone side: riders on horses, the orders (`approach`, `follow`, `goto` with a gait), prisoners in their cells, alert and stations — see docs/AGENTS.md |
-| `src/player/` | the body: restraints (`restrain`), gaits of a horse, hold F to call the horse, the steps of a bout |
+| `src/player/` | the body: restraints (`restrain`), gaits of a horse, X to whistle for the horse, the steps of a bout |
 | `src/ui/panels/law.ts`, `src/ui/hud/law.ts` | the card of the patrol and of the prisoner; the HUD plaque |
 
 ## Being seen (`watch.ts`)
@@ -126,7 +126,7 @@ families, sentences served, patience lost, escapes never (the AI does not try), 
 * **The HUD plaque** (`src/ui/hud/law.ts`, bottom centre): *"Lands of Sir Hugh · private"* with why ("The lord's deer park at Cyney."),
   or *"Hostile: House Avenel, at war with yours"*; *"Riders are coming"*; *"The riders have halted you"* with **Answer them**; during an
   escort *"Off the land in 42 s"* and *"213 m to the edge, east"*; when bound or held, where and why, what is asked, with **Your
-  options**; the horse that was called. The most pressing thing wins. It also keeps **hold F** (0.55 s): `player.callHorse()`.
+  options**; the horse that was called. The most pressing thing wins. (The whistle itself is the input layer's X.)
 * **The law panel** (`src/ui/panels/law.ts`, `{ panel: 'ext', name: 'law' }`): the leader's words, why the land is closed, who is come,
   the answers numbered 1…n with their chances and prices (digit keys), or the prisoner's card (where, since when, what is asked, the
   warning, the ways out). It closes itself two seconds after the case is over. `Esc` closes it; the plaque reopens it.

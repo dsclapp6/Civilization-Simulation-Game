@@ -32,6 +32,7 @@ import { installHero } from '../sim/hero';
 import { installConquestLore } from '../sim/military/spoils';
 import { installStanding } from '../sim/standing';
 import { installWilds } from '../sim/wilds';
+import { installMishaps } from '../sim/mishaps';
 import type { CampaignApi, GameServices, QualitySetting, UiRendererControls } from '../ui/types';
 import { wrapWithDevZone } from './devZone';
 import { MockObjectives } from '../ui/dev/mockObjectives';
@@ -108,6 +109,10 @@ export async function buildSession(sim: Simulation, o: SessionOptions): Promise<
   // civilization pass (docs/CIV.md): land and trespass, building, ruling
   const territory = installTerritory(sim, w3);
   const construction = installConstruction(sim, w3);
+  // the places are building: watchtowers, wells, cottages, at every stage (docs/WORKSHOPS.md)
+  const tc = performance.now();
+  construction.seedCommon?.(10);
+  if (performance.now() - tc > 400) console.info(`town works took ${Math.round(performance.now() - tc)} ms to begin`);
   const realm = installRealm(sim, w3);
   const law = installLaw(sim, w3);
   // overhaul: people carried off by raiders and getting them back; goods and folk sent for from afar
@@ -161,6 +166,9 @@ export async function buildSession(sim: Simulation, o: SessionOptions): Promise<
   const wilds = installWilds(sim, w3, standing);
   wilds.hush(() => campaign.phase !== null || player.travel() !== null);
   offs.push(() => { wilds.dispose(); standing.dispose(); });
+  // working world pass: what gives way and falls, fires fought, people hurt and helped (docs/WORKSHOPS.md)
+  const mishaps = installMishaps(sim, w3);
+  offs.push(() => mishaps.dispose());
   // a fallen place's know-how passes to its conqueror (sim/military/spoils.ts)
   const lore = installConquestLore(sim);
   offs.push(() => lore.dispose());

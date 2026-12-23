@@ -1,7 +1,7 @@
 // The HUD's plaque of the law (docs/CIV.md §4, docs/LAW.md): whose land you stand on when it is not yours ("Lands of Sir Hugh · private",
 // "Hostile: House Avenel, at war with yours"), the riders coming, the escort's countdown with the way to the edge of the land, what binds
 // you and where you are held (with a button to your options), and the horse that was called. It also keeps one thing that belongs to the
-// body and the horse: holding F (about half a second) calls your horse to you. The plaque is a pure model (`plaque`) and a small DOM part.
+// body and the horse: X calls your horse to you. The plaque is a pure model (`plaque`) and a small DOM part.
 import { dist } from '../../core/math';
 import type { Restraint } from '../../player/types';
 import { titled } from '../../sim/law/names';
@@ -107,7 +107,7 @@ function ensureStyle(): void {
   document.head.appendChild(el);
 }
 
-// Hold F to call the horse is the input layer's (src/app/inputLogic.ts → PlayerApi.callHorse); the plaque shows the horse coming.
+// X, the whistle, is the input layer's (src/app/inputLogic.ts → PlayerApi.callHorse); the plaque shows the horse coming.
 
 function build(ctx: HudPartCtx): HudPart {
   ensureStyle();

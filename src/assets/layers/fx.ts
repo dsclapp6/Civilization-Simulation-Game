@@ -310,6 +310,18 @@ export function createFxLayer(u: SharedUniforms, envRef: () => AssetEnvironment)
           write(alpha, sp);
         }
         break;
+      case 'clods':
+        for (let i = 0; i < N(9); i++) {
+          at(e, 0.25); burst(0.9, 1.5); col(rnd() < 0.6 ? 0x4a3322 : 0x6b4a30); sp.a = 1;
+          sp.life = 0.4 + rnd() * 0.25; sp.s0 = 0.05 + rnd() * 0.06; sp.s1 = sp.s0 * 0.9; sp.grav = 9.8; sp.drag = 0.4; sp.wind = 0; sp.shape = SHAPE.chip;
+          write(alpha, sp);
+        }
+        for (let i = 0; i < N(1); i++) {
+          at(e, 0.3); burst(0.3, 0.2); col(0x8a7152); sp.a = 0.16;
+          sp.life = 0.8 + rnd() * 0.4; sp.s0 = 0.2; sp.s1 = 0.7; sp.grav = 0; sp.drag = 2; sp.wind = 0.2; sp.shape = SHAPE.soft;
+          write(alpha, sp);
+        }
+        break;
       case 'steam':
         // quenching iron, brine boiling: a burst of white vapour that rises fast, billows out and is gone in a breath
         for (let i = 0; i < N(6); i++) {

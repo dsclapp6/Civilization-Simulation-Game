@@ -321,6 +321,14 @@ export interface Result { ok: boolean; reason?: string }
 // The API
 // ---------------------------------------------------------------------------------------------
 
+/** A strip under the plough: its holder (0 = the lord's land) and the hours of the work, in absolute days. */
+export interface PloughDay {
+  strip: number;
+  settlement: number;
+  holder: HouseholdId;
+  spans: ReadonlyArray<readonly [number, number]>;
+}
+
 export interface EconomyApi {
   // goods
   goods(): readonly GoodDef[];
@@ -358,6 +366,8 @@ export interface EconomyApi {
   entryTests(): readonly EntryTest[];
   /** Where the person works at `absDay` (null = not working then: rest, holy day, no job). */
   workSpot(person: PersonId, absDay: number): WorkSpot | null;
+  /** The strips near the focus that the farm is having ploughed today, by whom, and when the work is seen being done (sim/ploughing.ts). */
+  ploughing?(): readonly PloughDay[];
 
   // land, property, obligations
   holding(household: HouseholdId): HoldingView | null;

@@ -249,6 +249,8 @@ export class Fighter {
   rendT = 0;
   /** The next arrow is a Piercing Shot; the next blow a Death Mark. */
   pierceNext = false;
+  /** He aims at a straw target, with nobody at him: a steady hand (strike.ts STRAW_STEADY). */
+  atStraw = false;
   deathMark = false;
 
   // ---- troop groups, formations and orders (command.ts) ----

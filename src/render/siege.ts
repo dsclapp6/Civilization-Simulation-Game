@@ -92,6 +92,7 @@ export class SiegeLayer {
       g.position.set(it.x, it.y, it.z);
       g.rotation.set(0, it.yaw, 0);
       if (it.pitch) g.rotateX(it.pitch);
+      if (it.tilt) g.rotateZ(it.tilt);
       if (p.wheels.length) for (const w of p.wheels) w.rotation.x = ((it.roll ?? 0) * 0.62) / (w.userData.r as number);
       if (state === 'broken') {
         // tipped over on its side, settled into the ground
@@ -104,6 +105,8 @@ export class SiegeLayer {
       if (p.arm) {
         // the log swings forward on its chains as it strikes (+z); an engine's arm turns over the axle as it throws
         if (it.kind === 'ram') p.arm.rotation.x = -(sw - 0.45) * 0.62;
+        else if (it.kind === 'plough') p.arm.visible = sw > 0.5;
+        else if (it.kind === 'yoke') { p.arm.rotation.set(-(it.dip ?? 0), it.turn ?? 0, 0, 'YXZ'); p.arm.scale.z = Math.max(0.2, it.reach ?? 2.4); }
         else if (it.kind === 'trebuchet' || it.kind === 'mangonel') p.arm.rotation.x = engineArmAngle(it.kind, state === 'broken' ? 0.3 : sw);
       }
       if (state === 'burning') {

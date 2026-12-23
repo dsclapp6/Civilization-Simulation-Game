@@ -7,6 +7,7 @@ import type { Person, PersonId } from '../sim/state';
 import { MAX_WAYPOINTS } from './nav/path';
 import type { Plate } from './plates';
 import { Mode, type ModeId } from './schedule';
+import type { YardStop } from '../sim/workyards';
 import type { Activity, AgentGait, AgentOrder, ZoneAgent } from './types';
 
 /** Movement states. */
@@ -57,6 +58,8 @@ export class Agent implements ZoneAgent {
   baseSpeed = 1.3;
   runSpeed = 3.2;
   canRun = true;
+  /** At his place at the plough (Mode.Plough): from then on he goes with the team (ploughteams.ts). */
+  hitched = false;
   // last step displacement (the view extrapolates by it between steps)
   dx = 0; dz = 0; dy = 0;
   prevYawRate = 0;
@@ -129,6 +132,9 @@ export class Agent implements ZoneAgent {
   // ---- riding (the patrol, civilization pass): drawn on a horse, moving at the horse's gaits (pace.ts) ----
   mounted = false;
   mountCoat = 0x5a3a22;
+  /** 1 = on his way to the horse his day has him ride, 2 = riding back to leave it; and until when (zone time) he is getting up or down. */
+  saddle: 0 | 1 | 2 = 0;
+  saddleT = 0;
   /** The speed asked of the horse now (m/s), and the order's top gait. */
   rideTo = 0;
   gait: AgentGait = 'walk';
@@ -140,6 +146,10 @@ export class Agent implements ZoneAgent {
   // ---- micro behaviour ----
   ph: number = Ph.Work;
   breakAnim: AnimState = 'idle';
+  /** Mode.Rounds (working world pass): the stops, the seconds of the circuit on the yard's clock (0: at his own pace), the stop he is at. */
+  rounds: readonly YardStop[] | null = null;
+  roundS = 0;
+  stop = -1;
   timer = 0;
   counter = 0;
   leg = 0;

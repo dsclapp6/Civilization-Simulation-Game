@@ -1466,7 +1466,7 @@ export class Arena {
   /** A stray arrow: anyone standing in its path who is not fighting is hit (bystanders, children, the shooter's own side). */
   private bystanderHit(s: import('./projectiles').Shot, x0: number, z0: number, y0: number, dx: number, dy: number, dz: number, len2: number): boolean {
     const zone = this.env.zone;
-    if (!zone) return false;
+    if (!zone || s.straw) return false; // (they know better than to stand before the straw)
     const state = this.env.ctx.state;
     let best: { a: ZoneAgent; t: number; cy: number; p: Person } | null = null;
     if (!s.hunt) for (const a of zone.agents()) {

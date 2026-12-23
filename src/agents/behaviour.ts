@@ -10,6 +10,7 @@ import { DAY_SECONDS } from '../core/time';
 import { ACCEL, DECEL, ENTER_RADIUS, JOG_END, JOG_START, LATE_OK, SEEN_RADIUS, WARP_FAR, WARP_MAX, WARP_NEAR } from './config';
 import { DETOUR, GROUND_MAX, HORSE_ACCEL, HORSE_CANTER, HORSE_DECEL, HORSE_GALLOP, MAX_HURRY, RUN_CLIP_OFF, RUN_CLIP_ON, WALK_TOP, gaitSpeed, horseSpeed, loadFactor, rideClips } from './pace';
 import { Mode, type Intent } from './schedule';
+import { stopAt, type YardStop } from '../sim/workyards';
 import type { AgentGait } from './types';
 import type { Zone } from './zone';
 
@@ -36,7 +37,8 @@ function setAnim(a: Agent, anim: AnimState): void {
 
 const WORK_ANIMS: ReadonlySet<AnimState> = new Set<AnimState>([
   'work_hoe', 'work_scythe', 'work_sickle', 'work_sow', 'work_hammer', 'work_axe', 'work_pick', 'work_saw', 'work_dig', 'work_stir',
-  'work_lift', 'work_spin', 'work_knead', 'work_milk',
+  'work_lift', 'work_spin', 'work_knead', 'work_milk', 'work_rake', 'work_sledge', 'work_pour', 'work_bellows', 'work_grind',
+  'work_plough', 'work_goad',
 ]);
 
 function warp(dist: number): number {
@@ -49,14 +51,16 @@ function warp(dist: number): number {
 
 function signature(I: Intent): number {
   let h = I.activity.length * 131 + (I.indoors ? 7 : 0) + (I.away ? 13 : 0) + (I.leaving ? 19 : 0) + I.mode * 17;
-  h = (h * 31 + Math.round(I.x * 2)) | 0;
-  h = (h * 31 + Math.round(I.z * 2)) | 0;
+  // (at the plough his place moves with the team: that is no change of plan)
+  if (I.mode !== Mode.Plough) { h = (h * 31 + Math.round(I.x * 2)) | 0; h = (h * 31 + Math.round(I.z * 2)) | 0; }
   h = (h * 31 + I.building) | 0;
   h = (h * 31 + I.anim.length * 3 + I.anim.charCodeAt(I.anim.length - 1)) | 0;
   h = (h * 31 + I.main.length * 5 + I.main.charCodeAt(0)) | 0;
   h = (h * 31 + I.carry.length) | 0;
   h = (h * 31 + I.group) | 0;
   h = (h * 31 + Math.round(I.elev)) | 0;
+  if (I.rounds) h = (h * 31 + I.rounds.length * 7 + Math.round(I.roundS) + I.label.length * 3) | 0;
+  if (I.ride) h = (h * 31 + 23) | 0;
   return h;
 }
 
@@ -79,6 +83,7 @@ export function replan(z: Zone, a: Agent, spawning: boolean): void {
   a.activity = I.away || I.leaving ? 'travel' : I.activity;
   a.intentLabel = I.label;
   a.mode = I.mode;
+  a.hitched = false;
   a.group = I.group;
   a.anim = I.anim === 'walk' || I.anim === 'run' || I.anim === 'carry_walk' ? 'idle' : I.anim;
   a.main = I.main; a.off = I.off; a.carry = I.carry; a.back = I.back; a.seat = I.seat;
@@ -87,6 +92,8 @@ export function replan(z: Zone, a: Agent, spawning: boolean): void {
   a.leg = 0; a.ph = Ph.Work; a.timer = WORK_ANIMS.has(a.anim) ? 6 + 24 * rnd(a, 3) : 2 + 8 * rnd(a, 3);
   a.bx = I.bx; a.bz = I.bz;
   a.wantIn = false; a.wantAway = false; a.wantUp = false;
+  a.rounds = I.rounds; a.roundS = I.roundS; a.stop = -1;
+  a.draw.gearTier = undefined; a.draw.fightStance = undefined; a.draw.animVariant = undefined;
   a.building = I.building;
   a.tyaw = I.yaw;
   if (I.away || I.leaving) {
@@ -106,6 +113,7 @@ export function replan(z: Zone, a: Agent, spawning: boolean): void {
     a.tx = I.x; a.tz = I.z;
   }
   if (spawning) a.wantUp = false;
+  if (!a.summoned) inTheSaddle(z, a, I.ride, spawning);
   // props now (walking agents show them too: a sack on the shoulder, a hoe in hand)
   const d = a.draw;
   d.mainHand = a.main; d.offHand = a.off; d.back = a.back;
@@ -118,6 +126,27 @@ export function replan(z: Zone, a: Agent, spawning: boolean): void {
   a.jog = false; a.contN = 0;
   if (dist > (a.wantIn || a.wantAway ? 0.9 : 1.3)) goTo(z, a, a.tx, a.tz, arrivalPace(z, a, due), due);
   else if (a.wantIn) { a.st = St.Door; } else { a.st = St.Idle; a.timer = 1 + 5 * rnd(a, 4); }
+}
+
+/**
+ * Up into the saddle for a duty that is ridden, and down again after it. Out of sight he is simply mounted or not; in sight he walks to
+ * where the horses are kept, gets up there, and leaves the horse there when he has done.
+ */
+function inTheSaddle(z: Zone, a: Agent, ride: boolean, spawning: boolean): void {
+  a.saddle = 0;
+  if (a.mounted) a.rideTo = horseSpeed('trot');
+  if (ride === a.mounted) return;
+  const seen = !spawning && a.distFocus < 75;
+  if (seen) {
+    const h = z.horsesAt(a.person.settlement, a.x, a.z);
+    if (h) {
+      a.saddle = ride ? 1 : 2;
+      a.tx = h.x; a.tz = h.z; a.tyaw = h.yaw;
+      if (a.mounted) a.rideTo = horseSpeed('trot');
+      return;
+    }
+  }
+  if (ride) z.saddleUp(a); else z.unsaddle(a);
 }
 
 /** The way left to walk along the path in hand (metres). */
@@ -312,7 +341,7 @@ export function updateAgent(z: Zone, a: Agent, dt: number): void {
   // the stride the renderer draws follows the ground speed, smoothed over a fraction of a second (no stutter from a nudge by a neighbour)
   a.msm = v < 0.02 ? 0 : a.msm + (v - a.msm) * Math.min(1, dt * 12);
   d.moveSpeed = a.msm * z.clockSpeed;
-  if (a.mounted) rideLook(a);
+  if (a.mounted) rideLook(z, a);
   // speech bubble: a spoken line replaces the nameplate while it lasts
   if (a.speech !== null) {
     if (z.zoneT >= a.speechUntil) { a.speech = null; z.showPlate(a); } else d.label = a.speech;
@@ -320,9 +349,17 @@ export function updateAgent(z: Zone, a: Agent, dt: number): void {
 }
 
 /** A rider is drawn on his horse: the clips follow the ground speed (docs/CIV.md §3), the horse under him in step. */
-function rideLook(a: Agent): void {
+function rideLook(z: Zone, a: Agent): void {
   const d = a.draw;
+  if (z.zoneT < a.saddleT) {
+    // getting up
+    if (d.anim !== 'mount') { d.anim = 'mount'; d.animTime = 0; }
+    d.mount = { coat: a.mountCoat, anim: 'idle', animTime: d.animTime };
+    return;
+  }
   const c = rideClips(a.msm);
+  // a run at the quintain: the lance comes down as the horse is put to the gallop
+  if (a.rounds && a.stop >= 0 && a.rounds[a.stop]?.anim === 'ride_charge' && a.st === St.Walk && a.msm > 5) c.rider = 'ride_charge';
   if (d.anim !== c.rider) { d.anim = c.rider; d.animTime = 0; }
   const m = d.mount;
   if (m) { m.coat = a.mountCoat; m.anim = c.horse; m.animTime = d.animTime; }
@@ -461,6 +498,12 @@ function arrive(z: Zone, a: Agent): void {
   }
   a.contN = 0; a.cont = false;
   a.st = St.Idle;
+  if (a.saddle > 0) {
+    // at the horses: up, or down, and then on to where his day has him
+    if (a.saddle === 1) z.saddleUp(a); else z.unsaddle(a);
+    a.saddle = 0; a.saddleT = z.zoneT + 1.6; a.sig = 0; a.replanAt = z.now + 1.7 / DAY_SECONDS;
+    return;
+  }
   if (a.wantAway) {
     // left the settlement (a gate, the edge of the village): fold back into the macro tier
     a.dead = true;
@@ -492,6 +535,7 @@ function legDone(z: Zone, a: Agent): void {
     case Mode.Wander: a.leg = 0; a.timer = 3 + 7 * rnd(a, 8); break;
     case Mode.Play: a.timer = 0.4 + 2.2 * rnd(a, 9); setAnim(a, 'idle'); break;
     case Mode.Furrow: a.ph = Ph.Work; a.timer = 9 + 9 * rnd(a, 10); break;
+    case Mode.Rounds: a.timer = a.rounds?.[Math.max(0, a.stop)]?.seconds ?? 1; break;
     default: a.timer = 1 + 4 * rnd(a, 11); break;
   }
   a.paceScale = 1;
@@ -513,6 +557,8 @@ function atSpot(z: Zone, a: Agent, dt: number): void {
     case Mode.Play: play(z, a, dt); break;
     case Mode.Shoot: shoot(z, a, dt); break;
     case Mode.Furrow: furrow(z, a, dt); break;
+    case Mode.Rounds: rounds(z, a, dt); break;
+    case Mode.Plough: atPlough(z, a, dt); break;
     default: stay(z, a, dt); break;
   }
   // chatting: look at the others of the group
@@ -530,7 +576,6 @@ function atSpot(z: Zone, a: Agent, dt: number): void {
 }
 
 function stay(z: Zone, a: Agent, dt: number): void {
-  void z; void dt;
   const d = a.draw;
   if (WORK_ANIMS.has(a.anim)) {
     // work in bouts with a pause between: stretch, a drink, a look round
@@ -540,10 +585,117 @@ function stay(z: Zone, a: Agent, dt: number): void {
     }
     setAnim(a, a.ph === Ph.Break ? a.breakAnim : a.anim);
     d.mainHand = a.ph === Ph.Break && a.breakAnim === 'drink' ? 'none' : a.main;
+    if (a.ph !== Ph.Break) z.work.at(a, undefined, dt * z.clockSpeed);
     return;
   }
   setAnim(a, a.anim);
   d.carry = a.anim === 'carry_walk' ? 'none' : (a.mode === Mode.Errand ? 'none' : a.carry);
+}
+
+const so = { index: 0, into: 0 };
+
+/**
+ * A round of stops (sim/workyards.ts): the smith from the hearth to the anvil to the slack tub, the striker across from him on the same
+ * clock; a man at the pell or facing his partner; a patrol from point to point. He stands exactly where the work is, faces it, and his
+ * tool lands on it.
+ */
+function rounds(z: Zone, a: Agent, dt: number): void {
+  const R = a.rounds;
+  if (!R || R.length === 0) { stay(z, a, dt); return; }
+  const d = a.draw;
+  let i = a.stop;
+  if (a.roundS > 0) {
+    // the yard's clock, the same for everyone who works in it
+    stopAt(R, a.roundS, z.zoneT + ((a.building * 7.3) % 60), so);
+    i = so.index;
+  } else if (i < 0) i = 0;
+  else if (a.timer <= 0) i = (i + 1) % R.length;
+  if (i !== a.stop) {
+    a.stop = i;
+    const s = R[i];
+    a.timer = s.seconds;
+    a.tx = s.x; a.tz = s.z; a.tyaw = s.yaw;
+    // (nobody walks about pouring)
+    d.mainHand = s.main === 'crucible_pour' ? 'crucible' : s.main; d.offHand = s.off; d.carry = s.carry;
+    if (a.mounted) a.rideTo = horseSpeed(s.gait ?? 'walk');
+    if (Math.hypot(s.x - a.x, s.z - a.z) > 0.45) { goTo(z, a, s.x, s.z, a.roundS > 0 ? 1 : 0.9); if (a.st !== St.Idle) return; }
+  }
+  const s = R[i];
+  if (a.mounted) return;
+  // the last hand's breadth: to the very spot
+  const ex = a.tx - a.x, ez = a.tz - a.z, e = Math.hypot(ex, ez);
+  // (no way to it for now: he waits where he is, or on a patrol goes on to the next point)
+  if (e > 0.9) { if (a.roundS > 0 && a.pathFails < 3) goTo(z, a, a.tx, a.tz, 0.8); else setAnim(a, 'idle'); return; }
+  if (e > 0.02) { const k = Math.min(1, (0.7 * dt) / e); a.x += ex * k; a.z += ez * k; }
+  a.facing = NaN;
+  if (Math.abs(angleDiff(a.yaw, s.yaw)) > 0.5) { setAnim(a, 'idle'); return; }
+  d.mainHand = s.main; d.offHand = s.off; d.carry = s.carry;
+  if (s.bout) { bout(z, a, s, dt); return; }
+  if (d.anim !== s.anim) {
+    setAnim(a, s.anim);
+    // smith and striker strike in turn: both keep the yard's beat, the sledge between the hammer's blows
+    if (s.anim === 'work_hammer') d.animTime = z.zoneT % 0.85;
+    else if (s.anim === 'work_sledge') d.animTime = (z.zoneT + 1.42) % 1.7;
+  }
+  z.work.at(a, s.fx, dt * z.clockSpeed);
+}
+
+/**
+ * At the plough (ploughteams.ts): he walks up to his place, and once there goes with the team — hands on the stilts behind it, or beside the
+ * beasts with the goad — until the day's work is done; at noon he sits down to his dinner by the furrow.
+ */
+function atPlough(z: Zone, a: Agent, dt: number): void {
+  const s = z.teams.standFor(a.personId);
+  if (!s) { a.hitched = false; setAnim(a, 'idle'); return; }
+  const d = a.draw;
+  let ex = s.x - a.x, ez = s.z - a.z, e = Math.hypot(ex, ez);
+  if (e > (a.hitched ? 4 : 1.2)) {
+    a.hitched = false;
+    a.tx = s.x; a.tz = s.z;
+    if (a.control === 'ai') { goTo(z, a, s.x, s.z, 1.15); setAnim(a, a.st === St.Idle ? 'idle' : 'walk'); return; }
+  }
+  a.hitched = true;
+  // (a step quicker than the team until he has the place exactly)
+  const k = e > 1e-6 ? Math.min(1, (Math.max(0.9, s.speed * 1.9 + 0.5) * dt) / e) : 0;
+  a.x += ex * k; a.z += ez * k;
+  ex = s.x - a.x; ez = s.z - a.z; e = Math.hypot(ex, ez);
+  a.facing = s.yaw;
+  a.yaw = turnToward(a.yaw, s.yaw, TURN_RATE * dt);
+  d.carry = 'none'; d.offHand = 'none';
+  if (s.doing === 'rest') { d.mainHand = 'none'; d.seatHeight = 0; setAnim(a, e > 0.1 ? 'walk' : s.role === 'plough' ? 'sit' : 'eat'); return; }
+  d.mainHand = s.role === 'goad' ? 'goad' : 'none';
+  setAnim(a, s.role === 'goad' ? (s.doing === 'work' ? 'work_goad' : 'idle') : 'work_plough');
+}
+
+const BLOWS: readonly AnimState[] = ['attack_slash', 'attack_overhead', 'attack_slash', 'attack_thrust', 'attack_slash', 'attack_overhead'];
+
+/** Practice with wooden swords: blow after blow at the pell, or blow and guard by turns with the man across. */
+function bout(z: Zone, a: Agent, s: YardStop, dt: number): void {
+  const d = a.draw;
+  if (s.main === 'sword') d.gearTier = -1;
+  d.fightStance = true;
+  if (s.bout === 'pell') {
+    const beat = 2.1, t = z.zoneT + a.personId * 0.37;
+    const n = Math.floor(t / beat), u = t - n * beat;
+    const every = s.anim === 'attack_thrust' ? 'attack_thrust' : BLOWS[(n + a.personId) % BLOWS.length];
+    // (a breather after a few)
+    if (n % 9 >= 7) { d.fightStance = false; setAnim(a, 'idle'); return; }
+    if (u < (every === 'attack_thrust' ? 0.9 : 1.1)) { d.animVariant = n % 3 === 1 && every === 'attack_slash' ? 1 : 0; setAnim(a, every); z.work.knock(a, dt * z.clockSpeed, 1.05); }
+    else setAnim(a, 'idle');
+    return;
+  }
+  // is the other man in his place?
+  const px = a.x + Math.sin(s.yaw) * 1.64, pz = a.z + Math.cos(s.yaw) * 1.64;
+  let there = false;
+  const k = z.grid.query(px, pz, 0.8, z.nbuf);
+  for (let i = 0; i < k; i++) { const b = z.agentsArr[z.nbuf[i]]; if (b !== a && !b.dead && b.mode === Mode.Rounds && b.st === St.Idle) { there = true; break; } }
+  if (!there) { d.fightStance = false; setAnim(a, 'idle'); return; }
+  const beat = 1.5, t = z.zoneT + ((a.building * 0.7) % 3), n = Math.floor(t / beat), u = t - n * beat;
+  if (n % 16 >= 13) { d.fightStance = false; setAnim(a, n % 16 === 14 ? 'talk' : 'idle'); return; }
+  const mine = (n % 2 === 0) === (s.bout === 'spar0');
+  if (u > 1.12) { setAnim(a, 'idle'); return; }
+  if (mine) { const b = BLOWS[Math.floor(n / 2) % BLOWS.length]; d.animVariant = Math.floor(n / 2) % 3 === 2 && b === 'attack_slash' ? 1 : 0; setAnim(a, b); z.work.knock(a, dt * z.clockSpeed, 0.8); }
+  else setAnim(a, u > 0.12 && u < 0.85 ? 'block' : 'idle');
 }
 
 function wander(z: Zone, a: Agent, dt: number): void {
@@ -634,7 +786,6 @@ function shoot(z: Zone, a: Agent, dt: number): void {
 }
 
 function furrow(z: Zone, a: Agent, dt: number): void {
-  void dt;
   if (a.ph === Ph.Break) {
     setAnim(a, a.breakAnim);
     if (a.timer <= 0) { a.ph = Ph.Work; a.timer = 8 + 10 * rnd(a, 25); }
@@ -642,6 +793,7 @@ function furrow(z: Zone, a: Agent, dt: number): void {
   }
   setAnim(a, a.anim);
   a.draw.mainHand = a.main;
+  z.work.at(a, undefined, dt * z.clockSpeed);
   if (a.timer > 0) return;
   if (rnd(a, 26) < 0.2) { a.ph = Ph.Break; a.timer = 2 + 3.5 * rnd(a, 27); a.breakAnim = rnd(a, 28) < 0.4 ? 'drink' : 'idle'; a.draw.mainHand = a.breakAnim === 'drink' ? 'none' : a.main; return; }
   // a pace or two along the strip, turning at the ends
@@ -737,6 +889,7 @@ function hold(z: Zone, a: Agent, dt: number): void {
 
 function script(z: Zone, a: Agent, dt: number): void {
   const o = a.order;
+  if (!o && a.mode === Mode.Plough && a.summoned) { atPlough(z, a, dt); return; }
   if (!o) {
     setAnim(a, 'idle');
     // unordered summoned people face the player
@@ -747,6 +900,7 @@ function script(z: Zone, a: Agent, dt: number): void {
   a.orderT += dt;
   switch (o.kind) {
     case 'goto':
+      if (o.main) a.draw.mainHand = o.main;
       if (a.st === St.Walk) { walk(z, a, dt); return; }
       if (a.st === St.Wait) { waiting(z, a, dt); return; }
       if (a.orderT < dt * 1.5) {
@@ -826,6 +980,7 @@ function script(z: Zone, a: Agent, dt: number): void {
     case 'perform':
       setAnim(a, o.anim);
       if (o.mainHand) a.draw.mainHand = o.mainHand;
+      if (o.yaw !== undefined) a.yaw = turnToward(a.yaw, o.yaw, TURN_RATE * dt);
       if (a.orderT >= o.seconds) endOrder(a);
       return;
     case 'flee': {

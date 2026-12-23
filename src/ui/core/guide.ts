@@ -34,6 +34,9 @@ export interface GuideFacts {
   money: number;
   /** A hero run: its own few keys and pages, and no household's hints. */
   hero?: boolean;
+  /** A horse of their own to whistle for, and whether they are in the saddle. */
+  ownsHorse?: boolean;
+  riding?: boolean;
 }
 
 export interface HintDef {
@@ -71,6 +74,11 @@ export const HINTS: readonly HintDef[] = [
     id: 'run', icon: 'boot', title: 'Run and gallop', keys: [k(KEYMAP.input.sprint), k(KEYMAP.input.mount)], hero: 'only',
     text: 'Hold Shift to run. In the saddle the same key gallops. F mounts and leaves your horse.',
     when: (f) => f.moved >= 30, done: () => false, maxSeconds: 14,
+  },
+  {
+    id: 'whistle', icon: 'horse', title: 'Your horse comes when you whistle', keys: [k(KEYMAP.input.whistle), k(KEYMAP.input.mount)], hero: 'only',
+    text: 'You have a horse of your own. Press X to whistle: wherever you left her, she comes to you. Press F beside her to get up, and F again to get down.',
+    when: (f) => !!f.ownsHorse && !f.riding && !f.engaged, done: (f) => !!f.riding, maxSeconds: 26,
   },
   {
     id: 'heroPages', icon: 'flag', title: 'Three pages and a quick menu', keys: [k(KEYMAP.ui.ruler), k(KEYMAP.ui.inventory), k(KEYMAP.ui.map), k(KEYMAP.hero.quick)], hero: 'only',

@@ -669,8 +669,8 @@ function centre(E: Econ, sid: number): { x: number; z: number } {
 }
 
 const TASK_ANIM: Record<string, { anim: WorkSpot['anim']; held: WorkSpot['mainHand']; carry?: WorkSpot['carry']; label: string }> = {
-  plough: { anim: 'work_hoe', held: 'staff', label: 'Ploughing' },
-  harrow: { anim: 'work_hoe', held: 'hoe', label: 'Harrowing' },
+  plough: { anim: 'work_hoe', held: 'hoe', label: 'Breaking the clods' },
+  harrow: { anim: 'work_rake', held: 'rake', label: 'Raking in the seed' },
   sow: { anim: 'work_sow', held: 'basket', label: 'Sowing' },
   weed: { anim: 'work_hoe', held: 'hoe', label: 'Weeding' },
   reap: { anim: 'work_sickle', held: 'sickle', label: 'Reaping' },

@@ -12,6 +12,8 @@ import { Rng } from '../../core/rng';
 import { pointInPolygon } from '../../core/math';
 import { toDate } from '../../core/time';
 import type { HeldItem } from '../../core/view';
+import type { StrawArrow, StrawButt } from '../wave3';
+import { buttProps, buttVersion, matchHint, matchTick, resetButts, strawArrow, strawOf, tidyButts, type Lane } from './butts';
 import { nearestRoad } from '../wilds/roads';
 import { fullName, NONE, type Person, type PersonId } from '../state';
 import { formatMoney } from '../money';
@@ -24,7 +26,7 @@ import {
   ACTS, CHAPTERS, SCENES, SIDE_BY_ID, SIDE_QUESTS, STORY_TITLE,
   type Band, type Chapter, type FoeSpec, type PlaceId, type Reward, type Role, type Scene, type SceneRef, type SideQuest, type SpotId, type Step,
 } from './script';
-import type { HeroSave, LootSource, StorySave } from './types';
+import type { HeroClass, HeroSave, LootSource, StorySave } from './types';
 import { MAX_LEVEL } from './types';
 
 // ---------------------------------------------------------------------------------------------
@@ -37,7 +39,7 @@ export interface StoryZone {
   /** Where someone is who is not about (in a hall, in bed): the building to ask at. */
   whereabouts?(id: PersonId): { building: number; indoors: boolean; x: number; z: number; label: string };
   summon?(id: PersonId, x: number, z: number, yaw?: number, opts?: { mounted?: boolean; coat?: number; main?: HeldItem; off?: HeldItem }): void;
-  command?(id: PersonId, order: { kind: 'follow'; leader: PersonId; distance?: number } | { kind: 'perform'; anim: 'shoot_bow'; mainHand?: HeldItem; seconds: number } | { kind: 'goto'; x: number; z: number; run?: boolean }): void;
+  command?(id: PersonId, order: { kind: 'follow'; leader: PersonId; distance?: number } | { kind: 'perform'; anim: 'shoot_bow' | 'draw_bow' | 'idle'; mainHand?: HeldItem; seconds: number; yaw?: number } | { kind: 'goto'; x: number; z: number; run?: boolean }): void;
   dismiss?(id: PersonId): void;
   summonAnimal?(kind: AnimalKind, x: number, z: number, hostile: boolean): number;
   dismissAnimal?(id: number): void;
@@ -50,6 +52,10 @@ export interface StoryCombat {
   joinAlly?(id: PersonId, ally: PersonId): boolean;
   /** An arrow at a beast, from someone out hunting. */
   shootBeast?(id: PersonId, animal: number): boolean;
+  /** The straw of a match (butts.ts). */
+  setButts?(list: readonly StrawButt[], heard?: (a: StrawArrow) => void): void;
+  shootButt?(id: PersonId, butt: number, u: number, v: number): boolean;
+  pullArrows?(): void;
   /** Whole again: wounds bound and closed, on his feet. */
   mend?(id: PersonId): void;
 }
@@ -95,8 +101,18 @@ export interface StoryPorts {
   standing?(sid: number, by: number, why: string): void;
   /** A horse in the hero's own name; the crown of the realm this city is the head of. */
   horse?(tier: number): void;
-  /** Goods into the hero's bag. */
-  gain?(goods: Record<string, number>): void;
+  /** Goods into the hero's bag (`quiet`: they were his before). */
+  gain?(goods: Record<string, number>, quiet?: boolean): void;
+  /** Room to shoot in near a point, away from `from` (butts.ts findLane); the height of the ground; who is told of the arrows at the straw. */
+  lane?(at: { x: number; z: number }, dist: number, from?: { x: number; z: number }, off?: { x: number; z: number; r: number }): Lane;
+  groundY?(x: number, z: number): number;
+  /** Nothing stands between two points. */
+  clear?(x0: number, z0: number, x1: number, z1: number): boolean;
+  straw?(a: StrawArrow): void;
+  /** What the bow in the hero's hand shoots, or null when he has none in it. */
+  bowed?(): 'arrow' | 'bolt' | null;
+  /** Has he his weapon out, and drawing it or putting it away for him. */
+  weapon?: { out(): boolean; draw(on: boolean): void };
   /** The door of the hall where a place's treaties are made. */
   hall?(sid: number): { x: number; z: number } | null;
   crown?(court: number): void;
@@ -115,8 +131,22 @@ function menOf(H: C.HeroCore): number { return C.aliveRetinue(H).length + aliveC
 
 export function storyOf(d: HeroSave | null | undefined): StorySave | null {
   const S = d?.story && d.story.on ? d.story : null;
-  if (S) syncChapter(S);
+  if (S) { syncChapter(S); callings.set(S, d!.cls); }
   return S;
+}
+
+/** The calling of the hero a tale is told of (script.ts gives a step and a line another form for some of them). */
+const callings = new WeakMap<StorySave, HeroClass>();
+function callingOf(S: StorySave): HeroClass { return callings.get(S) ?? 'knight'; }
+const told = new Map<HeroClass, WeakMap<readonly Step[], readonly Step[]>>();
+/** The steps of a chapter or a side quest as they are for this calling: as many, in the same order. */
+export function stepsFor(steps: readonly Step[], cls: HeroClass): readonly Step[] {
+  if (!steps.some((s) => s.by?.[cls])) return steps;
+  let m = told.get(cls);
+  if (!m) told.set(cls, m = new WeakMap());
+  let r = m.get(steps);
+  if (!r) m.set(steps, r = steps.map((s) => (s.by?.[cls] ? { ...s, ...s.by[cls] } as Step : s)));
+  return r;
 }
 
 /** The people of the tale it still has need of: whoever speaks in a step still to come of the main line, or of a side quest in hand.
@@ -184,6 +214,8 @@ export function resetStory(): void {
   riding.clear();
   warned.clear();
   out.clear();
+  walkOff = null;
+  resetButts();
   lastEngage.clear();
   fights.clear();
   lapsed = null;
@@ -601,8 +633,10 @@ export function fill(P: StoryPorts, S: StorySave, text: string): string {
       case 'shieldCity': return sname(placeOf(P, S, 'shields'), 'the great city');
       // what a beginner is given to begin with, by his calling
       case 'wood': return P.H.data()?.cls === 'archer' ? 'an old hunting bow with a mended string' : P.H.data()?.cls === 'thief' ? 'a knife of ash wood' : 'a wooden sword';
+      // …and what he goes by afterwards
+      case 'arm': return ARM[P.H.data()?.cls ?? 'knight'];
       case 'held': return held[0] ?? 'your manor';
-      case 'heldList': return held.length ? held.join(', ') : 'nothing yet but his sword';
+      case 'heldList': return held.length ? held.join(', ') : `nothing yet but his ${ARM[P.H.data()?.cls ?? 'knight']}`;
       case 'smith': case 'shepherd': case 'tavern': case 'merchant': case 'herald': case 'lady':
         return nameOf(castOf(P, S, k as Role), k);
       case 'site': { const site = boundSite(P, S); return site?.label ?? 'the place'; }
@@ -610,6 +644,8 @@ export function fill(P: StoryPorts, S: StorySave, text: string): string {
     }
   });
 }
+
+const ARM: Record<HeroClass, string> = { knight: 'sword', archer: 'bow', thief: 'knife' };
 
 function speaker(P: StoryPorts, S: StorySave, who: string): string {
   if (who === 'narrator') return '';
@@ -650,12 +686,12 @@ interface Q { side: SideQuest | null; ch: Chapter | null; steps: readonly Step[]
 function mainQ(S: StorySave): Q | null {
   const ch = CHAPTERS[S.ch];
   if (!ch) return null;
-  return { side: null, ch, steps: ch.steps, idx: S.step, at: S.at, key: `m:${ch.id}:${S.step}` };
+  return { side: null, ch, steps: stepsFor(ch.steps, callingOf(S)), idx: S.step, at: S.at, key: `m:${ch.id}:${S.step}` };
 }
 function sideQ(S: StorySave, q: SideQuest): Q | null {
   const st = S.side[q.id];
   if (!st || st.state !== 'active') return null;
-  return { side: q, ch: null, steps: q.steps, idx: st.step, at: st.at, key: `s:${q.id}:${st.step}` };
+  return { side: q, ch: null, steps: stepsFor(q.steps, callingOf(S)), idx: st.step, at: st.at, key: `s:${q.id}:${st.step}` };
 }
 function openQuests(S: StorySave): Q[] {
   const out: Q[] = [];
@@ -852,6 +888,11 @@ export function targetOf(P: StoryPorts, S: StorySave, q: Q): { x: number; z: num
       return { ...s, label: SPOT_LABEL[st.at as SpotId] ?? 'the place', r: 30 };
     }
     case 'taken': return { ...spotOf(P, S, st.at), label: SPOT_LABEL[st.at] ?? 'the place', r: 40 };
+    case 'shoot': {
+      const m = S.match?.key === q.key ? S.match : undefined;
+      if (m) return m.on ? { ...strawOf(m), label: 'your straw', r: 1 } : { x: m.x, z: m.z, label: 'the mark', r: 2.5 };
+      return { ...spotOf(P, S, st.at), label: SPOT_LABEL[st.at] ?? 'the place', r: 40 };
+    }
     case 'fight': case 'duel': {
       const him = st.k === 'duel' && st.who ? P.zone?.agent(S.cast[st.who] ?? 0) : null;
       if (him) return { x: him.x, z: him.z, label: nameOf(castOf(P, S, (st as { who: Role }).who), 'him'), r: 4, person: S.cast[(st as { who: Role }).who] };
@@ -979,6 +1020,7 @@ export function storyTick(P: StoryPorts): void {
     if (!st) continue;
     if (!whenOk(S, st) || tickStep(P, S, q, st, d)) complete(P, S, q);
   }
+  tidyButts(P, S, (key) => openQuests(S).some((q) => q.key === key && stepOf(q)?.k === 'shoot'));
   bandStep(P, S);
   strayStep(P, S);
   keepCast(P, S);
@@ -1044,6 +1086,7 @@ function tickStep(P: StoryPorts, S: StorySave, q: Q, st: Step, d: HeroSave): boo
     case 'taken': return takenTick(P, S, q, st, b);
     case 'escape': return !P.below || P.below.stage() === null;
     case 'duel': return duelTick(P, S, q, st, b);
+    case 'shoot': return shootTick(P, S, q, st, b);
     case 'clear': { const s = boundSite(P, S); return !s || s.done || s.guards <= 0; }
     case 'march': return (d.conquests ?? 0) >= st.n;
     case 'retinue': return menOf(P.H) >= st.n;
@@ -1110,13 +1153,14 @@ function bandStep(P: StoryPorts, S: StorySave): void {
   const robbing = openQuests(S).some((q) => stepOf(q)?.k === 'carriage');
   const mounted = !!P.mounted?.();
   const hour = (((P.H.day % 1) + 1) % 1) * 24;
-  const asked = new Set(openQuests(S).map((q) => stepOf(q)).filter((st) => st?.k === 'talk' || st?.k === 'duel' || st?.k === 'own').map((st) => (st!.k === 'own' ? 'captain' : (st as { who?: Role }).who)));
+  const asked = new Set(openQuests(S).map((q) => stepOf(q)).filter((st) => st?.k === 'talk' || st?.k === 'duel' || st?.k === 'shoot' || st?.k === 'own').map((st) => (st!.k === 'own' ? 'captain' : (st as { who?: Role }).who)));
   let i = 0;
   for (const role of ['captain', 'perrin', 'maud', 'cuddy'] as const) {
     i++;
     if (!present(S, role) && !asked.has(role)) { gone(P, S.cast[role]); continue; }
     const p = castOf(P, S, role);
     if (!p?.flags.tale) continue;
+    if (role === atMark(P, S)) { out.delete(p.id); continue; } // he is at the butts, or walking off for a bout: his place is his own affair
     if (lastLevel !== d.level || !p.lvl) p.lvl = Math.max(1, d.level + (role === 'captain' ? 2 : 0));
     if (P.combat?.isFighting(p.id)) continue;
     const a = zone.agent(p.id);
@@ -1145,7 +1189,7 @@ function bandStep(P: StoryPorts, S: StorySave): void {
     const near = Math.hypot(post.x - b.x, post.z - b.z);
     if (near > 170 || (!asked.has(role) && (hour < 6 || hour >= 21) && near > 40)) { if (a && Math.hypot(a.x - b.x, a.z - b.z) > 45) gone(P, p.id); continue; }
     if (!a) {
-      if (near < 140) { zone.summon(p.id, post.x, post.z, Math.atan2(b.x - post.x, b.z - post.z), { main: role === 'perrin' && S.ch === 0 ? 'staff' : look.hand, off: look.off }); out.set(p.id, { mounted: false, follow: false }); }
+      if (near < 140) { zone.summon(p.id, post.x, post.z, Math.atan2(b.x - post.x, b.z - post.z), { main: role === 'perrin' && S.ch === 0 ? YARD_HAND[callingOf(S)] : look.hand, off: look.off }); out.set(p.id, { mounted: false, follow: false }); }
     } else if (was?.follow || Math.hypot(a.x - post.x, a.z - post.z) > 6) {
       if (was?.mounted) zone.summon(p.id, a.x, a.z, 0, { main: look.hand, off: look.off });
       zone.command(p.id, { kind: 'goto', x: post.x, z: post.z });
@@ -1405,6 +1449,82 @@ export function storyFell(P: StoryPorts): boolean {
   return !!q && carryOff(P, storyOf(P.H.data())!, q);
 }
 
+/** What Perrin has in his hand in the yard, against each calling: a long stave has no business with a wooden knife. */
+const YARD_HAND: Record<HeroClass, HeldItem> = { knight: 'staff', archer: 'longbow', thief: 'dagger' };
+
+/** An archer's bout with somebody he knows begins at bow-shot: where the other walks off to first (not saved). */
+let walkOff: { key: string; x: number; z: number; at: number; sent: number } | null = null;
+const PACES = 28;
+function paces(P: StoryPorts, him: { x: number; z: number }, b: { x: number; z: number }): { x: number; z: number } {
+  const a = Math.atan2(him.x - b.x, him.z - b.z);
+  for (const far of [PACES, PACES * 0.8]) {
+    for (const off of [0, 0.35, -0.35, 0.8, -0.8, 1.4, -1.4, 2.1, -2.1, Math.PI]) {
+      const x = b.x + Math.sin(a + off) * far, z = b.z + Math.cos(a + off) * far;
+      if (dry(P, x, z) && (P.clear?.(b.x, b.z, x, z) ?? true)) return { x, z };
+    }
+  }
+  return { x: b.x + Math.sin(a) * PACES, z: b.z + Math.cos(a) * PACES };
+}
+
+/** The companion who stands at the other mark of a match, or who is walking off for a bout. */
+function atMark(P: StoryPorts, S: StorySave): Role | null {
+  for (const q of openQuests(S)) {
+    const st = stepOf(q);
+    if (st?.k === 'shoot' && st.who && S.match?.key === q.key && P.at && Math.hypot(P.at.x - S.match.x, P.at.z - S.match.z) < 160) return st.who;
+    if (st?.k === 'duel' && st.who && walkOff?.key === q.key) return st.who;
+  }
+  return null;
+}
+
+/** Whoever shoots against the hero in this step. */
+function rivalOf(P: StoryPorts, S: StorySave, q: Q, st: Extract<Step, { k: 'shoot' }>): Person | undefined {
+  return st.who ? castOf(P, S, st.who) : alive(P, (S.foes[q.key] ?? []).find((id) => !!alive(P, id)));
+}
+
+/** A shooting match: the men are raised, the straw is set up, and the rest is the match's own business (butts.ts). */
+function shootTick(P: StoryPorts, S: StorySave, q: Q, st: Extract<Step, { k: 'shoot' }>, b: { x: number; z: number } | null): boolean {
+  const flag = `duel:${q.key}`;
+  if (S.flags[flag]) return true;
+  if (!b) return false;
+  const at = spotOf(P, S, st.at), dist = Math.hypot(at.x - b.x, at.z - b.z), ids = S.foes[q.key];
+  if (dist > 450) { for (const id of ids ?? []) P.zone?.dismiss?.(id); return false; }
+  if (dist > 175) return false;
+  if (!st.who && !ids && st.foe) S.foes[q.key] = raiseFoes(P, [st.foe], at, P.H.data()!.level, 4);
+  const rival = rivalOf(P, S, q, st);
+  if (!rival) return true;
+  // one match after another: time to pull the arrows and for the next man to come out
+  if (q.idx > 0 && q.steps[q.idx - 1].k === 'shoot' && (P.H.day - q.at) * 1800 < 6) return false;
+  const home = P.H.sim.world.nearestSettlement(at.x, at.z);
+  const won = matchTick(P, S, {
+    // (on the green the captain and the others stand about: a little to one side of them)
+    key: q.key, at: st.at === 'green' ? { x: at.x + 11, z: at.z + 6 } : at, off: st.at === 'green' ? { ...at, r: 6 } : undefined, from: { x: home.x, z: home.z }, arrows: st.arrows, dist: st.dist, aim: st.aim, rival: rival.id, name: rival.first,
+    warn: fill(P, S, st.warn), since: q.at, teach: S.ch === 0,
+  });
+  if (won) { S.flags[flag] = 1; leaveGround(P, S, q.key); P.H.touch(); }
+  return won;
+}
+/** An arrow came down near the straw: whose it was, and what it counts. */
+export function storyArrow(P: StoryPorts, a: StrawArrow): void {
+  const S = storyOf(P.H.data());
+  const q = S?.match ? openQuests(S).find((x) => x.key === S.match!.key) : undefined;
+  const st = q ? stepOf(q) : undefined;
+  if (!S || !q || st?.k !== 'shoot') return;
+  const r = rivalOf(P, S, q, st);
+  strawArrow(P, S, a, r ? { id: r.id, name: r.first } : null);
+}
+export const strawProps = buttProps, strawVersion = buttVersion;
+
+/** Beaten, he limps off (a companion stays). */
+function leaveGround(P: StoryPorts, S: StorySave, key: string): void {
+  for (const f of S.foes[key] ?? []) {
+    const p = alive(P, f);
+    if (!p || p.flags.tale) continue;
+    const a = P.zone?.agent(f), b = P.at;
+    if (a && b) { const w = Math.atan2(a.x - b.x, a.z - b.z); P.zone?.command?.(f, { kind: 'goto', x: a.x + Math.sin(w) * 70, z: a.z + Math.cos(w) * 70 }); }
+    (S.strays ??= []).push(f);
+  }
+}
+
 function duelTick(P: StoryPorts, S: StorySave, q: Q, st: Extract<Step, { k: 'duel' }>, b: { x: number; z: number } | null): boolean {
   if (S.flags[`duel:${q.key}`]) return true;
   const at = spotOf(P, S, st.at);
@@ -1422,28 +1542,43 @@ function duelTick(P: StoryPorts, S: StorySave, q: Q, st: Extract<Step, { k: 'due
     // in the yard it is staves, and he is no better than you; at the end he is
     const last = S.ch > chapterIndex('opengate');
     p.lvl = Math.max(1, d.level + (last ? 2 : -1));
-    for (const k of ['staff', 'sword', 'shield']) delete p.inventory[k];
-    p.inventory[last ? 'sword' : 'staff'] = 1;
+    for (const k of ['staff', 'sword', 'shield', 'dagger']) delete p.inventory[k];
+    p.inventory[last ? 'sword' : callingOf(S) === 'thief' ? 'dagger' : 'staff'] = 1;
     if (last) p.inventory.shield = 1;
     S.foes[q.key] = [p.id];
   } else if (!ids && st.foe) S.foes[q.key] = raiseFoes(P, [st.foe], at, d.level, 4);
   const champ = (S.foes[q.key] ?? []).find((id) => !!alive(P, id));
   if (!champ) return true;
+  const bow = callingOf(S) === 'archer', now = P.H.day * 1800;
   // one bout after another: a moment to get up and for the next man to come out
   if (q.idx > 0 && q.steps[q.idx - 1].k === 'duel' && (P.H.day - q.at) * 1800 < 8) return false;
   if (!st.who && dist < 130 && P.zone?.summon && !P.zone.agent(champ)) {
     // he stands across the ground from the hero
     const a = Math.atan2(at.x - b.x, at.z - b.z);
-    P.zone.summon(champ, at.x + Math.sin(a) * 7, at.z + Math.cos(a) * 7, a + Math.PI);
+    // (farther off for an archer, where there is dry ground to stand on)
+    const back = bow && dry(P, at.x + Math.sin(a) * 15, at.z + Math.cos(a) * 15) ? 15 : 7;
+    P.zone.summon(champ, at.x + Math.sin(a) * back, at.z + Math.cos(a) * back, a + Math.PI);
   }
   // a man he knows waits for him to walk up; a champion comes to meet him
   const him = st.who ? P.zone?.agent(champ) : null;
+  if (st.who && !him && P.zone?.summon) return false; // he is on his way (bandStep)
   const gap = him ? Math.hypot(him.x - b.x, him.z - b.z) : dist;
   if (him && (P.H.day - q.at) * 1800 < 5) return false; // he is still taking his place
-  if (gap < (him ? 6 : 24) && P.combat && !P.combat.isFighting(me.id) && !S.duel) {
+  if (him && bow && !S.duel && !P.combat?.isFighting(me.id)) {
+    // nobody asks an archer to begin at arm's length: he walks off his thirty paces, and turns
+    if (walkOff?.key !== q.key || walkOff.at > now) {
+      if (gap > 40) return false;
+      walkOff = { key: q.key, ...paces(P, him, b), at: now, sent: -1e9 };
+    }
+    if (gap < 21 && now - walkOff.at < 18) {
+      if (now - walkOff.sent > 3) { walkOff.sent = now; P.zone?.command?.(champ, { kind: 'goto', x: walkOff.x, z: walkOff.z, run: true }); }
+      return false;
+    }
+  }
+  if (gap < (him ? (bow ? 40 : 6) : bow ? 27 : 24) && P.combat && !P.combat.isFighting(me.id) && !S.duel) {
     const id = P.combat.engage([{ faction: 'player', people: [me.id] }, { faction: 'champion', people: [champ] }], { at, reason: st.friendly ? 'bout' : 'duel', yieldAllowed: true });
-    if (id) { S.duel = { key: q.key, fight: id, friendly: st.friendly }; P.H.notify('danger', fill(P, S, st.warn)); }
-  } else if (gap < 60 && !S.duel) once(P, `d:${q.key}`, 60, 'info', 'Walk up to him: the bout begins when you close.');
+    if (id) { S.duel = { key: q.key, fight: id, friendly: st.friendly }; walkOff = null; P.H.notify('danger', fill(P, S, st.warn)); }
+  } else if (gap < 60 && !S.duel) once(P, `d:${q.key}`, 60, 'info', bow ? 'Go on towards him: it begins at bow-shot.' : 'Walk up to him: the bout begins when you close.');
   P.H.touch();
   return false;
 }
@@ -1464,14 +1599,7 @@ export function storyFightEnded(P: StoryPorts, id: number, winner: string | null
   if (friendly && me) P.combat?.mend?.(me.id);
   if (winner === 'player') {
     S.flags[`duel:${key}`] = 1;
-    // he limps off; a companion stays
-    for (const f of S.foes[key] ?? []) {
-      const p = alive(P, f);
-      if (!p || p.flags.tale) continue;
-      const a = P.zone?.agent(f), b = P.at;
-      if (a && b) { const w = Math.atan2(a.x - b.x, a.z - b.z); P.zone?.command?.(f, { kind: 'goto', x: a.x + Math.sin(w) * 70, z: a.z + Math.cos(w) * 70 }); }
-      (S.strays ??= []).push(f);
-    }
+    leaveGround(P, S, key);
   } else P.H.notify('warn', friendly ? 'You are on your back, and they are laughing. Get up and try again.' : 'You are beaten. Mend, and come back to try again.');
   P.H.touch();
 }
@@ -1547,7 +1675,7 @@ export function storyOffer(P: StoryPorts, id: string): Result {
   queueScene(S, q.offer);
   showPending(P, S);
   chronicle(P, S, `Taken: ${q.title}.`);
-  P.H.notify('quest', fill(P, S, `Side quest: ${q.title}. ${q.steps[0].text}.`));
+  P.H.notify('quest', fill(P, S, `Side quest: ${q.title}. ${stepsFor(q.steps, callingOf(S))[0].text}.`));
   P.H.touch();
   return { ok: true, message: fill(P, S, `Side quest: ${q.title}`) };
 }
@@ -1820,6 +1948,7 @@ function tally(P: StoryPorts, S: StorySave, q: Q, st: Step, d: HeroSave): [numbe
     case 'retinue': return [Math.min(st.n, menOf(P.H)), st.n];
     case 'treaty': return [Math.min(st.n, d.treaties?.length ?? 0), st.n];
     case 'march': return [Math.min(st.n, d.conquests ?? 0), st.n];
+    case 'shoot': return S.match?.key === q.key && S.match.on ? [Math.min(S.match.n, S.match.mine.length), S.match.n] : null;
     case 'fight': {
       const all = (S.foes[q.key]?.length ?? 0) + (S.beasts[q.key] ? st.beasts?.n ?? 0 : 0);
       if (!all) return null;
@@ -1856,11 +1985,12 @@ function hintOf(P: StoryPorts, S: StorySave, q: Q, st: Step): string | undefined
   if (st.k === 'escape') {
     return escapeHint(P.below?.stage() ?? null);
   }
+  if (st.k === 'shoot') return matchHint(S.match, q.key, rivalOf(P, S, q, st)?.first ?? 'The other', P.weapon?.out() ?? true);
   if (st.hint) return fill(P, S, st.hint);
   switch (st.k) {
     case 'talk': return 'Press E when you stand before them.';
     case 'choice': return 'U opens your story.';
-    case 'duel': return 'Walk up to him: the bout begins when you close.';
+    case 'duel': return callingOf(S) === 'archer' ? 'It begins at bow-shot. Draw as he comes, and give ground between one arrow and the next.' : 'Walk up to him: the bout begins when you close.';
     case 'wait': return 'Z sleeps.';
     default: return q.idx === 0 && q.side === null && S.ch < 4 ? 'Follow the gold marker. M opens the map.' : undefined;
   }
@@ -1894,7 +2024,7 @@ export function storyScene(P: StoryPorts): StoryScene | null {
   if (!S) return null;
   const render = (key: string, sc: Scene, choices: boolean): StoryScene => ({
     key, title: fill(P, S, sc.title),
-    lines: sc.lines.map((l) => ({ who: speaker(P, S, l.who), text: fill(P, S, l.text) })),
+    lines: sc.lines.map((l) => ({ who: speaker(P, S, l.who), text: fill(P, S, l.by?.[callingOf(S)] ?? l.text) })),
     choices: choices ? (sc.choices ?? []).map((c) => ({ id: c.id, text: fill(P, S, c.text) })) : [],
   });
   const first = S.scenes[0];
@@ -1939,7 +2069,7 @@ export function storyView(P: StoryPorts): StoryView | null {
   const act = ch?.act ?? 7;
   const q = mainQ(S);
   const objectives: StoryView['objectives'] = [];
-  if (ch && q) ch.steps.forEach((st, i) => {
+  if (ch && q) q.steps.forEach((st, i) => {
     if (i > q.idx && !whenOk(S, st)) return;
     objectives.push({ text: fill(P, S, stepLine(P, S, st, d)), state: i < q.idx ? 'done' : i === q.idx ? 'now' : 'later' });
   });
@@ -1968,7 +2098,7 @@ export function storyView(P: StoryPorts): StoryView | null {
     const giver = castOf(P, S, sq.giver);
     const gPlace = giver ? P.H.sim.world.settlements[giver.settlement]?.name ?? '' : '';
     const where = giver ? (fullName(giver).includes(gPlace) || !gPlace ? fullName(giver) : `${fullName(giver)} of ${gPlace}`) : undefined;
-    const now = st?.state === 'active' ? sq.steps[st.step] : undefined;
+    const now = st?.state === 'active' ? stepsFor(sq.steps, callingOf(S))[st.step] : undefined;
     return {
       id: sq.id, title: fill(P, S, sq.title), blurb: fill(P, S, sq.blurb), source: sq.source,
       state: st ? st.state : open ? 'open' : 'later',

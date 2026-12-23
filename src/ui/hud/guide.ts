@@ -123,6 +123,7 @@ export class Guide {
       holyDay: dayFlags(sim.absDay, null).holy,
       engaged: !!hud.combat?.engaged, ranged: !!hud.combat?.ranged, wounded: wounds.length > 0,
       speedChanged: this.speedChanged, travelling: !!hud.travel, money: hud.money, hero: !!sim.state.run.hero,
+      ownsHorse: !!sim.services.hero?.mount?.(), riding: !!game.player.mounted?.(),
     };
   }
 

@@ -32,12 +32,16 @@ import { RANGED } from './weapons';
 /** Heights of the walk above the ground (m) when the zone gives no stations: the fallback of the brief. */
 const WALK_H = { wall: 6, palisade: 3, tower: 9, gate: 7 } as const;
 /** Heights of the tops (m) by level 1 / 2: arrows below them are stopped by the wall. */
-const TOP_H: Record<string, readonly [number, number]> = { wall: [7, 9], palisade: [2.7, 3.6], tower: [11, 14], gatehouse: [8, 9] };
+const TOP_H: Record<string, readonly [number, number]> = { wall: [7, 9], palisade: [2.7, 3.6], tower: [11, 14], watchtower: [8.6, 10.6], gatehouse: [8, 9] };
 
 const GATE_HW = 2.1;
 const RAM_SPEED = 1.35;
 const RAM_PERIOD = 3.2;
 const RAM_BLOW = 0.043;
+/** The same against a wall of stone, and of stakes. */
+const RAM_WALL = 0.026, RAM_STAKES = 0.05;
+/** One stone in so many is thrown high, over the wall and into the houses. */
+const OVER = 5;
 const LADDER_SPEED = 1.2;
 const CLIMB_SPEED = 0.8;
 const ENGINE_PERIOD = 15;
@@ -83,6 +87,8 @@ export interface Work {
   footX: number; footZ: number;
   /** A ladder sent to another side: the way it is carried round the walls. */
   way?: P2[];
+  /** A ram set not to the gate but to a length of wall (docs/WAR.md §What gives way). */
+  wall?: SceneWall;
 }
 
 interface SceneWall {
@@ -95,6 +101,8 @@ interface SceneWall {
   ox: number; oz: number;
 }
 
+/** What a stone brings down: the houses and workshops of the place, not its church or its keep. */
+const HOUSES: ReadonlySet<string> = new Set(['hovel', 'cottage', 'longhouse', 'townhouse', 'smithy', 'bakehouse', 'brewhouse', 'alehouse', 'tavern', 'barn', 'granary', 'stable', 'tannery', 'weaver', 'carpenter', 'warehouse']);
 /** Houses a storming host puts fire to, at most. */
 const MOST_FIRES = 4;
 
@@ -151,14 +159,14 @@ export class SiegeScene {
     const list = a.env.ctx.state.buildingsAt.get(this.sid) ?? [];
     for (const b of list) {
       if (b.construction < 1) continue;
-      if (b.kind !== 'wall' && b.kind !== 'palisade' && b.kind !== 'tower' && b.kind !== 'gatehouse') continue;
+      if (b.kind !== 'wall' && b.kind !== 'palisade' && b.kind !== 'tower' && b.kind !== 'watchtower' && b.kind !== 'gatehouse') continue;
       const def = BUILDINGS[b.kind];
       const vx = b.x - this.cx, vz = b.z - this.cz, vl = Math.hypot(vx, vz) || 1;
       let ox = Math.sin(b.rot), oz = Math.cos(b.rot);
       if (ox * vx + oz * vz < 0) { ox = -ox; oz = -oz; }
-      if (b.kind === 'tower') { ox = vx / vl; oz = vz / vl; }
+      if (b.kind === 'tower' || b.kind === 'watchtower') { ox = vx / vl; oz = vz / vl; }
       const h = TOP_H[b.kind][b.level >= 2 ? 1 : 0];
-      this.walls.push({ b, kind: b.kind, x: b.x, z: b.z, rot: b.rot, hw: def.w / 2, hd: def.d / 2, top: a.groundY(b.x, b.z) + h, ox, oz });
+      this.walls.push({ b, kind: b.kind === 'watchtower' ? 'tower' : b.kind, x: b.x, z: b.z, rot: b.rot, hw: def.w / 2, hd: def.d / 2, top: a.groundY(b.x, b.z) + h, ox, oz });
     }
     // the gate the besiegers meet: the gatehouse nearest their camp
     let best = Infinity;
@@ -224,6 +232,7 @@ export class SiegeScene {
 
   /** Blows the ram at `w` still needs to break the gate with the men at its beam now (J3: the push job counts them). */
   ramBlowsLeft(w: Work): number {
+    if (w.wall) return breachOf(w.wall.b.damage) >= 0.5 ? 0 : Math.max(1, Math.ceil((0.5 - w.wall.b.damage) / ((w.wall.kind === 'palisade' ? RAM_STAKES : RAM_WALL) * clamp(Math.max(1, this.crewNear(w)) / 5, 0.3, 1.3) * (w.wall.b.level >= 2 ? 0.65 : 1)) - 1e-9));
     const g = this.gate;
     if (!g || this.gateOpen()) return 0;
     const force = clamp(Math.max(1, this.crewNear(w)) / 5, 0.3, 1.3);
@@ -275,8 +284,35 @@ export class SiegeScene {
   }
 
   private damage(b: BuildingState, by: number): void {
+    const was = b.damage;
     b.damage = Math.min(1, Math.round((b.damage + by) * 1000) / 1000);
     this.arena.env.ctx.state.touchBuilding(b);
+    const w = this.walls.find((q) => q.b === b);
+    if (!w) return;
+    if (w.kind === 'wall' || w.kind === 'palisade') { if (breachOf(was) < 0.5 && breachOf(b.damage) >= 0.5) this.comesDown(w); }
+    else if (b.kind === 'watchtower' && was < 0.9 && b.damage >= 0.9) this.comesDown(w);
+  }
+
+  /** A length of wall (or a watchtower) gives way (docs/WAR.md §What gives way): the men on it come down with it, and whoever stands under it is struck. */
+  private comesDown(w: SceneWall): void {
+    const a = this.arena, c = Math.cos(w.rot), s = Math.sin(w.rot), high = Math.max(2.5, w.top - a.groundY(w.x, w.z));
+    const half = w.kind === 'tower' ? w.hw : w.hw * 0.62;
+    for (const side of this.fight.sides) for (const f of side.members) {
+      if (!f.active || !f.onWall || f.isPlayer) continue; // (the player's own fall is his body's: player/controller.ts)
+      const dx = f.x - w.x, dz = f.z - w.z;
+      if (Math.abs(dx * c - dz * s) > half + 0.4 || Math.abs(dx * s + dz * c) > w.hd + 1) continue;
+      const out = hash3(f.key, this.sid) % 3 === 0 ? -1 : 1, r = w.hd + 0.8 + (hash3(f.key, 5) % 10) / 6;
+      if (f.station) { if (f.station.holder === f) f.station.holder = null; f.station = null; }
+      f.role = R.None; f.work = null; f.onWall = false; f.yFixed = false; f.jobT = 0;
+      f.x = f.px = f.x + w.ox * r * out; f.z = f.pz = f.z + w.oz * r * out; f.y = a.groundY(f.x, f.z);
+      if (f.person) a.env.book.inflict(f.person, shapeFall(a, f, high / 4), w.kind === 'tower' ? 'a fall from a tower' : 'a fall with the wall', 'battle');
+      if (f.active) a.fall(f);
+    }
+    for (const st of this.stations) if (st.building === w.b.id && st.holder && !st.holder.onWall) st.holder = null;
+    a.env.ctx.services?.mishaps?.building(w.b.id, 'siege', { dir: Math.atan2(w.ox, w.oz), span: 0.62 });
+    for (let i = -2; i <= 2; i++) a.env.fx.add('dust', w.x + c * i * w.hw * 0.25, a.groundY(w.x, w.z) + 1, w.z - s * i * w.hw * 0.25, 2.4);
+    this.arena.dismay(this.sid, w.kind === 'tower' ? 4 : 7);
+    this.fight.quiet = 0;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -433,6 +469,9 @@ export class SiegeScene {
       const f = this.stage(3);
       const w = this.newWork('ram', ox, oz, toward);
       w.goalX = f.x + right.x * (i === 0 ? -1.2 : 1.2); w.goalZ = f.z + right.z * (i === 0 ? -1.2 : 1.2);
+      // the second is set to the weakest length of wall near the gate
+      const wall = i === 1 ? this.weakWall() : null;
+      if (wall) { w.wall = wall; w.goalX = wall.x + wall.ox * (wall.hd + 3.6); w.goalZ = wall.z + wall.oz * (wall.hd + 3.6); }
       w.phase = 'march';
       w.crew = crew(ramCrew);
       for (const m of w.crew) { m.role = R.Ram; m.work = w; }
@@ -596,7 +635,7 @@ export class SiegeScene {
     for (const w of this.works) {
       w.crew = w.crew.filter((m) => m.active && m.work === w);
       w.queue = w.queue.filter((m) => m.active);
-      const want = w.kind === 'ram' ? (this.gateOpen() ? 0 : 6) : w.kind === 'ladder' ? 5 : 0;
+      const want = w.kind === 'ram' ? ((w.wall ? breachOf(w.wall.b.damage) >= 0.5 : this.gateOpen()) ? 0 : 6) : w.kind === 'ladder' ? 5 : 0;
       if (w.state === 'broken' || want === 0) continue;
       if (w.crew.length < want) {
         for (const f of att) {
@@ -685,9 +724,9 @@ export class SiegeScene {
   // ---- the ram ----
 
   private stepRam(w: Work, dt: number): boolean {
-    const g = this.gate;
+    const g = w.wall ?? this.gate;
     const crewN = this.crewNear(w);
-    if (!g || this.gateOpen()) { w.phase = 'idle'; w.swing = 0; return false; }
+    if (!g || (w.wall ? breachOf(w.wall.b.damage) >= 0.5 : this.gateOpen())) { w.phase = 'idle'; w.swing = 0; return false; }
     if (w.phase === 'march') {
       const dx = w.goalX - w.x, dz = w.goalZ - w.z, d = Math.hypot(dx, dz);
       if (d < 0.7) { w.phase = 'batter'; w.cool = RAM_PERIOD * 0.5; return true; }
@@ -707,14 +746,45 @@ export class SiegeScene {
     w.swing += dt / RAM_PERIOD;
     if (prev < 0.62 && w.swing >= 0.62) {
       const force = clamp(crewN / 5, 0.3, 1.3);
-      this.damage(g.b, RAM_BLOW * force * (g.b.level >= 2 ? 0.65 : 1));
+      const whole = !this.gateBroken();
+      this.damage(g.b, (w.wall ? (w.wall.kind === 'palisade' ? RAM_STAKES : RAM_WALL) : RAM_BLOW) * force * (g.b.level >= 2 ? 0.65 : 1));
       const a = this.arena;
+      a.env.ctx.events?.emit('noise', { sfx: 'thud', x: g.x, z: g.z, gain: 1, reach: 140, pitch: 0.75 });
+      if (w.wall) for (let i = 0; i < 3; i++) a.env.fx.add('chips', g.x + g.ox * (g.hd + 0.3) + (a.rng.next() - 0.5) * 3, a.groundY(g.x, g.z) + 1 + i * 1.3, g.z + g.oz * (g.hd + 0.3) + (a.rng.next() - 0.5) * 3, 1.2);
+      if (!w.wall && whole && this.gateBroken()) this.gateBursts(g);
       a.env.fx.add('impact', g.x + g.ox * (g.hd + 0.4), a.groundY(g.x, g.z) + 1.6, g.z + g.oz * (g.hd + 0.4), 1.6);
       a.env.fx.add('dust', g.x + g.ox * (g.hd + 0.4), a.groundY(g.x, g.z) + 0.4, g.z + g.oz * (g.hd + 0.4), 1.0);
       this.fight.quiet = 0;
     }
     if (w.swing >= 1) w.swing = 0;
     return true;
+  }
+
+  /** The leaves fly in off their hinges: the men with their shoulders to them go down. */
+  private gateBursts(g: SceneWall): void {
+    const a = this.arena, c = Math.cos(g.rot), s = Math.sin(g.rot);
+    for (const side of this.fight.sides) for (const f of side.members) {
+      if (!f.active || f.onWall || f.mounted) continue;
+      const dx = f.x - g.x, dz = f.z - g.z, out = dx * g.ox + dz * g.oz;
+      if (Math.abs(dx * c - dz * s) < GATE_HW + 0.8 && out < 0 && out > -(g.hd + 4.2)) a.knockDown(f, 1.8);
+    }
+    for (let i = 0; i < 6; i++) a.env.fx.add(i % 2 ? 'chips' : 'dust', g.x - g.ox * (g.hd + i * 0.5) + (a.rng.next() - 0.5) * 3, a.groundY(g.x, g.z) + 0.6 + i * 0.4, g.z - g.oz * (g.hd + i * 0.5) + (a.rng.next() - 0.5) * 3, 2);
+    a.env.ctx.events?.emit('noise', { sfx: 'crash', x: g.x, z: g.z, gain: 1, reach: 180, pitch: 1.2 });
+  }
+
+  /** The weakest length of wall to set a second ram to: not far from the gate, with open ground before it; null when there is none. */
+  weakWall(only?: SceneWall['kind']): SceneWall | null {
+    const g = this.gate ?? this.gap;
+    if (!g) return null;
+    let best: SceneWall | null = null, bs = Infinity;
+    for (const w of this.walls) {
+      if ((w.kind !== 'wall' && w.kind !== 'palisade') || (only && w.kind !== only) || breachOf(w.b.damage) >= 0.5) continue;
+      const d = dist(w.x, w.z, g.x, g.z), foot = { x: w.x + w.ox * (w.hd + 3.4), z: w.z + w.oz * (w.hd + 3.4) };
+      if (d < 9 || d > 55 || w.ox * g.ox + w.oz * g.oz < 0.5 || (this.arena.nav && !this.arena.nav.walkable(foot.x, foot.z))) continue;
+      const v = d * 0.02 - w.b.damage * 3 + (w.kind === 'wall' ? 0.4 : 0);
+      if (v < bs) { bs = v; best = w; }
+    }
+    return best;
   }
 
   /** Men at the ram's beam: its crew within reach, and anyone else lending a shoulder. */
@@ -849,14 +919,16 @@ export class SiegeScene {
     }
     if (w.cool > 0) return true;
     // pick a segment of the wall (a different one each throw, the near ones first)
-    const targets = this.walls.filter((s) => s.kind !== 'tower' ? true : false);
+    const targets = this.walls.filter((s) => s.kind !== 'tower' || (s.b.kind === 'watchtower' && s.b.damage < 0.9));
     if (targets.length === 0) { w.cool = 30; return false; }
     const near = targets.filter((s) => dist(s.x, s.z, w.x, w.z) < 140).sort((p, q) => dist(p.x, p.z, w.x, w.z) - dist(q.x, q.z, w.x, w.z));
     const pool = near.length ? near.slice(0, 5) : targets;
     const tgt = pool[hash3(w.id, Math.floor(this.t), 3) % pool.length];
     const a = this.arena;
     const ox = w.x, oy = w.y + 4.5, oz = w.z;
-    const tx = tgt.x + tgt.ox * 1.2, tz = tgt.z + tgt.oz * 1.2, ty = a.groundY(tgt.x, tgt.z) + 3.5;
+    // (now and then one goes over the wall and into the houses behind it)
+    const house = hash3(w.id, Math.floor(this.t), 9) % OVER === 0 ? this.houseBehind(tgt) : null;
+    const tx = house ? house.x : tgt.x + tgt.ox * 1.2, tz = house ? house.z : tgt.z + tgt.oz * 1.2, ty = house ? a.groundY(house.x, house.z) + 2 : a.groundY(tgt.x, tgt.z) + 3.5;
     const dx = tx - ox, dz = tz - oz, d = Math.hypot(dx, dz);
     const speed = 46;
     const pitch = ballisticPitch(d, ty - oy, speed);
@@ -873,6 +945,39 @@ export class SiegeScene {
     return true;
   }
 
+  /** A house within a stone's throw behind this part of the wall. */
+  private houseBehind(w: SceneWall): BuildingState | null {
+    const list = (this.arena.env.ctx.state.buildingsAt.get(this.sid) ?? []).filter((b) => {
+      if (b.construction < 1 || b.damage >= 0.9 || !HOUSES.has(b.kind)) return false;
+      const dx = b.x - w.x, dz = b.z - w.z, d = Math.hypot(dx, dz);
+      return d > 10 && d < 60 && (dx * w.ox + dz * w.oz) < -6;
+    });
+    return list.length ? list[hash3(this.sid, Math.floor(this.t), 11) % list.length] : null;
+  }
+
+  /** A hundredweight of stone among men: whoever it finds is not on his feet afterwards. */
+  private stoneStrikes(x: number, z: number): void {
+    const a = this.arena;
+    for (const side of this.fight.sides) for (const f of side.members) {
+      const d = f.active ? dist(f.x, f.z, x, z) : 99;
+      if (d > 2.6) continue;
+      if (f.person && d < 1.7) a.env.book.inflict(f.person, shapeFall(a, f, 1.7), 'a stone from an engine', 'battle');
+      if (f.active && !f.onWall) a.knockDown(f, 2.2);
+    }
+  }
+
+  /** It has gone over the wall: a roof takes it, and the second or third brings the house down. */
+  private onTheHouses(x: number, z: number): void {
+    const env = this.arena.env.ctx;
+    for (const b of env.state.buildingsAt.get(this.sid) ?? []) {
+      if (b.construction < 1 || b.damage >= 0.9 || !HOUSES.has(b.kind) || dist(b.x, b.z, x, z) > 6) continue;
+      b.damage = Math.min(0.95, Math.round((b.damage + 0.34) * 100) / 100);
+      if (b.damage >= 0.9) { b.damage = 0.95; env.services?.mishaps?.building(b.id, 'siege'); }
+      env.state.touchBuilding(b);
+      return;
+    }
+  }
+
   /** A stone lands: any wall within a few metres takes the blow. */
   stoneLanded(x: number, z: number): void {
     const a = this.arena;
@@ -883,8 +988,10 @@ export class SiegeScene {
       if (d < best) { best = d; hit = w; }
     }
     a.env.fx.add('dust', x, a.groundY(x, z) + 0.5, z, 1.8);
-    if (!hit) return;
-    this.damage(hit.b, ENGINE_BLOW * (hit.kind === 'palisade' ? 1.8 : hit.kind === 'gatehouse' ? 0.6 : 1));
+    a.env.ctx.events?.emit('noise', { sfx: 'crash', x, z, gain: 0.6, reach: 170, pitch: 1.25 });
+    this.stoneStrikes(x, z);
+    if (!hit) { this.onTheHouses(x, z); return; }
+    this.damage(hit.b, ENGINE_BLOW * (hit.b.kind === 'watchtower' ? 4 : hit.kind === 'palisade' ? 1.8 : hit.kind === 'gatehouse' ? 0.6 : 1));
     a.env.fx.add('impact', hit.x, a.groundY(hit.x, hit.z) + 3, hit.z, 2.2);
     this.fight.quiet = 0;
   }
@@ -930,6 +1037,11 @@ export class SiegeScene {
     for (const d of defenders) if (d.active && d.onWall && Math.hypot(d.x - f.x, d.z - f.z) < r) return true;
     return false;
   }
+
+  /** The props have burnt through under it: it goes down into its own mine. */
+  undermined(w: SceneWall): void { this.damage(w.b, Math.max(0.1, 0.6 - w.b.damage)); }
+  /** Off the wall by the way he came. */
+  leaveWall(f: Fighter): void { if (f.station?.holder === f) f.station.holder = null; this.dropInside(f); }
 
   private dropInside(f: Fighter): void {
     const st = f.station;
@@ -1324,13 +1436,14 @@ const TMP: P2 = { x: 0, z: 0 };
 
 function rank(f: Fighter): number { return (f.gear.shield ? 100 : 0) + f.gear.worn * 2 + f.melee + (f.person?.rankTier ?? 0) * 3; }
 
-function shapeFall(a: Arena, f: Fighter): import('./wounds').Shaped {
+/** A bad knock: a fall of some four metres (`k` 1), or worse. */
+function shapeFall(a: Arena, f: Fighter, k = 1): import('./wounds').Shaped {
   const r = a.rng;
   const where = r.pick<import('../sim/wave3').HitLocation>(['arm_l', 'arm_r', 'leg_l', 'leg_r', 'torso']);
-  const dmg = 10 + r.next() * 14;
+  const dmg = (10 + r.next() * 14) * k;
   return {
     location: where, kind: 'blunt', damage: dmg, severity: clamp(dmg / (f.maxHp * 0.9), 0, 1), bleeding: false, rate: 0,
-    fracture: r.next() < 0.3, mortal: false, stun: 0,
+    fracture: r.next() < 0.3 * k, mortal: false, stun: 0,
   };
 }
 

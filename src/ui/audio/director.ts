@@ -3,7 +3,7 @@
 // nearer the church), and a soft click on interface buttons.
 import { isHolyDay } from '../../sim/calendar';
 import type { SimEvents } from '../../sim/events';
-import { carry, massBellDay, workSound, type CueSound } from '../core/soundModel';
+import { carry, massBellDay, workSound, type CueSound, type SfxName } from '../core/soundModel';
 import { CueScheduler } from '../core/stepModel';
 import type { GameServices, UiHost } from '../types';
 import { Sfx } from './sfx';
@@ -15,6 +15,7 @@ export class SoundDirector {
   readonly sfx = new Sfx();
   private game: GameServices | null = null;
   private offs: Array<() => void> = [];
+  private called = false;
   private nextWork = 0;
   private lastWorkAnim = '';
   private bellDay = -1;
@@ -53,6 +54,12 @@ export class SoundDirector {
       this.offs.push(ev.on(type, (e) => { try { fn(e); } catch (err) { console.error(`sound handler failed (${String(type)})`, err); } }));
     };
     guard('trade', (e) => { if (e.buyer === me() || e.seller === me()) this.sfx.play('coins', 0.9); });
+    // what is heard at a place: hammers at the smithy, a tree coming down, a house falling in (louder the nearer)
+    guard('noise', (e) => {
+      const b = game.player.body();
+      const g = b ? carry(Math.hypot(e.x - b.x, e.z - b.z), e.reach) * e.gain : 0;
+      if (g > 0.03) this.sfx.play(e.sfx as SfxName, g, (e.pitch ?? 1) * (0.94 + Math.random() * 0.12));
+    });
     guard('skillLevel', (e) => { if (e.person === me()) this.sfx.play('chime', 1); });
     guard('rankChanged', (e) => { if (e.person === me()) this.sfx.play('chime', 1, 0.8); });
     guard('objective', (e) => { if (e.phase === 'done') this.sfx.play('ding', 1); else if (e.phase === 'added') this.sfx.play('ding', 0.5, 0.7); });
@@ -70,6 +77,10 @@ export class SoundDirector {
     const sim = game.sim;
     const clock = sim.view.clock();
     if (clock.paused || clock.skipping) { this.nextWork = 0; this.cues.reset(); return; }
+    // the whistle for the horse, as she is sent for
+    const called = !!game.player.hud()?.horseCall;
+    if (called && !this.called) this.sfx.play('whistle', 0.9);
+    this.called = called;
     // the tool the player is swinging
     const a = sim.actions.active(sim.state.run.playerId);
     // a bout with steps (the forge, the butcher's block, the digs…) sounds each step's cue as it begins; the tool's own stroke is

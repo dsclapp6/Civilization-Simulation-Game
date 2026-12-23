@@ -117,7 +117,7 @@ function stockValue(C: Construction, payer: Household, settlement: number, goods
 function affordReason(C: Construction, payer: Household, kind: BuildingKind, cost: BuildCost, settlement: number, line = 0): string | null {
   // the lengths of one laid line count as one work
   const keys = new Set<number>();
-  for (const s of C.save.sites) if (s.closed === 0 && s.household === payer.id) keys.add(s.line ? -s.line : s.id);
+  for (const s of C.save.sites) if (s.closed === 0 && s.household === payer.id && !s.common) keys.add(s.line ? -s.line : s.id);
   if (line) keys.add(-line);
   const open = keys.size;
   if (open >= MAX_OPEN_PER_PAYER) return 'Too many works are under way: finish some first';
@@ -202,6 +202,25 @@ export function placeSite(C: Construction, personId: PersonId, kind: BuildingKin
   if (!opts.line) tellPlayer(C, rec, 'info', `You stake out ${aOrAn(def.name)} at ${C.settlementName(sid)}.`);
   C.planNow?.(rec);
   return { ok: true, site: rec.id };
+}
+
+/** Stakes out a work of the whole place on a spot already found good: everything it needs is given, and lies there (common.ts). */
+export function stakeCommon(C: Construction, o: { kind: BuildingKind; x: number; z: number; rot: number; settlement: number; payer: Household; house: number; builder: PersonId }): SiteRec {
+  const def = BUILDINGS[o.kind];
+  const cost = levelCost(o.kind, 1);
+  const b: BuildingState = {
+    id: C.state.nextBuildingId++, plot: -1, kind: o.kind, level: 1, settlement: o.settlement, construction: 0, damage: 0, onFire: false, owner: o.house,
+    household: 0, occupied: false, x: r2(o.x), z: r2(o.z), rot: r3(o.rot), culture: C.settlementById.get(o.settlement)?.culture ?? 'anglo',
+    seed: hash3(Math.round(o.x * 10), Math.round(o.z * 10), def.w * 31 + def.d) & 0x3fffffff,
+  };
+  addBuilding(C, b);
+  clearGround(C, b);
+  const rec = newRec(C, { building: b, work: 'build', level: 1, payer: o.payer, house: o.house, builder: o.builder, cost: { ...cost, pence: 0 }, occupant: 'vacant', hired: 'auto' });
+  rec.common = true;
+  rec.pence = 0;
+  rec.have = { ...rec.need };
+  emitSite(C, 'placed', rec);
+  return rec;
 }
 
 function aOrAn(name: string): string {

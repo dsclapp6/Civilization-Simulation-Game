@@ -20,7 +20,13 @@ export type AnimState =
   | 'ride_idle' | 'ride_walk' | 'ride_trot' | 'ride_gallop' | 'ride_charge' | 'mount' | 'dismount'
   /** Civilization pass (docs/CIV.md §4, §9): a captive's bound hands (standing / led on foot), climbing a siege ladder,
    *  pushing (a ram, a cart). Renderers without a clip fall back to idle / walk / walk / work_lift. */
-  | 'bound' | 'bound_walk' | 'climb' | 'push';
+  | 'bound' | 'bound_walk' | 'climb' | 'push'
+  /** Working world pass (docs/WORKSHOPS.md): raking, the striker's sledge, pouring metal, the bellows' pole, a blade on the grindstone. */
+  | 'work_rake' | 'work_sledge' | 'work_pour' | 'work_bellows' | 'work_grind'
+  /** At a fire: a bucket passed from hand to hand, and thrown. */
+  | 'pass_bucket' | 'throw_bucket'
+  /** The plough team (docs/WORKSHOPS.md): behind the stilts, and beside the oxen with the goad. */
+  | 'work_plough' | 'work_goad';
 
 export type HorseAnim = 'idle' | 'walk' | 'trot' | 'gallop' | 'rear' | 'fall' | 'dead' | 'graze';
 
@@ -32,12 +38,14 @@ export type HelmetLook = 'none' | 'cap' | 'kettle' | 'nasal' | 'great_helm' | 'b
 
 export type HeldItem =
   | 'none' | 'sickle' | 'scythe' | 'hoe' | 'pitchfork' | 'flail' | 'spade' | 'axe' | 'pick' | 'hammer'
-  | 'tongs' | 'saw' | 'chisel' | 'distaff' | 'basket' | 'bucket' | 'sack' | 'staff' | 'crook' | 'book'
+  | 'tongs' | 'saw' | 'chisel' | 'distaff' | 'basket' | 'bucket' | 'sack' | 'goad' | 'staff' | 'crook' | 'book'
   | 'cup' | 'torch' | 'ladle'
   | 'dagger' | 'sword' | 'longsword' | 'war_axe' | 'mace' | 'spear' | 'bill' | 'lance'
   | 'longbow' | 'shortbow' | 'crossbow' | 'shield_round' | 'shield_heater' | 'shield_kite' | 'banner'
   /** Civilization pass (CIV §8): the butcher's cleaver (the forge's glowing bar is the 'tongs' item). */
-  | 'cleaver';
+  | 'cleaver'
+  /** Working world pass (docs/WORKSHOPS.md): a wooden rake, the striker's sledge, a crucible in its tongs (upright; tipped with the metal running). */
+  | 'rake' | 'sledge' | 'crucible' | 'crucible_pour';
 
 export type CarryLook = 'none' | 'sack' | 'bundle_wood' | 'sheaf' | 'basket' | 'barrel' | 'stone' | 'bucket' | 'child';
 export type BackLook = 'none' | 'quiver' | 'shield' | 'bundle' | 'pack';
@@ -219,10 +227,39 @@ export interface ProjectileDrawItem {
   fire?: boolean;
 }
 
+/**
+ * Something coming down (docs/WORKSHOPS.md §What gives way): a felled tree, a burnt-out house, a watchtower, a length of wall. The
+ * simulation says what, where, which way and for how long already; core/falls.ts says how far it has got.
+ */
+export interface FallView {
+  id: number;
+  kind: 'tree' | 'building';
+  /** Over at full length · in on itself · a length of wall, outward from the middle. */
+  how: 'topple' | 'crumble' | 'wall';
+  /** The ScatterKind or the BuildingKind. */
+  of: string;
+  x: number; z: number;
+  /** The ground it stood on. */
+  y: number;
+  /** Its own turn, and the way it goes over (both yaw, rad). */
+  rot: number; dir: number;
+  scale: number;
+  /** How tall it stood (m), and the lean at which it lies (rad). */
+  h: number; to: number;
+  seed: number;
+  /** Seconds since the first creak, and how many it is seen for. */
+  t: number; life: number;
+  level?: number; culture?: CultureId; ownerColor?: number; ownerArms?: Heraldry;
+  /** A wall: how much of its length comes down (0..1). */
+  span?: number;
+}
+
 export interface FxEvent {
   kind: 'dust' | 'blood' | 'sparks' | 'smoke' | 'fire' | 'splash' | 'chips' | 'chaff' | 'impact' | 'hearth_smoke'
     /** Civilization pass: quenching hot iron, brine boiling at the salt pans. */
-    | 'steam';
+    | 'steam'
+    /** Damp earth thrown up by a plough: lumps of it, hardly any dust. */
+    | 'clods';
   x: number;
   y: number;
   z: number;
@@ -344,8 +381,8 @@ export interface MapMarker {
  *  mantlet, an engine. Fed by the military/combat modules (`ViewSources.siegeWorks`), drawn by the renderer. */
 export interface SiegeWorkDrawItem {
   id: number;
-  /** 'wagon' and 'coach': what rolls along the roads (owner's pass, Dec 2026; sim/wilds). */
-  kind: 'ladder' | 'ram' | 'mantlet' | 'trebuchet' | 'mangonel' | 'wagon' | 'coach';
+  /** 'wagon' and 'coach': what rolls along the roads (owner's pass, Dec 2026; sim/wilds). 'plough' and 'yoke': the plough team's gear (agents/ploughteams.ts). */
+  kind: 'ladder' | 'ram' | 'mantlet' | 'trebuchet' | 'mangonel' | 'wagon' | 'coach' | 'plough' | 'yoke';
   x: number;
   y: number;
   z: number;
@@ -360,6 +397,20 @@ export interface SiegeWorkDrawItem {
   pitch?: number;
   roll?: number;
   variant?: number;
+  /** Plough: laid over on its side on the headland (rad, + to the right); its `swing` is 1 while the share is in the ground and turns the slice. */
+  tilt?: number;
+  /** Yoke (its x/y/z is the middle of the beam, on the beasts' necks): the draught pole back to the plough — how far round from straight behind
+   *  (rad), how far down (rad), how long (m). */
+  turn?: number;
+  dip?: number;
+  reach?: number;
+}
+
+/** The plough teams near the player (docs/WORKSHOPS.md §The plough team): their gear, drawn like the siege works, and for each strip under a team
+ *  how many furrows are turned — whole ones and the part of the one being cut (the strip shows that instead of its `work`). */
+export interface PloughingView {
+  gear: readonly SiegeWorkDrawItem[];
+  fronts: ReadonlyArray<{ strip: number; cut: number }>;
 }
 
 /** Civilization pass (CIV §9): how a fortification stands right now — gate leaves and breaches — for the renderer (and the
@@ -449,6 +500,10 @@ export interface SimView {
   torchesVersion?(): number;
   /** Siege works in the detail zone (ladders, rams, mantlets, engines). */
   siegeWorks?(): readonly SiegeWorkDrawItem[];
+  /** The plough teams out near the player (agents/ploughteams.ts). */
+  ploughing?(): PloughingView;
+  /** What is coming down just now (docs/WORKSHOPS.md §What gives way). */
+  falls?(): readonly FallView[];
   /** Gates and breaches that are not "open, whole"; `fortsVersion` moves when any changes. */
   forts?(): readonly FortView[];
   fortsVersion?(): number;

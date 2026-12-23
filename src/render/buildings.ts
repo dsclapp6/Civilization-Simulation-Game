@@ -87,6 +87,7 @@ function proxyShape(kind: BuildingKind, level: number): { wall: number; roof: nu
     case 'abbey_church': case 'cathedral': return { wall: 13, roof: 0.5, tower: 34, stone: true };
     case 'keep_stone': return { wall: 16 + lvl * 3, roof: 0, tower: 0, stone: true };
     case 'tower': case 'gatehouse': return { wall: 11, roof: 0, tower: 0, stone: true };
+    case 'watchtower': return { wall: 8.6 + (lvl > 1 ? 2 : 0), roof: 0.8, tower: 0, stone: false };
     case 'wall': return { wall: 7, roof: 0, tower: 0, stone: true };
     case 'palisade': return { wall: 4.5, roof: 0, tower: 0, stone: false };
     case 'windmill': return { wall: 8, roof: 0.4, tower: 0, stone: false };

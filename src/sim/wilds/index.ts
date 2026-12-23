@@ -261,10 +261,10 @@ export function installWilds(sim: Simulation, deps: Wave3Deps, standing: Standin
   view.setSource('worldProps', () => {
     const base = prevProps ? prevProps() : [];
     const b = body();
-    const mine = things.draw(b.x, b.z), fires = camping.props(), ways = sim.services.below?.props() ?? [];
-    return mine.length || fires.length || ways.length ? [...base, ...mine, ...fires, ...ways] : base;
+    const mine = things.draw(b.x, b.z), fires = camping.props(), ways = sim.services.below?.props() ?? [], straw = sim.services.hero?.props?.() ?? [];
+    return mine.length || fires.length || ways.length || straw.length ? [...base, ...mine, ...fires, ...ways, ...straw] : base;
   });
-  view.setSource('worldPropsVersion', () => { const b = body(); things.draw(b.x, b.z); camping.props(); return (prevVer ? prevVer() : 0) * 100_003 + things.version * 997 + camping.version + (sim.services.below?.version() ?? 0) * 7919; });
+  view.setSource('worldPropsVersion', () => { const b = body(); things.draw(b.x, b.z); camping.props(); return (prevVer ? prevVer() : 0) * 100_003 + things.version * 997 + camping.version + (sim.services.below?.version() ?? 0) * 7919 + (sim.services.hero?.propsVersion?.() ?? 0) * 104_729; });
   view.setSource('siegeWorks', () => {
     const base = prevWorks ? prevWorks() : [];
     const mine = roads.wagons();

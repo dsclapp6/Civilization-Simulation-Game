@@ -99,7 +99,7 @@ export async function start(root: AppRoot, host: AppHost, request?: 'continue' |
     simple: () => !!host.session?.sim.services.hero?.active(),
     mounted: () => !!host.session?.services.player.mounted?.(),
     pace: () => host.session?.services.player.hud()?.speed ?? 0,
-    // hold F: the horse comes to you (a refusal says why: no horse, it is too far…)
+    // X, the whistle: the horse comes to you (a refusal says why: no horse, it is too far…)
     callHorse: () => {
       const g = host.game();
       const r = g?.player.callHorse?.();

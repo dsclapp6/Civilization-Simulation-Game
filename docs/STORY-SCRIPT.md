@@ -45,7 +45,7 @@ Wood is for the yard. The smith of {seat} has something for you.
    - Hint: U opens your Hero page: under Gear, press Wear on it.
 3. Show it to {captain} `talk`
 4. Get up on Old Dapple `mount`
-   - Hint: Hold F and she comes to you. F beside her puts you in the saddle; F again gets you down.
+   - Hint: Press X to whistle: she comes to you from anywhere. F beside her puts you in the saddle; F again gets you down.
 
 > **The Armoury**
 >

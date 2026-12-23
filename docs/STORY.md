@@ -28,6 +28,18 @@ The whole text, every scene and line, is in **docs/STORY-SCRIPT.md**. That file 
 - **People the tale needs** do not die of old age, fever or a stray arrow while it still needs them. When your lord dies all the same
   (in a battle, after his part is told), your oath passes to whoever holds his lands.
 
+### By calling
+
+The tale is the same for all three callings, but the trials are your own (`by` in `script.ts`).
+
+- **A knight** crosses blades: with Perrin on the green, at the standing stone, in the lists.
+- **An archer shoots.** The first lesson is five arrows each with Perrin at the straw. Tom Skerry, the lists, the yearly match and the
+  tournament are matches too, each at a longer distance against a steadier hand. Stand at your mark to begin. You and the other shoot
+  turn about; the gold counts 9, then 7, 5, 3 and 1, and the better count wins. The card says which way an arrow went astray. Walk off
+  and the match is broken off; a lost match can be shot again. The arrows are real ones, so they drop. (`src/sim/hero/butts.ts`)
+- **A thief** fights with the knife: let him miss, get behind him, cut there.
+- The smith gives each the tool of the trade.
+
 ### The wars of the tale
 
 - **Your lord's wars.** "Ride with the host" (on the Story tab, on him, or at his door) sends his host against the nearest place he
@@ -161,6 +173,7 @@ reach, clear of houses.
 - A person with `flags.needed` survives what would kill him (`sim/succession.ts`, `combat/wounds.ts`).
 - Tests:
   - `tests/sim/hero/story.test.ts`: the script's integrity, every line fills, and the whole tale played through fake ports.
+  - `tests/sim/hero/butts.test.ts`: the shooting matches.
   - `tests/sim/hero/campaign.test.ts`, `tests/app/heroHost.test.ts`, `tests/app/campaign.test.ts`: the wars.
   - `tests/combat/openGate.test.ts`: the storm of a town whose gate stands open. `tests/sim/needed.test.ts`.
 

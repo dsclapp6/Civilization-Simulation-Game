@@ -6,8 +6,8 @@ import type { P2 } from '../core/math';
 import { yawTo } from '../core/math';
 import { DAY_SECONDS, isNight, toDate } from '../core/time';
 import type {
-  AnimalDrawItem, BannerView, TorchView, BuildingView, CharacterDrawItem, ClockView, FloatText, FortView, FxEvent, Heraldry, MapMarker, PlayerView, ProjectileDrawItem,
-  SiegeWorkDrawItem, SimView, StripTask, StripView, ViewMode, WeatherView, WorldMarker, WorldPropView,
+  AnimalDrawItem, BannerView, TorchView, BuildingView, CharacterDrawItem, ClockView, FloatText, FallView, FortView, FxEvent, Heraldry, MapMarker, PlayerView, ProjectileDrawItem,
+  SiegeWorkDrawItem, PloughingView, SimView, StripTask, StripView, ViewMode, WeatherView, WorldMarker, WorldPropView,
 } from '../core/view';
 import type { WorldModel } from '../world/types';
 import { AppearanceCache } from './appearance';
@@ -38,7 +38,10 @@ export interface ViewSources {
   stripWorkVersion?: () => number;
   /** Civilization pass (military/combat): siege works in the zone, gates and breaches. */
   siegeWorks?: () => readonly SiegeWorkDrawItem[];
+  /** The plough teams' gear and how far each has turned its strip (agents/ploughteams.ts). */
+  ploughing?: () => PloughingView;
   forts?: () => readonly FortView[];
+  falls?: () => readonly FallView[];
   fortsVersion?: () => number;
 }
 
@@ -55,11 +58,13 @@ const EMPTY_FX: readonly FxEvent[] = [];
 const EMPTY_PROPS: readonly WorldPropView[] = [];
 const EMPTY_MARKERS: readonly WorldMarker[] = [];
 const EMPTY_FLOATERS: readonly FloatText[] = [];
+const NO_PLOUGHS: PloughingView = { gear: [], fronts: [] };
 const EMPTY_WORKS: readonly SiegeWorkDrawItem[] = [];
 const EMPTY_FORTS: readonly FortView[] = [];
+const EMPTY_FALLS: readonly FallView[] = [];
 
 /** Buildings that fly a flag of their own: the lord's of the place where their owner bears no arms. */
-const FLAGGED: ReadonlySet<string> = new Set(['manor_house', 'gatehouse', 'tower', 'motte', 'keep_stone', 'great_hall', 'palace', 'barracks', 'guildhall', 'library']);
+const FLAGGED: ReadonlySet<string> = new Set(['manor_house', 'gatehouse', 'tower', 'watchtower', 'motte', 'keep_stone', 'great_hall', 'palace', 'barracks', 'guildhall', 'library']);
 /** How far round the focus the flags of a place are listed (m beyond its edge). */
 const BANNER_RANGE = 620;
 /** How far round the focus torches are listed (m). */
@@ -455,7 +460,9 @@ export class SimViewImpl implements SimView {
   worldProps(): readonly WorldPropView[] { return this.sources.worldProps ? this.sources.worldProps() : EMPTY_PROPS; }
   worldMarkers(): readonly WorldMarker[] { return this.sources.worldMarkers ? this.sources.worldMarkers() : EMPTY_MARKERS; }
   drainFloaters(): readonly FloatText[] { return this.sources.drainFloaters ? this.sources.drainFloaters() : EMPTY_FLOATERS; }
+  ploughing(): PloughingView { return this.sources.ploughing ? this.sources.ploughing() : NO_PLOUGHS; }
   siegeWorks(): readonly SiegeWorkDrawItem[] { return this.sources.siegeWorks ? this.sources.siegeWorks() : EMPTY_WORKS; }
+  falls(): readonly FallView[] { return this.sources.falls ? this.sources.falls() : EMPTY_FALLS; }
   forts(): readonly FortView[] { return this.sources.forts ? this.sources.forts() : EMPTY_FORTS; }
   fortsVersion(): number { return this.sources.fortsVersion ? this.sources.fortsVersion() : 0; }
 

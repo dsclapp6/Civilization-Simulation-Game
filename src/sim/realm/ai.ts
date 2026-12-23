@@ -245,7 +245,7 @@ export class Ai implements RealmAi {
     if (work === 'build') {
       y.built++;
       if (kind === 'cottage' || kind === 'hovel' || kind === 'longhouse' || kind === 'townhouse') y.homes++;
-      if (kind === 'palisade' || kind === 'wall' || kind === 'tower' || kind === 'gatehouse' || kind === 'motte' || kind === 'keep_stone') y.defence++;
+      if (kind === 'palisade' || kind === 'wall' || kind === 'tower' || kind === 'watchtower' || kind === 'gatehouse' || kind === 'motte' || kind === 'keep_stone') y.defence++;
     } else if (work === 'upgrade') y.upgrades++;
     else y.repairs++;
     this.touch();

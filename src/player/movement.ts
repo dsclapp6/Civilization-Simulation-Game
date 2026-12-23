@@ -191,7 +191,8 @@ export function turnToward(yaw: number, target: number, rate: number, dt: number
 /** Heavy work costs stamina per second (animation → effort). */
 export function workEffort(anim: AnimState | undefined): number {
   switch (anim) {
-    case 'work_hoe': case 'work_scythe': case 'work_axe': case 'work_pick': case 'work_dig': case 'work_lift': case 'work_hammer': case 'work_saw':
+    case 'work_hoe': case 'work_scythe': case 'work_axe': case 'work_pick': case 'work_dig': case 'work_lift': case 'work_hammer': case 'work_saw': case 'work_sledge': case 'work_rake':
+    case 'work_plough':
       return 0.9;
     case 'work_sickle': case 'work_sow': case 'work_stir': case 'work_knead': case 'work_milk':
       return 0.45;

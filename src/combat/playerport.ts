@@ -416,6 +416,7 @@ export class PlayerPort implements PlayerCombatPort {
     }
     // game and bystanders: the same eye for the drop of the arrow as at a foe
     const zone = a.env.zone;
+    pf.atStraw = false;
     const look = (x: number, y: number, z: number, h: number, r: number): void => {
       const cx = x - ray.x, cy = y + h - ray.y, cz = z - ray.z;
       const t = cx * ray.dx + cy * ray.dy + cz * ray.dz;
@@ -425,6 +426,12 @@ export class PlayerPort implements PlayerCombatPort {
     if (zone) {
       for (const an of zone.animals()) look(an.x, (an as unknown as { y?: number }).y ?? pf.y, an.z, an.kind === 'deer' || an.kind === 'horse' || an.kind === 'ox' || an.kind === 'cow' ? 0.9 : 0.35, 0.85);
       for (const ag of zone.agents()) if (ag.visible && ag.personId !== pf.personId) look(ag.x, ag.y, ag.z, 1.1, 0.65);
+    }
+    // the straw: whoever holds over it, for the fall of the arrow, still means it
+    if (!pf.fight) for (const s of a.env.proj.butts) {
+      const was = bestT;
+      look(s.x, s.y, s.z, 0, s.r + 1.1);
+      if (bestT !== was) pf.atStraw = true;
     }
     const tx = ray.x + ray.dx * bestT, ty = found ? aimY : ray.y + ray.dy * bestT, tz = ray.z + ray.dz * bestT;
     const ox = pf.x + Math.sin(pf.yaw) * 0.35, oz = pf.z + Math.cos(pf.yaw) * 0.35, oy = pf.y + pf.height * 0.82;

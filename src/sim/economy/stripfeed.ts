@@ -12,6 +12,8 @@ import type { StripTask } from '../../core/view';
 import { peekExtra } from '../farming';
 import { macroPlan, nextTask, farmEff, type MacroAct } from './farm';
 import type { Econ } from './core';
+import type { PloughDay } from './types';
+import { ploughSpans, spanProgress } from '../ploughing';
 import { partsOf } from './macro';
 import { slotOf } from './systems';
 
@@ -27,7 +29,7 @@ const NEAR = 420;
 /** Work is shown in steps of this much (fewer, larger visible changes). */
 const STEP = 1 / 12;
 
-interface Predicted { id: number; task: StripTask; from: number; to: number }
+interface Predicted { id: number; task: StripTask; from: number; to: number; /** Ploughing: the hours of the work (a whole day's, whenever it lands). */ spans?: ReadonlyArray<readonly [number, number]> }
 
 const TASK_OF: Record<MacroAct, StripTask | null> = {
   harvest: 'reap', harvest_cut: 'bind', carry: 'carry', plough: 'plough', sow: 'sow', fallow: null,
@@ -53,6 +55,7 @@ export class StripFeed {
   private readonly items: StripActivity[] = [];
   private ver = 0;
   private predicted: Predicted[] = [];
+  private ploughs: PloughDay[] = [];
   private inProgress: Array<{ id: number; task: StripTask; p: number }> = [];
   private lastKey = '';
   private lastSig = '';
@@ -63,6 +66,9 @@ export class StripFeed {
   version(): number { this.refresh(); return this.ver; }
 
   list(): readonly StripActivity[] { this.refresh(); return this.items; }
+
+  /** The strips the household farm is having ploughed, and when (the plough teams of agents/ploughteams.ts). */
+  ploughing(): readonly PloughDay[] { this.refresh(); return this.ploughs; }
 
   private refresh(): void {
     const E = this.E;
@@ -79,7 +85,7 @@ export class StripFeed {
     // the household farm's work, spread over the day before it lands
     for (const pr of this.predicted) {
       if (seen.has(pr.id) || now < pr.from) continue;
-      const w = quantise(Math.min(1, (now - pr.from) / Math.max(0.01, pr.to - pr.from)));
+      const w = quantise(pr.spans ? spanProgress(pr.spans, now) : Math.min(1, (now - pr.from) / Math.max(0.01, pr.to - pr.from)));
       if (w <= 0) continue;
       items.push({ id: pr.id, task: pr.task, work: w });
     }
@@ -98,6 +104,7 @@ export class StripFeed {
     const E = this.E;
     this.predicted = [];
     this.inProgress = [];
+    this.ploughs = [];
     for (const [sid, ex] of Object.entries(E.farm.s)) {
       const p = ex.p ?? 0;
       if (p <= 0.001) continue;
@@ -137,6 +144,15 @@ export class StripFeed {
         const act = macroPlan(E, st, effOf, flip);
         const task = act ? TASK_OF[act] : null;
         if (!task) continue;
+        if (task === 'plough') {
+          // a team is a whole day over a strip, wherever in the day the farm lands it
+          const spans = ploughSpans(flip);
+          if (spans.length) {
+            this.predicted.push({ id, task, from: spans[0][0], to: spans[spans.length - 1][1], spans });
+            this.ploughs.push({ strip: id, settlement: s.id, holder: st.holder, spans });
+            continue;
+          }
+        }
         const w = workWindow(flip);
         // the strips of a village are not all started at once: each begins a little way into the window and lands with the step
         const late = hash01(id, 11, 3) * 0.5 * (w.to - w.from);

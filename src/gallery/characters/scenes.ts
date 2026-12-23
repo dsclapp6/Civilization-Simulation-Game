@@ -61,6 +61,8 @@ const WORK_ITEMS: Partial<Record<AnimState, { main?: HeldItem; off?: HeldItem; c
   work_hoe: { main: 'hoe' }, work_scythe: { main: 'scythe' }, work_sickle: { main: 'sickle' }, work_sow: { off: 'sack' },
   work_hammer: { main: 'hammer', off: 'tongs' }, work_axe: { main: 'axe' }, work_pick: { main: 'pick' }, work_saw: { main: 'saw' },
   work_dig: { main: 'spade' }, work_stir: { main: 'ladle' }, work_lift: { carry: 'sack' }, work_spin: { main: 'distaff' },
+  work_rake: { main: 'rake' }, work_sledge: { main: 'sledge' }, work_pour: { main: 'crucible_pour' }, work_grind: { main: 'sword' },
+  work_goad: { main: 'goad' }, pass_bucket: { main: 'bucket' }, throw_bucket: { main: 'bucket' },
   attack_slash: { main: 'sword', off: 'shield_heater' }, attack_overhead: { main: 'war_axe' }, attack_thrust: { main: 'spear' },
   block: { main: 'sword', off: 'shield_heater' }, dodge: { main: 'sword', off: 'shield_round' },
   draw_bow: { main: 'longbow', back: 'quiver' }, aim_bow: { main: 'longbow', back: 'quiver' }, shoot_bow: { main: 'longbow', back: 'quiver' },
@@ -71,13 +73,15 @@ const WORK_ITEMS: Partial<Record<AnimState, { main?: HeldItem; off?: HeldItem; c
 export const ALL_ANIMS: AnimState[] = [
   'idle', 'walk', 'run', 'sprint', 'carry_walk', 'sit', 'sleep', 'talk', 'eat', 'drink', 'pray', 'wave', 'kneel',
   'work_hoe', 'work_scythe', 'work_sickle', 'work_sow', 'work_hammer', 'work_axe', 'work_pick', 'work_saw', 'work_dig',
-  'work_stir', 'work_lift', 'work_spin', 'work_knead', 'work_milk',
+  'work_stir', 'work_lift', 'work_spin', 'work_knead', 'work_milk', 'work_rake', 'work_sledge', 'work_pour', 'work_bellows', 'work_grind',
   'attack_slash', 'attack_overhead', 'attack_thrust', 'block', 'dodge',
   'draw_bow', 'aim_bow', 'shoot_bow', 'aim_crossbow', 'shoot_crossbow', 'reload_crossbow',
   'hit', 'stagger', 'fall', 'dead',
   'ride_idle', 'ride_walk', 'ride_trot', 'ride_gallop', 'ride_charge', 'mount', 'dismount',
   // civilization pass
   'bound', 'bound_walk', 'climb', 'push',
+  // the bucket line at a fire
+  'pass_bucket', 'throw_bucket', 'work_plough', 'work_goad',
 ];
 export const ALL_ANIMAL_ANIMS: AnimalAnim[] = ['idle', 'graze', 'walk', 'trot', 'run', 'lie', 'sleep', 'eat', 'attack', 'hit', 'dead'];
 export const ALL_KINDS: AnimalKind[] = ['horse', 'ox', 'cow', 'sheep', 'pig', 'goat', 'chicken', 'goose', 'dog', 'cat', 'deer', 'boar', 'wolf', 'fox', 'hare'];
@@ -94,7 +98,7 @@ function equipFor(item: CharacterDrawItem, anim: AnimState): void {
 function applyAnim(item: CharacterDrawItem, anim: AnimState): void {
   item.anim = anim;
   item.animTime = 0;
-  item.moveSpeed = anim === 'walk' || anim === 'carry_walk' || anim === 'work_sow' ? 1.3 : anim === 'run' ? 3.4 : anim === 'sprint' ? 6.2 : 0;
+  item.moveSpeed = anim === 'walk' || anim === 'carry_walk' || anim === 'work_sow' || anim === 'work_plough' || anim === 'work_goad' ? 1.3 : anim === 'run' ? 3.4 : anim === 'sprint' ? 6.2 : 0;
   if (anim.startsWith('ride_') || anim === 'mount' || anim === 'dismount') {
     item.mount = { coat: 0x6a4026, anim: anim === 'ride_walk' ? 'walk' : anim === 'ride_trot' ? 'trot' : anim === 'ride_gallop' || anim === 'ride_charge' ? 'gallop' : 'idle', animTime: 0 };
     item.moveSpeed = anim === 'ride_walk' ? 1.7 : anim === 'ride_trot' ? 4 : anim === 'ride_gallop' ? 10 : anim === 'ride_charge' ? 12 : 0;

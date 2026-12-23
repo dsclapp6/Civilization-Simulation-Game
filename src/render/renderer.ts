@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { clamp, smoothstep } from '../core/math';
 import { DAYS_PER_SEASON } from '../core/time';
-import type { CharacterDrawItem, AnimalDrawItem, BannerView, TorchView, BuildingView, FortView, SiegeWorkDrawItem, PortraitSpec, SimView, StripView, ViewMode, WorldMarker, WorldPropView } from '../core/view';
+import type { CharacterDrawItem, AnimalDrawItem, BannerView, TorchView, BuildingView, FortView, PloughingView, SiegeWorkDrawItem, PortraitSpec, SimView, StripView, ViewMode, WorldMarker, WorldPropView } from '../core/view';
 import type { AssetLibrary } from '../assets/types';
 import type { WorldModel } from '../world/types';
 import { GpuTimer, Pacing, startScale } from './pacing';
@@ -46,6 +46,7 @@ import { BuildAreaOverlay } from './feedback/buildArea';
 import { OrderMarkLayer } from './feedback/orderMarks';
 import { DepositSystem } from './deposits';
 import { SiegeLayer } from './siege';
+import { FallsLayer } from './falls';
 import { InteriorLayer } from './interior';
 import { warmPrograms } from './warm';
 
@@ -57,6 +58,8 @@ const NO_TORCHES: readonly TorchView[] = [];
 const NO_MARKERS: readonly WorldMarker[] = [];
 const NO_FORTS: readonly FortView[] = [];
 const NO_WORKS: readonly SiegeWorkDrawItem[] = [];
+const NO_PLOUGHS: PloughingView = { gear: [], fronts: [] };
+const NO_FALLS: readonly import('../core/view').FallView[] = [];
 
 /** Work that is done to the ground: the first-person view tips down to it while it runs (camera/cameraRig.ts setWorkLook). */
 const GROUND_WORK = new Set<string>(['work_dig', 'work_hoe', 'work_sow', 'work_sickle', 'work_scythe']);
@@ -152,6 +155,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
   const orders = new OrderMarkLayer(heightAt);
   const deposits = new DepositSystem(world, assets, heightAt);
   const siege = new SiegeLayer(assets);
+  const falls = new FallsLayer(assets, heightAt);
   let lastBuildings: readonly BuildingView[] = [];
   let lastStrips: readonly StripView[] = [];
   const hover = new HoverLayer({
@@ -203,7 +207,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
   (globalThis as { __world?: unknown }).__world = { scene, renderer, post: () => post };
 
   scene.add(sky.stars, sky.dome, terrain.root, water.root, roads.root, vegetation.root, buildings.root, fields.root, dynamic.root,
-    worldProps.root, flags.root, flames.root, flames.posts, hover.root, beacons.root, precip.rain, precip.snow, marks.root, ghost.root, orders.root, deposits.root, siege.root, interiors.root);
+    falls.root, worldProps.root, flags.root, flames.root, flames.posts, hover.root, beacons.root, precip.rain, precip.snow, marks.root, ghost.root, orders.root, deposits.root, siege.root, interiors.root);
 
   /** All that is above ground. */
   const country: THREE.Object3D[] = [flames.posts, sky.stars, sky.dome, terrain.root, water.root, roads.root, vegetation.root, buildings.root, fields.root, worldProps.root, flags.root, precip.rain, precip.snow, deposits.root, siege.root];
@@ -454,6 +458,8 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     lastStrips = view.strips();
     const sv = view.stripsVersion();
     fields.update(lastStrips, sv, camera, slice(3), dt);
+    const ploughs = view.ploughing?.() ?? NO_PLOUGHS;
+    fields.setFronts(ploughs.fronts, dt);
     genMs = performance.now() - streamStart;
 
     // dynamic content
@@ -464,9 +470,12 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     const streetView = mapBlend < 0.98;
     dynamic.root.visible = streetView;
     siege.root.visible = streetView;
-    const sfx = siege.update(streetView ? view.siegeWorks?.() ?? NO_WORKS : NO_WORKS, dt);
+    const works = streetView ? view.siegeWorks?.() ?? NO_WORKS : NO_WORKS;
+    const sfx = siege.update(streetView && ploughs.gear.length ? [...works, ...ploughs.gear] : works, dt);
+    falls.root.visible = streetView;
+    const ffx = falls.update(streetView ? view.falls?.() ?? NO_FALLS : NO_FALLS, camera, dt);
     dynamic.hideOwnRing = rig.inFirstPerson;
-    dynamic.update(streetView ? chars : [], streetView ? animals : [], view.projectiles(), view.drainFx(), sfx.length ? [...bfx, ...sfx] : bfx, camera, dt);
+    dynamic.update(streetView ? chars : [], streetView ? animals : [], view.projectiles(), view.drainFx(), sfx.length || ffx.length ? [...bfx, ...sfx, ...ffx] : bfx, camera, dt);
 
     // results of work, beacons, floating gains, nameplates, hover outline
     const tf = performance.now();
@@ -753,6 +762,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
       orders.dispose();
       deposits.dispose();
       siege.dispose();
+      falls.dispose();
       buildArea.dispose();
       precip.dispose();
       mapLabels.dispose();

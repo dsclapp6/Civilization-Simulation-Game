@@ -31,7 +31,9 @@ export function introPanel(ctx: PanelCtx): UiPanel {
     h('div.mu-intro-keys', null,
       h('div.mu-intro-key', null, ['KeyW', 'KeyA', 'KeyS', 'KeyD'].map((k) => h('span.mu-key', null, keyLabel(k))), h('span', null, 'walk')),
       h('div.mu-intro-key', null, icon('mouse_l', 18), h('span', null, 'click once, then the mouse looks round')),
-      h('div.mu-intro-key', null, h('span.mu-key', null, keyLabel('KeyE')), h('span', null, 'talk, take, do'))),
+      h('div.mu-intro-key', null, h('span.mu-key', null, keyLabel('KeyE')), h('span', null, 'talk, take, do')),
+      h('div.mu-intro-key', null, h('span.mu-key', null, keyLabel('KeyX')), h('span', null, 'whistle for your horse')),
+      h('div.mu-intro-key', null, h('span.mu-key', null, keyLabel('KeyF')), h('span', null, 'into the saddle, and down'))),
     h('p.mu-small.mu-dim.mu-ital.mu-intro-note', null, hero ? 'Follow the gold marker. F1 lists the keys; Settings changes them.' : 'Press O for the journal, and Y whenever you do not know what to do.'),
   );
   win.showFoot(

@@ -13,7 +13,7 @@ export const COACH_COLOURS: ReadonlyArray<readonly [number, number, number]> = [
 ];
 
 /** One spoked wheel about its own axle (local x), radius `r`. */
-function wheel(r: number, sides: number, rim: number, spoke: number, spokes: number, painted = false): MeshBuilder {
+export function wheel(r: number, sides: number, rim: number, spoke: number, spokes: number, painted = false): MeshBuilder {
   const b = new MeshBuilder(61);
   b.state({ layer: Layer.Detail, flags: painted ? F.Snow | F.Plain : F.Snow }, () => {
     const t = 0.055;

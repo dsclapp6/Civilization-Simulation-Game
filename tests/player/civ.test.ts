@@ -1,5 +1,5 @@
 // The player's body in the civilization pass (docs/CIV.md §3, §4, §8, §9): restraints (led behind a captor, held in a cell, escorted), the
-// four gaits of a horse and the rules of who may ride what, the call of the horse (hold F), and the steps of a bout played on the body
+// four gaits of a horse and the rules of who may ride what, the call of the horse (X), and the steps of a bout played on the body
 // with what they throw up.
 import { describe, expect, it } from 'vitest';
 import { RIDE_CANTER, RIDE_GALLOP, RIDE_TROT, RIDE_WALK, RUN_SPEED, SPRINT_SPEED, GALLOP_AFTER, pickRideGait, rideAnim, rideSpeed } from '../../src/player/movement';
@@ -181,14 +181,14 @@ describe('who may ride what', () => {
   });
 });
 
-describe('the horse call (hold F)', () => {
+describe('the horse call (X)', () => {
   it('asks the zone for the household\'s horse when none is by, and says so; F with a horse by just mounts', () => {
     const calls: number[] = [];
     const r = rig({ zone: (z: FakeZone) => { z.callHorse = (person) => { calls.push(person); return { ok: true, eta: 24 }; }; } });
     const notes: string[] = [];
     r.sim.events.on('notify', (n) => notes.push(n.text));
     tap(r, 'mount');
-    expect(notes.some((t) => /Hold F to call/.test(t))).toBe(true);
+    expect(notes.some((t) => /Press X to whistle/.test(t))).toBe(true);
     expect(r.player.callHorse!()).toEqual({ ok: true });
     expect(calls).toEqual([r.pid]);
     expect(notes.some((t) => /whistle/.test(t) && /24/.test(t))).toBe(true);
@@ -218,7 +218,7 @@ describe('the horse call (hold F)', () => {
     const notes: string[] = [];
     r.sim.events.on('notify', (n) => notes.push(n.text));
     r.sim.events.emit('trade', { buyer: r.pid, seller: 99, settlement: 0, item: 'horse#2', qty: 1, pence: 300 });
-    expect(notes.some((t) => /household/.test(t) && /Hold F/.test(t))).toBe(true);
+    expect(notes.some((t) => /household/.test(t) && /Press X/.test(t))).toBe(true);
     notes.length = 0;
     r.sim.events.emit('trade', { buyer: r.pid, seller: 99, settlement: 0, item: 'wheat', qty: 3, pence: 3 });
     expect(notes).toEqual([]);

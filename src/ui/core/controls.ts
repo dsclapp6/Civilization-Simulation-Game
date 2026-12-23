@@ -56,6 +56,7 @@ export const CONTROL_GROUPS: readonly ControlGroup[] = [
       { keys: ['LMB'], what: 'Looking: a tap does what E does on the thing under the crosshair. With the cursor free: click a person, door, strip or tree to walk there (along the paths) and do its default action. Any movement key stops you.' },
       { keys: ['Wheel'], what: 'First person, over the shoulder, farther out: scroll out or in to step between them. Your choice is remembered. Settings has a head-bob switch.' },
       { keys: [k(K.input.mount)], what: 'Mount or dismount your household’s horse.' },
+      { keys: [k(K.input.whistle)], what: 'Whistle: your horse comes to you from wherever it was left.' },
     ],
   },
   {
@@ -141,7 +142,8 @@ export const HERO_CONTROL_GROUPS: readonly ControlGroup[] = [
     rows: [
       { keys: ['W', 'A', 'S', 'D'], what: 'W and S go forward and back; A and D turn you, and bend your way while you run. With your weapon drawn on foot they step aside. The mouse (or ← →) turns the view.' },
       { keys: ['Shift'], what: 'Hold to run. On a horse: gallop.' },
-      { keys: ['F'], what: 'Mount or dismount. Hold it to call your horse.' },
+      { keys: ['F'], what: 'Mount or dismount the horse beside you.' },
+      { keys: ['X'], what: 'Whistle for your horse: one press, and she comes to you.' },
     ],
   },
   {

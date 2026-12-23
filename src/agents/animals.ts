@@ -172,6 +172,8 @@ export class Animal implements ZoneAnimal {
   dead = false;
   flee = 0;
   fleeFromX = 0; fleeFromZ = 0;
+  /** Running from something that is not a hunter (a crash, a fire). */
+  panic = false;
   pack = -1;
   circle = 0;
   spec: Spec | null = null;
@@ -190,7 +192,11 @@ export class Animal implements ZoneAnimal {
   /** Seconds its leader has been out of sight / the animal has been too far behind. */
   leadWait = 0;
   leadFar = 0;
-  /** Called (hold F): the person whose whistle it answers (0 = none), seconds it has stood by, the path it follows to them. */
+  /** In the yoke of a plough team (agents/ploughteams.ts; the strip's id + 1, 0 = none): where the team has it stand, and whether it has got there. */
+  yoke = 0;
+  yokeX = 0; yokeZ = 0; yokeYaw = 0;
+  yokeSet = false;
+  /** Called (X, the whistle): the person whose whistle it answers (0 = none), seconds it has stood by, the path it follows to them. */
   callee: PersonId = 0;
   callT = 0;
   cpath: Array<{ x: number; z: number }> | null = null;
@@ -264,7 +270,7 @@ export class AnimalSystem {
 
   clear(): void {
     // (an animal on a halter goes with its leader across a zone change: bringLed puts it by them)
-    const keep = this.items.filter((a) => (a.summoned || a.claimed || a.leader) && !a.dead);
+    const keep = this.items.filter((a) => (a.summoned || a.claimed || a.yoke || (a.leader !== 0 && a.leader === this.zone.state.run.playerId)) && !a.dead);
     this.items.length = 0;
     this.byId.clear();
     for (const a of keep) { this.items.push(a); this.byId.set(a.id, a); }
@@ -390,7 +396,7 @@ export class AnimalSystem {
       const a = items[i];
       if (a.dead) { this.byId.delete(a.id); continue; }
       const dxf = a.x - fx, dzf = a.z - fz;
-      if (!a.summoned && !a.claimed && !a.leader && dxf * dxf + dzf * dzf > LEAVE_RADIUS * LEAVE_RADIUS) { this.byId.delete(a.id); a.dead = true; continue; }
+      if (!a.summoned && !a.claimed && !a.leader && !a.yoke && dxf * dxf + dzf * dzf > LEAVE_RADIUS * LEAVE_RADIUS) { this.byId.delete(a.id); a.dead = true; continue; }
       if (!a.claimed) this.update(a, dt, night);
       if (a.dead) { this.byId.delete(a.id); continue; }
       items[w++] = a;
@@ -415,7 +421,8 @@ export class AnimalSystem {
     a.timer -= dt;
     a.counter++;
 
-    if (a.leader) this.led(a, dt);
+    if (a.yoke) this.yoked(a, dt);
+    else if (a.leader) this.led(a, dt);
     else if (a.callee) this.coming(a, dt);
     else if (a.hostile && (a.kind === 'wolf' || a.summoned)) this.wolf(a, dt);
     else if (a.tethered) a.st = A.Idle; // tied up: stands where it is, or where its rider left it
@@ -504,6 +511,7 @@ export class AnimalSystem {
   /** Why this person cannot lead this animal now, or null when they can. */
   whyNotLead(a: Animal, person: PersonId, household: number): string | null {
     if (a.dead || a.claimed) return 'That animal is not available.';
+    if (a.yoke) return 'It is in the yoke, at the plough.';
     if (a.wild || a.hostile || a.summoned) return 'That is not a tame animal.';
     if (!LEADABLE.has(a.kind)) return `You cannot lead ${a.kind === 'chicken' || a.kind === 'goose' ? 'a bird' : 'that'} on a halter.`;
     if (a.leader === person) return 'You are leading it already.';
@@ -571,7 +579,7 @@ export class AnimalSystem {
     const d = Math.sqrt(dx * dx + dz * dz);
     const toLeader = Math.hypot(lead.x - a.x, lead.z - a.z);
     // too far behind for too long: the halter slips
-    if (toLeader > 30) { a.leadFar += dt; if (a.leadFar > 10) { this.letGo(a); z.sim.events.emit('notify', { kind: 'warn', text: `${this.labelOf(a)} slipped its halter.` }); return; } } else a.leadFar = 0;
+    if (toLeader > 30) { a.leadFar += dt; if (a.leadFar > 10) { const mine = a.leader === z.state.run.playerId; this.letGo(a); if (mine) z.sim.events.emit('notify', { kind: 'warn', text: `${this.labelOf(a)} slipped its halter.` }); return; } } else a.leadFar = 0;
     if (d < 0.45) {
       // there: stands (or turns to its leader), and after a while crops the grass
       a.st = a.timer > 0 || a.kind === 'pig' ? A.Idle : A.Graze;
@@ -590,7 +598,83 @@ export class AnimalSystem {
   }
 
   // ---------------------------------------------------------------------------------------------
-  // called (hold F, docs/CIV.md §9): the household's horse trots to its owner
+  // in the yoke (docs/WORKSHOPS.md §The plough team)
+  // ---------------------------------------------------------------------------------------------
+
+  /** The oxen of a household that are out within reach of a person and free: he takes them on a halter and leads them to the field. */
+  leadOut(person: PersonId, household: number, x: number, zz: number, n: number): number {
+    let led = this.ledBy(person).length;
+    if (!household || led >= n) return led;
+    for (const a of this.items) {
+      if (led >= n) break;
+      if (a.kind !== 'ox' || a.owner !== household || a.dead || a.claimed || a.leader || a.yoke || Math.hypot(a.x - x, a.z - zz) > 45) continue;
+      a.leader = person; a.draw.ledBy = person; a.leadSlot = led++; a.leadWait = 0; a.leadFar = 0; a.flee = 0; a.timer = 0; a.st = A.Walk;
+    }
+    return led;
+  }
+
+  /**
+   * `n` oxen for a team whose yoke stands at (x, z): the household's own that are near enough to be brought, then those of its herd that are
+   * not out anywhere, then the village's. Those out of sight are in the yoke at once, the others walk up to it.
+   */
+  yokeUp(team: number, household: number, settlement: number, n: number, x: number, zz: number): Animal[] {
+    const z = this.zone, out: Animal[] = [];
+    const free = this.items.filter((a) => a.kind === 'ox' && !a.dead && !a.claimed && !a.yoke && a.leader !== z.state.run.playerId && (a.owner === household || a.owner === 0) && !a.wild);
+    free.sort((p, q) => Math.hypot(p.x - x, p.z - zz) - Math.hypot(q.x - x, q.z - zz));
+    const seen = Math.hypot(x - z.focusX, zz - z.focusZ) < 60;
+    for (const a of free) {
+      if (out.length >= n) break;
+      const d = Math.hypot(a.x - x, a.z - zz);
+      if (d > 14 && (seen || this.distFocus(a) < 60)) continue;
+      a.yokeSet = d > 14;
+      out.push(a);
+    }
+    const hh = z.state.households.get(household);
+    if (hh) for (const s of this.livestockOf(hh, settlement)) {
+      if (out.length >= n) break;
+      if (s.kind !== 'ox' || this.byId.has(s.id) || this.gone.has(s.id)) continue;
+      const a = this.spawn(s, x, zz, true);
+      if (a) { a.yokeSet = true; out.push(a); }
+    }
+    const v = z.world.settlements.find((q) => q.id === settlement);
+    for (let k = 0; out.length < n; k++) {
+      const id = 21_000_000 + (team % 400_000) * 4 + k;
+      if (k > 3) break;
+      if (this.byId.has(id)) continue;
+      const a = this.spawn({
+        id, kind: 'ox', household: 0, owner: 0, settlement, head: 0, shepherd: 0, homeX: v ? v.x : x, homeZ: v ? v.z : zz, yardR: 14, grazeX: x, grazeZ: zz, grazeR: 8, hasGraze: true,
+        wild: false, hostile: false, pack: -1,
+      }, x, zz, true);
+      if (a) { a.yokeSet = true; out.push(a); }
+    }
+    for (const a of out) { a.yoke = team; a.leader = 0; a.draw.ledBy = undefined; a.flee = 0; a.draw.young = false; }
+    return out;
+  }
+
+  /** Out of the yoke: on the halter behind the one who takes them home, or off home by themselves. */
+  unyoke(a: Animal, leader: PersonId, slot: number): void {
+    a.yoke = 0; a.yokeSet = false; a.timer = 2;
+    if (leader) { a.leader = leader; a.draw.ledBy = leader; a.leadSlot = slot; a.leadWait = 0; a.leadFar = 0; a.st = A.Walk; return; }
+    a.anchorX = a.x; a.anchorZ = a.z; a.area = 8; a.st = A.Idle;
+  }
+
+  /** One step in the yoke: where the team has it, at the team's pace (or on its way up to the yoke, at its own). */
+  private yoked(a: Animal, dt: number): void {
+    const dx = a.yokeX - a.x, dz = a.yokeZ - a.z, d = Math.hypot(dx, dz);
+    if (a.yokeSet) {
+      a.x = a.yokeX; a.z = a.yokeZ; a.yaw = a.yokeYaw;
+      a.st = d / dt > 0.06 ? A.Walk : A.Idle;
+      return;
+    }
+    const v = a.info.walk * 1.2 * dt;
+    if (d > v) { a.x += (dx / d) * v; a.z += (dz / d) * v; } else { a.x = a.yokeX; a.z = a.yokeZ; }
+    a.yaw = turn(a.yaw, d > 0.7 ? Math.atan2(dx, dz) : a.yokeYaw, 3 * dt);
+    a.st = d > 0.05 ? A.Walk : A.Idle;
+    if (d < 0.05 && Math.abs(Math.atan2(Math.sin(a.yaw - a.yokeYaw), Math.cos(a.yaw - a.yokeYaw))) < 0.05) a.yokeSet = true;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // called (X, docs/CIV.md §9): the household's horse trots to its owner
   // ---------------------------------------------------------------------------------------------
 
   /** Horses on their way in from the edge of sight: when, from which spec, to whom. */
@@ -724,6 +808,14 @@ export class AnimalSystem {
     if (a.kind === 'boar' && a.hostile) a.flee = 0;
   }
 
+  /** A crash or a fire close by: everything that is not on a halter runs from it, cattle and hens too. */
+  bolt(x: number, z: number, range: number): void {
+    for (const a of this.list() as readonly Animal[]) {
+      if (a.leader || a.yoke || a.hostile || Math.hypot(a.x - x, a.z - z) > range) continue;
+      a.flee = 3 + 3 * hash01(a.id, a.counter); a.fleeFromX = x; a.fleeFromZ = z; a.panic = true;
+    }
+  }
+
   private fleeing(a: Animal, dt: number): void {
     a.flee -= dt;
     const dx = a.x - a.fleeFromX, dz = a.z - a.fleeFromZ;
@@ -731,11 +823,11 @@ export class AnimalSystem {
     // hares zigzag
     let ang = Math.atan2(dx, dz);
     if (a.kind === 'hare') ang += Math.sin(this.zone.zoneT * 5 + a.id) * 0.7;
-    const v = (a.wild ? a.info.run : a.info.trot) * (a.wild ? 0.85 : 1);
+    const wild = a.wild || a.panic, v = (wild ? a.info.run : a.info.trot) * (wild ? 0.85 : 1);
     this.moveBy(a, Math.sin(ang) * v * dt, Math.cos(ang) * v * dt);
     a.yaw = turn(a.yaw, ang, 9 * dt);
-    a.st = a.wild ? A.Run : A.Trot;
-    if (dist > a.info.shy * 1.7 || a.flee <= 0) { a.flee = 0; a.st = A.Idle; a.timer = 2 + 3 * hash01(a.id, a.counter); if (a.kind === 'boar') a.hostile = false; }
+    a.st = wild ? A.Run : A.Trot;
+    if ((!a.panic && dist > a.info.shy * 1.7) || a.flee <= 0) { a.flee = 0; a.panic = false; a.st = A.Idle; a.timer = 2 + 3 * hash01(a.id, a.counter); if (a.kind === 'boar') a.hostile = false; }
   }
 
   // ---- routine ----

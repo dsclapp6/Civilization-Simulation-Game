@@ -40,7 +40,8 @@ eligible is left the run ends and your Legacy gold stays.
 | **E** (hold ½ s) | The action wheel: every option on the target, with reasons for the disabled ones. With nothing in front: rest, sit, sleep (at home) |
 | **G** | Draw or put away the weapon. While looking, with it drawn: left strikes, right guards (a two-finger click on a Mac trackpad); with a bow right draws and aims along the crosshair. A fight draws it by itself and it goes away a few seconds after the fight. The click that takes the mouse is never a blow. **J** / **K** strike and guard from the keyboard |
 | **Q** | Stop the timed action in progress (walking away also stops it) |
-| **F** | Mount the horse in front of you (your household's, or your lord's if you serve him) / dismount. **Hold F** (½ s) with no horse at hand: call yours — it trots to you from the stable or where you left it |
+| **F** | Mount the horse in front of you (your household's, or your lord's if you serve him) / dismount |
+| **X** | Whistle for your horse: she trots to you from the stable or where you left her |
 | **;** | **Go to…**: the places of your lands (see *Go to…*); the dock's boot button |
 | **Y** | The "What now?" card: the tracked task's next step first, then what the hour and the day suggest; choose a line to be shown the way |
 | **O** | The journal: tasks, today, the people you know, places (each with **Find**) |
@@ -180,7 +181,7 @@ strokes of the rhythmic ones while the step lasts. The
   *Keep working the strip* (task after task), *Keep at it: quarry stone*, *Keep shooting at the butts*. Heavy work drains
   **stamina** (Endurance sets the pool); rest, sitting and standing still refill it.
 - **Work games.** While a bout of hands-on work runs, a small card beside the bar plays it (**J**, and **K** to cover the
-  seed): *Strike on the gold* (the spade, axe, pick, hammer, saw, hoe: strike as the needle crosses the gold band), *Seed
+  seed): *Strike on the gold* (the spade, axe, pick, hammer, saw, hoe: strike as the needle crosses the gold band; behind the plough the same game is *Keep the furrow straight*), *Seed
   and cover* (press the key the furrow asks for, in time), *Keep a steady hand* (binding a wound, stirring, spinning: hold
   J to keep the needle in the drifting band), *Draw, aim, loose* (the bow: hold J to draw, let go on the mark). Each stroke
   says *Perfect / Good / Rough / Miss*; the card keeps a tally (*Hand good 72% · bout 18% quicker*): good strokes bring the

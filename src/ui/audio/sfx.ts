@@ -64,6 +64,10 @@ export class Sfx {
         case 'grind': this.grind(t, g, pitch); break;
         case 'scrape': this.scrape(t, g, pitch); break;
         case 'knead': this.knead(t, g, pitch); break;
+        case 'creak': this.creak(t, g, pitch); break;
+        case 'crash': this.crash(t, g, pitch); break;
+        case 'splash': this.hiss(t, 0.35, 0.3 * g, 'bandpass', 900 * pitch, 2600 * pitch, 0.8); this.hiss(t + 0.12, 0.6, 0.12 * g, 'highpass', 3200 * pitch, 2200 * pitch, 0.7); break;
+        case 'whistle': this.tone(t, 1750 * pitch, 0.2, 0.2 * g, 'sine', 2650 * pitch); this.tone(t + 0.24, 2700 * pitch, 0.42, 0.2 * g, 'sine', 1850 * pitch); this.hiss(t, 0.6, 0.02 * g, 'bandpass', 2300, 2300, 6); break;
         default: { const unknown: never = name; void unknown; }
       }
     } catch { /* a node failed: skip this sound */ }
@@ -170,6 +174,20 @@ export class Sfx {
   private stir(t: number, g: number, p: number): void {
     this.hiss(t, 0.55, 0.17 * g, 'bandpass', 480 * p, 820 * p, 1.2);
     this.hiss(t + 0.25, 0.4, 0.11 * g, 'bandpass', 760 * p, 430 * p, 1.2);
+  }
+
+  /** Timber that has had enough: slow groans, then the fibres going one after another. */
+  private creak(t: number, g: number, p: number): void {
+    this.tone(t, 96 * p, 0.55, 0.16 * g, 'sawtooth', 71 * p);
+    this.tone(t + 0.5, 118 * p, 0.6, 0.18 * g, 'sawtooth', 62 * p);
+    for (let i = 0; i < 6; i++) this.hiss(t + 0.35 + i * 0.16 - i * i * 0.006, 0.045, (0.12 + i * 0.05) * g, 'bandpass', (1500 + i * 170) * p, 700 * p, 1.4);
+  }
+
+  /** Something great coming to the ground: the weight of it, then stones and boards running down after. */
+  private crash(t: number, g: number, p: number): void {
+    this.tone(t, 74 * p, 0.7, 0.6 * g, 'sine', 30 * p);
+    this.hiss(t, 1.1, 0.5 * g, 'lowpass', 900 * p, 120 * p, 0.7);
+    for (let i = 0; i < 7; i++) this.hiss(t + 0.12 + i * 0.13, 0.09, 0.22 * g * (1 - i * 0.11), 'bandpass', (420 + ((i * 7) % 5) * 190) * p, 240 * p, 1.1);
   }
 
   /** A fire catching: a low rumble and a few pops. */

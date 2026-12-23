@@ -62,6 +62,8 @@ export interface SiteRec {
   closed: number;
   /** The line of wall it was laid in (absent = a single site). */
   line?: number;
+  /** A work of the whole place (common.ts): the materials are given and the hands take turns unpaid. */
+  common?: true;
 }
 
 export interface OutpostRec {
@@ -88,6 +90,8 @@ export interface ConstructionSave {
   outposts: OutpostRec[];
   /** Ids of the world's own buildings that were pulled down (they reappear on load; the module removes them again at install). */
   razed: number[];
+  /** The works of the places themselves (common.ts): begun at all; when each place next begins one; how many it has raised. */
+  common?: { seeded: boolean; next: Record<number, number>; made: Record<number, number> };
   /** Totals for the debug tool. */
   stats: { placed: number; finished: number; cancelled: number; demolished: number };
 }
@@ -106,6 +110,7 @@ export function normalise(s: Partial<ConstructionSave> | undefined): Constructio
   if (Array.isArray(s.sites)) out.sites = s.sites;
   if (Array.isArray(s.outposts)) out.outposts = s.outposts;
   if (Array.isArray(s.razed)) out.razed = s.razed;
+  if (s.common) out.common = { seeded: !!s.common.seeded, next: { ...s.common.next }, made: { ...s.common.made } };
   if (s.stats) out.stats = { ...out.stats, ...s.stats };
   return out;
 }

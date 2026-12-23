@@ -223,12 +223,13 @@ export class MiniGameView {
       // a new bout starts the tally afresh; a step of the same bout that plays another game keeps it
       const serial = action?.serial ?? -1;
       if (serial !== this.serial || !kind) { this.serial = serial; this.saved = 0; this.sumText = ''; this.sum.textContent = ''; }
-      if (kind) this.build(kind);
+      if (kind) this.build(kind, action?.anim === 'work_plough');
     }
     const L = this.logic;
     if (!L) return;
     this.el.classList.toggle('paused', paused);
-    this.title.textContent = `${MINI_TITLE[L.kind]}${action?.step ? ` — ${action.step.label}` : ''}`;
+    const plough = action?.anim === 'work_plough';
+    this.title.textContent = `${plough ? 'Keep the furrow straight' : MINI_TITLE[L.kind]}${action?.step ? ` — ${action.step.label}` : ''}`;
     for (const s of L.update(Math.min(0.1, dt))) this.give(s);
     this.draw(L);
     if (this.wordTtl > 0) { this.wordTtl -= dt; if (this.wordTtl <= 0) this.word.textContent = ''; }
@@ -266,14 +267,14 @@ export class MiniGameView {
     this.wordTtl = 0.8;
   }
 
-  private build(kind: MiniKind): void {
+  private build(kind: MiniKind, plough = false): void {
     this.needleEl = this.bandEl = this.keyEl = this.timerEl = this.reticleEl = this.drawEl = null;
     this.stage.className = `mu-mini-stage ${kind}`;
     if (kind === 'rhythm' || kind === 'steady') {
       this.bandEl = h('div.mu-mini-band');
       this.needleEl = h('div.mu-mini-needle');
       this.stage.replaceChildren(h('div.mu-mini-track', null, this.bandEl, this.needleEl));
-      this.help.replaceChildren(keycap('J'), kind === 'rhythm' ? ' strike as the needle crosses the gold' : ' hold to lift — keep it in the band');
+      this.help.replaceChildren(keycap('J'), kind === 'rhythm' ? plough ? ' press as the needle crosses the gold' : ' strike as the needle crosses the gold' : ' hold to lift — keep it in the band');
     } else if (kind === 'sow') {
       this.keyEl = h('div.mu-mini-key');
       this.timerEl = h('div.mu-mini-timer');

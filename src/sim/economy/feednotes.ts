@@ -12,6 +12,8 @@ export interface FelledNote {
   /** Logs the tree gave. */
   logs: number;
   day: number;
+  /** Another man's work: the logs lie there whoever comes by. */
+  others?: boolean;
 }
 
 export interface FeedNotes {

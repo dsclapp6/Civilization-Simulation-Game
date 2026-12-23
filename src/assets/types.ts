@@ -94,7 +94,10 @@ export type PropKind =
   /** Ways under the ground (docs/INTERIORS.md §Below): a castle's dungeon stair, a sewer's outfall in a bank, its grating in a street. */
   | 'dungeon_head' | 'sewer_mouth' | 'sewer_grate'
   /** What a place is lit by after dark (sim/torches.ts; the flames are render/feedback/flames.ts). */
-  | 'torch_post' | 'torch_wall' | 'torch_basket';
+  | 'torch_post' | 'torch_wall' | 'torch_basket'
+  /** Working world pass (docs/WORKSHOPS.md): what stands in the yards where people work, and what is left of a building that came down (assets/props/yardProps.ts). */
+  | 'forge_hearth' | 'mould_bench' | 'quench_tub' | 'saw_horse' | 'hewn_beam' | 'cask_work' | 'wheel_work' | 'stone_banker' | 'hide_beam' | 'tan_vat'
+  | 'dough_trough' | 'mash_tun' | 'chop_block' | 'potters_wheel' | 'work_bench' | 'candle_vat' | 'quintain' | 'rubble_heap' | 'charred_heap';
 
 /** Shared colour palette so terrain, models and UI agree. Values are 0xRRGGBB. */
 export interface Palette {

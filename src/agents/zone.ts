@@ -5,7 +5,7 @@ import { hallOf, type Hall } from './hallSpots';
 import type { AnimalKind } from '../core/domain';
 import { clamp, hash01 } from '../core/math';
 import { SIM_DT } from '../core/time';
-import type { AnimalDrawItem, CharacterDrawItem, ViewMode } from '../core/view';
+import type { AnimalDrawItem, CharacterDrawItem, SiegeWorkDrawItem, ViewMode } from '../core/view';
 import type { TargetRef } from '../sim/actions';
 import type { EconomyApi } from '../sim/economy/types';
 import type { Simulation } from '../sim/sim';
@@ -27,9 +27,15 @@ import { Places } from './places';
 import { SiteWork } from './sites';
 import { newIntent, Schedule, type Intent } from './schedule';
 import { propsFor } from './props';
+import { doorStand } from './geometry';
 import { buildStations } from './stations';
+import { PloughTeams, type PloughFront, type PloughStand } from './ploughteams';
+import { WorkFx } from './workfx';
+import { chainStepFx } from '../player/steps';
 import type { AlertLevel, WildThing } from '../sim/wave3';
 
+/** The colours of the horses the men of a place ride. */
+const RIDER_COATS: readonly number[] = [0x5a3a22, 0x7a4a2a, 0x2a2220, 0x8a8078, 0x4a3426];
 const NO_THINGS: readonly WildThing[] = [];
 import type {
   Activity, AgentOrder, InteractCandidate, MarkedPerson, MoveResult, SummonOpts, WallStation, Whereabouts, ZoneAgent, ZoneAnimal,
@@ -79,6 +85,8 @@ export class Zone {
   readonly places: Places;
   readonly sched: Schedule;
   readonly fauna: AnimalSystem;
+  /** The plough teams out in the fields near the focus (docs/WORKSHOPS.md). */
+  readonly teams: PloughTeams = new PloughTeams(this);
   readonly social: SocialApi;
   readonly economy: EconomyApi;
 
@@ -145,8 +153,11 @@ export class Zone {
       held: (person) => { const c = sim.services.law?.captivity(person); return c ? { settlement: c.settlement, building: c.led ? -1 : c.building } : sim.services.raids?.heldAt(person) ?? null; },
       alert: (settlement) => this.alertOf(settlement),
       posts: (settlement) => this.wallStations(settlement),
+      teams: this.teams,
     });
     this.fauna = new AnimalSystem(this);
+    this.work = new WorkFx((sfx, x, z, gain, reach) => sim.events.emit('noise', { sfx, x, z, gain, reach }));
+    chainStepFx(sim.view, this.work.queue);
     // interiors (docs/INTERIORS.md): the doors' leaves and the people inside the rooms drawn near the player
     this.doors = new DoorBook(sim.state, this.nav.interiors);
     this.nav.interiors.doorShut = (b, d) => this.doors.shut(b, d);
@@ -167,6 +178,8 @@ export class Zone {
     sim.events.on('runStarted', () => { this.needResync = true; });
   }
 
+  /** What the strokes of people at work throw up, and what is heard of them (docs/WORKSHOPS.md). */
+  readonly work: WorkFx;
   /** Every door's leaf (docs/INTERIORS.md). */
   readonly doors: DoorBook;
   /** The people inside the rooms drawn near the player. */
@@ -203,6 +216,7 @@ export class Zone {
     this.agentsArr.length = 0;
     this.byPerson.clear();
     this.doorNext.clear();
+    this.teams.clear();
     this.fauna.clear();
     this.indoors.clear();
     this.doors.forget(l.id);
@@ -337,6 +351,7 @@ export class Zone {
     this.nav.queue.process(PATH_BUDGET_MS * speedScale);
     // the array was compacted and may have grown: the animals look people up by slot
     this.rebuildGrid();
+    this.teams.step(dt);
     this.fauna.step(dt);
     this.recordStats(performance.now() - t0);
   }
@@ -692,6 +707,8 @@ export class Zone {
     this.updateFocus();
     this.nav.prepare(this.focusX, this.focusZ);
     this.gatherCandidates();
+    // (the plough teams first: they say where their men are)
+    this.teams.look();
     // full scan, nearest first (so a crowded square cannot push the people beside the player out)
     const found: Array<{ p: Person; d: number }> = [];
     const I = this.tmpIntent;
@@ -722,6 +739,7 @@ export class Zone {
   }
 
   clearAll(): void {
+    this.teams.clear();
     // summoned people and animals outlive resyncs: they belong to the game, not to the schedules
     const keep = this.agentsArr.filter((a) => a.summoned && !a.dead);
     this.agentsArr.length = 0;
@@ -859,6 +877,18 @@ export class Zone {
 
   agents(): readonly ZoneAgent[] { return this.agentsArr; }
   agent(person: PersonId): ZoneAgent | null { return this.byPerson.get(person) ?? null; }
+  /** The person's body, for the zone's own systems. */
+  agentOf(person: PersonId): Agent | null { return this.byPerson.get(person) ?? null; }
+
+  /** The plough and yoke of every team near the player, and how far each has turned its strip (SimView.ploughing). */
+  viewPloughs(): { gear: readonly SiegeWorkDrawItem[]; fronts: readonly PloughFront[] } {
+    const { alpha } = this.frame();
+    this.ploughView.gear = this.teams.drawGear(alpha); this.ploughView.fronts = this.teams.fronts();
+    return this.ploughView;
+  }
+  private readonly ploughView: { gear: readonly SiegeWorkDrawItem[]; fronts: readonly PloughFront[] } = { gear: [], fronts: [] };
+  /** The player at the stilts of a team they plough with: where the plough has them (the controller puts them there), or null. */
+  ploughStand(): PloughStand | null { return this.teams.heroStand(); }
   animals(): readonly ZoneAnimal[] { return this.fauna.list(); }
 
   whereabouts(person: PersonId, absDay?: number): Whereabouts {
@@ -937,6 +967,29 @@ export class Zone {
     else d.mount = undefined;
   }
 
+  /** Where the horses of a place are kept nearest a point (its stable, else the lord's seat or the barracks), within a short walk, or null. */
+  horsesAt(settlement: number, x: number, z: number): { x: number; z: number; yaw: number } | null {
+    const sp = this.places.of(settlement);
+    if (!sp) return null;
+    let best: { x: number; z: number; yaw: number } | null = null, bd = 160;
+    for (const b of [...(sp.byKind.get('stable') ?? []), sp.lordSeat, sp.first('barracks')]) {
+      if (!b) continue;
+      const q = doorStand(b, { x: 0, z: 0, yaw: 0 }, 2.4), d = Math.hypot(q.x - x, q.z - z);
+      if (d < bd) { bd = d; best = q; }
+    }
+    return best;
+  }
+  /** On his horse for a duty of his own day (a patrol, a turn at the quintain). */
+  saddleUp(a: Agent): void {
+    a.mounted = true; a.radius = RIDER_RADIUS; a.vel = 0; a.rideTo = 0;
+    a.mountCoat = RIDER_COATS[Math.floor(hash01(a.personId, 77) * RIDER_COATS.length) % RIDER_COATS.length];
+    a.draw.anim = 'ride_idle'; a.draw.mount = { coat: a.mountCoat, anim: 'idle', animTime: a.draw.animTime };
+  }
+  unsaddle(a: Agent): void {
+    a.mounted = false; a.radius = a.age < 12 ? CHILD_RADIUS : ADULT_RADIUS; a.vel = 0; a.rideTo = 0;
+    a.draw.mount = undefined; a.draw.anim = 'idle';
+  }
+
   hall(building: number, guards: number): Hall | null {
     const b = this.state.buildings.get(building);
     return b && !this.nav.under.at && this.nav.interiors.enabled ? hallOf(this.nav.interiors, b, guards) : null;
@@ -954,6 +1007,7 @@ export class Zone {
   summonAnimal(kind: AnimalKind, x: number, z: number, hostile: boolean): number { return this.nav.under.at ? 0 : this.fauna.summon(kind, x, z, hostile); }
   dismissAnimal(id: number): void { this.fauna.dismiss(id); }
   slayAnimal(id: number): void { this.fauna.slay(id); }
+  frighten(x: number, z: number, range: number): void { this.fauna.bolt(x, z, range); }
   claimAnimal(id: number): boolean { return this.fauna.claim(id); }
   leadAnimal(id: number, person: PersonId): { ok: boolean; reason?: string } {
     return this.fauna.lead(id, person, this.state.persons.get(person)?.household ?? 0);

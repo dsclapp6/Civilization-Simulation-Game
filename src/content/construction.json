@@ -442,6 +442,7 @@
         { "goods": { "stone": 100, "timber": 6, "iron": 4 }, "labour": 80, "pence": 40 }
       ]
     },
+    "watchtower": { "cat": "defence", "rank": 4, "own": 0, "max": { "default": 2, "hamlet": 1, "village": 1, "town": 4, "city": 6 }, "wild": true, "slope": 0.6, "skill": "carpentry", "does": "A timber lookout with a roofed platform: two bowmen keep watch from it by day and night, and shoot from it when the place is attacked.", "levels": [ { "goods": { "timber": 24, "planks": 20, "nails": 16, "straw": 10 }, "labour": 20, "pence": 0 }, { "goods": { "stone": 40, "timber": 8, "nails": 6 }, "labour": 18, "pence": 10 } ] },
     "tower": {
       "cat": "defence", "rank": 5, "own": 0, "tech": "stone_keep", "wild": true, "slope": 0.6, "skill": "masonry",
       "does": "A wall tower or watch tower: a fighting platform that covers the walls on both sides.",

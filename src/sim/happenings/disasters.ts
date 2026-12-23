@@ -336,9 +336,11 @@ export function fireHourly(H: Hap, _info: HourInfo): void {
   for (const key of ids) {
     const b = H.state.buildings.get(Number(key));
     if (!b || !b.onFire) { delete H.save.fires[key]; H.touch(); continue; }
-    b.damage = Math.min(1, Math.round((b.damage + (H.activeAtOf('fire', b.settlement)?.data?.arson ? 0.22 : 0.11)) * 100) / 100);
+    // (rain keeps it down, and so do hands with buckets: docs/WORKSHOPS.md §Fire)
+    const wet = Math.min(1, H.sim.view.weather().rain), fought = !!H.sim.services.mishaps?.fought(b.id);
+    b.damage = Math.min(1, Math.round((b.damage + (H.activeAtOf('fire', b.settlement)?.data?.arson ? 0.22 : 0.11) * (1 - 0.45 * wet) * (fought ? 0.6 : 1)) * 100) / 100);
     H.state.touchBuilding(b);
-    const spread = 0.16 * (1 + (adv?.settlementBonus?.(b.settlement, 'fire.spread') ?? 0)) * (dry ? 1.5 : 1);
+    const spread = 0.16 * (1 + (adv?.settlementBonus?.(b.settlement, 'fire.spread') ?? 0)) * (dry ? 1.5 : 1) * (1 - 0.6 * wet) * (fought ? 0.3 : 1);
     for (const n of H.state.buildingsAt.get(b.settlement) ?? []) {
       if (n === b || n.onFire || FIREPROOF.has(n.kind) || n.damage >= 0.9 || n.construction < 1) continue;
       if (dist2(n.x, n.z, b.x, b.z) > 15 * 15) continue;
@@ -353,7 +355,20 @@ export function fireHourly(H: Hap, _info: HourInfo): void {
   }
 }
 
+/** Put out in time: the scorched part of it is mended like any other damage. */
+export function quench(H: Hap, id: number): boolean {
+  const b = H.state.buildings.get(id);
+  if (!b || !b.onFire) return false;
+  b.onFire = false;
+  delete H.save.fires[String(id)];
+  H.state.touchBuilding(b);
+  if (b.damage > 0) markRepair(H, id);
+  H.touch();
+  return true;
+}
+
 function burntOut(H: Hap, b: BuildingState, night: boolean): void {
+  if (b.construction >= 1) H.sim.services.mishaps?.building(b.id, 'fire');
   b.onFire = false;
   b.damage = 0.95;
   H.state.touchBuilding(b);
@@ -384,7 +399,7 @@ function burntOut(H: Hap, b: BuildingState, night: boolean): void {
   }
 }
 
-function markRepair(H: Hap, id: number): void {
+export function markRepair(H: Hap, id: number): void {
   if (!H.save.repair.includes(id)) { H.save.repair.push(id); H.touch(); }
 }
 

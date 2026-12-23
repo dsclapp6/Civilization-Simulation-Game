@@ -456,7 +456,8 @@ export function applyDamage(src: MeshBuilder, d: number, info: StateInfo, seed: 
     }
     if (layer === Layer.RoofFrame) {
       if (d < 0.2) continue;
-      if (d >= 0.95 && hsh < 0.55) continue;
+      // (over the ragged walls of a house some rafters are left; over a tower that is gone there is nothing to hold them)
+      if (d >= 0.95 && (hsh < 0.55 || wallTop > 6)) continue;
     }
     if (layer === Layer.Detail && d >= 0.5 && (fl & F.Burn) && hsh < d * 0.8) continue;
     // Recolour (soot / char), then clip walls when collapsing.

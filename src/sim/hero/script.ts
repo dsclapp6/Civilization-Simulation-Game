@@ -20,7 +20,8 @@ export type SpotId = 'den' | 'green' | 'chapel' | 'boar' | 'lake' | 'stone' | 'b
 /** Settlements the story names. */
 export type PlaceId = 'dest' | 'town' | 'abbey' | 'court' | 'rivalSeat' | 'city' | 'held' | 'seat' | 'shields';
 
-export interface Line { who: Role | 'narrator' | 'you' | string; text: string }
+/** `by`: how it goes when the hero is of that calling (an archer was never asked to cross staves). */
+export interface Line { who: Role | 'narrator' | 'you' | string; text: string; by?: Partial<Record<HeroClass, string>> }
 export interface Choice { id: string; text: string; reply?: Line[] }
 export interface Scene { id: string; title: string; lines: Line[]; choices?: Choice[] }
 /** A scene that depends on a choice made before ("girdle.take"), the first that matches; the last is the default. */
@@ -51,6 +52,8 @@ interface StepBase {
   gain?: { items?: Partial<Record<HeroClass | 'any', string>>; /** A plain weapon of another calling, beside it. */ side?: Partial<Record<HeroClass, string>>; goods?: Record<string, number>; horse?: number; pence?: number };
   /** Only when a choice was made ("robin.fight"), or not made (`not`). */
   when?: { flag: string; not?: boolean };
+  /** How the step goes for a hero of that calling: what is written here takes the place of the step's own (story.ts stepsFor). */
+  by?: Partial<Record<HeroClass, Step | { text?: string; hint?: string; warn?: string; label?: string }>>;
 }
 export type Step = StepBase & (
   /** `at`: where he waits (a companion; else the green of the seat). `give`: what is handed over. */
@@ -70,6 +73,9 @@ export type Step = StepBase & (
   | { k: 'escape' }
   /** `who`: against someone of the tale. `friendly`: a bout, not a killing; both are whole again after it. */
   | { k: 'duel'; at: SpotId; foe?: FoeSpec; who?: Role; warn: string; friendly?: boolean }
+  /** A shooting match at straw targets (butts.ts), against someone of the tale (`who`) or a man raised for it: `arrows` each from `dist` metres,
+   *  and how far from the middle his go by and large (`aim`, m). */
+  | { k: 'shoot'; at: SpotId; foe?: FoeSpec; who?: Role; warn: string; arrows: number; dist: number; aim: number }
   | { k: 'clear'; site: 'camp' | 'cache' }
   | { k: 'march'; n: number }
   | { k: 'retinue'; n: number }
@@ -163,23 +169,23 @@ const SCENE_LIST: Scene[] = [
     { who: 'narrator', text: 'He puts {wood} in your hand. It has belonged to a great many people, and none of them were gentle with it.' },
     { who: 'Perrin', text: 'He says that every year. My cousin was a mouth for two winters. Now he has a horse.' },
     { who: 'Old Cuddy', text: 'Your cousin has a horse because the man in front of him had an arrow. Stand up straight, lad.' },
-    { who: 'captain', text: '{hero}, Perrin. On the green. Whoever sits down first scours the other one\'s mail for a month.' },
+    { who: 'captain', text: '{hero}, Perrin. On the green. Whoever sits down first scours the other one\'s mail for a month.', by: { archer: '{hero}, Perrin. There is straw set up in the open. Five arrows each, and the worse shot scours the other one\'s mail for a month. Mind the geese.' } },
   ] },
   { id: 'yardBout', title: 'Wood', lines: [
-    { who: 'narrator', text: 'Perrin sits in the grass and laughs until he has to hold his ribs. He is the first friend you make at {seat}.' },
+    { who: 'narrator', text: 'Perrin sits in the grass and laughs until he has to hold his ribs. He is the first friend you make at {seat}.', by: { archer: 'Perrin looks at your straw, and then at his own. Then he sits down in the grass and laughs until he has to hold his ribs. He is the first friend you make at {seat}.' } },
     { who: 'Perrin', text: 'A month of scouring mail. Listen. Whichever of us gets on in the world first, he pulls the other one up after him. Agreed?' },
     { who: 'you', text: 'Agreed.' },
     { who: 'Old Cuddy', text: 'I have one eye, and I saw that. I have seen it before, too.' },
   ] },
   { id: 'armoury', title: 'The Armoury', lines: [
-    { who: 'smith', text: 'So you are the one who sat Perrin down. The captain says you may have steel. He says it as if it were his.' },
+    { who: 'smith', text: 'So you are the one who sat Perrin down. The captain says you may have steel. He says it as if it were his.', by: { archer: 'So you are the one who out-shot Perrin. The captain says you may have a bow with some life left in it. He says it as if it were his.' } },
     { who: 'narrator', text: '{smith} goes along the rack with a finger, past the good ones, past the fair ones, and stops at the end.' },
-    { who: 'smith', text: 'This. It is plain, it is straight, and it has never belonged to anybody important. Bring it back when it is dull and I will put the edge on again. Bring it back in two pieces and I will put you on again.' },
+    { who: 'smith', text: 'This. It is plain, it is straight, and it has never belonged to anybody important. Bring it back when it is dull and I will put the edge on again. Bring it back in two pieces and I will put you on again.', by: { archer: 'This. It is plain, it is straight, and it has never belonged to anybody important. Keep the string dry and it will do as it is told. Bring it back in two pieces and I will string you in its place.' } },
     { who: 'smith', text: 'And take this one as well. It is not your trade and you will never be good with it. But the day will come when what you do well is no use, and you will be glad of something you do badly. Tab puts either in your hand.' },
     { who: 'smith', text: 'Village work, mind. I make an honest blade. If you ever want a great one you must go to the cities. Each of them is proud of something. They say a shield of {shieldCity} has never been split by one man in one day.' },
   ] },
   { id: 'dapple', title: 'Old Dapple', lines: [
-    { who: 'captain', text: 'That is a better noise than the wood made. Now. Come round to the stable.' },
+    { who: 'captain', text: 'That is a better noise than the wood made. Now. Come round to the stable.', by: { archer: 'That has a better voice than the old one. Now. Come round to the stable.' } },
     { who: 'narrator', text: 'She is grey, and wide, and asleep. Her name is Dapple. She pulled the plough at {seat} for eleven years, and then she stopped, and nobody has been able to change her mind.' },
     { who: 'captain', text: 'Nobody else will have her, so she is yours. She is slow, and she has a blanket where a war horse has mail. But she is a horse, and it is a long way to anywhere.' },
     { who: 'Perrin', text: 'My cousin\'s horse is faster than that.' },
@@ -343,16 +349,16 @@ const SCENE_LIST: Scene[] = [
   ] },
   { id: 'skerryAsk', title: 'Tom Skerry', lines: [
     { who: 'captain', text: 'The man who led that camp was not in it. Tom Skerry. He was a sergeant once, and a good one. I know, because I was the sergeant who stood next to him.' },
-    { who: 'captain', text: 'He has sent word. He is at the standing stone, and he will settle it with one of us, man to man, so that no more of his boys have to burn. He was always fair about that sort of thing.' },
+    { who: 'captain', text: 'He has sent word. He is at the standing stone, and he will settle it with one of us, man to man, so that no more of his boys have to burn. He was always fair about that sort of thing.', by: { archer: 'He has sent word. He is at the standing stone with a bow and two bales of straw, and he will settle it with the best shot we have, so that no more of his boys have to burn. He was always fair about that sort of thing.' } },
     { who: 'Maud', text: 'He robbed eleven wagons.' },
     { who: 'captain', text: 'Very fairly, I expect.' },
   ] },
   { id: 'skerryDown', title: 'Clean Boots', lines: [
-    { who: 'Tom Skerry', text: 'That is enough. That is enough, lad. Who taught you to go low?' },
+    { who: 'Tom Skerry', text: 'That is enough. That is enough, lad. Who taught you to go low?', by: { archer: 'That is enough. That is enough, lad. Who taught you to wait for the wind?' } },
     { who: 'you', text: '{captain}.' },
     { who: 'Tom Skerry', text: 'He would. Well, you have earned something. You think it is {rival} who pays us. So did I, for a year. Then I met the man who brings the silver.' },
     { who: 'Tom Skerry', text: 'He had clean boots. Have you ever been to {rivalSeat}? Nobody in {rivalSeat} has clean boots.' },
-    { who: 'narrator', text: 'He will not say any more than that. He limps away over the hill, and by the custom of such fights you let him go.' },
+    { who: 'narrator', text: 'He will not say any more than that. He limps away over the hill, and by the custom of such fights you let him go.', by: { archer: 'He will not say any more than that. He unstrings his bow and walks away over the hill, and by the custom of such matches you let him go.' } },
   ] },
   { id: 'skerryLord', title: 'Somebody Who Has Seen It', lines: [
     { who: 'lord', text: 'Clean boots. A man may wash his boots.' },
@@ -382,7 +388,7 @@ const SCENE_LIST: Scene[] = [
     { who: 'king', text: 'Everybody who comes here says that. The lists open in the morning.' },
   ] },
   { id: 'listsWon', title: 'The Lists', lines: [
-    { who: 'narrator', text: 'By the second bout the crowd has learned your name, and by evening somebody has put it in a song. The last man you beat carried a black shield. He would not say whose.' },
+    { who: 'narrator', text: 'By the second bout the crowd has learned your name, and by evening somebody has put it in a song. The last man you beat carried a black shield. He would not say whose.', by: { archer: 'By the second match the crowd has learned your name, and by evening somebody has put it in a song. The last man you beat had a black shield on his back. He would not say whose.' } },
     { who: 'narrator', text: 'Perrin has eleven shillings from people who had thought you looked small.' },
     { who: 'Perrin', text: 'Half of it is yours. Well, a third.' },
   ] },
@@ -427,7 +433,7 @@ const SCENE_LIST: Scene[] = [
     { who: 'king', text: 'Tonight you will keep a vigil in my church. In the morning you will get up from it a knight. I like to have good men in the March.' },
   ] },
   { id: 'courtVigil', title: 'The Vigil', lines: [
-    { who: 'narrator', text: 'You kneel on cold stone with your sword on the altar. Somewhere about the third hour you stop feeling your knees. You think about a promise on the green at {seat}, and about who is not kneeling next to you.' },
+    { who: 'narrator', text: 'You kneel on cold stone with your {arm} on the altar. Somewhere about the third hour you stop feeling your knees. You think about a promise on the green at {seat}, and about who is not kneeling next to you.' },
     { who: 'Perrin', text: 'I brought your cloak, that is all. It is cold in here.' },
     { who: 'Perrin', text: 'I asked him, you know. The king\'s steward. I asked whether there might be two. There is one.' },
   ] },
@@ -683,17 +689,17 @@ const SCENE_LIST: Scene[] = [
   { id: 'bridgePromise', title: 'Half', lines: [
     { who: 'Perrin', text: 'You got on in the world first. I have been waiting for the hand up.' },
     { who: 'Perrin', text: 'Half, you said. I would have had half a village and a mill that owes money to a priest. Do you know what he offered me? He offered me the March.' },
-    { who: 'Perrin', text: 'I cannot go back now, and I cannot let you by. So it will have to be staves again.' },
+    { who: 'Perrin', text: 'I cannot go back now, and I cannot let you by. So it will have to be staves again.', by: { archer: 'I cannot go back now, and I cannot let you by. So it will have to be the two of us again, and no straw this time. You will want your thirty paces. I remember.', thief: 'I cannot go back now, and I cannot let you by. So it will have to be the green again, only without the wood.' } },
   ] },
   { id: 'bridgeSilver', title: 'A Friend\'s Wages', lines: [
     { who: 'Perrin', text: 'You got on in the world first. I have been waiting for the hand up.' },
     { who: 'Perrin', text: 'You gave me your wages. Have you any idea what that is like, to be handed a friend\'s wages? I would have forgiven you if you had spent them on yourself.' },
-    { who: 'Perrin', text: 'I cannot go back now, and I cannot let you by. So it will have to be staves again.' },
+    { who: 'Perrin', text: 'I cannot go back now, and I cannot let you by. So it will have to be staves again.', by: { archer: 'I cannot go back now, and I cannot let you by. So it will have to be the two of us again, and no straw this time. You will want your thirty paces. I remember.', thief: 'I cannot go back now, and I cannot let you by. So it will have to be the green again, only without the wood.' } },
   ] },
   { id: 'bridgeWait', title: 'Very Patient', lines: [
     { who: 'Perrin', text: 'You got on in the world first. I have been waiting for the hand up.' },
     { who: 'Perrin', text: 'Be patient, you said. Well, I have been very patient, and you can see how far it has got me. I am at the end of a bridge.' },
-    { who: 'Perrin', text: 'I cannot go back now, and I cannot let you by. So it will have to be staves again.' },
+    { who: 'Perrin', text: 'I cannot go back now, and I cannot let you by. So it will have to be staves again.', by: { archer: 'I cannot go back now, and I cannot let you by. So it will have to be the two of us again, and no straw this time. You will want your thirty paces. I remember.', thief: 'I cannot go back now, and I cannot let you by. So it will have to be the green again, only without the wood.' } },
   ] },
   { id: 'perrinEnd', title: 'Whichever of Us', lines: [
     { who: 'narrator', text: 'He sits down in the road, as he once sat down in the grass at {seat}. He is not laughing this time.' },
@@ -745,7 +751,7 @@ const SCENE_LIST: Scene[] = [
   { id: 'yardAgainPerrin', title: 'The Yard', lines: [
     { who: 'narrator', text: 'Spring. Four of them stand in the mud of the yard at {seat}: two farm boys, a carter\'s daughter, and a very small one with a borrowed spear.' },
     { who: 'captain', text: 'You are not soldiers. You are four mouths the kitchen did not ask for.' },
-    { who: 'Perrin', text: 'He says that every year. Staves, on the green, the two of you. And whichever of you gets on in the world first, remember the other one.' },
+    { who: 'Perrin', text: 'He says that every year. Staves, on the green, the two of you. And whichever of you gets on in the world first, remember the other one.', by: { archer: 'He says that every year. Five arrows each, the two of you, and mind the geese. And whichever of you gets on in the world first, remember the other one.', thief: 'He says that every year. Wood, on the green, the two of you. And whichever of you gets on in the world first, remember the other one.' } },
     { who: 'narrator', text: 'The very small one is staring at you. He asks whether it is true that you began here.' },
     { who: 'you', text: 'You see that field? I weeded it.' },
     { who: 'Maud', text: 'He cried. I saw him.' },
@@ -784,8 +790,8 @@ const SCENE_LIST: Scene[] = [
     { who: 'priest', text: 'His champion is already waiting on the green. Will you stand for her?' },
   ] },
   { id: 'trialWon', title: 'The Verdict', lines: [
-    { who: 'narrator', text: 'The champion yields with your blade at his throat. The crowd on the green roars and the widow weeps.' },
-    { who: 'narrator', text: 'Whether God gave the verdict or your sword did, the boundary stone stays where it is.' },
+    { who: 'narrator', text: 'The champion yields with your blade at his throat. The crowd on the green roars and the widow weeps.', by: { archer: 'The champion yields, with your arrow on the string and its head a yard from his visor. The crowd on the green roars and the widow weeps.' } },
+    { who: 'narrator', text: 'Whether God gave the verdict or your {arm} did, the boundary stone stays where it is.' },
   ] },
   { id: 'trialLord', title: 'Mark It', lines: [
     { who: 'lord', text: '{rival} sends hired champions to steal widows\' fields. Mark that, Sir {hero}. A man who will do that will do anything.' },
@@ -952,11 +958,11 @@ const SCENE_LIST: Scene[] = [
   ] },
   { id: 'tourneyOffer', title: 'The Tournament', lines: [
     { who: 'herald', text: 'Oyez, oyez! A tournament on the meadow at {town}: the prize a purse of silver and a gold collar!' },
-    { who: 'herald', text: 'In a tournament the man who beats a knight takes his horse and harness and holds him to ransom. William the Marshal beat five hundred knights that way, and grew richer than earls.' },
-    { who: 'herald', text: 'Two bouts, with blunted swords. Well, mostly blunted.' },
+    { who: 'herald', text: 'In a tournament the man who beats a knight takes his horse and harness and holds him to ransom. William the Marshal beat five hundred knights that way, and grew richer than earls.', by: { archer: 'The knights will break lances for one another\'s horses, as knights do. But there is straw at the end of the meadow too, and the best bows of three shires before it. At Nottingham once the prize was an arrow with a silver shaft, and they say the sheriff found out too late who had won it.' } },
+    { who: 'herald', text: 'Two bouts, with blunted swords. Well, mostly blunted.', by: { archer: 'Two matches, five arrows each. The geese have been moved. Well, mostly moved.' } },
   ] },
   { id: 'tourneyWon', title: 'The Prize', lines: [
-    { who: 'herald', text: 'The prize goes to Sir {hero}! The purse and the collar, and the ransoms of two knights besides!' },
+    { who: 'herald', text: 'The prize goes to Sir {hero}! The purse and the collar, and the ransoms of two knights besides!', by: { archer: 'The prize goes to Sir {hero}! The purse and the collar, and an arrow with a silver shaft besides!' } },
   ] },
   { id: 'herneOffer', title: 'Herne\'s Oak', lines: [
     { who: 'priest', text: 'The verderers will not go into the old forest by night. They say Herne the Hunter rides there, with antlers on his head and a chain in his hand and his hounds behind him.' },
@@ -1061,7 +1067,7 @@ const SCENE_LIST: Scene[] = [
   ] },
   { id: 'fountainWon', title: 'The Fountain Kept', lines: [
     { who: 'narrator', text: 'The red knight yields, and rides back into the forest towards a castle you cannot see from here.' },
-    { who: 'narrator', text: 'When you tell {captain}, he swears for a while. Seven years, and all it wanted was a bigger horse.' },
+    { who: 'narrator', text: 'When you tell {captain}, he swears for a while. Seven years, and all it wanted was a bigger horse.', by: { archer: 'When you tell {captain}, he swears for a while. Seven years, and all it wanted was somebody who did not ride up to him.' } },
   ] },
   { id: 'balinOffer', title: 'The Knight with Two Swords', lines: [
     { who: 'hermit', text: 'There is an island in the river where a knight must joust with all comers. It is the custom of the isle, and no one remembers who made it.' },
@@ -1162,16 +1168,20 @@ export const CHAPTERS: readonly Chapter[] = [
   { id: 'muster', act: 1, title: 'The Trainee', blurb: 'You have been taken on at {seat}, on trial. The captain wants you in the yard.',
     steps: [
       { k: 'talk', who: 'captain', label: 'Report for training', text: 'Report to {captain}, the captain of the garrison', hint: 'Walk to the gold marker and press E.', scene: 'yardFirst' },
-      { k: 'duel', at: 'green', who: 'perrin', friendly: true, warn: 'Perrin grins and raises his stick!', text: 'Cross wooden blades with Perrin on the green', hint: 'Left button strikes, right button guards, Space rolls. Lift your guard on the side the blow comes from.', scene: 'yardBout' },
+      { k: 'duel', at: 'green', who: 'perrin', friendly: true, warn: 'Perrin grins and raises his stick!', text: 'Cross wooden blades with Perrin on the green', hint: 'Left button strikes, right button guards, Space rolls. Lift your guard on the side the blow comes from.', scene: 'yardBout',
+        by: {
+          archer: { k: 'shoot', at: 'green', who: 'perrin', arrows: 5, dist: 22, aim: 0.5, warn: 'Perrin licks a finger, holds it up to the wind, and looks wise.', text: 'Shoot against Perrin at the straw' },
+          thief: { warn: 'Perrin grins, and changes his wooden knife to the other hand!', hint: 'Left button cuts, Space steps out of the way. Let him miss, get round behind him, and cut there.' },
+        } },
     ],
     reward: { xp: 50 } },
   { id: 'armoury', act: 1, title: 'Steel', blurb: 'Wood is for the yard. The smith of {seat} has something for you.',
     steps: [
-      { k: 'talk', who: 'smith', label: 'Ask for steel', text: 'Go to {smith} at the forge', hint: 'The gold marker shows the way.', scene: 'armoury',
+      { k: 'talk', who: 'smith', label: 'Ask for steel', text: 'Go to {smith} at the forge', hint: 'The gold marker shows the way.', scene: 'armoury', by: { archer: { label: 'Ask for a better bow' } },
         gain: { items: { knight: 'knight_arming_sword.3', archer: 'archer_short_bow.3', thief: 'thief_dagger.3' }, side: { knight: 'archer_short_bow.1', archer: 'knight_arming_sword.1', thief: 'archer_short_bow.1' } } },
-      { k: 'wear', slot: 'main', text: 'Put away the wood, and take up the steel', hint: 'U opens your Hero page: under Gear, press Wear on it.' },
-      { k: 'talk', who: 'captain', label: 'Show him the blade', text: 'Show it to {captain}', scene: 'dapple', gain: { horse: 0 } },
-      { k: 'mount', text: 'Get up on Old Dapple', hint: 'Hold F and she comes to you. F beside her puts you in the saddle; F again gets you down.' },
+      { k: 'wear', slot: 'main', text: 'Put away the wood, and take up the steel', hint: 'U opens your Hero page: under Gear, press Wear on it.', by: { archer: { text: 'Put away the old bow, and take up the new one' } } },
+      { k: 'talk', who: 'captain', label: 'Show him the blade', text: 'Show it to {captain}', scene: 'dapple', gain: { horse: 0 }, by: { archer: { label: 'Show him the bow' } } },
+      { k: 'mount', text: 'Get up on Old Dapple', hint: 'Press X to whistle: she comes to you from anywhere. F beside her puts you in the saddle; F again gets you down.' },
     ],
     reward: { xp: 40 } },
   { id: 'hearth', act: 1, title: 'The Bench by the Fire', blurb: 'There is a bench in every tavern where men with blades sit.',
@@ -1264,7 +1274,8 @@ export const CHAPTERS: readonly Chapter[] = [
   { id: 'skerry', act: 2, title: 'Tom Skerry', blurb: 'The robbers\' captain offers to settle it man to man.',
     steps: [
       { k: 'talk', who: 'captain', label: 'Hear the challenge', text: 'Hear the challenge from {captain}', scene: 'skerryAsk' },
-      { k: 'duel', at: 'stone', foe: { career: 'outlaw', n: 1, lvl: 2, first: 'Tom', byname: 'Skerry' }, friendly: true, warn: 'Tom Skerry takes off his hat, puts it down carefully, and comes at you!', text: 'Meet Tom Skerry at the standing stone', scene: 'skerryDown' },
+      { k: 'duel', at: 'stone', foe: { career: 'outlaw', n: 1, lvl: 2, first: 'Tom', byname: 'Skerry' }, friendly: true, warn: 'Tom Skerry takes off his hat, puts it down carefully, and comes at you!', text: 'Meet Tom Skerry at the standing stone', scene: 'skerryDown',
+        by: { archer: { k: 'shoot', at: 'stone', foe: { career: 'archer', n: 1, lvl: 2, first: 'Tom', byname: 'Skerry' }, arrows: 5, dist: 30, aim: 0.46, warn: 'Tom Skerry takes off his hat, hangs it on the standing stone, and strings his bow.', text: 'Out-shoot Tom Skerry at the standing stone' } } },
       { k: 'talk', who: 'lord', label: 'Tell him what Skerry said', text: 'Tell {lord} what Tom Skerry said', scene: 'skerryLord' },
     ],
     reward: { pence: 60, xp: 350, renown: 8, horse: true } },
@@ -1278,8 +1289,10 @@ export const CHAPTERS: readonly Chapter[] = [
     reward: { xp: 350, renown: 6 } },
   { id: 'lists', act: 3, title: 'The Lists', blurb: 'The king will listen to a man who has been looked at.',
     steps: [
-      { k: 'duel', at: 'lists', foe: { career: 'man_at_arms', n: 1, lvl: 0, first: 'Aymer', byname: 'of the Gate' }, friendly: true, warn: 'Aymer of the Gate salutes the crowd, and then you!', text: 'Win your first bout in the king\'s lists, outside {court}' },
-      { k: 'duel', at: 'lists', foe: { career: 'knight', n: 1, lvl: 1, first: 'Rolf', byname: 'the Black Shield' }, friendly: true, warn: 'A knight with a black shield comes on without a salute!', text: 'Win the second bout, against the black shield', scene: 'listsWon' },
+      { k: 'duel', at: 'lists', foe: { career: 'man_at_arms', n: 1, lvl: 0, first: 'Aymer', byname: 'of the Gate' }, friendly: true, warn: 'Aymer of the Gate salutes the crowd, and then you!', text: 'Win your first bout in the king\'s lists, outside {court}',
+        by: { archer: { k: 'shoot', at: 'lists', foe: { career: 'archer', n: 1, lvl: 0, first: 'Aymer', byname: 'of the Gate' }, arrows: 5, dist: 34, aim: 0.46, warn: 'Aymer of the Gate bows to the crowd, and then to you.', text: 'Win your first match at the king\'s butts, outside {court}' } } },
+      { k: 'duel', at: 'lists', foe: { career: 'knight', n: 1, lvl: 1, first: 'Rolf', byname: 'the Black Shield' }, friendly: true, warn: 'A knight with a black shield comes on without a salute!', text: 'Win the second bout, against the black shield', scene: 'listsWon',
+        by: { archer: { k: 'shoot', at: 'lists', foe: { career: 'archer', n: 1, lvl: 1, first: 'Rolf', byname: 'the Black Shield' }, arrows: 5, dist: 38, aim: 0.4, warn: 'A man with a black shield on his back takes the other mark, and says nothing.', text: 'Win the second match, against the man with the black shield' } } },
     ],
     reward: { pence: 120, xp: 450, renown: 12, items: { knight: 'legend.hauteclere', archer: 'legend.tells_crossbow', thief: 'legend.ring_of_solomon' } } },
   { id: 'kingshunt', act: 3, title: 'The King\'s Forest', blurb: 'The king would like company.',
@@ -1442,7 +1455,11 @@ export const CHAPTERS: readonly Chapter[] = [
   { id: 'whichever', act: 6, title: 'Whichever of Us', blurb: 'One man is holding the bridge.',
     steps: [
       { k: 'talk', who: 'perrin', at: 'crossing', label: 'Talk to Perrin', text: 'Go and talk to Perrin at the bridge', scene: [{ flag: 'cup.promise', scene: 'bridgePromise' }, { flag: 'cup.silver', scene: 'bridgeSilver' }, { scene: 'bridgeWait' }] },
-      { k: 'duel', at: 'crossing', who: 'perrin', friendly: true, warn: 'Perrin raises his sword the way he once raised a staff!', text: 'Fight Perrin' },
+      { k: 'duel', at: 'crossing', who: 'perrin', friendly: true, warn: 'Perrin raises his sword the way he once raised a staff!', text: 'Fight Perrin',
+        by: {
+          archer: { warn: 'Perrin turns round, puts up his shield, and comes back at you!', hint: 'He walks off thirty paces, and then he comes. Draw when he turns, and give ground between one arrow and the next.' },
+          thief: { warn: 'Perrin raises his sword the way he once raised a wooden knife!' },
+        } },
       { k: 'choice', scene: 'perrinEnd', text: 'Perrin is down' },
     ],
     reward: { xp: 1800, renown: 15 } },
@@ -1533,11 +1550,13 @@ export const SIDE_QUESTS: readonly SideQuest[] = [
       'robinMeet.fight': { pence: 120 },
       'robinMeet.spare': { items: { archer: 'legend.the_locksley_bow', thief: 'legend.foukes_knife', knight: 'legend.courtain' } },
     } },
-  { id: 'tourney', title: 'The Tournament', blurb: 'Two bouts on the meadow at {town}, for a purse and a gold collar.', giver: 'herald', gate: { level: 8, flag: 'knighted' }, offer: 'tourneyOffer',
+  { id: 'tourney', title: 'The Tournament', blurb: 'Two contests on the meadow at {town}, for a purse and a gold collar.', giver: 'herald', gate: { level: 8, flag: 'knighted' }, offer: 'tourneyOffer',
     source: 'The tournaments of the 12th and 13th centuries; William Marshal',
     steps: [
-      { k: 'duel', at: 'tourney', foe: { career: 'knight', n: 1, lvl: 1, byname: 'of the Lists' }, warn: 'The first knight salutes you!', text: 'Win the first bout on the meadow at {town}' },
-      { k: 'duel', at: 'tourney', foe: { career: 'knight', n: 1, lvl: 3, byname: 'the Champion of the Lists' }, warn: 'The champion of the lists comes on!', text: 'Win the second bout, against the champion', scene: 'tourneyWon' },
+      { k: 'duel', at: 'tourney', foe: { career: 'knight', n: 1, lvl: 1, byname: 'of the Lists' }, warn: 'The first knight salutes you!', text: 'Win the first bout on the meadow at {town}',
+        by: { archer: { k: 'shoot', at: 'tourney', foe: { career: 'archer', n: 1, lvl: 1, byname: 'of the Long Meadow' }, arrows: 5, dist: 36, aim: 0.42, warn: 'The first of them nods to you, and to the crowd, and to somebody in the crowd.', text: 'Win the first match on the meadow at {town}' } } },
+      { k: 'duel', at: 'tourney', foe: { career: 'knight', n: 1, lvl: 3, byname: 'the Champion of the Lists' }, warn: 'The champion of the lists comes on!', text: 'Win the second bout, against the champion', scene: 'tourneyWon',
+        by: { archer: { k: 'shoot', at: 'tourney', foe: { career: 'archer', n: 1, lvl: 3, byname: 'the Champion of the Butts' }, arrows: 5, dist: 40, aim: 0.36, warn: 'The champion of the butts looks at your bow for longer than is polite.', text: 'Win the second match, against the champion' } } },
     ],
     reward: { pence: 200, xp: 750, renown: 15, items: { knight: 'legend.crown_helm_of_bouvines', archer: 'legend.cr_cy_war_bow', thief: 'legend.the_pardoners_blade' } } },
   { id: 'ransom', title: 'A Knight\'s Ransom', blurb: 'Carry your lord\'s purse to {dest} and bring his nephew home.', giver: 'lord', gate: { level: 9, flag: 'knighted' }, offer: 'ransomOffer',
@@ -1618,7 +1637,7 @@ export const SIDE_QUESTS: readonly SideQuest[] = [
     source: 'Malory, Le Morte d\'Arthur, Book II: Balin and Balan',
     steps: [
       { k: 'reach', at: 'isle', text: 'Ride to the isle in the river' },
-      { k: 'duel', at: 'isle', foe: { career: 'knight', n: 1, lvl: 3, byname: 'of the Isle' }, warn: 'The knight of the isle rides out to keep the custom!', text: 'Joust with the knight of the isle' },
+      { k: 'duel', at: 'isle', foe: { career: 'knight', n: 1, lvl: 3, byname: 'of the Isle' }, warn: 'The knight of the isle rides out to keep the custom!', text: 'Joust with the knight of the isle', by: { archer: { text: 'Fight the knight of the isle' }, thief: { text: 'Fight the knight of the isle' } } },
       { k: 'choice', scene: 'balinHelm', text: 'The fallen knight' },
     ],
     reward: { xp: 1200, loot: 'great-quest' },
@@ -1641,7 +1660,7 @@ export const SIDE_QUESTS: readonly SideQuest[] = [
   { id: 'pas', title: 'The Honourable Pass', blurb: 'A knight holds the bridge on the pilgrims\' road against all comers.', giver: 'herald', gate: { level: 7, flag: 'knighted' }, offer: 'pasCall',
     source: 'Suero de Quiñones and the Paso Honroso, 1434',
     steps: [
-      { k: 'duel', at: 'bridge', foe: { career: 'knight', n: 1, lvl: 1, byname: 'of the Bridge' }, warn: 'A knight of the pass lowers his lance!', text: 'Break lances on the bridge: the first bout' },
+      { k: 'duel', at: 'bridge', foe: { career: 'knight', n: 1, lvl: 1, byname: 'of the Bridge' }, warn: 'A knight of the pass lowers his lance!', text: 'Break lances on the bridge: the first bout', by: { archer: { text: 'Win the bridge from its knights: the first bout' }, thief: { text: 'Win the bridge from its knights: the first bout' } } },
       { k: 'duel', at: 'bridge', foe: { career: 'knight', n: 1, lvl: 2, byname: 'the Keeper of the Pass' }, warn: 'The keeper of the pass rides out himself!', text: 'The second bout, against the keeper of the pass', scene: 'pasWon' },
     ],
     reward: { pence: 90, xp: 550, renown: 14, loot: 'great-quest' } },

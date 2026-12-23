@@ -6,6 +6,8 @@
 //   a sortie                  the gate is thrown open and the best of the garrison come out at the ram. They fight for a while and fall
 //                             back; if enough of the besiegers are in the gateway by then, it cannot be shut again
 //   stones from the gate      what the defenders have piled over the gate goes down on the ram and the men at it
+//   the mine                  sappers have dug under a length of stone wall and propped it; the props are fired, smoke comes out of the
+//                             ground, those on it who have the wit get off it, and it comes down (as at Rochester in 1215)
 // The rolls come from the combat stream: the same storm happens the same way twice.
 import { clamp, dist } from '../core/math';
 import type { Arena, Fight } from './arena';
@@ -13,7 +15,7 @@ import { R, S, type Fighter } from './fighter';
 import type { SiegeScene, Work } from './scene';
 import { applyBlow } from './strike';
 
-export type SiegeEventKind = 'volley-out' | 'volley-in' | 'sortie' | 'stones';
+export type SiegeEventKind = 'volley-out' | 'volley-in' | 'sortie' | 'stones' | 'mine';
 
 /** Seconds before the first event, and between two (drawn between these). */
 export const FIRST_EVENT = 9;
@@ -32,6 +34,10 @@ export const SORTIES_MAX = 2;
 /** Nobody sallies out against more than about five times his number. */
 const SORTIE_ODDS = 0.22;
 
+/** The mine: how long the props burn (s), how far into the storm it is ready (the ladders and rams have their turn first), and the men it takes. */
+const PROPS = 10, MINE_FROM = 75, MINE_MEN = 22;
+
+interface Mine { wall: NonNullable<ReturnType<SiegeScene['weakWall']>>; t: number; puff: number }
 interface Volley { side: number; at: number; x: number; z: number; shot: boolean; men: Fighter[] }
 interface Sortie { phase: 'out' | 'back'; t: number; men: Fighter[]; began: number }
 
@@ -46,6 +52,8 @@ export class SiegeEvents {
   sortie: Sortie | null = null;
   private sorties = 0;
   private readonly ducking = new Map<Fighter, number>();
+  mine: Mine | null = null;
+  private mined = false;
   /** Seconds until another ram is brought up in place of a broken one. */
   private spare = 0;
 
@@ -65,6 +73,7 @@ export class SiegeEvents {
     for (const [f, until] of this.ducking) if (this.t >= until || !f.active) this.ducking.delete(f);
     if (this.volley) this.stepVolley(dt);
     if (this.sortie) this.stepSortie(dt);
+    if (this.mine) this.stepMine(this.mine, dt);
     if (this.spare > 0 && (this.spare -= dt) <= 0) this.bringAnother();
     if (this.sc.setup.unplanned === false) return;
     this.next -= dt;
@@ -78,6 +87,7 @@ export class SiegeEvents {
     if (this.archers(this.sc.attackerSide, false).length >= 3 && this.archers(this.sc.defenderSide, true).length) can.push(['volley-in', 2]);
     if (this.sorties < SORTIES_MAX && this.t > 15 && this.party().length >= Math.max(5, this.att().filter((f) => f.active).length * SORTIE_ODDS) && this.atTheGate()) can.push(['sortie', 3]);
     if (this.ram()) can.push(['stones', 2]);
+    if (!this.mined && this.t > MINE_FROM && !this.sc.works.some((w) => w.state === 'ok' && (w.phase === 'carry' || w.phase === 'march')) && !this.sc.breached() && this.att().filter((f) => f.active).length >= MINE_MEN && this.sc.weakWall('wall')) can.push(['mine', 1.2]);
     let roll = rng.next() * can.reduce((n, c) => n + c[1], 0);
     for (const [k, w] of can) { roll -= w; if (roll <= 0) { this.begin(k); return; } }
   }
@@ -88,8 +98,40 @@ export class SiegeEvents {
       case 'volley-out': return this.callVolley(this.sc.defenderSide);
       case 'volley-in': return this.callVolley(this.sc.attackerSide);
       case 'sortie': return this.sallyOut();
+      case 'mine': return this.fireTheProps();
       default: return this.dropStones();
     }
+  }
+
+  // ---- the mine ----
+
+  private fireTheProps(): boolean {
+    const wall = this.sc.weakWall('wall');
+    if (!wall || this.mined) return false;
+    this.mined = true;
+    this.mine = { wall, t: 0, puff: 0 };
+    this.log.push('mine');
+    this.tell('warn', 'The sappers have fired the props under the wall. Stand clear of it, and be ready!', 'Smoke out of the ground! They have dug under the wall. Get off it!');
+    // those on it with the wit to go, go
+    for (const f of this.def()) if (f.active && !f.isPlayer && f.onWall && f.station?.building === wall.b.id && this.arena.rng.next() < 0.45) this.sc.leaveWall(f);
+    return true;
+  }
+
+  private stepMine(m: Mine, dt: number): void {
+    const a = this.arena, w = m.wall, c = Math.cos(w.rot), s = Math.sin(w.rot);
+    m.t += dt; m.puff -= dt;
+    if (m.puff <= 0) {
+      m.puff = 0.35;
+      const k = (a.rng.next() - 0.5) * w.hw * 1.3, side = a.rng.next() < 0.6 ? 1 : -1, o = w.hd + 0.6;
+      const x = w.x + c * k + w.ox * o * side, z = w.z - s * k + w.oz * o * side;
+      a.env.fx.add('smoke', x, a.groundY(x, z) + 0.2, z, 1.2 + m.t * 0.08);
+      if (m.t > PROPS * 0.55) a.env.fx.add('dust', x, a.groundY(x, z) + 2.5, z, 0.8);
+    }
+    this.fight.quiet = 0;
+    if (m.t < PROPS) return;
+    this.mine = null;
+    this.sc.undermined(w);
+    this.tell('info', 'The wall goes down into the mine. There is your way in!', 'The wall is down! To the gap!');
   }
 
   // ---- volleys ----
@@ -261,7 +303,7 @@ export class SiegeEvents {
     if (!s) { f.role = R.None; return false; }
     const e = this.arena.nearestEnemy(f, this.fight);
     if (e && !e.onWall && dist(f.x, f.z, e.x, e.z) < (s.phase === 'out' ? 4.5 : 1.9)) { f.target = e; return false; }
-    const ram = this.ram() ?? this.sc.works.find((w) => w.kind === 'ram' && w.state === 'ok');
+    const ram = this.ram() ?? this.sc.works.find((w) => w.kind === 'ram' && !w.wall && w.state === 'ok');
     const to = s.phase === 'back' ? this.sc.gateBack(8) : e && !e.onWall ? e : ram ?? this.sc.stage(10);
     const dx = to.x - f.x, dz = to.z - f.z, d = Math.hypot(dx, dz);
     if (d < 1.2) { f.wantSpeed = 0; f.anim = 'idle'; return true; }
@@ -286,7 +328,7 @@ export class SiegeEvents {
     this.tell('info', 'Another ram is brought up.', 'They are bringing up another ram.');
   }
 
-  private ram(): Work | null { return this.sc.works.find((w) => w.kind === 'ram' && w.state === 'ok' && w.phase === 'batter' && w.crew.length > 0) ?? null; }
+  private ram(): Work | null { return this.sc.works.find((w) => w.kind === 'ram' && !w.wall && w.state === 'ok' && w.phase === 'batter' && w.crew.length > 0) ?? null; }
 
   private dropStones(): boolean {
     const w = this.ram();

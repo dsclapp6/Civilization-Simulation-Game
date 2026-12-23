@@ -584,7 +584,7 @@ export class PlayerController implements PlayerApi {
   private onTrade(e: SimEvents['trade']): void {
     if (e.buyer !== this.personId || !e.item.startsWith('horse')) return;
     // a horse bought is the household's (the economy keeps animals in its stores): ready to be called
-    this.notify('info', 'The horse is your household\'s now. Hold F to call it to you.');
+    this.notify('info', 'The horse is your household\'s now. Press X to whistle for it, F beside it to mount.');
   }
 
   perform(option: ActionOption): ActionOutcome {
@@ -858,6 +858,7 @@ export class PlayerController implements PlayerApi {
       if (Math.abs(angleDiff(b.yaw, this.faceYaw)) < 0.02) this.faceYaw = null;
     } else if (!frozen) this.faceYaw = null;
     stepBody(b, driver, env, dt);
+    this.atStilts(b, working, dt);
     if (b.fell > 0) this.fallFromWalk(b.fell);
     if (b.blocked && !b.mounted && b.baseSpeed > 0.3) this.bumpDoor(b);
     if (combatPose !== null) {
@@ -922,6 +923,22 @@ export class PlayerController implements PlayerApi {
     this.interaction.invalidate();
   }
 
+  /** Ploughing with a team: he walks behind the plough, hands on the stilts, wherever the oxen draw it (a few quick steps to it first). */
+  private atStilts(b: BodyState, working: boolean, dt: number): void {
+    const s = working ? this.zone.ploughStand?.() ?? null : null;
+    this.towed = -1;
+    if (!s) return;
+    const dx = s.x - b.x, dz = s.z - b.z, d = Math.hypot(dx, dz);
+    const step = Math.min(d, (d > 0.35 ? 3.2 : s.speed * 1.6 + 0.4) * dt);
+    if (d > 1e-5) { b.x += (dx / d) * step; b.z += (dz / d) * step; }
+    b.y = this.zone.nav.groundY(b.x, b.z);
+    b.yaw = turnToward(b.yaw, d > 0.8 ? Math.atan2(dx, dz) : s.yaw, 9, dt);
+    this.towed = step / dt;
+    this.faceYaw = null;
+  }
+  /** m/s behind the plough just now (−1 = not at one). */
+  private towed = -1;
+
   private outOfReach(a: ActiveAction): boolean {
     const t = a.option.target;
     if (t.kind === 'self' || a.option.range >= 900) return false;
@@ -965,7 +982,7 @@ export class PlayerController implements PlayerApi {
     const best = this.nearestOwnedHorse();
     // hero pass: with no horse at hand, F draws or sheathes the hero's weapon (as G does)
     if (best === null && this.sim.services.hero?.active()) { this.setDrawn(!this.drawnWeapon); return; }
-    if (best === null) { this.notify('info', 'None of your horses is close by. Hold F to call one.'); return; }
+    if (best === null) { this.notify('info', 'None of your horses is close by. Press X to whistle for one.'); return; }
     const r = this.mountAnimal(best);
     if (r.message) this.notify(r.ok ? 'info' : 'warn', r.message);
   }
@@ -2059,7 +2076,7 @@ export class PlayerController implements PlayerApi {
     } else this.animT += frameDt;
     d.anim = anim;
     d.animTime = combatAnim && cp !== null ? cp.animTime : this.animT;
-    d.moveSpeed = this.dead || b.lock || working || b.sitting || (combatAnim && !mounted && anim !== 'walk') ? 0 : moveSpeed;
+    d.moveSpeed = this.towed >= 0 && working ? this.towed * scale : this.dead || b.lock || working || b.sitting || (combatAnim && !mounted && anim !== 'walk') ? 0 : moveSpeed;
     if (cp !== null && !working) {
       if (cp.mainHand !== null) main = cp.mainHand;
       if (cp.offHand !== null) off = cp.offHand;

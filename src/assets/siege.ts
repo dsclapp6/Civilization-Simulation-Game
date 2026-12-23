@@ -4,11 +4,14 @@
 // with their pivots (the renderer turns or slides them by the draw item's `swing`). Charred variants for burning works.
 import { F, Layer, Mat, MeshBuilder, shade, type V3 } from './core/builder';
 import { COL } from './buildings/style';
+import { ploughModel, yokeModel } from './ploughWorks';
 import { coachModel, wagonModel } from './roadWorks';
 
 export type SiegeKind = 'ladder' | 'ram' | 'mantlet' | 'trebuchet' | 'mangonel'
   /** Owner's pass (Dec 2026): what rolls along the roads (roadWorks.ts), drawn by the same layer. */
-  | 'wagon' | 'coach';
+  | 'wagon' | 'coach'
+  /** The plough team's gear (ploughWorks.ts). */
+  | 'plough' | 'yoke';
 
 export interface SiegeModel {
   body: MeshBuilder;
@@ -172,6 +175,8 @@ export function buildSiegeWork(kind: SiegeKind, lod: 0 | 1, length = 6, variant 
   switch (kind) {
     case 'wagon': return wagonModel(lod);
     case 'coach': return coachModel(lod, variant);
+    case 'plough': return ploughModel(lod);
+    case 'yoke': return yokeModel(lod);
     case 'ladder': return ladder(length, lod);
     case 'ram': return ram(lod);
     case 'mantlet': return mantlet(lod);

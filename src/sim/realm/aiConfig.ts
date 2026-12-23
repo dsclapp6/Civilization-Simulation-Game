@@ -80,7 +80,7 @@ export const OUTPOST = {
 export { FORT_WEIGHT, FORT_MAX } from '../politics/might';
 
 /** Kinds that count as a defence work (for the news and the yearly table). */
-export const DEFENCE_KINDS: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['palisade', 'wall', 'tower', 'gatehouse', 'motte', 'keep_stone']);
+export const DEFENCE_KINDS: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['palisade', 'wall', 'tower', 'watchtower', 'gatehouse', 'motte', 'keep_stone']);
 /** Works the neighbours hear of when they are staked out (news). */
 export const NOTABLE: Readonly<Partial<Record<BuildingKind, number>>> = {
   palisade: 0.45, wall: 0.7, tower: 0.65, gatehouse: 0.65, keep_stone: 0.75, motte: 0.5, barracks: 0.55, training_yard: 0.45,

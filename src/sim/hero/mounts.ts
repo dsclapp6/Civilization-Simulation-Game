@@ -73,5 +73,5 @@ export function buyHorse(H: HeroCore, sid: number, tier: number): { ok: boolean;
   me.money -= o.price;
   H.sim.state.touch(me);
   giveHorse(H, tier);
-  return { ok: true, message: `${formatMoney(o.price)}, and ${old ? `${old.tier === 0 ? 'Dapple goes to grass' : 'your old horse goes in part payment'}; ` : ''}${o.kind.name} is yours. Hold F and she comes.` };
+  return { ok: true, message: `${formatMoney(o.price)}, and ${old ? `${old.tier === 0 ? 'Dapple goes to grass' : 'your old horse goes in part payment'}; ` : ''}${o.kind.name} is yours. Whistle (X) and she comes.` };
 }

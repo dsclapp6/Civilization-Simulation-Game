@@ -508,6 +508,30 @@ one, wherever the place has a castle or a city wall.
 
 **First guesses, to be tuned by playing:** how long a blade lasts, what is in a purse or a chest, what a man costs for good, how often a king takes a place, how many riders he sends.
 
+### Your own trade, real work, and what gives way: the second pass of Dec 23 2026
+
+| asked for | where |
+|---|---|
+| An archer's duels and first training are shooting | docs/STORY.md §By calling |
+| How to call your horse, on a key of its own | X whistles; the intro card and the first hint say so (docs/HERO.md §Your horse) |
+| Men who struck the air strike dummies, or each other's shields | docs/WORKSHOPS.md §Yards |
+| Smiths at the anvil, metal poured into moulds | docs/WORKSHOPS.md §Yards (steel is forged; bronze and pewter fittings are what is cast) |
+| Raking the fields; patrols in the saddle as well as on foot | docs/WORKSHOPS.md §Yards |
+| Building as projects of a town, by stages; a watchtower with archers | docs/WORKSHOPS.md §Works, §Towers |
+| Burnt houses, towers and battered walls that come down, and the people on them | docs/WORKSHOPS.md §What gives way, docs/WAR.md §What gives way |
+| A felled tree that lands on somebody | docs/WORKSHOPS.md §What gives way |
+| Oxen at the plough (asked for after the rest) | docs/WORKSHOPS.md §The plough team |
+| Neighbouring cases | docs/WORKSHOPS.md §Fire, §When it goes wrong, §In the street; the mine in docs/WAR.md §What happens at the walls |
+
+**Contracts, all additive.** `services.mishaps` (`MishapsApi`); `CombatApi.knock?`, `setButts?`, `shootButt?`, `pullArrows?` with `StrawButt` and `StrawArrow`; `HappeningsApi.quench?`,
+`mend?`; `ZoneAgent.order?`, `ZoneApi.frighten?`, `main?` on a `goto` order and `yaw?` on a `perform`; `SimView.falls?` and `FallView`; events `noise` and `treeFelled`; the building kind `watchtower`;
+`KEYMAP.input.whistle`; the sounds `whistle`, `creak`, `crash`, `splash`; new work animations, held things and yard props.
+For the plough team: `SimView.ploughing?` with `PloughingView`; the kinds `plough` and `yoke` of `SiegeWorkDrawItem` and its `tilt?`, `turn?`, `dip?`, `reach?`; `EconomyApi.ploughing?` with `PloughDay`; `ZoneApi.ploughStand?`; the animations `work_plough` and `work_goad`, the held `goad`, the effect `clods`.
+
+**First guesses, to be tuned by playing:** how often work goes wrong, how many look up in time, how much water a fire takes, how long a wall holds against a ram, when a mine is ready.
+
+**Not done.** A man under a falling thing is hurt by one number, not by where it strikes. Far from you nothing of this is acted out: only its result is reckoned.
+
 ## Flagged: hard, partly done, or needs a decision from you
 
 1. **Art.** The look is procedural low-poly, built in code; since Dec 22 the animals, common weapons and five props come from CC0 models (above), while people and buildings are still built in code. The sharpening pass and render scale help edges. Crisp, detailed characters, buildings and horses would need either authored 3D assets (a big asset pipeline) or a much more detailed procedural kit. This is the single biggest gap from "sharper graphics", and code alone won't close it.

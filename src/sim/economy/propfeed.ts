@@ -22,6 +22,7 @@ import { STAPLE_GRAINS } from './diet';
 import { countGood } from './items';
 import { nextTask } from './farm';
 import { scatterAt } from './work-craft';
+import { workYards, type Yard } from '../workyards';
 
 /** Props are made for things this near the focus (metres). */
 export const PROP_RANGE = 300;
@@ -31,7 +32,7 @@ const BARN_KINDS: ReadonlySet<string> = new Set(['barn', 'tithe_barn', 'granary'
 const TREES: ReadonlySet<string> = new Set(['oak', 'beech', 'birch', 'ash', 'willow', 'pine', 'spruce', 'apple']);
 
 /** Where each kind of prop lives in the id space (a prop's id is `base + n`, so ids never collide and stay stable). */
-const BASE = { stook: 1e9, hay: 2e9, wood: 3e9, sack: 4e9, stone: 5e9, stump: 6e9, site: 7e9, works: 8e9, larder: 9e9, garden: 1e10, made: 1.1e10, butt: 1.2e10 };
+const BASE = { stook: 1e9, hay: 2e9, wood: 3e9, sack: 4e9, stone: 5e9, stump: 6e9, site: 7e9, works: 8e9, larder: 9e9, garden: 1e10, made: 1.1e10, butt: 1.2e10, yard: 1.3e10 };
 
 /** What lies at a site for each material, and the stock a full pile (size 8) stands for. */
 const SITE_GOODS: readonly { good: string; kind: string; steps: readonly number[] }[] = [
@@ -44,6 +45,12 @@ const SITE_GOODS: readonly { good: string; kind: string; steps: readonly number[
 ];
 const CARCASSES = ['pig_carcass', 'sheep_carcass', 'goat_carcass', 'cow_carcass', 'ox_carcass'] as const;
 const WORKS: ReadonlySet<string> = new Set(['slaughterhouse', 'kiln', 'clay_pit', 'salt_pan', 'lumber_camp']);
+
+/** Where men train when a place has no yard for it, churches where masons dress stone, and trades worked at home (sim/workyards.ts). */
+const DRILL_AT: ReadonlySet<string> = new Set(['training_yard', 'barracks', 'manor_house', 'palace', 'keep_stone', 'motte', 'great_hall']);
+const MASON_AT: ReadonlySet<string> = new Set(['church', 'chapel', 'abbey_church', 'cathedral']);
+const ARMS_AT: ReadonlySet<string> = new Set(['knight', 'squire', 'soldier', 'man_at_arms', 'sergeant']);
+const HOME_TRADES: ReadonlySet<string> = new Set(['cobbler', 'saddler', 'tailor', 'potter', 'chandler']);
 
 /** Pile size 1..8 from a stock: how many of the thresholds it reaches. */
 function pileCount(stock: number, thresholds: readonly number[]): number {
@@ -147,6 +154,20 @@ export class PropFeed {
     const season = toDate(now).season;
     const pp = E.person(E.playerId);
     const mine = pp ? E.hhOf(pp)?.id ?? -1 : -1;
+    // the yards where people work (docs/WORKSHOPS.md): what the smith, the founder, the carpenter and the rest stand at
+    const Y = workYards(E.world, E.state);
+    const yardProps = (y: Yard | null, base: number): void => {
+      if (y) y.props.forEach((q, i) => { if (near(q.x, q.z)) out.push({ id: BASE.yard + base * 64 + i, kind: q.kind, x: q.x, z: q.z, rot: q.rot, scale: 1, count: q.count }); });
+    };
+    const drill = new Map<number, number>(), masons = new Map<number, boolean>();
+    for (const s of E.world.settlements) {
+      if (Math.hypot(s.x - fx, s.z - fz) - s.radius > PROP_RANGE + 80) continue;
+      const at = Y.drillSite(s.id);
+      if (!at) { if (E.state.residentList(s.id).some((p) => ARMS_AT.has(p.career))) yardProps(Y.green(s.id), 2_000_000 + s.id); continue; }
+      drill.set(s.id, at.id);
+      const lane = near(at.x, at.z, 60) ? Y.lane(at) : null;
+      if (lane) out.push({ id: BASE.yard + at.id * 64 + 63, kind: 'quintain', x: lane.qx, z: lane.qz, rot: lane.yaw, scale: 1 });
+    }
     const farms = new Set<number>();
     for (const s of E.world.settlements) {
       if (s.strips.length === 0 || Math.hypot(s.x - fx, s.z - fz) - s.radius > PROP_RANGE + 600) continue;
@@ -155,8 +176,16 @@ export class PropFeed {
     for (const b of sites) {
       if (b.construction < 1 || b.damage > 0.8) continue;
       const def = sizeOf(b);
+      if (DRILL_AT.has(b.kind)) { if (drill.get(b.settlement) === b.id) yardProps(Y.of(b), b.id); }
+      else if (MASON_AT.has(b.kind)) {
+        let m = masons.get(b.settlement);
+        if (m === undefined) { m = E.state.residentList(b.settlement).some((p) => p.career === 'mason'); masons.set(b.settlement, m); }
+        if (m) yardProps(Y.of(b), b.id);
+      } else yardProps(Y.of(b), b.id);
       if (HOME_KINDS.has(b.kind)) {
         const hh = livesIn.get(b.id);
+        // a craftsman who works at his own door has his bench there
+        if (hh) for (const id of hh.members) { const c = E.state.persons.get(id)?.career; if (c && HOME_TRADES.has(c)) { yardProps(Y.of(b, c), b.id * 2 + 1_000_000); break; } }
         if (hh) {
           const stocked = hh.id === mine;
           const n = Math.max(pileCount(countGood(hh.stores, 'firewood'), FIREWOOD_STEPS), stocked || hh.kind !== 'family' ? 0 : seasonalWood(season, hh.id));
@@ -242,7 +271,7 @@ export class PropFeed {
     const notes = E.notes.felled;
     for (let i = notes.length - 1; i >= 0; i--) {
       const n = notes[i];
-      const gone = now - n.day > 1.5 || (player !== null && now - n.day > 0.004 && Math.hypot(player.x - n.x, player.z - n.z) > 25);
+      const gone = now - n.day > 1.5 || (player !== null && !n.others && now - n.day > 0.004 && Math.hypot(player.x - n.x, player.z - n.z) > 25);
       if (gone) { notes.splice(i, 1); continue; }
       if (!near(n.x, n.z)) continue;
       out.push({ id: BASE.stump + n.id * 2 + 1, kind: 'logs', x: n.x + 1.1, z: n.z + 0.4, rot: hash01(n.id, 4, 2) * Math.PI, scale: 1, count: Math.max(1, Math.min(8, n.logs)) });

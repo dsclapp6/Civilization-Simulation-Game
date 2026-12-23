@@ -3,7 +3,8 @@ import { newSim } from '../helpers';
 import { itemDef } from '../../../src/sim/hero/catalog';
 import { ACTS, CHAPTERS, SCENES, SIDE_QUESTS, type Step } from '../../../src/sim/hero/script';
 import * as ST from '../../../src/sim/hero/story';
-import type { HeroSave } from '../../../src/sim/hero/types';
+import type { HeroClass, HeroSave } from '../../../src/sim/hero/types';
+import type { StrawButt } from '../../../src/sim/wave3';
 import type { Simulation } from '../../../src/sim/sim';
 import type { Person, PersonId } from '../../../src/sim/state';
 
@@ -98,27 +99,29 @@ interface Rig {
   lastSides: Array<{ faction: string; people: PersonId[] }>; here: number; following: Set<PersonId>;
   /** How far he has got with leaving the dungeon (null: he is in none), and how often he was put in one. */
   stage: 'cell' | 'gear' | 'out' | null; taken: number;
+  /** What the player was told, the straw that stands, how well his rival shoots, and where the companions were last sent. */
+  notes: string[]; straw: StrawButt[]; rivalAt: [number, number] | null; sent: Map<PersonId, { x: number; z: number }>;
 }
 
-function rig(seed: string): Rig {
+function rig(seed: string, cls: HeroClass = 'knight'): Rig {
   ST.resetStory();
   const sim = newSim({ seed, start: 'hero' });
   const me = sim.state.persons.get(sim.state.run.playerId)!;
   const home = me.settlement;
   const lord = sim.state.residentsOf(home).filter((p) => p.id !== me.id && !p.death).sort((a, b) => b.rankTier - a.rankTier)[0];
   const d = {
-    v: 1, person: me.id, cls: 'knight', level: 1, xp: 0, points: 0, skills: {}, peak: '', bag: [], equip: {}, nextUid: 1, upgrades: {},
+    v: 1, person: me.id, cls, level: 1, xp: 0, points: 0, skills: {}, peak: '', bag: [], equip: {}, nextUid: 1, upgrades: {},
     renown: 0, home, liege: lord.id, tasks: [], sites: [], kills: 0, deaths: 0, cooldowns: {}, donated: 0, foes: [], deserter: false, away: false,
     permitTo: 0, nextTask: 1, lastMission: -1, given: {},
   } as unknown as HeroSave;
   const s = sim.world.settlements[home];
   const R: Rig = {
     sim, d, at: { x: s.x, z: s.z }, animals: new Set(), engaged: 0, fighting: false, xp: 0, skip: 0, about: new Map(), goods: new Map(), opened: 0, ridden: false,
-    carriage: null, crowned: -1, horses: 0, lastSides: [], here: -1, following: new Set(), stage: null, taken: 0, P: null as unknown as ST.StoryPorts,
+    carriage: null, crowned: -1, horses: 0, lastSides: [], here: -1, following: new Set(), stage: null, taken: 0, notes: [], straw: [], rivalAt: null, sent: new Map(), P: null as unknown as ST.StoryPorts,
   };
   let nextAnimal = 1000, nextCarriage = 1;
   const H = {
-    sim, get day() { return sim.absDay + R.skip; }, data: () => d, me: () => me as Person | undefined, notify: () => {}, gainXp: (n: number) => { R.xp += n; }, touch: () => {},
+    sim, get day() { return sim.absDay + R.skip; }, data: () => d, me: () => me as Person | undefined, notify: (_k: string, t: string) => { R.notes.push(t); }, gainXp: (n: number) => { R.xp += n; }, touch: () => {},
     houseOfPerson: (id: PersonId) => sim.state.persons.get(id)?.house ?? 0, levelAt: () => 1,
     foreignHouseOf: (sid: number) => (sid === home ? 0 : 99),
   };
@@ -127,10 +130,12 @@ function rig(seed: string): Rig {
       agent: (id) => R.about.get(id) ?? null, animals: () => [...R.animals].map((id) => ({ id })),
       summonAnimal: () => { const id = nextAnimal++; R.animals.add(id); return id; },
       summon: (id, x, z) => { R.about.set(id, { x, z }); }, dismiss: (id) => { R.about.delete(id); R.following.delete(id); },
-      command: (id, o) => { if (o.kind === 'follow') R.following.add(id); else R.following.delete(id); },
+      command: (id, o) => { if (o.kind === 'follow') R.following.add(id); else R.following.delete(id); if (o.kind === 'goto') { R.sent.set(id, o); if (R.about.has(id)) R.about.set(id, { x: o.x, z: o.z }); } },
       whereabouts: (id) => { const p = sim.state.persons.get(id)!; const at = sim.world.settlements[p.settlement]; return { building: 5, indoors: true, x: at.x, z: at.z, label: 'the hall' }; },
     },
-    combat: { engage: (sides) => { R.engaged++; R.lastSides = sides; return 7; }, isFighting: () => R.fighting },
+    combat: { engage: (sides) => { R.engaged++; R.lastSides = sides; return 7; }, isFighting: () => R.fighting,
+      setButts: (list) => { R.straw = [...list]; }, shootButt: (id, butt, u, v) => { R.rivalAt = [u, v]; void id; void butt; return true; }, pullArrows: () => {} },
+    gain: (goods, _quiet) => { for (const [g, n] of Object.entries(goods)) R.goods.set(g, (R.goods.get(g) ?? 0) + n); },
     get at() { return R.at; },
     lordOf: (sid) => sim.state.residentsOf(sid).filter((p) => !p.death).sort((a, b) => b.rankTier - a.rankTier)[0]?.id ?? 0,
     addItem: () => 1, giveLoot: () => {}, owned: () => new Set(), recompute: () => {},
@@ -217,9 +222,25 @@ function doStep(R: Rig, q: { key: string; st: Step }, pick: (scene: string, ids:
       go(ST.spotOf(P, S, st.at));
       R.skip += 0.01;
       ST.storyTick(P);
+      // (someone of the tale takes his place first; before an archer he walks off to bow-shot)
+      for (let i = 0; i < 30 && !S.duel; i++) { const a = st.who ? R.about.get(S.cast[st.who]) : null; if (a && R.d.cls !== 'archer') go(a); R.skip += 1 / 1800; ST.storyTick(P); }
       expect(S.duel?.key, `${q.key}: no bout began`).toBe(q.key);
       ST.storyFightEnded(P, 7, 'player');
       break;
+    }
+    case 'shoot': {
+      go(ST.spotOf(P, S, st.at));
+      R.skip += 0.01;
+      ST.storyTick(P);
+      const m = S.match!;
+      expect(m?.key, `${q.key}: no straw is set up`).toBe(q.key);
+      expect(R.straw.length).toBe(2);
+      go(m);
+      for (let i = 0; i < 40 && !m.on; i++) { R.skip += 1 / 1800; ST.storyTick(P); }
+      expect(m.on, `${q.key}: the match does not begin`).toBe(true);
+      for (let i = 0; i < 60 && !m.done; i++) shootOne(R, 0.02, 0.02);
+      expect(m.done, `${q.key}: the match is not won`).toBe(true);
+      return;
     }
     case 'clear': d.sites = [{ id: 1, kind: st.site, x: R.at.x, z: R.at.z, label: 'Old camp', done: true, guards: 0 }] as unknown as HeroSave['sites']; break;
     case 'march': d.conquests = st.n; if (st.n >= 3) d.held = [...new Set([...(d.held ?? []), ST.placeOf(P, S, 'held') >= 0 ? ST.placeOf(P, S, 'held') : d.home])]; break;
@@ -247,24 +268,44 @@ function doStep(R: Rig, q: { key: string; st: Step }, pick: (scene: string, ids:
   ST.storyTick(P);
 }
 
-const mainStep = (S: NonNullable<HeroSave['story']>): { key: string; st: Step } | null => {
+const mainStep = (S: NonNullable<HeroSave['story']>, cls: HeroClass = 'knight'): { key: string; st: Step } | null => {
   const c = CHAPTERS[S.ch];
-  return c ? { key: `m:${c.id}:${S.step}`, st: c.steps[S.step] } : null;
+  return c ? { key: `m:${c.id}:${S.step}`, st: ST.stepsFor(c.steps, cls)[S.step] } : null;
 };
+
+/** The hero's arrow, so far right of and above the middle (null: into the grass), and his rival's after it. */
+function shootOne(R: Rig, u: number | null, v: number | null, from?: { x: number; z: number }): void {
+  const { P, d } = R, m = d.story!.match!;
+  const at = from ?? { x: m.x, z: m.z };
+  ST.storyArrow(P, { shooter: d.person, player: true, butt: u !== null && v !== null && Math.hypot(u, v) < 0.93 ? 1 : 0, u, v, x0: at.x, z0: at.z });
+  R.rivalAt = null;
+  for (let i = 0; i < 20 && m.on && m.turn === 'him'; i++) {
+    R.skip += 0.5 / 1800;
+    ST.storyTick(P);
+    const hit = R.rivalAt as [number, number] | null;
+    if (hit) {
+      R.rivalAt = null;
+      const st = ST.stepsFor(CHAPTERS.find((c) => m.key.startsWith(`m:${c.id}:`))?.steps ?? SIDE_QUESTS.find((q) => m.key.startsWith(`s:${q.id}:`))!.steps, d.cls)[Number(m.key.split(':')[2])] as Extract<Step, { k: 'shoot' }>;
+      const who = st.who ? d.story!.cast[st.who] : d.story!.foes[m.key][0];
+      ST.storyArrow(P, { shooter: who, player: false, butt: Math.hypot(...hit) < 0.93 ? 2 : 0, u: hit[0], v: hit[1], x0: at.x, z0: at.z });
+    }
+  }
+  ST.storyTick(P);
+}
 
 /** The main line from its first step to its last. */
 function playThrough(R: Rig, pick: (scene: string, ids: string[]) => string): string[] {
   const S = ST.ensureStory(R.P)!;
   const read: string[] = [];
   for (let i = 0; i < 400; i++) {
-    const q = mainStep(S);
+    const q = mainStep(S, R.d.cls);
     if (!q) break;
     const card = ST.storyTale(R.P)!;
     expect(card.key).toBe(q.key);
     expect(card.steps.filter((s) => !s.done).length, q.key).toBeGreaterThan(0);
     for (const s of card.steps) { expect(s.text, q.key).not.toMatch(/\{\w+\}/); expect(s.hint ?? '', q.key).not.toMatch(/\{\w+\}/); }
     doStep(R, q, pick);
-    const now = mainStep(S);
+    const now = mainStep(S, R.d.cls);
     expect(now?.key, `${q.key} (${q.st.k}) does not end`).not.toBe(q.key);
     while (S.scenes.length) { read.push(S.scenes[0]); const sc = ST.storyScene(R.P)!; for (const l of sc.lines) expect(l.text, sc.title).not.toMatch(/\{\w+\}/); ST.storyAck(R.P); }
   }
@@ -674,5 +715,150 @@ describe('the story engine', () => {
     R.sim.state.run.hero = { cls: 'knight', story: false };
     expect(ST.ensureStory(R.P)).toBeNull();
     expect(ST.storyView(R.P)).toBeNull();
+  });
+});
+
+describe('by calling', () => {
+  const all = [...CHAPTERS, ...SIDE_QUESTS];
+  it('a step has the same place in the tale whoever it is told of, and what it says of an archer or a thief is written', () => {
+    for (const q of all) for (const cls of ['archer', 'thief'] as const) {
+      const own = ST.stepsFor(q.steps, cls);
+      expect(own.length).toBe(q.steps.length);
+      own.forEach((st, i) => {
+        expect(st.text.length, `${q.id}.${i}`).toBeGreaterThan(3);
+        expect(st.scene, `${q.id}.${i}`).toEqual(q.steps[i].scene);
+        expect(st.when).toEqual(q.steps[i].when);
+        if (st.k !== q.steps[i].k) expect([q.steps[i].k, st.k]).toEqual(['duel', 'shoot']);
+      });
+    }
+    for (const sc of SCENES.values()) for (const l of sc.lines) for (const t of Object.values(l.by ?? {})) expect(t.length, sc.id).toBeLessThan(520);
+  });
+
+  it('an archer is not asked to cross blades for sport: the yard, Skerry, the lists and the tournament are shot', () => {
+    const kinds = (id: string): string[] => ST.stepsFor(all.find((q) => q.id === id)!.steps, 'archer').map((s) => s.k);
+    expect(kinds('muster')).toEqual(['talk', 'shoot']);
+    for (const id of ['skerry', 'lists', 'tourney']) { expect(kinds(id), id).toContain('shoot'); expect(kinds(id), id).not.toContain('duel'); }
+    // and nothing an archer reads of his own contests speaks of blades, lances or staves
+    for (const q of all) for (const st of ST.stepsFor(q.steps, 'archer')) if (st.k === 'duel' || st.k === 'shoot') expect(`${st.text} ${st.hint ?? ''}`, q.id).not.toMatch(/blade|joust|stave|lances/i);
+    // a match grows no easier as the tale goes on
+    const aims = ['muster', 'skerry', 'lists', 'tourney'].flatMap((id) => ST.stepsFor(all.find((q) => q.id === id)!.steps, 'archer')).flatMap((s) => (s.k === 'shoot' ? [s] : []));
+    expect(aims.length).toBe(6);
+    for (let i = 1; i < aims.length; i++) expect(aims[i].dist, String(i)).toBeGreaterThan(aims[i - 1].dist - 3);
+  });
+
+  it('target practice: arrow and arrow about, the arrows are his again, and lost it can be shot again', () => {
+    const R = rig('story-straw', 'archer');
+    const S = ST.ensureStory(R.P)!;
+    ST.storyTalk(R.P, 'm:muster:0');
+    expect(ST.storyScene(R.P)!.lines.some((l) => /Five arrows each/.test(l.text))).toBe(true);
+    ST.storyAck(R.P);
+    R.at = { ...ST.spotOf(R.P, S, 'green') };
+    R.skip += 0.01;
+    R.goods.set('arrow', 40);
+    ST.storyTick(R.P);
+    const m = S.match!;
+    expect(R.straw.map((b) => b.id)).toEqual([1, 2]);
+    expect(ST.storyTale(R.P)!.steps.find((s) => !s.done)!.target).toMatchObject({ label: 'the mark' });
+    R.at = { x: m.x, z: m.z };
+    for (let i = 0; i < 20 && !m.on; i++) { R.skip += 1 / 1800; ST.storyTick(R.P); }
+    expect(m.on).toBe(true);
+    expect(R.engaged).toBe(0); // nobody comes at anybody
+    // from too near it does not count
+    ST.storyArrow(R.P, { shooter: R.d.person, player: true, butt: 1, u: 0, v: 0, x0: m.x + 12, z0: m.z });
+    expect(m.mine).toEqual([]);
+    for (let i = 0; i < 9 && m.lost === 0; i++) shootOne(R, null, null);
+    expect(m.lost).toBe(1);
+    expect(S.step).toBe(1);
+    expect(m.on).toBe(false);
+    expect(R.goods.get('arrow')).toBe(46); // forty, and the six he shot at it
+    for (let i = 0; i < 20 && !m.on; i++) { R.skip += 1 / 1800; ST.storyTick(R.P); }
+    shootOne(R, 0.01, 0.02);
+    expect(m.mine).toEqual([9]);
+    expect(m.his.length).toBe(1);
+    // he wanders off: it begins again
+    R.at = { x: m.x + 40, z: m.z };
+    ST.storyTick(R.P);
+    expect(m.on).toBe(false);
+    expect(m.mine).toEqual([]);
+    R.at = { x: m.x, z: m.z };
+    for (let i = 0; i < 20 && !m.on; i++) { R.skip += 1 / 1800; ST.storyTick(R.P); }
+    for (let i = 0; i < 12 && !m.done; i++) shootOne(R, 0.03, -0.03);
+    expect(S.ch).toBe(1);
+    expect(S.scenes).toContain('yardBout');
+    expect(ST.storyScene(R.P)!.lines[0].text).toMatch(/looks at your straw/);
+    expect(R.straw.length).toBe(2); // the straw stands while he is there
+    R.at = { x: m.x + 400, z: m.z };
+    ST.storyTick(R.P);
+    expect(S.match).toBeUndefined();
+    expect(R.straw.length).toBe(0);
+  });
+
+  it('level after the last arrow, they shoot one more', () => {
+    const R = rig('story-level', 'archer');
+    const S = ST.ensureStory(R.P)!;
+    ST.storyTalk(R.P, 'm:muster:0');
+    while (S.scenes.length) ST.storyAck(R.P);
+    R.at = { ...ST.spotOf(R.P, S, 'green') };
+    R.skip += 0.01;
+    ST.storyTick(R.P);
+    const m = S.match!;
+    R.at = { x: m.x, z: m.z };
+    for (let i = 0; i < 20 && !m.on; i++) { R.skip += 1 / 1800; ST.storyTick(R.P); }
+    m.mine = [3, 3, 3, 3, 3]; m.his = [5, 5, 5, 0, 0];
+    ST.storyTick(R.P);
+    expect(m.on).toBe(true);
+    expect(m.n).toBe(6);
+  });
+
+  it('an archer\'s bout with Perrin at the bridge begins at bow-shot; a knight\'s begins when he walks up', () => {
+    for (const cls of ['archer', 'knight'] as const) {
+      const R = rig('story-bridge', cls);
+      const S = ST.ensureStory(R.P)!;
+      S.chId = 'whichever'; S.ch = ST.chapterIndex('whichever'); S.step = 1; S.at = R.P.H.day - 0.01;
+      R.at = { ...ST.spotOf(R.P, S, 'crossing') };
+      ST.storyTick(R.P);
+      const him = S.cast.perrin!;
+      R.about.set(him, { x: R.at.x + 2, z: R.at.z });
+      const gaps: number[] = [];
+      for (let i = 0; i < 30 && !R.engaged; i++) { const a = R.about.get(him)!; gaps.push(Math.hypot(a.x - R.at.x, a.z - R.at.z)); R.skip += 1 / 1800; ST.storyTick(R.P); }
+      expect(R.engaged, cls).toBe(1);
+      const gap = gaps[gaps.length - 1];
+      if (cls === 'archer') expect(gap).toBeGreaterThan(20); else expect(gap).toBeLessThan(6);
+    }
+  });
+
+  it('in the yard a thief meets a wooden knife with a wooden knife', () => {
+    const R = rig('story-knife', 'thief');
+    const S = ST.ensureStory(R.P)!;
+    ST.storyTalk(R.P, 'm:muster:0');
+    R.at = { ...ST.spotOf(R.P, S, 'green') };
+    ST.storyTick(R.P);
+    R.at = { ...R.about.get(S.cast.perrin!)! };
+    R.skip += 0.01;
+    ST.storyTick(R.P);
+    expect(R.engaged).toBe(1);
+    const p = R.sim.state.persons.get(S.cast.perrin!)!;
+    expect(p.inventory.dagger).toBe(1);
+    expect(p.inventory.staff).toBeUndefined();
+    expect(ST.storyTale(R.P)!.steps.find((s) => !s.done)!.hint).toMatch(/behind him/);
+  });
+
+  it('the whole tale can be told of an archer and of a thief', () => {
+    for (const cls of ['archer', 'thief'] as const) playThrough(rig(`story-all-${cls}`, cls), (_s, ids) => ids[0]);
+  });
+
+  it('…and the side quests with a contest in them', () => {
+    const R = rig('story-side-archer', 'archer');
+    const S = ST.ensureStory(R.P)!;
+    for (const id of ['tourney', 'pas', 'trial', 'fountain', 'balin']) {
+      const sq = SIDE_QUESTS.find((q) => q.id === id)!;
+      S.side[id] = { step: 0, at: R.P.H.day - 0.01, state: 'active' };
+      for (let i = 0; i < 12 && S.side[id].state === 'active'; i++) {
+        const st = ST.stepsFor(sq.steps, 'archer')[S.side[id].step];
+        doStep(R, { key: `s:${id}:${S.side[id].step}`, st }, (_s, ids) => ids[0]);
+        while (S.scenes.length) { for (const l of ST.storyScene(R.P)!.lines) expect(l.text).not.toMatch(/\{\w+\}/); ST.storyAck(R.P); }
+      }
+      expect(S.side[id].state, id).toBe('done');
+    }
   });
 });

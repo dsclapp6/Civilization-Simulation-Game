@@ -28,6 +28,7 @@ import * as CO from './company';
 import * as IN from './inside';
 import * as MI from './missions';
 import * as SZ from './seize';
+import { findLane } from './butts';
 import * as ST from './story';
 import * as SC from './scenarios';
 import { hash3 } from '../../core/math';
@@ -1646,6 +1647,8 @@ export class Hero implements C.HeroCore {
   }
 
   /** Why the hero cannot urge a war now, or null. */
+  /** An arrow has come down while the straw of a match stood (combat calls it). */
+  private readonly arrowDown = (a: import('../wave3').StrawArrow): void => { const sp = this.storyPorts(); if (sp) ST.storyArrow(sp, a); };
   /** What the story asks of the world (story.ts). */
   storyPorts(): ST.StoryPorts | null {
     const d = this.data();
@@ -1685,13 +1688,22 @@ export class Hero implements C.HeroCore {
         stage: () => { const r = d.below?.bound; return !r ? null : r.got ? 'out' : r.loose ? 'gear' : 'cell'; },
       } : undefined,
       hall: (sid) => { const h = treatyHouse(this, sid); return h ? { x: h.x, z: h.z } : null; },
-      gain: (goods) => {
+      gain: (goods, quiet) => {
         const me = this.me();
         if (!me) return;
         for (const [g, n] of Object.entries(goods)) { const k = itemKey(g, 1); me.inventory[k] = (me.inventory[k] ?? 0) + n; }
         this.state.touch(me);
-        this.notify('gain', `Into your bag: ${Object.entries(goods).map(([g, n]) => `${n} ${(n === 1 ? GOODS[g]?.unitOne : GOODS[g]?.unit) ?? g}`).join(', ')}.`);
+        if (!quiet) this.notify('gain', `Into your bag: ${Object.entries(goods).map(([g, n]) => `${n} ${(n === 1 ? GOODS[g]?.unitOne : GOODS[g]?.unit) ?? g}`).join(', ')}.`);
       },
+      weapon: { out: () => this.deps.player?.drawn?.() ?? true, draw: (on) => this.deps.player?.setDrawn?.(on) },
+      lane: (at, dist, from, off) => {
+        const nav = (this.deps.zone as { nav?: import('../../agents/types').NavApi } | undefined)?.nav;
+        return nav ? findLane(nav, at, dist, from, off) : { x: at.x, z: at.z, yaw: 0, dist };
+      },
+      groundY: (x, z) => (this.deps.zone as { nav?: { groundY(x: number, z: number): number } } | undefined)?.nav?.groundY(x, z) ?? this.sim.world.heightAt(x, z),
+      clear: (x0, z0, x1, z1) => (this.deps.zone as { nav?: { lineClear?(a: number, b: number, c: number, d: number): boolean } } | undefined)?.nav?.lineClear?.(x0, z0, x1, z1) ?? true,
+      straw: this.arrowDown,
+      bowed: () => { const m = this.equipped('main'), k = m ? itemDef(m.def)?.base : ''; return k === 'crossbow' ? 'bolt' : k === 'shortbow' || k === 'longbow' ? 'arrow' : null; },
       crown: (court) => this.crown(court),
       settlementAt: (x, z) => this.sim.services.territory?.settlementOf(x, z) ?? -1,
       realmChanged: () => { try { militaryContext(this.sim).realm.invalidate(); } catch { /* no military in this world */ } },
@@ -1724,7 +1736,7 @@ export class Hero implements C.HeroCore {
     const k = MO.giveHorse(this, tier);
     if (!k || (before ?? -1) >= tier) return;
     this.dressHorse();
-    this.notify('gain', `${k.name[0].toUpperCase()}${k.name.slice(1)} is yours: ${k.about}. Hold F and she comes to you; F beside her to mount.`);
+    this.notify('gain', `${k.name[0].toUpperCase()}${k.name.slice(1)} is yours: ${k.about}. Press X to whistle for her; F beside her to mount.`);
   }
 
   /** The horses of his household standing about take the coat of the one he has now. */
@@ -2452,6 +2464,7 @@ export function installHero(sim: Simulation, deps: Wave3Deps, opts: HeroOptions 
     quick: () => (H.active() ? quickList(H) : []),
     useQuick: (id) => quickUse(H, id),
     burning: () => H.burning(), torchLit: () => H.torchLit(), lightArrows: () => H.lightArrows(), lightTorch: () => H.lightTorch(), arson: (b, arrow) => H.arson(b, arrow), level: () => H.level(), bowed: () => H.bowed(),
+    props: () => (H.active() ? ST.strawProps() : []), propsVersion: () => ST.strawVersion(),
     spares: (id) => H.spares(id),
     stoodOver: () => H.fallen(),
     company: (id) => ST.atHeel(id) || !!H.data()?.retinue?.includes(id) || !!H.data()?.company?.men.includes(id),

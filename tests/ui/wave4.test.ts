@@ -165,6 +165,17 @@ describe('the first-minutes guide', () => {
     expect(pickHint(facts({ moved: 20, interacted: 1, seconds: 60, opened: new Set(['journal']) }), seen)).toBeNull();
   });
 
+  it('teaches the whistle as soon as a hero has a horse, until he is in the saddle', () => {
+    const seen = new Set(['move', 'interact', 'run']);
+    const has = facts({ moved: 40, interacted: 1, hero: true });
+    expect(pickHint(has, seen)?.id).not.toBe('whistle');
+    const hint = pickHint({ ...has, ownsHorse: true }, seen)!;
+    expect(hint.id).toBe('whistle');
+    expect(hint.keys).toEqual(['X', 'F']);
+    expect(hint.done({ ...has, ownsHorse: true, riding: true })).toBe(true);
+    expect(pickHint({ ...has, ownsHorse: true, riding: true }, seen)?.id).not.toBe('whistle');
+  });
+
   it('is answered by doing the thing', () => {
     const move = HINTS.find((h) => h.id === 'move')!;
     expect(move.done(facts({ moved: 3 }))).toBe(false);
@@ -175,7 +186,7 @@ describe('the first-minutes guide', () => {
 
   it('keeps to the controls: the old teaching hints are the objectives\u2019 business now', () => {
     const ids = HINTS.map((h) => h.id);
-    expect(ids).toEqual(['move', 'interact', 'run', 'heroPages', 'tasks', 'time', 'liveAs', 'fight', 'bow', 'wounds', 'help']);
+    expect(ids).toEqual(['move', 'interact', 'run', 'whistle', 'heroPages', 'tasks', 'time', 'liveAs', 'fight', 'bow', 'wounds', 'help']);
     for (const gone of ['work', 'character', 'hunger', 'rest', 'warmth', 'map', 'holy', 'career']) expect(ids).not.toContain(gone);
     // hunger and the like no longer interrupt
     const seen = new Set<string>(['move', 'interact', 'tasks']);

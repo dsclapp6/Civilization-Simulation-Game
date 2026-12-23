@@ -558,6 +558,105 @@ const SPECS: Record<string, ClipDef> = {
       { t: 0.38, p: { ip: [-0.05, 0.52, 0.16], ir: [-6, 0, 0] } },
     ],
   },
+  // ------------------------------------------------------------------ working world pass (docs/WORKSHOPS.md)
+  // raking: the head set down at arm's length, drawn in along the ground to the feet, lifted and set out again
+  work_rake: {
+    dur: 1.7, loop: true, stance: { w: 0.05, zL: 0.12, zR: -0.1 }, ispace: 'ground',
+    base: { ...NEUTRAL, ch: { ifw: 1, ikL: 1, ikR: 1 }, head: [16, 0, 0] },
+    keys: [
+      { t: 0, p: { ip: [-0.05, 0.6, 0.24], ir: [44, 0, 0], spine: [24, 0, 0], chest: [8, 0, 0], r: [0, -0.03, 0.02] } },
+      { t: 0.8, p: { ip: [-0.07, 0.62, 0.0], ir: [46, 0, 0], spine: [8, 0, 0], chest: [2, -4, 0], r: [0, -0.015, -0.02] } },
+      { t: 1.05, p: { ip: [-0.07, 0.68, 0.03], ir: [32, 0, 0], spine: [8, 0, 0], chest: [0, -4, 0], r: [0, -0.01, -0.01] } },
+      { t: 1.45, p: { ip: [-0.05, 0.66, 0.22], ir: [32, 0, 0], spine: [18, 0, 0], chest: [6, 0, 0], r: [0, -0.02, 0.01] } },
+    ],
+  },
+  // the striker: a two-handed hammer swung over the shoulder onto the bar the smith holds on the anvil (twice the smith's beat)
+  work_sledge: {
+    dur: 1.7, loop: true, stance: { w: 0.07, zL: 0.14, zR: -0.1 }, ispace: 'ground',
+    base: { ...NEUTRAL, ch: { ifw: 1, ikL: 1, ikR: 1 }, head: [14, 0, 0] },
+    keys: [
+      { t: 0, p: { ip: [-0.1, 0.95, -0.03], ir: [-146, -10, 0], root: [0, -8, 0], spine: [-4, -4, 0], chest: [-6, -8, 0], r: [0, 0, 0] } },
+      { t: 0.45, p: { ip: [-0.02, 0.53, 0.13], ir: [2, 0, 0], root: [2, 2, 0], spine: [20, 0, 0], chest: [10, 0, 0], r: [0, -0.04, 0] } },
+      { t: 0.6, p: { ip: [-0.02, 0.57, 0.12], ir: [-12, 0, 0], spine: [18, 0, 0], chest: [8, 0, 0], r: [0, -0.035, 0] } },
+      { t: 1.15, p: { ip: [-0.08, 0.74, 0.08], ir: [-74, -6, 0], root: [0, -5, 0], spine: [6, -2, 0], chest: [0, -4, 0], r: [0, -0.015, 0] } },
+    ],
+  },
+  // pouring: the crucible tipped in its long tongs, both hands on the reins, moved along the row of moulds
+  work_pour: {
+    dur: 3.4, loop: true, stance: { w: 0.05, zL: 0.1, zR: -0.1 }, ispace: 'ground',
+    base: { ...NEUTRAL, ch: { ifw: 1, ikL: 1, ikR: 1 }, spine: [16, 0, 0], chest: [8, 0, 0], neck: [6, 0, 0], head: [20, 0, 0], r: [0, -0.03, 0] },
+    keys: [
+      { t: 0, p: { ip: [-0.07, 0.6, 0.12], ir: [52, -10, 0] } },
+      { t: 1.5, p: { ip: [-0.02, 0.59, 0.13], ir: [58, 6, 0], spine: [18, 4, 0] } },
+      { t: 1.9, p: { ip: [-0.02, 0.6, 0.13], ir: [56, 8, 0] } },
+      { t: 3.0, p: { ip: [-0.07, 0.6, 0.12], ir: [55, -10, 0], spine: [16, -3, 0] } },
+    ],
+  },
+  // at the plough (docs/WORKSHOPS.md): both hands down on the stilts, leaning into it, the plough bucking a little under them; the legs walk
+  work_plough: {
+    dur: 1.6, loop: true, walkable: true, stance: { w: 0.05, zL: 0.12, zR: -0.12 },
+    base: {
+      ...NEUTRAL, spine: [16, 0, 0], chest: [9, 0, 0], neck: [-4, 0, 0], head: [2, 0, 0], r: [0, -0.02, 0],
+      uaL: [-34, -6, 14], faL: [-69, 0, 0], handL: [22, 0, 0],
+      uaR: [-34, 6, -14], faR: [-69, 0, 0], handR: [22, 0, 0],
+    },
+    keys: [
+      { t: 0, p: { chest: [9, 3, 0], uaR: [-32, 6, -14], uaL: [-36, -6, 14] } },
+      { t: 0.8, p: { chest: [11, -3, 0], uaR: [-36, 6, -14], uaL: [-32, -6, 14], head: [5, 2, 0] } },
+    ],
+  },
+  // beside the oxen: the long goad held up over their backs, and now and then a tap on the near one's rump
+  work_goad: {
+    dur: 5.2, loop: true, walkable: true, stance: { w: 0.03, zL: 0.06, zR: -0.06 },
+    base: { ...NEUTRAL, spine: [3, 0, 0], chest: [2, -8, 0], head: [0, -14, 0], uaR: [-34, -14, -10], faR: [-58, 0, 0], handR: [34, 0, 0], uaL: [6, 0, 8], faL: [-18, 0, 0] },
+    keys: [
+      { t: 0, p: {} },
+      { t: 2.6, p: { handR: [28, 0, 0], head: [0, -22, 0] } },
+      { t: 3.6, p: { uaR: [-52, -18, -10], faR: [-56, 0, 0], handR: [16, 0, 0] } },
+      { t: 3.9, p: { uaR: [-40, -26, -10], faR: [-40, 0, 0], handR: [58, 0, 0], head: [6, -24, 0] } },
+      { t: 4.2, p: { uaR: [-46, -20, -10], faR: [-54, 0, 0], handR: [30, 0, 0] } },
+    ],
+  },
+  // a bucket taken from the man on one side and handed to the one on the other
+  pass_bucket: {
+    dur: 1.5, loop: true, stance: { w: 0.08, zL: 0.02, zR: -0.02 }, ispace: 'ground',
+    base: { ...NEUTRAL, ch: { ifw: 1, ikL: 1, ikR: 1 }, spine: [8, 0, 0], head: [8, 0, 0] },
+    keys: [
+      { t: 0, p: { ip: [-0.24, 0.5, 0.1], ir: [0, -40, 0], root: [0, -22, 0], spine: [8, -14, 0], chest: [4, -12, 0], head: [8, -20, 0] } },
+      { t: 0.55, p: { ip: [0, 0.55, 0.2], ir: [0, 0, 0], spine: [5, 0, 0] } },
+      { t: 0.95, p: { ip: [0.22, 0.52, 0.12], ir: [0, 40, 0], root: [0, 22, 0], spine: [7, 14, 0], chest: [4, 12, 0], head: [8, 22, 0] } },
+    ],
+  },
+  // a bucket of water swung back low and flung up at the thatch
+  throw_bucket: {
+    dur: 1.5, loop: true, stance: { w: 0.07, zL: 0.17, zR: -0.12 }, ispace: 'ground',
+    base: { ...NEUTRAL, ch: { ifw: 1, ikL: 1, ikR: 1 } },
+    keys: [
+      { t: 0, p: { ip: [-0.18, 0.44, -0.02], ir: [20, -20, 0], root: [0, -20, 0], spine: [18, -12, 0], chest: [8, -10, 0], r: [0, -0.04, -0.02] } },
+      { t: 0.45, p: { ip: [-0.02, 0.86, 0.26], ir: [-70, 0, 0], root: [0, 6, 0], spine: [-6, 6, 0], chest: [-6, 4, 0], head: [-10, 0, 0], r: [0, 0, 0.04] } },
+      { t: 0.75, p: { ip: [-0.02, 0.88, 0.26], ir: [-95, 0, 0], root: [0, 6, 0], spine: [-4, 6, 0], chest: [-4, 4, 0], head: [-10, 0, 0], r: [0, 0, 0.04] } },
+    ],
+  },
+  // the bellows: the pole hauled down with both hands and let up again
+  work_bellows: {
+    dur: 1.8, loop: true, stance: { w: 0.05, zL: 0.1, zR: -0.08 },
+    base: { ...NEUTRAL, head: [2, 0, 0] },
+    keys: [
+      { t: 0, p: { uaR: [-138, 8, -10], faR: [-30, 0, 0], handR: [20, 0, 0], uaL: [-128, -8, 10], faL: [-34, 0, 0], handL: [20, 0, 0], spine: [-4, 0, 0], chest: [-4, 0, 0], r: [0, 0.005, 0] } },
+      { t: 0.75, p: { uaR: [-66, 10, -10], faR: [-62, 0, 0], handR: [30, 0, 0], uaL: [-60, -10, 10], faL: [-64, 0, 0], handL: [30, 0, 0], spine: [16, 0, 0], chest: [8, 0, 0], r: [0, -0.045, 0] } },
+      { t: 1.0, p: { uaR: [-70, 10, -10], faR: [-60, 0, 0], spine: [14, 0, 0], chest: [6, 0, 0], r: [0, -0.04, 0] } },
+    ],
+  },
+  // grinding: bent over the stone, the blade laid across it edge down and drawn from side to side
+  work_grind: {
+    dur: 1.9, loop: true, stance: { w: 0.06, zL: 0.1, zR: -0.1 }, ispace: 'ground',
+    base: { ...NEUTRAL, ch: { ifw: 1, ikR: 1 }, spine: [24, 0, 0], chest: [12, 0, 0], head: [18, 0, 0], r: [0, -0.04, 0],
+      uaL: [-52, -10, 14], faL: [-30, 0, 0], handL: [30, 0, 0] },
+    keys: [
+      { t: 0, p: { ip: [-0.2, 0.665, 0.25], ir: [4, 74, 0] } },
+      { t: 0.95, p: { ip: [-0.11, 0.665, 0.26], ir: [2, 80, 0], chest: [12, 6, 0] } },
+    ],
+  },
   // ------------------------------------------------------------------ civilization pass (docs/CIV.md §4, §9)
   // a captive: wrists tied together before the belly, shoulders drawn in, head bowed; a slow shift of weight
   bound: {

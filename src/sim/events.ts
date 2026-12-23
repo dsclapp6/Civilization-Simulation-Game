@@ -35,6 +35,10 @@ export type SimEvents = {
   ui: UiRequest;
   /** A line for the HUD message feed. `person` = whom it concerns (the player if omitted). */
   notify: { kind: 'info' | 'gain' | 'loss' | 'warn' | 'danger' | 'quest' | 'social'; text: string; person?: PersonId; ref?: string };
+  /** Something heard at a place (a smith's hammer, a falling tree, a house coming down): `sfx` one of the UI's effects, `reach` in metres. */
+  /** Somebody not the player cut a tree through (sim/mishaps): the logs lie where it fell. */
+  treeFelled: { id: number; x: number; z: number; scale: number; kind: string; by: PersonId };
+  noise: { sfx: string; x: number; z: number; gain: number; reach: number; pitch?: number };
   /** Skill level gained (perk choice at 5/10/15/20). */
   skillLevel: { person: PersonId; skill: SkillId; level: number; perkChoice: boolean };
   careerChanged: { person: PersonId; from: CareerId; to: CareerId; stage: number };

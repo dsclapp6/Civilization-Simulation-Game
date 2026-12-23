@@ -54,10 +54,10 @@ export class WallWalk {
     this.pieces = [];
     for (const b of st.buildings.values()) if (WALL_PIECES.has(b.kind)) this.pieces.push(b);
     for (const b of st.buildings.values()) {
-      if (b.kind !== 'wall' && b.kind !== 'tower' && b.kind !== 'gatehouse' && b.kind !== 'palisade') continue;
+      if (b.kind !== 'wall' && b.kind !== 'tower' && b.kind !== 'watchtower' && b.kind !== 'gatehouse' && b.kind !== 'palisade') continue;
       if (b.construction < 1) continue;
       // a wall battered to a breach has no floor left; a tower or gatehouse that is half down neither
-      if (b.damage >= (b.kind === 'wall' || b.kind === 'palisade' ? 0.5 : 0.9)) continue;
+      if (b.damage >= (b.kind === 'wall' || b.kind === 'palisade' || b.kind === 'watchtower' ? 0.5 : 0.9)) continue;
       const r = this.rectOf(b);
       if (!r) continue;
       rects.push(r);
@@ -77,6 +77,7 @@ export class WallWalk {
     let x0 = -hw + 0.1, x1 = hw - 0.1, z0 = -hd + 0.15, z1 = hd - PARAPET;
     if (b.kind === 'palisade') { x0 = -hw; x1 = hw; z0 = -1.15; z1 = -0.15; } // the platform behind the stakes, on the inner side
     if (b.kind === 'tower') { x0 = -hw + PARAPET; x1 = hw - PARAPET; z0 = -hd + PARAPET; z1 = hd - PARAPET; }
+    if (b.kind === 'watchtower') { x0 = -hw + 0.6; x1 = hw - 0.6; z0 = -hd + 0.6; z1 = hd - 0.6; } // the boarded floor inside its parapet
     if (b.kind === 'gatehouse') { x0 = -hw + PARAPET; x1 = hw - PARAPET; z0 = -hd + PARAPET; z1 = hd - PARAPET; }
     return { id: b.id, kind: b.kind, y, cx: b.x, cz: b.z, c: Math.cos(b.rot), s: Math.sin(b.rot), x0, x1, z0, z1 };
   }
@@ -101,6 +102,9 @@ export class WallWalk {
       const l = Math.hypot(ax, az) || 1;
       lx = (ax / l) * (def.w / 2 + 1.5); lz = (az / l) * (def.d / 2 + 1.5);
       tx = (ax / l) * (def.w / 2 - 0.9); tz = (az / l) * (def.d / 2 - 0.9);
+    } else if (b.kind === 'watchtower') {
+      // the ladder up its front (assets/buildings/recipes/watch.ts)
+      lx = 0; lz = def.d / 2 + 1.3; tx = 0; tz = def.d / 2 - 1.1;
     } else if (b.kind === 'wall') {
       if (bucket !== 0) return null;
       const zf = -def.d / 2;

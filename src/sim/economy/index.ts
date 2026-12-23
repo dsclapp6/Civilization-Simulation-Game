@@ -68,6 +68,8 @@ export function installEconomy(sim: Simulation, deps: EconomyDeps): EconomyRunti
   offs.push(attachObligationEvents(E));
   offs.push(attachConstructionEvents(E));
   offs.push(announcePerkChoices(E));
+  // a tree somebody else cut through: its logs lie by the stump until they are carted off
+  offs.push(sim.events.on('treeFelled', (e) => { E.notes.felled.push({ id: e.id, x: e.x, z: e.z, scale: e.scale, logs: Math.max(1, Math.round(2 + 2 * e.scale)), day: E.day, others: true }); E.notes.rev++; }));
   offs.push(sim.events.on('playerSwitched', (e) => {
     const np = E.person(e.to);
     if (np) giveKit(E, np);
@@ -223,6 +225,7 @@ export function installEconomy(sim: Simulation, deps: EconomyDeps): EconomyRunti
     careerPaths: (person) => careerPaths(E, person),
     entryTests: () => ENTRY_TESTS,
     workSpot: (person, absDay) => workSpot(E, person, absDay),
+    ploughing: () => stripFeed.ploughing(),
 
     // ---- land, property, obligations ----
     holding: (household) => holding(E, household),

@@ -11,13 +11,14 @@ import { toWorld } from './geometry';
 import type { WallStation } from './types';
 
 /** Kinds of fortification buildings that carry stations. */
-export const FORT_KINDS: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['wall', 'palisade', 'tower', 'gatehouse']);
+export const FORT_KINDS: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['wall', 'palisade', 'tower', 'watchtower', 'gatehouse']);
 
 /** Height (m above the ground at the building) of the walk a defender stands on. */
 export function walkHeight(kind: BuildingKind, level: number): number {
   switch (kind) {
     case 'wall': return level >= 2 ? 9.0 : 7.0;
     case 'tower': return level >= 2 ? 14 : 11;
+    case 'watchtower': return level >= 2 ? 10.6 : 8.6;
     case 'gatehouse': return level >= 2 ? 11.5 : 6.6;
     case 'palisade': return level >= 2 ? 1.95 : 0;
     default: return 0;
@@ -55,6 +56,17 @@ export function stationsOf(b: BuildingState, world: WorldModel, centre: { x: num
       for (const side of [-1, 1]) {
         out.push({
           building: b.id, kind: 'tower', x: b.x + s * 1.5 + c * side * 1.0, y: world.heightAt(b.x, b.z) + base, z: b.z + c * 1.5 - s * side * 1.0, yaw,
+        });
+      }
+      break;
+    }
+    case 'watchtower': {
+      // a man at each of the two outer corners of the platform
+      const yaw = centre ? Math.atan2(b.x - centre.x, b.z - centre.z) : b.rot;
+      const s = Math.sin(yaw), c = Math.cos(yaw);
+      for (const side of [-1, 1]) {
+        out.push({
+          building: b.id, kind: 'tower', x: b.x + s * 0.9 + c * side * 0.85, y: world.heightAt(b.x, b.z) + base, z: b.z + c * 0.9 - s * side * 0.85, yaw: yaw + side * 0.35,
         });
       }
       break;

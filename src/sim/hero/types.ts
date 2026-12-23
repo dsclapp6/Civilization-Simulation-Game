@@ -315,6 +315,27 @@ export interface HeroSave {
   story?: StorySave;
 }
 
+/** A shooting match of the tale (butts.ts): the mark, the way to the straw and how far it is, the count so far, and whose arrow is next. */
+export interface MatchSave {
+  key: string;
+  x: number;
+  z: number;
+  yaw: number;
+  dist: number;
+  /** Arrows each. */
+  n: number;
+  mine: number[];
+  his: number[];
+  turn: 'me' | 'him';
+  /** It has begun. */
+  on: boolean;
+  /** The hero has won it. */
+  done?: boolean;
+  /** How often he has lost it, and how many arrows he has shot at it that are his again when it is over. */
+  lost: number;
+  used: number;
+}
+
 /** Where the story stands (story.ts). Keys are the ids of script.ts (roles, places, spots, chapters, side quests). */
 export interface StorySave {
   on: boolean;
@@ -342,6 +363,8 @@ export interface StorySave {
   beasts: Record<string, { ids: number[]; slain: number }>;
   /** The duel being fought now. */
   duel?: { key: string; fight: number; /** Only a bout: nothing is lost by losing it. */ friendly?: boolean };
+  /** The shooting match under way, or the last one while its straw still stands (butts.ts). */
+  match?: MatchSave;
   /** Jobs done and beasts taken for the step that counts them, by step key. */
   count?: Record<string, number>;
   /** Men raised for a step that is over: they walk off and are forgotten (story.ts strayStep). */
@@ -414,6 +437,9 @@ export interface HeroApi {
   arson?(building: number, arrow?: boolean): Result;
   /** The hero's own level. */
   level?(): number;
+  /** Straw set up for a match of the tale (butts.ts), for the eye. */
+  props?(): readonly import('../../core/view').WorldPropView[];
+  propsVersion?(): number;
   /** Combat reports a man the hero struck down (experience, loot, tasks). */
   slew?(victim: PersonId, elite: boolean): void;
 }

@@ -5,7 +5,7 @@ import type { Simulation } from '../sim';
 import type { Wave3Deps } from '../wave3deps';
 import type { AdvancementRuntime } from '../advancement/types';
 import { Hap } from './core';
-import { disastersYearly, fireHourly, hazardsDaily, plagueDailyPass, trigger, wolvesHourly, setFire, wouldBurn } from './disasters';
+import { disastersYearly, fireHourly, hazardsDaily, plagueDailyPass, trigger, wolvesHourly, setFire, wouldBurn, quench, markRepair } from './disasters';
 import { festivalsDaily, gatheringsHourly, schedule } from './festivals';
 import {
   acceptRequest, allRequests, declineRequest, listenWork, offerRequest, openRequests, requestTopics, requestsDaily, requestsHourly, requestsStep,
@@ -58,6 +58,8 @@ export function installHappenings(sim: Simulation, deps: Wave3Deps, _adv?: Advan
     trigger: (kind, settlement) => trigger(H, kind, settlement),
     wouldBurn: (id) => wouldBurn(H, id),
     setFire: (id, opts) => setFire(H, id, opts?.burnt),
+    quench: (id) => quench(H, id),
+    mend: (id) => markRepair(H, id),
     active: () => H.save.active,
     recent: (limit = 10) => H.save.recent.slice(0, limit),
     requests: () => allRequests(H),

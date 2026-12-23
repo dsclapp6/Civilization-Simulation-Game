@@ -22,7 +22,7 @@ import { chainAnimals, chainCharacters, chainFx, chainProjectiles, FxQueue } fro
 import type { GearEnv } from './gear';
 import { Healers, dailyCare, harmPerson } from './macro';
 import { PlayerPort } from './playerport';
-import { Projectiles } from './projectiles';
+import { Projectiles, provenPitch } from './projectiles';
 import { makeWallFire } from './wallfire';
 import type { Services } from './services';
 import { WoundBook } from './wounds';
@@ -335,6 +335,7 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
     retask: (fight, tasks, companies) => arena.retask(fight, tasks, companies),
     sideOf: (person) => arena.fighterOf(person)?.side ?? -1,
     isFighting: (person) => arena.inFight(person),
+    knock: (person, seconds) => { const f = arena.fighterOf(person); if (f?.active) arena.knockDown(f, seconds); },
     harm: (person, intensity, cause): HarmResult => {
       const p = sim.state.persons.get(person);
       if (!p) return 'dead';
@@ -378,6 +379,30 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
       arena.env.proj.launch({
         kind: 'arrow', x: a.x + Math.sin(yaw) * 0.5, y: y0, z: a.z + Math.cos(yaw) * 0.5, vx: Math.sin(yaw) * cp * v, vy: Math.sin(pitch) * v, vz: Math.cos(yaw) * cp * v,
         shooter: person, side: 0, fight: 0, dmg: 34, ap: 0, weapon: 'longbow', range: 120, hunt: true,
+      });
+      return true;
+    },
+    setButts: (list, heard) => {
+      proj.setButts(list);
+      proj.onStraw = heard && list.length ? (s) => {
+        const player = s.shooter === sim.state.run.playerId;
+        if (!player && !s.straw) return;
+        if (s.butt) arena.env.fx.add('chips', s.x, s.y, s.z, 0.35);
+        heard({ shooter: s.shooter, player, butt: s.butt ?? 0, u: s.butt_u ?? null, v: s.butt_v ?? null, x0: s.x0, z0: s.z0 });
+      } : null;
+    },
+    pullArrows: () => proj.pull(),
+    shootButt: (person, butt, u, v) => {
+      const a = zone?.agent(person), b = proj.butts.find((q) => q.id === butt);
+      if (!a || !b || !zone) return false;
+      // the point of the face he means (right as he sees it is the target's own left)
+      const tx = b.x + Math.cos(b.yaw) * u, tz = b.z - Math.sin(b.yaw) * u, ty = b.y + v;
+      const speed = 46, yaw = yawTo(a.x, a.z, tx, tz);
+      const ox = a.x + Math.sin(yaw) * 0.4, oz = a.z + Math.cos(yaw) * 0.4, oy = zone.nav.groundY(a.x, a.z) + 1.45;
+      const pitch = provenPitch(Math.hypot(tx - ox, tz - oz), ty - oy, speed), cp = Math.cos(pitch);
+      proj.launch({
+        kind: 'arrow', x: ox, y: oy, z: oz, vx: Math.sin(yaw) * cp * speed, vy: Math.sin(pitch) * speed, vz: Math.cos(yaw) * cp * speed,
+        shooter: person, side: 0, fight: 0, dmg: 0, ap: 0, weapon: 'longbow', range: 120, straw: true,
       });
       return true;
     },

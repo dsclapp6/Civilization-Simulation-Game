@@ -20,7 +20,7 @@ export interface FrameIntent {
   /** A speed key was pressed. */
   speed: Speed | null;
   togglePause: boolean;
-  /** The mount key (F) has been held long enough: call your horse (once per press; never for someone riding). Civilization pass, CIV §9. */
+  /** The whistle (X) was pressed: call your horse. F only mounts and dismounts. */
   callHorse: boolean;
   /** Turn the view by keys this frame: −1 left … +1 right (← / →, and A / D while they turn rather than step aside). */
   turn: number;
@@ -71,11 +71,6 @@ export class InputMapper {
   private readonly tracker = new InteractTracker();
   private readonly tap = { tap: false, openWheel: false, held: 0 };
   private readonly intent: FrameIntent = { input: { ...EMPTY_INPUT }, openWheel: false, speed: null, togglePause: false, callHorse: false, turn: 0, side: 0 };
-  /** F: how long it has been held, whether the call went out, and whether the press found the player riding (then a hold is a slow dismount). */
-  private mountHeld = 0;
-  private mountFired = false;
-  private ridingAtPress = false;
-  private mountActive = false;
 
   /**
    * `keysTurn`: A and D steer (they turn the view, and the body with it: on the spot standing still, in a curve on the move)
@@ -97,16 +92,7 @@ export class InputMapper {
     i.interact = this.tap.tap;
     i.interactHeld = this.tap.held;
     i.mount = pressed.has(KEYMAP.input.mount);
-    // hold F to call your horse: the tap above has mounted (or dismounted) at once; a hold that began on foot and goes on without a
-    // mount having happened (the horse is not here) sends for it, once
-    this.intent.callHorse = false;
-    if (pressed.has(KEYMAP.input.mount)) { this.mountActive = true; this.mountHeld = 0; this.mountFired = false; this.ridingAtPress = !!ctx.riding; }
-    if (this.mountActive) {
-      if (down.has(KEYMAP.input.mount)) {
-        this.mountHeld += dt;
-        if (!this.mountFired && !this.ridingAtPress && !ctx.riding && this.mountHeld >= INTERACT_HOLD_SECONDS) { this.mountFired = true; this.intent.callHorse = true; }
-      } else this.mountActive = false;
-    }
+    this.intent.callHorse = pressed.has(KEYMAP.input.whistle);
     i.dodge = pressed.has(KEYMAP.input.dodge);
     i.cancel = !ctx.simple && pressed.has(KEYMAP.input.cancel);
     i.skill = pressed.has(KEYMAP.hero.skill1) ? 1 : pressed.has(KEYMAP.hero.skill2) ? 2 : undefined;
@@ -133,8 +119,6 @@ export class InputMapper {
     this.intent.callHorse = false;
     this.intent.turn = 0;
     this.intent.side = 0;
-    this.mountActive = false;
-    this.mountHeld = 0;
   }
 }
 

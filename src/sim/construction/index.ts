@@ -3,6 +3,7 @@
 // system that plans each morning and puts in each working hour, and the action provider for the player's own hands on a site.
 // Costs and rules are content (src/content/construction.json); the saved data is in state.ext['construction']. Everything works
 // headless; the territory, economy (`procure`), realm and advancement services are looked up lazily and may be missing.
+import { CommonWorks, commonText } from './common';
 import type { BuildingKind } from '../../content/types';
 import type { P2 } from '../../core/math';
 import type { Simulation } from '../sim';
@@ -47,6 +48,15 @@ export function installConstruction(sim: Simulation, deps: Wave3Deps): Construct
   const offs: Array<() => void> = [];
   offs.push(sim.registerSystem({ name: 'construction.hourly', phase: 'hourly', order: 70, shards: PLAN_SHARDS, run: (_ctx, info, shard = 0) => hourly(C, info, shard) }));
   offs.push(sim.actions.register(constructionProvider(C)));
+  const works = new CommonWorks(C);
+  offs.push(sim.registerSystem({ name: 'construction.common', phase: 'hourly', order: 72, run: (_ctx, info) => { if (C.save.common) works.hourly(info.hour); } }));
+  // what the player hears of the works of the place he is in
+  offs.push(sim.events.on('construction', (e) => {
+    if (e.phase !== 'placed' && e.phase !== 'done') return;
+    const rec = C.sitesById.get(e.site), b = C.state.buildings.get(e.building), at = sim.view.player();
+    if (!rec?.common || !b || !at || Math.hypot(b.x - at.x, b.z - at.z) > 320) return;
+    sim.events.emit('notify', { kind: 'info', text: commonText(C, rec, e.phase), person: C.state.run.playerId });
+  }));
 
   let memoKey = '';
   let memo: PlacementCheck | null = null;
@@ -117,6 +127,9 @@ export function installConstruction(sim: Simulation, deps: Wave3Deps): Construct
       const rec = C.openByBuilding.get(building);
       return rec ? viewOf(C, rec) : null;
     },
+
+    beginCommon: (settlement, kind, done, near) => works.begin(settlement, kind, done, near),
+    seedCommon: (now) => works.seed(now),
 
     outposts(): readonly OutpostView[] {
       return C.save.outposts.map((o) => ({ id: o.id, name: o.name, settlement: o.settlement, x: o.x, z: o.z, deposit: o.deposit, founded: o.founded, house: o.house }));

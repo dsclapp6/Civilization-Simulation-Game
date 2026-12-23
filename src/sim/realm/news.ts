@@ -113,7 +113,7 @@ export function newsList(R: Rlm, limit = 40): readonly NewsItem[] {
 
 /** Buildings worth a line when a neighbour finishes one, and how much they matter to their safety. */
 const BUILD_WEIGHT: Readonly<Record<string, number>> = {
-  wall: 0.7, tower: 0.65, gatehouse: 0.65, keep_stone: 0.75, motte: 0.5, palisade: 0.45, barracks: 0.6, training_yard: 0.5, archery_butts: 0.35,
+  wall: 0.7, tower: 0.65, watchtower: 0.5, gatehouse: 0.65, keep_stone: 0.75, motte: 0.5, palisade: 0.45, barracks: 0.6, training_yard: 0.5, archery_butts: 0.35,
   stable: 0.35, smithy: 0.3, bloomery: 0.3, watermill: 0.2, windmill: 0.2, market_hall: 0.2, guildhall: 0.2, warehouse: 0.15, church: 0.15,
   abbey_church: 0.15, cathedral: 0.2, school: 0.15, infirmary: 0.1, mine: 0.3, quarry: 0.2, clay_pit: 0.1, salt_pan: 0.1, lumber_camp: 0.1,
   kiln: 0.1, manor_house: 0.2, great_hall: 0.2, palace: 0.35, tannery: 0.1,

@@ -12,14 +12,20 @@ const KIND_MIX: Record<string, Array<[WoundKind, number]>> = {
   battle: [['cut', 0.34], ['pierce', 0.16], ['arrow', 0.28], ['blunt', 0.22]],
   raid: [['cut', 0.4], ['pierce', 0.2], ['arrow', 0.12], ['blunt', 0.28]],
   murder: [['pierce', 0.5], ['cut', 0.35], ['blunt', 0.15]],
+  // something heavy, or the ground
+  crush: [['blunt', 0.84], ['cut', 0.08], ['pierce', 0.08]],
   accident: [['blunt', 0.55], ['cut', 0.3], ['pierce', 0.15]],
   fire: [['burn', 1]],
   beast: [['bite', 0.8], ['pierce', 0.2]],
   siege: [['arrow', 0.35], ['blunt', 0.35], ['cut', 0.15], ['pierce', 0.15]],
 };
 
+/** A tree, a wall, a fall: what the coroner calls misadventure. */
+const CRUSHED = /\bfall|fell in|falling|gave way|slipped|slid off|kick of|hooves/;
+
 function mixFor(cause: string): Array<[WoundKind, number]> {
   const c = cause.toLowerCase();
+  if (CRUSHED.test(c)) return KIND_MIX.crush;
   for (const key of Object.keys(KIND_MIX)) if (c.includes(key)) return KIND_MIX[key];
   if (c.includes('wolf') || c.includes('boar') || c.includes('bite')) return KIND_MIX.beast;
   if (c.includes('war') || c.includes('skirmish')) return KIND_MIX.battle;
@@ -29,7 +35,7 @@ function mixFor(cause: string): Array<[WoundKind, number]> {
 function deathCauseOf(cause: string): DeathCause {
   const c = cause.toLowerCase();
   if (c.includes('battle') || c.includes('war') || c.includes('siege') || c.includes('skirmish')) return 'battle';
-  if (c.includes('accident') || c.includes('fire') || c.includes('fall')) return 'accident';
+  if (CRUSHED.test(c) || c.includes('accident') || c.includes('fire') || c.includes('fall')) return 'accident';
   if (c.includes('execut')) return 'execution';
   return 'violence';
 }

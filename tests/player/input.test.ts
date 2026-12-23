@@ -40,10 +40,11 @@ describe('movement keys', () => {
     expect(m.map(keys([]), ctx, 0.016).turn).toBe(0);
   });
 
-  it('runs only while Shift is held; R and X do nothing', () => {
+  it('runs only while Shift is held; R does nothing, and X only whistles', () => {
     const m = new InputMapper();
     const idle = { ...m.map(keys(['KeyW']), ctx, 0.016).input };
     for (const code of ['KeyR', 'KeyX']) {
+      expect(m.map(keys(['KeyW', code], [code]), ctx, 0.016).callHorse).toBe(code === 'KeyX');
       expect(m.map(keys(['KeyW', code], [code]), ctx, 0.016).input).toEqual(idle);
       expect(m.map(keys(['KeyW'], [], [code]), ctx, 0.016).input).toEqual(idle);
     }
@@ -51,7 +52,7 @@ describe('movement keys', () => {
     expect(m.map(keys(['KeyW'], [], ['ShiftLeft']), ctx, 0.016).input.sprint).toBe(false);
     const bound = [...Object.values(KEYMAP.input), ...Object.values(KEYMAP.hero), ...Object.values(KEYMAP.ui), ...Object.values(KEYMAP.battle)] as string[];
     expect(bound).not.toContain('KeyR');
-    expect(bound).not.toContain('KeyX');
+    expect(bound.filter((c) => c === 'KeyX')).toHaveLength(1);
   });
 
   it('passes mouse buttons through as attack and block', () => {

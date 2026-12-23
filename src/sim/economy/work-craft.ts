@@ -538,6 +538,7 @@ function woodWork(E: Econ, p: Person, d: WoodData): ActionOutcome {
     gains.push({ label: 'Timber', amount: timber, ref: 'timber' }, { label: 'Firewood', amount: wood, ref: 'firewood' });
     if (d.kind === 'apple') { const fruit = Math.max(2, stoch(E, 8 * d.scale)); giveOutput(E, p, 'vegetables', fruit); gains.push({ label: 'Apples', amount: fruit, ref: 'vegetables' }); }
     E.sim.view.markFelled(d.scatter);
+    E.sim.services.mishaps?.tree(d.scatter, p.id); // (it goes over, on whoever is under it: sim/mishaps)
     if (it) { E.notes.felled.push({ id: d.scatter, x: it.x, z: it.z, scale: it.scale, logs: timber, day: E.day }); E.notes.rev++; }
     boutDone(E, p, { skill: 'woodcutting', xp: 9, heavy: 1, bouts: 3 });
     wearOut(E, p, axe, 0.02 * 3, 'woodcutting');

@@ -116,6 +116,7 @@ const KINDS: readonly KindDef[] = [
   { kinds: ['manor_house', 'palace', 'great_hall', 'keep_stone', 'motte'], name: 'The manor', icon: 'crown', group: 'village' },
   { kinds: ['school', 'library'], name: 'The school', icon: 'book', group: 'village' },
   { kinds: ['archery_butts'], name: 'The archery butts', icon: 'archery', group: 'village' },
+  { kinds: ['watchtower'], name: 'The watchtower', icon: 'archery', group: 'village' },
   { kinds: ['well'], name: 'The well', icon: 'pin', group: 'village' },
   { kinds: ['tithe_barn'], name: 'The tithe barn', icon: 'box', group: 'village' },
 ];

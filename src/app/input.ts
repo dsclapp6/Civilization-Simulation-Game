@@ -32,11 +32,11 @@ export interface InputHost {
   drawn(): boolean;
   /** A hero run: few keys. The clock is not hurried or stopped by keys, and walking off is what stops a job of work. */
   simple?(): boolean;
-  /** Civilization pass: the player is riding (a hold of F is then a slow dismount, not a call). */
+  /** Civilization pass: the player is riding. */
   mounted?(): boolean;
   /** How fast the player is going (m/s), for how wide the keys steer. */
   pace?(): number;
-  /** Hold F: send for the player's horse (`PlayerApi.callHorse`). */
+  /** X, the whistle: send for the player's horse (`PlayerApi.callHorse`). */
   callHorse?(): void;
   /** G: draw or put away the weapon. */
   toggleWeapon(): void;

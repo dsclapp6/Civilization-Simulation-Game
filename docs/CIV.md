@@ -181,7 +181,7 @@ player unpauses), with these pages:
 - **Becoming a knight:** born to it (page → squire → dubbed at 18–21 with horse and armour), **valour** in battle (exists:
   sergeant → captain → knighted), **service** as a squire in a knight's household, or **dubbed by a ruler** (ruler mode can knight
   your own men — and you, if you rule, are dubbed by your liege). The dubbing is a scene: a vigil in the church, the accolade.
-- **Horses:** buy at markets and fairs, stable at home; **F** mounts the horse in front of you or your own (hold F to call it);
+- **Horses:** buy at markets and fairs, stable at home; **F** mounts the horse in front of you or your own (**X** whistles for it);
   gaits walk/trot/canter/gallop; **G** draws the weapon: from the saddle the sword cuts, the **spear/lance** is couched for a charge
   (hold attack while galloping), a spear thrusts; dismount with F. Horses can be wounded and fall.
 - **Towns defend themselves:** when a hostile army is near or the House is at war, gates shut at night (or always), the watch is

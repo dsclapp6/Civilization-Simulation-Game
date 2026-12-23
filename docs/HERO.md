@@ -107,7 +107,7 @@ you have just taken, which is yours to search.
 
 ## Your horse
 
-A horse of your own comes when you hold **F** (`src/sim/hero/mounts.ts`).
+A horse of your own comes when you whistle (**X**) (`src/sim/hero/mounts.ts`).
 
 | horse | speed | stands | price | level | where |
 |---|---|---|---|---|---|
@@ -215,6 +215,9 @@ What you wear shows on your man, in the world and on the Gear tab (`src/sim/hero
   builders choose for your lord). Three horses stand tied at its rail day and night: **E** on one hires her for 8d for two
   days; **F** beside her puts you in the saddle. When the hire runs out she is the stable's again (you may finish the ride you are on).
   (`src/sim/hero/index.ts` `ensureLivery`, `src/agents/animals.ts` `liveryOf`, `src/player/controller.ts` `hireHorse`)
+
+- **Work, building and what gives way.** Smiths at the anvil, towers that go up by stages, trees and walls that come down on people, bucket
+  lines at a fire: docs/WORKSHOPS.md.
 
 ## Fighting
 
@@ -357,7 +360,8 @@ One key, one thing. **Settings → Controls** binds any of them to another key; 
 | **W S A D** | Forward, back, left, right. With **W** held, A and D bend round; alone they turn you where you stand; with the weapon drawn they step aside |
 | Mouse, or **← →** | Turn the view |
 | **Shift** | Run (gallop on a horse) |
-| **F** | Horse: mount, dismount; hold to call yours |
+| **F** | Horse: mount, dismount |
+| **X** | Whistle for your horse: one press |
 | **E** | Do, talk, take; hold it for every choice |
 | **Tab** | Quick menu: weapons, healing, food |
 | **Z** | Sleep or wait |

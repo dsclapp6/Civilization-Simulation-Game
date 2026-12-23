@@ -9,6 +9,10 @@
 // cut corn, mown windrows, clean stubble), with a fresh working front at the boundary. The boundary glides
 // to each new value (no jumps between bouts) and standing crops are cut down behind it. Per-strip changes
 // rewrite only that strip's vertices (partial uploads), so a busy harvest costs next to nothing.
+//
+// Ploughing goes otherwise: furrow by furrow from the middle outwards, up the left side and down the right (sim/ploughing.ts), so a strip under
+// the plough is turned in whole furrows and the part of one behind the share. With a plough team on it (SimView.ploughing) that is exactly what
+// the share has passed over; without one it follows `work`.
 import { GLSL_FIRE_LIT, GLSL_INDOOR, bindFireLight } from '../assets/core/materials';
 import { BUILD_TINT_PARS } from './feedback/buildArea';
 import * as THREE from 'three';
@@ -17,6 +21,7 @@ import { clamp, hash01 } from '../core/math';
 import type { StripState, StripTask, StripView } from '../core/view';
 import type { AssetLibrary, InstancedKit } from '../assets/types';
 import type { WorldModel } from '../world/types';
+import { furrowCount, HEADLAND } from '../sim/ploughing';
 import { Ground } from '../world/types';
 import type { TerrainUniforms } from './terrain/terrainMaterial';
 import { GLSL_SURF_PARS, SURFACE_TEX } from '../assets/core/surfaceTextures';
@@ -64,6 +69,14 @@ interface StripGeom {
   shown: number;
   from: number;
   glide: number;
+  /** Furrows of a ploughing, the headland at each end (m), and which way the across coordinate runs (+1 to the right of one going up it). */
+  furrows: number;
+  headland: number;
+  hand: 1 | -1;
+  /** Furrows turned by the plough team on it, as drawn (null = no team). */
+  front: number | null;
+  /** The strip is ploughed, but the furrows the team left out are still being shown turned: its new look waits for that. */
+  closing: boolean;
   /** Harrowing finished on this ploughed strip (the sim does not show it; kept until the state changes). */
   harrowed: boolean;
   /** Crop instances of this strip that can be cut (ripe or being reaped/mown), in the current crop meshes. */
@@ -131,6 +144,12 @@ function lerpHex(a: number, b: number, t: number, out: THREE.Color): THREE.Color
   return out.copy(ca).lerp(cb, t);
 }
 
+/** Does the across coordinate (from p[0]) run to the right of one going along the strip away from that edge? (as sim/ploughing.ts reads it) */
+function handOf(p: readonly THREE.Vector2[], longIsV: boolean): 1 | -1 {
+  const near = longIsV ? p[1] : p[3], far = longIsV ? p[3] : p[1];
+  return (near.x - p[0].x) * -(far.y - p[0].y) + (near.y - p[0].y) * (far.x - p[0].x) >= 0 ? 1 : -1;
+}
+
 export interface FieldSettings {
   stripDistance: number;
   cropRadius: number;
@@ -151,6 +170,7 @@ uniform vec3 uMownCol;
 uniform vec3 uRowCol;
 varying vec4 vField;
 varying vec4 vWork;
+varying vec4 vLane;
 varying vec3 vFWorld;
 float fHash(vec2 p) { p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
 float fNoise(vec2 p) {
@@ -167,6 +187,18 @@ void doneLook(float task, float vary, inout vec3 col, inout float fur, inout flo
   else if (task < 5.5) { col = uHarvCol * vary; fur = 0.25; rows = 0.4; pat = ${PAT_SWATHES}.0; }
   else if (task < 6.5) { col = uMownCol * vary; fur = 0.05; rows = 0.0; pat = 2.0; }
   else if (task < 7.5) { col = uStubCol * vary; fur = 0.2; rows = 0.5; pat = 0.0; }
+}
+// ploughing: 1 where the ground is turned; fresh = how lately (the furrow being cut, fading behind the share)
+float turned(float bw, out float fresh) {
+  float n = abs(vLane.z), w = vLane.y / n, cutLen = vLane.x - 2.0 * vLane.w;
+  float r = (vField.x - vLane.y * 0.5) * sign(vLane.z) + (fNoise(vFWorld.xz * 1.7) - 0.5) * 0.16;
+  float k = min(2.0 * floor(abs(r) / w) + (r > 0.0 ? 1.0 : 0.0), n - 1.0);
+  float v = vField.y - vLane.w, along = mod(k, 2.0) < 0.5 ? v : cutLen - v;
+  float edge = clamp(vWork.x - k, 0.0, 1.0) * cutLen;
+  float d = edge - along;
+  float done = smoothstep(-bw, bw, d) * smoothstep(-0.25, 0.25, v) * smoothstep(-0.25, 0.25, cutLen - v) * step(0.0005, vWork.x - k);
+  fresh = done * step(vWork.x - k, 1.0) * (1.0 - smoothstep(1.0, 16.0, d));
+  return done;
 }
 vec3 fieldLook(vec3 col, float fur, float rows, float pat, float aa) {
   float furrow = sin(vField.x * 6.2831853 / 0.9);
@@ -218,6 +250,8 @@ export class FieldSystem {
   private cropsDirty = true;
   /** Strips whose drawn work is gliding towards a new value. */
   private readonly gliding = new Set<StripGeom>();
+  /** Strips drawn by their plough team's share. */
+  private teamed = new Set<StripGeom>();
   private readonly zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
   private readonly tmpM = new THREE.Matrix4();
   /** Crop meshes whose whole instance buffer waits for upload (cleared when drawn). */
@@ -249,12 +283,15 @@ export class FieldSystem {
         .replace('#include <common>', `#include <common>
 attribute vec4 aField;
 attribute vec4 aWork;
+attribute vec4 aLane;
 varying vec4 vField;
 varying vec4 vWork;
+varying vec4 vLane;
 varying vec3 vFWorld;`)
         .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
 vField = aField;
 vWork = aWork;
+vLane = aLane;
 vFWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <opaque_fragment>', GLSL_FIRE_LIT)
@@ -276,10 +313,13 @@ float mlAA = 0.0;
   float dFur = vField.z, dRows = vField.w, dPat = vWork.w;
   doneLook(vWork.y, vWork.z, dCol, dFur, dRows, dPat);
   float bw = fwidth(vField.y) * 0.75 + 0.03;
-  float done = vWork.y > 0.5 ? 1.0 - smoothstep(vWork.x - bw, vWork.x + bw, vField.y) : 0.0;
+  bool plough = vWork.y > 0.5 && vWork.y < 1.5;
+  float fresh = 0.0;
+  float done = plough ? turned(bw, fresh) : vWork.y > 0.5 ? 1.0 - smoothstep(vWork.x - bw, vWork.x + bw, vField.y) : 0.0;
   vec3 col = mix(fieldLook(diffuseColor.rgb, vField.z, vField.w, vWork.w, aa), fieldLook(dCol, dFur, dRows, dPat, aa), done);
   mlFur = mix(vField.z, dFur, done);
-  if (vWork.y > 0.5 && vWork.y < 7.5 && vWork.x > 0.02) {
+  if (plough) col *= 1.0 - 0.3 * fresh;
+  else if (vWork.y > 0.5 && vWork.y < 7.5 && vWork.x > 0.02) {
     // the working front: freshly turned or cut ground just behind the boundary
     float d = vWork.x - vField.y;
     float front = smoothstep(-0.05, 0.12, d) * (1.0 - smoothstep(0.25, 1.1, d));
@@ -319,7 +359,7 @@ totalEmissiveRadiance += mlBuildGlow(mlBuildM);`)
   normal = normalize(abs(det) * normal - grad);
 }`);
     };
-    this.material.customProgramCacheKey = () => 'millennia-strips-3';
+    this.material.customProgramCacheKey = () => 'millennia-strips-4';
   }
 
   configure(s: FieldSettings): void { this.settings = s; this.cropsDirty = true; }
@@ -332,6 +372,7 @@ totalEmissiveRadiance += mlBuildGlow(mlBuildM);`)
     this.tiles.clear();
     this.strips.clear();
     this.gliding.clear();
+    this.teamed.clear();
     for (const sv of list) {
       if (sv.poly.length < 4) continue;
       const p = sv.poly.slice(0, 4).map((q) => new THREE.Vector2(q.x, q.z));
@@ -344,7 +385,8 @@ totalEmissiveRadiance += mlBuildGlow(mlBuildM);`)
         id: sv.id, tile: this.tileKey(cx, cz), start: 0, count: 0, p, longIsV, width, length,
         cx, cz, radius: Math.hypot(width, length) / 2, state: sv.state, crop: sv.crop, growth: sv.growth,
         vary: 0.94 + hash01(sv.id, 3) * 0.12, task: sv.task ?? null, work, shown: work, from: work, glide: 1,
-        harrowed: false, cut: null, cutAt: 0,
+        harrowed: false, cut: null, cutAt: 0, furrows: furrowCount(length, width), headland: Math.min(HEADLAND, (length - 8) / 2), front: null, closing: false,
+        hand: handOf(p, longIsV),
       };
       this.strips.set(sv.id, g);
       let t = this.tiles.get(g.tile);
@@ -385,7 +427,7 @@ totalEmissiveRadiance += mlBuildGlow(mlBuildM);`)
       tris += nu * nv * 2;
       return { nu, nv };
     });
-    const pos = new Float32Array(verts * 3), col = new Float32Array(verts * 3), fld = new Float32Array(verts * 4), wrk = new Float32Array(verts * 4);
+    const pos = new Float32Array(verts * 3), col = new Float32Array(verts * 3), fld = new Float32Array(verts * 4), wrk = new Float32Array(verts * 4), lane = new Float32Array(verts * 4);
     const index = new Uint32Array(tris * 3);
     const q = new THREE.Vector2();
     const lift = lod === 0 ? 0.1 : 0.35;
@@ -399,6 +441,7 @@ totalEmissiveRadiance += mlBuildGlow(mlBuildM);`)
           pos[v * 3] = q.x; pos[v * 3 + 1] = this.world.heightAt(q.x, q.y) + lift; pos[v * 3 + 2] = q.y;
           fld[v * 4] = (i / nu) * g.width;
           fld[v * 4 + 1] = (j / nv) * g.length;
+          lane[v * 4] = g.length; lane[v * 4 + 1] = g.width; lane[v * 4 + 2] = g.hand * g.furrows; lane[v * 4 + 3] = g.headland;
           v++;
         }
       }
@@ -422,6 +465,7 @@ totalEmissiveRadiance += mlBuildGlow(mlBuildM);`)
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.setAttribute('aField', new THREE.BufferAttribute(fld, 4));
+    geo.setAttribute('aLane', new THREE.BufferAttribute(lane, 4));
     geo.setAttribute('aWork', new THREE.BufferAttribute(wrk, 4));
     geo.setIndex(new THREE.BufferAttribute(index, 1));
     geo.computeVertexNormals();
@@ -474,8 +518,8 @@ totalEmissiveRadiance += mlBuildGlow(mlBuildM);`)
     const wrk = geo.getAttribute('aWork') as THREE.BufferAttribute;
     const c = this.tmpC2;
     const { furrow, rows, pattern } = this.stripLook(g, c);
-    const code = g.task ? TASK_CODE[g.task] : 0;
-    const boundary = g.task ? g.shown * g.length : 0;
+    const code = g.front !== null ? TASK_CODE.plough : g.task ? TASK_CODE[g.task] : 0;
+    const boundary = this.boundaryOf(g);
     const ca = col.array as Float32Array, fa = fld.array as Float32Array, wa = wrk.array as Float32Array;
     for (let v = g.start; v < g.start + g.count; v++) {
       ca[v * 3] = c.r; ca[v * 3 + 1] = c.g; ca[v * 3 + 2] = c.b;
@@ -492,6 +536,49 @@ totalEmissiveRadiance += mlBuildGlow(mlBuildM);`)
     wrk.needsUpdate = true;
   }
 
+  /** How far the work is drawn: metres along the strip, or furrows turned when it is being ploughed. */
+  private boundaryOf(g: StripGeom): number {
+    if (g.front !== null) return g.front;
+    return g.task === 'plough' ? g.shown * g.furrows : g.task ? g.shown * g.length : 0;
+  }
+
+  /** The strips under a plough team: each is turned as far as its share has come (a jump, a stretch passed over in the telling, is glided over). */
+  setFronts(list: ReadonlyArray<{ strip: number; cut: number }>, dt: number): void {
+    if (list.length === 0 && this.teamed.size === 0) return;
+    const now = new Set<StripGeom>();
+    for (const f of list) {
+      const g = this.strips.get(f.strip);
+      if (!g || !(g.task === 'plough' || (g.task === null && (g.state === 'bare' || g.state === 'fallow' || g.state === 'stubble')))) continue;
+      now.add(g);
+      if (g.front === null) {
+        g.front = g.task === 'plough' ? Math.min(f.cut, Math.max(g.shown * g.furrows, f.cut - 0.5)) : f.cut;
+        const t = this.tiles.get(g.tile);
+        if (t?.geo) this.writeStrip(t, g, true);
+        continue;
+      }
+      const gap = f.cut - g.front;
+      if (g.closing || Math.abs(gap) < 1e-4) continue;
+      g.front = gap > 0.12 ? g.front + Math.min(gap, dt * 0.7) : f.cut;
+      this.writeBoundary(g);
+    }
+    let closed = false;
+    for (const g of this.teamed) {
+      if (g.closing) {
+        // ploughed: the last furrows turn over in a few seconds
+        g.front = (g.front ?? g.furrows) + dt * Math.max(0.7, g.furrows / 5);
+        if (g.front < g.furrows) { now.add(g); this.writeBoundary(g); continue; }
+        g.closing = false; closed = true;
+        now.delete(g);
+      }
+      if (now.has(g)) continue;
+      g.front = null;
+      const t = this.tiles.get(g.tile);
+      if (t?.geo) this.writeStrip(t, g, true);
+    }
+    this.teamed = now;
+    if (closed) this.recolor(this.lastList);
+  }
+
   /** Only the drawn work boundary of one strip (gliding). */
   private writeBoundary(g: StripGeom): void {
     const t = this.tiles.get(g.tile);
@@ -499,7 +586,7 @@ totalEmissiveRadiance += mlBuildGlow(mlBuildM);`)
     if (!geo) return;
     const wrk = geo.getAttribute('aWork') as THREE.BufferAttribute;
     const wa = wrk.array as Float32Array;
-    const boundary = g.task ? g.shown * g.length : 0;
+    const boundary = this.boundaryOf(g);
     for (let v = g.start; v < g.start + g.count; v++) wa[v * 4] = boundary;
     wrk.addUpdateRange(g.start * 4, g.count * 4);
     wrk.needsUpdate = true;
@@ -521,6 +608,7 @@ totalEmissiveRadiance += mlBuildGlow(mlBuildM);`)
       if (task) working++;
       const stateChanged = g.state !== sv.state || g.crop !== sv.crop || Math.abs(g.growth - sv.growth) >= 1e-3;
       const taskChanged = g.task !== task;
+      if (g.front !== null && sv.state === 'ploughed' && g.state !== 'ploughed' && g.front < g.furrows) { g.closing = true; continue; }
       if (!stateChanged && !taskChanged && Math.abs(g.work - work) < 1e-4) continue;
       const stageBefore = this.cropKey(g);
       if (stateChanged && g.state !== sv.state) g.harrowed = false;

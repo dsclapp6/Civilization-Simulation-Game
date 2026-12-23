@@ -224,6 +224,11 @@ export interface ConstructionApi {
    * household's own plots. Cached: the same array comes back until the territory, the sites, the day or their holdings change.
    */
   buildArea?(person: PersonId): ReadonlyArray<readonly P2[]>;
+  // ---- additive: the works of the places themselves (common.ts, docs/WORKSHOPS.md) ----
+  /** A place begins a work for itself (`done` 0..1: how far it has got already). Returns the site's id, or 0. */
+  beginCommon?(settlement: number, kind?: BuildingKind, done?: number, near?: P2): number;
+  /** The places are at their works from now on; the `now` nearest the player at once, the others by and by. Once in a game. */
+  seedCommon?(now: number): void;
   // ---- additive: walls laid in a line ----
   /** A run of wall or palisade (with towers and a gate if asked) from one point to another, priced and checked as one plan. No side effects. */
   planLine?(person: PersonId, kind: BuildingKind, from: P2, to: P2, opts?: LineOptions): LinePlan;

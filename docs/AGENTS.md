@@ -210,7 +210,7 @@ strip · stubble", "Common pasture", "Oak".
 * A person the law holds (`ScheduleDeps.held` = `law.captivity`) neither works nor travels nor goes to church: he is indoors at the door of his
   cell at every hour of every day, or away (not in the zone) if he is held in another place; with no cell yet (he is being led) the schedule
   only keeps him from his day while the law's walk (the leader's `goto`) takes him there. `tests/agents/prisoner.test.ts`.
-* **Hold F** (`ZoneApi.callHorse(person)`): the household's horse — any `horse…` in its stores, including the quality-tagged `horse#1`, which the
+* **X, the whistle** (`ZoneApi.callHorse(person)`): the household's horse — any `horse…` in its stores, including the quality-tagged `horse#1`, which the
   herd signature (`animalSignature`) used not to see — trots to its owner from where it stands in the zone; if it is stabled for the night
   or outside the zone it comes in from the edge of sight (`CALL_EDGE` 170 m) after the time its ride takes, and stands by him. Refused,
   with the reason, when the household keeps no horse or it is beyond the whistle (`CALL_REACH` 900 m). `eta` goes to the HUD. A horse the

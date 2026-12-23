@@ -155,6 +155,9 @@
 .mu-root .mu-hud.mu-compact :is(.mu-plate,.mu-compass) {backdrop-filter:none}
 .mu-root .mu-hud .mu-compass {border:1px solid #65573a;border-radius:3px;background:var(--paper);box-shadow:0 2px 9px #0005}
 .mu-root .mu-hud .mu-hud-prompt {--ink-2:var(--ivory);--ink-3:#e6d1ac;--vermilion:#ffab8a}
+/* The bar of the job in hand: ink on the bare ground could not be read. */
+.mu-root .mu-hud .mu-hud-action {background:#0e1b22e0;color:var(--ivory);border:1px solid #cfae73aa;border-radius:4px;--gold:var(--gilt)}
+.mu-root .mu-hud .mu-hud-action .mu-bar {background:#ffffff26}
 .mu-root .mu-hud .mu-hero-plate {
   background:#0e1b22ef;color:var(--ivory);border:1px solid #cfae73aa;
   padding:5px 12px 5px 6px;border-radius:3px;gap:10px;

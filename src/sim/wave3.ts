@@ -72,6 +72,8 @@ export interface CombatApi {
   harm(person: PersonId, intensity: number, cause: string): HarmResult;
   /** Fire in the place the defenders stand for: it takes the heart out of them (docs/WAR.md §Fire and rebuilding). */
   dismay?(settlement: number, by: number): void;
+  /** Someone in a fight is struck off his feet by a thing that fell on him. */
+  knock?(person: PersonId, seconds: number): void;
 
   wounds(person: PersonId): readonly Wound[];
   onFightEnded(fn: (r: FightResult) => void): () => void;
@@ -99,6 +101,13 @@ export interface CombatApi {
   tend?(healer: PersonId, patient: PersonId): { ok: boolean; message: string };
   /** Someone out hunting looses an arrow at a beast: false when it is out of reach. */
   shootBeast?(person: PersonId, animal: number): boolean;
+  /** Straw targets are set up to be shot at (in the place of those that stood before; none: they are taken away). `heard` is told of every
+   *  arrow of the player's, or of someone shooting at the straw, when it has come down. */
+  setButts?(list: readonly StrawButt[], heard?: (a: StrawArrow) => void): void;
+  /** Someone looses at a target, meaning to strike it so far right of and above the middle (m): false when he is not about. */
+  shootButt?(person: PersonId, butt: number, u: number, v: number): boolean;
+  /** The arrows are pulled out of the straw. */
+  pullArrows?(): void;
   /** Whole again at once: every wound closed (a bout between friends, the tale's people after a fight). */
   mend?(person: PersonId): void;
   /** The carcass of a beast has been taken up (sim/wilds): nothing lies there any more. */
@@ -106,6 +115,12 @@ export interface CombatApi {
   /** The player controller's hook (src/player): attack / block / aim and how the body should look and move. */
   player?: PlayerCombatPort;
 }
+
+/** A straw target: the middle of its face, the way the face looks (rad), and its radius (m). */
+export interface StrawButt { id: number; x: number; y: number; z: number; yaw: number; r: number }
+/** An arrow that has come down while targets stood: in one of them, or (butt 0) wide of it. u, v: how far right of and above the middle it
+ *  struck or passed, as the shooter sees it (m; null: it never came so far). x0, z0: where it was loosed. */
+export interface StrawArrow { shooter: number; player: boolean; butt: number; u: number | null; v: number | null; x0: number; z0: number }
 
 /** One sub-step of the player's body, as the controller reports it to the combat module. */
 export interface PlayerCombatFrame {
@@ -357,6 +372,25 @@ export interface AdvancementApi {
   settlementBonus?(settlement: number, key: string): number;
 }
 
+/** Working world pass (docs/WORKSHOPS.md): cause and effect round the player. Everything here is acted out in the detail zone only. */
+export interface MishapsApi {
+  /** A tree cut through (a scatter id) by this person: it goes over, away from the axe, on whoever is under it. */
+  tree(scatter: number, by: PersonId): void;
+  /** A building comes down: `why` 'fire', 'hewn' or 'siege'; `dir` the way it goes; `span` how much of a length of wall. */
+  building(id: number, why: string, o?: { dir?: number; span?: number; by?: PersonId }): void;
+  falls(): readonly import('../core/view').FallView[];
+  /** Is it on its way down now? */
+  falling(building: number): boolean;
+  /** Are there hands at this fire with water? It does not spread so easily then. */
+  fought(building: number): boolean;
+  /** Something strikes a person (`drop`: a fall from that high): the wound, the cry, and those near run to him. */
+  strike(person: PersonId, intensity: number, cause: string, o?: { x?: number; z?: number; drop?: number; quiet?: boolean }): HarmResult;
+  /** One of the accidents of a day's work to somebody near the player (tests, dev); its kind, '' = nobody is at anything dangerous. */
+  accident?(kind?: string): string;
+  /** This man's tree falls now (tests, dev). */
+  fell?(by: PersonId): boolean;
+}
+
 export interface HappeningsApi {
   /** Active disaster/event ids touching a settlement (plague, famine, fire, fair…). */
   activeAt(settlement: number): readonly string[];
@@ -368,6 +402,10 @@ export interface HappeningsApi {
   wouldBurn?(building: number): string | null;
   /** Puts fire to it (a torch, a burning arrow); `burnt` = it is burnt out already (a place that fell while he was away). */
   setFire?(building: number, opts?: { burnt?: boolean }): boolean;
+  /** Enough water has been thrown on it: the fire is out, and what it did is mended in time. */
+  quench?(building: number): boolean;
+  /** What was broken there is put on the neighbours' list to mend. */
+  mend?(building: number): void;
 }
 
 /**
@@ -456,6 +494,8 @@ export interface Wave3Services {
   standing?: StandingApi;
   /** Owner's pass (Dec 2026): berries, carcasses and the traffic of the roads (src/sim/wilds). */
   wilds?: WildsApi;
+  /** Working world pass: what gives way and falls, fires fought with buckets, people hurt and helped (src/sim/mishaps, docs/WORKSHOPS.md). */
+  mishaps?: MishapsApi;
   /** Hero pass: the single hero's level, gear, skills and tasks (src/sim/hero). */
   hero?: import('./hero').HeroRuntime;
 }

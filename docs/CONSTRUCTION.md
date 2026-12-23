@@ -161,6 +161,8 @@ home raised in play, say), gets `[]`.
 The same array comes back until the territory's `version()`, the module's `version()`, the day, the places or outposts held or the
 household's home change (`tests/sim/construction/area.test.ts`).
 
+**The works of the place itself** (`common.ts`: wells, watchtowers, cottages and more, one at a time, nobody paid): docs/WORKSHOPS.md §Works.
+
 ## 5. Saved data and events
 
 `state.ext['construction']` (created on first use): `{ v, nextSite, nextOutpost, sites[], outposts[], razed[], stats }`. Everything
