@@ -33,7 +33,14 @@ export interface SiegeSetup {
   lordAt?: { x: number; z: number };
   /** false: nothing happens that was not ordered (no volleys together, sorties or stones: combat/siegeEvents.ts). */
   unplanned?: boolean;
+  /**
+   * The host forms up first (combat/muster.ts): out of the camp at `from` to the line whose front rank's middle is `line`. `at`: where the men
+   * who were to be seen about the camp stood. `march`: they come up the road in file, with no camp behind them.
+   */
+  muster?: MusterPlan;
 }
+
+export interface MusterPlan { line: { x: number; z: number }; from: { x: number; z: number }; march?: boolean; at?: Record<PersonId, { x: number; z: number }> }
 
 /** `engage`'s options as the war code uses them (the contract's, plus the storm and the command). */
 export interface WarEngageOpts {
@@ -94,6 +101,8 @@ export interface WallSide {
 
 export interface SiegeStatus {
   settlement: number;
+  /** The host is still forming up: the player's place in the line, whether he is in it, and the share of the men in theirs. */
+  muster?: { x: number; z: number; there: boolean; formed: number };
   /** Gate: 'shut' (barred), 'open' (let in), 'broken' (battered in). 0..1 integrity of the gate leaves. */
   gate: 'shut' | 'open' | 'broken' | 'none';
   gateIntegrity: number;

@@ -192,7 +192,7 @@ export function installMilitary(sim: Simulation, deps: Wave3Deps): MilitaryRunti
       return a ? fallBack(M, a, from) : { ok: false, reason: 'No such army' };
     },
     surrender: (settlement) => M.sieges.yieldTo(settlement),
-    stormNow(armyId) {
+    stormNow(armyId, muster) {
       const a = M.army(armyId);
       if (!a) return { ok: false, reason: 'No such army' };
       let rec = M.data.sieges.find((s) => s.army === armyId);
@@ -203,7 +203,8 @@ export function installMilitary(sim: Simulation, deps: Wave3Deps): MilitaryRunti
         rec = M.sieges.begin(a, sid) ?? undefined;
         if (!rec) return { ok: false, reason: 'The place cannot be besieged' };
       }
-      M.sieges.assault(rec, a);
+      M.muster = muster ?? null;
+      try { M.sieges.assault(rec, a); } finally { M.muster = null; }
       return { ok: true };
     },
     takeUp: (armyId) => takeUp(M, armyId),

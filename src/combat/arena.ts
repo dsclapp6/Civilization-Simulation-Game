@@ -712,7 +712,7 @@ export class Arena {
     for (const fight of this.fights.values()) {
       if (fight.ended) continue;
       fight.scene?.step(dt);
-      if (fight.cmd) { fight.cmd.update(dt); commanderStep(this, fight, dt); }
+      if (fight.cmd) { fight.cmd.update(dt); if (!fight.scene?.muster) commanderStep(this, fight, dt); }
     }
     const list = this.fighters;
     // who acts first rotates every step, so neither side gets the first blow of every exchange
@@ -1553,7 +1553,7 @@ export class Arena {
 
   private checkFights(span: number): void {
     for (const fight of [...this.fights.values()]) {
-      if (fight.ended) continue;
+      if (fight.ended || fight.scene?.muster) continue;
       fight.t += span;
       fight.quiet += span;
       if (fight.fresh) feed(this, fight, span);
@@ -1900,6 +1900,11 @@ export class Arena {
   ladderSide(side: number): { ok: boolean; reason?: string } {
     for (const f of this.fights.values()) if (f.scene && !f.ended) return f.scene.ladderSide(side);
     return { ok: false, reason: 'There is no storm' };
+  }
+
+  mustering(): boolean {
+    for (const f of this.fights.values()) if (f.playerIn && !f.ended && f.scene?.muster) return true;
+    return false;
   }
 
   siegeStatus(): SiegeStatus | null {

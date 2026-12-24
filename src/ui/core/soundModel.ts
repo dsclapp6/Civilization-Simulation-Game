@@ -10,7 +10,9 @@ export type SfxName =
   // the whistle for the horse
   | 'whistle'
   // what gives way: timber creaking and cracking, the crash of a house or a wall, water on a fire
-  | 'creak' | 'crash' | 'splash';
+  | 'creak' | 'crash' | 'splash'
+  // the trumpets before a storm
+  | 'trumpet';
 
 export interface WorkSound {
   sfx: SfxName;

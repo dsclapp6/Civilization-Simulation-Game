@@ -533,7 +533,7 @@ function beginDetail(M: Mil, rec: BattleRec, a: Army, d: Army, mine: Army): void
     opts.fielded = (id, side) => { (side === 0 ? rec.detailA : rec.detailD).push(id); };
   }
   rec.fight = combat.engage(sides, opts);
-  M.notify(`Battle is joined at ${M.placeName(rec.settlement)}! ${M.houseName(a.house)} against ${M.houseName(d.house)}.`, 'danger', pid);
+  if (!opts.siege?.muster) M.notify(`Battle is joined at ${M.placeName(rec.settlement)}! ${M.houseName(a.house)} against ${M.houseName(d.house)}.`, 'danger', pid);
   M.touch();
 }
 
@@ -548,6 +548,11 @@ function siegeSetup(M: Mil, rec: BattleRec, a: Army, attackers: number, people: 
     mined: (siege?.mine ?? 0) >= 1,
     camp: { x: a.x, z: a.z },
   };
+  if (M.muster) {
+    const at: Record<number, { x: number; z: number }> = {};
+    for (const p of people) { const ag = M.zone?.agent(p.id); if (ag) at[p.id] = { x: ag.x, z: ag.z }; }
+    setup.muster = { ...M.muster, at };
+  }
   // the army's plan: who is in which company, and what the company is to do (the player's army or the enemy's, the same)
   if (!a.plan) a.plan = defaultPlan(M, a);
   Object.assign(setup, planTasks(a, people));
@@ -611,7 +616,8 @@ export function stepBattles(M: Mil, dt: number): void {
       if (a && d) finishMacro(M, rec, a, d); else dropBattle(M, rec);
       continue;
     }
-    rec.clock -= dt;
+    // (the storm's own time begins with the trumpets)
+    if (!(rec.fight && rec.siege >= 0 && M.combat?.mustering?.())) rec.clock -= dt;
     const over = rec.result !== '' || rec.clock <= 0 || (M.combat && rec.fight && !M.combat.isFighting(M.playerId) && rec.clock < CFG.detailSeconds - 15 && M.data.battles.length > 0 && detailEnded(M, rec));
     if (over) concludeDetail(M, rec);
   }

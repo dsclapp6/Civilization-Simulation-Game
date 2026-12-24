@@ -111,3 +111,50 @@
 .mu-hero-run .mu-tracker.folded .mu-tracker-step { display: flex; margin: 1px 0 0; font-size: 14px; line-height: 1.25; }
 .mu-hero-run .mu-tracker.folded .mu-tracker-prog { display: flex; }
 .mu-hero-run .mu-tracker.folded .mu-tracker-title { font-size: 13px; opacity: 0.8; }
+
+/* ---- Small prompts (Dec 24 2026; docs/CLARITY.md §Hints): a line of type on the world, not a card over it ---- */
+.mu-look-hint, .mu-once { opacity: 0; visibility: hidden; transition: opacity 0.9s ease, visibility 0s linear 0.9s; }
+.mu-look-hint.on, .mu-once.on { opacity: 1; visibility: visible; transition: opacity 0.4s ease; }
+.mu-root .mu-look-hint, .mu-look-hint, .mu-look-hint:hover { bottom: 30px; padding: 5px 12px; border: 0; border-radius: 4px; background: rgba(14, 10, 6, 0.5); color: #f3e8cd !important; box-shadow: none; font-size: 13.5px; text-shadow: 0 1px 2px #000; filter: none; }
+
+.mu-xhair-label { top: calc(50% + 20px); padding: 0; background: none; font-size: 13px; display: flex; align-items: center; gap: 7px; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
+.mu-xhair-label.mu-hide { display: none; }
+.mu-xhair-do { display: inline-flex; align-items: center; gap: 5px; margin: 0; font-size: 13px; }
+.mu-xhair-name { font-size: 12.5px; font-weight: 400; opacity: 0.72; }
+.mu-xhair-why { font-size: 12px; }
+.mu-xhair-label .mu-key { min-width: 17px; height: 17px; font-size: 11px; line-height: 15px; }
+
+.mu-root .mu-hud .mu-hud-prompt { min-width: 0; padding: 4px 10px; background: rgba(14, 10, 6, 0.42); border: 0; border-radius: 4px; box-shadow: none; outline: none; }
+.mu-root .mu-hud .mu-hud-prompt::before, .mu-root .mu-hud .mu-hud-prompt::after { display: none; }
+.mu-hud-prompt-main { gap: 7px; }
+.mu-hud-prompt-main .mu-key { min-width: 20px; height: 20px; font-size: 12px; }
+.mu-hud-prompt-label { font-size: 14.5px; }
+.mu-hud-prompt-target { font-size: 13.5px; opacity: 0.8; }
+.mu-hud-prompt-dot { display: none; }
+.mu-hud-prompt-reason { margin: 1px 0 0 27px; font-size: 12px; }
+
+/* the work in hand: a thin line that fills, its name over it */
+.mu-root .mu-hud .mu-hud-action { width: 210px; padding: 4px 6px 5px; background: none; border: 0; box-shadow: none; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
+.mu-root .mu-hud .mu-hud-action::before, .mu-root .mu-hud .mu-hud-action::after { display: none; }
+.mu-hud-action-top { font-size: 13px; font-weight: 600; margin-bottom: 3px; }
+.mu-root .mu-hud .mu-hud-action .mu-bar { height: 5px; border-radius: 3px; background: rgba(10, 7, 4, 0.55); box-shadow: 0 0 0 1px rgba(10, 7, 4, 0.45); }
+.mu-hud-action-bout { margin-top: 2px; font-size: 11px; opacity: 0.75; }
+.mu-hud-action-step { margin-top: 2px; }
+.mu-hud-action-steplabel { font-size: 12px; }
+.mu-hud-action-pips i { width: 5px; height: 5px; }
+
+/* the stroke: one bar over it, with the word it earned; its name and key only until it is known */
+.mu-root .mu-hud .mu-mini { right: auto; left: 50%; transform: translateX(-50%); bottom: 178px; width: 210px; padding: 4px 6px; background: none; border: 0; box-shadow: none; color: #f3e8cd; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
+.mu-root .mu-hud .mu-mini::before, .mu-root .mu-hud .mu-mini::after { display: none; }
+.mu-mini-title { font-size: 12.5px; font-weight: 600; margin-bottom: 4px; text-align: center; }
+.mu-mini-track { height: 9px; border-radius: 4px; background: rgba(10, 7, 4, 0.6); box-shadow: 0 0 0 1px rgba(10, 7, 4, 0.5); }
+.mu-mini-key { font-size: 15px; margin-bottom: 3px; }
+.mu-mini-target { height: 64px; margin-bottom: 4px; border-radius: 6px; }
+.mu-mini-word { height: 15px; margin-top: 2px; font-size: 12.5px; }
+.mu-mini-word.perfect { color: #ffdc7a; }
+.mu-mini-word.good { color: #b8e0a0; }
+.mu-mini-word.miss { color: #f0a08c; }
+.mu-mini-help { font-size: 11.5px; }
+.mu-mini-sum { display: none; }
+.mu-mini.known .mu-mini-title, .mu-mini.known .mu-mini-help { display: none; }
+.mu-root .mu-hud .mu-mini.known { bottom: 160px; }

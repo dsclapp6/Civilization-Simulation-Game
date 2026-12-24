@@ -22,6 +22,20 @@ describe('the mouse looks', () => {
     expect(m.state).toBe('look');
   });
 
+  it('a button let go where the page could not hear it does not hold the shield up for good', () => {
+    const m = new MouseModes();
+    m.gained();
+    m.down(2, 5, 5, armed, 0);
+    m.down(0, 5, 5, armed, 0.1);
+    expect([m.attack, m.block]).toEqual([true, true]);
+    m.held(3); // both still down: nothing changes
+    expect([m.attack, m.block]).toEqual([true, true]);
+    m.held(1); // the right button is up, whoever heard it
+    expect([m.attack, m.block]).toEqual([true, false]);
+    m.held(0);
+    expect(m.attack).toBe(false);
+  });
+
   it('turns the view whenever the pointer is locked, with no button held', () => {
     const m = new MouseModes();
     expect(m.orbiting(looking)).toBe(true);

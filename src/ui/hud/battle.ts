@@ -4,6 +4,7 @@
 // registered through `registerHudPart` and keys asked through `registerHotkey` (src/ui/core/extHud.ts), so the HUD and the key
 // dispatch need no edit. All the rules — what a key selects, what the wheel offers, what an order is — are in
 // src/sim/military/commandModel.ts; this is the DOM over them.
+import { OnceHint } from '../core/hints';
 import { KEYMAP } from '../../player/types';
 import type { HoldStatus, SiegeStatus } from '../../sim/military/war';
 import {
@@ -339,6 +340,7 @@ export class BattleHud implements HudPart {
   private readonly hint = h('div.mu-bt-hint');
   private readonly wheel = h('div.mu-bt-wheel.mu-hide');
   private readonly storm = h('div.mu-bt-storm.mu-hide');
+  private readonly once = new OnceHint(9);
   private readonly banners: BannerLayer;
   private view: BattleView = { own: NONE, enemy: NONE, storm: null };
   private sig = '';
@@ -354,6 +356,7 @@ export class BattleHud implements HudPart {
     this.hint.append(
       h('span', null, h('b', null, '4'), '–', h('b', null, '7'), ' choose a group  ·  ', h('b', null, '8'), ' order wheel  ·  ', h('b', null, 'C'), ' battle mode'),
     );
+    this.hint.classList.add('mu-once');
     this.el.append(this.banners.el, this.storm, this.bar.el, this.hint, this.wheel);
     current = this;
   }
@@ -380,6 +383,7 @@ export class BattleHud implements HudPart {
     if (active !== this.shown) { this.shown = active; this.el.classList.toggle('mu-hide', !active); if (!active) this.closeWheel(); }
     if (!active) { this.told = false; return; }
     this.welcome();
+    this.hint.classList.toggle('on', this.once.show(this.leads, performance.now() / 1000));
     this.banners.update(this.view.own, this.view.enemy, battleBus.selected, this.view.storm?.attacking ? this.view.storm.hold : undefined);
   }
 
@@ -406,6 +410,13 @@ export class BattleHud implements HudPart {
     const s = this.view.storm;
     if (!s) { this.storm.classList.add('mu-hide'); return; }
     this.storm.classList.remove('mu-hide');
+    if (s.muster) {
+      const b = this.ctx.game()?.player.body(), d = b ? Math.round(Math.hypot(b.x - s.muster.x, b.z - s.muster.z)) : 0;
+      this.storm.classList.remove('held');
+      this.storm.replaceChildren(h('b', null, s.muster.there ? 'Hold your place' : `Take your place in the line: ${d} m`),
+        h('span', null, s.muster.there && s.muster.formed > 0.75 ? 'the trumpets are about to sound' : `${Math.round(s.muster.formed * 100)}% of the men stand ready`));
+      return;
+    }
     const gate = s.gate === 'broken' ? 'The gate is broken' : s.gate === 'open' ? 'The gate is open' : s.gate === 'none' ? 'No gate' : 'The gate holds';
     const bits: Array<string | HTMLElement> = [
       h('span.gate', null, icon('door', 14), h('b', null, gate), h('span.gbar', { class: s.gate === 'broken' ? 'broken' : '' }, h('i', { style: { width: `${Math.round(s.gateIntegrity * 100)}%` } }))),

@@ -70,7 +70,8 @@ export function meetPanel(ctx: PanelCtx): UiPanel {
   };
   window.addEventListener('keydown', onKey, true);
 
-  const tick = every(0.2, () => { if (!wilds?.meeting?.()) close(); else render(); });
+  // (steel is out: the talking is over, and the card must not keep his hands)
+  const tick = every(0.2, () => { if (!wilds?.meeting?.() || ctx.sim.services.combat?.isFighting(ctx.playerId())) close(); else render(); });
   render();
   return panelOf({ id: 'meet', group: 'law', captures: true, pauses: 'never', escape: 'close', backdropCloses: null }, win.el, {
     tick,

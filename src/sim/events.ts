@@ -44,6 +44,8 @@ export type SimEvents = {
   careerChanged: { person: PersonId; from: CareerId; to: CareerId; stage: number };
   /** Goods or money changed hands (markets, shops, barter). `seller` 0 = a market's stock. */
   trade: { buyer: PersonId; seller: PersonId; settlement: number; item: string; qty: number; pence: number };
+  /** A host drawn up before a place goes in: the trumpets (combat/muster.ts). */
+  stormBegun: { settlement: number };
   conversation: { phase: 'start' | 'end'; id: number; actor: PersonId; with: PersonId };
   /** Opinion change worth showing ("Agnes likes that"). */
   opinion: { of: PersonId; about: PersonId; delta: number; reason: string };

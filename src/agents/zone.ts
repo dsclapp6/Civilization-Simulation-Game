@@ -825,7 +825,7 @@ export class Zone {
     const p = this.player;
     if (!p) return;
     // nobody passes the time of day while the walls are being stormed
-    if (a.person.settlement >= 0 && this.alertOf(a.person.settlement) === 'assault') return;
+    if ((a.person.settlement >= 0 && this.alertOf(a.person.settlement) === 'assault') || this.sim.services.combat?.isFighting(p.person)) return;
     let text: string | null = null;
     try { text = this.social.bark(a.personId, situation, p.person); } catch { text = null; }
     if (text) { this.say(a.personId, text, 3.4); this.lastGreetT = this.zoneT; }

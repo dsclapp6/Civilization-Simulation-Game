@@ -382,6 +382,7 @@ export class InputLayer {
 
   private onMouseMove(e: MouseEvent): void {
     if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) this.lastMouseMove = performance.now();
+    if (!this.ctrlButton) this.modes.held(e.buttons);
     this.ptr.x = e.clientX; this.ptr.y = e.clientY; this.ptr.onView = this.onView(e); this.ptr.seen = true;
     if (this.host.captured() || !this.host.inGame()) return;
     const r = this.host.renderer();

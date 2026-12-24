@@ -227,6 +227,15 @@ export class MouseModes {
     return o;
   }
 
+  /**
+   * What the mouse itself says is held (MouseEvent.buttons), read at every move: a release that never reached the page (let go outside the
+   * window, or while something else had the mouse) no longer leaves the shield up or the arm drawn back for good.
+   */
+  held(buttons: number): void {
+    if (this.block && !(buttons & 2)) this.block = false;
+    if (this.attack && !(buttons & 1)) this.attack = false;
+  }
+
   /** Mouse travel (pixels) while a left press is pending: too much and it is a drag, not a click. A locked pointer travels freely. */
   travel(dx: number, dy: number, locked: boolean): void {
     if (this.left && !locked) this.left.moved += Math.abs(dx) + Math.abs(dy);

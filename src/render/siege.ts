@@ -1,9 +1,10 @@
 // Siege works in the zone (SimView.siegeWorks, docs/CIV.md §9): scaling ladders against the walls, a roofed ram whose
-// log swings on its chains by `swing` (0 drawn back … 1 struck), mantlets, a trebuchet and a mangonel whose arms follow
+// log swings on its chains by `swing` (one stroke 0..1: core/ram.ts), mantlets, a trebuchet and a mangonel whose arms follow
 // their throwing phase. A burning work is charred and throws fire and smoke (FX for the dynamic layer); a broken one
 // lies tipped over, charred. Models come from the asset kit (src/assets/siege.ts), built once per kind (and ladder
 // length, and charring) and shared; each work is one or two meshes. Works come and go with the list.
 import * as THREE from 'three';
+import { ramLean } from '../core/ram';
 import type { FxEvent, SiegeWorkDrawItem } from '../core/view';
 import { Mat } from '../assets/core/builder';
 import { buildSiegeWork, charBuilder, engineArmAngle, type SiegeKind } from '../assets/siege';
@@ -104,7 +105,13 @@ export class SiegeLayer {
       const sw = Math.max(0, Math.min(1, it.swing ?? 0));
       if (p.arm) {
         // the log swings forward on its chains as it strikes (+z); an engine's arm turns over the axle as it throws
-        if (it.kind === 'ram') p.arm.rotation.x = -(sw - 0.45) * 0.62;
+        if (it.kind === 'ram') {
+          // both chains lean together and the beam stays level (a swing on two chains, not on one): the ridge end stands, the beam end goes forward and up
+          const lean = ramLean(sw), k = Math.cos(lean), t = -Math.sin(lean), y = p.model.pivot.y;
+          p.arm.matrixAutoUpdate = false;
+          p.arm.matrix.set(1, 0, 0, 0, 0, k, 0, y, 0, t, 1, 0, 0, 0, 0, 1);
+          p.arm.matrixWorldNeedsUpdate = true;
+        }
         else if (it.kind === 'plough') p.arm.visible = sw > 0.5;
         else if (it.kind === 'yoke') { p.arm.rotation.set(-(it.dip ?? 0), it.turn ?? 0, 0, 'YXZ'); p.arm.scale.z = Math.max(0.2, it.reach ?? 2.4); }
         else if (it.kind === 'trebuchet' || it.kind === 'mangonel') p.arm.rotation.x = engineArmAngle(it.kind, state === 'broken' ? 0.3 : sw);

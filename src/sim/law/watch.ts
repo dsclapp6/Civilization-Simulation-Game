@@ -1,6 +1,7 @@
 // The watch over the player (docs/CIV.md §4): about twice a second the territory is asked whether the player may be where they
 // stand. If not, people of the owning lands who can see them report it — a villager runs to the manor, an armed man deals with it
 // himself, and on hostile land the watch reacts at once to armed men and known enemies — and a patrol comes (patrol.ts).
+import { underArms, warAt } from '../military/underArms';
 import { dist } from '../../core/math';
 import { isNight } from '../../core/time';
 import type { Person, PersonId } from '../state';
@@ -60,6 +61,8 @@ export class Watch {
     const sim = L.sim;
     if (sim.state.run.phase !== 'alive' || !L.player?.body() || !L.territory) return false;
     if (sim.view.mode() !== 'street' || sim.clock.skip) return false;
+    // in a battle, or before a wall with a host, he is no trespasser but an enemy (or one of ours)
+    if (underArms(sim)) return false;
     const me = L.person(L.playerId);
     return !!me && !me.death && !me.flags.captive;
   }
@@ -76,7 +79,7 @@ export class Watch {
     const body = L.player!.body()!;
     const check = this.patrol.effective(me, body.x, body.z);
     // a patrol dealing with them already: nothing to decide here; the case is kept so a second one does not start
-    if (check.level === 'none') {
+    if (check.level === 'none' || warAt(L.sim, check.settlement)) {
       if (this.cas) { this.cas.quiet += span; if (this.cas.quiet > 6) this.cas = null; }
       return;
     }

@@ -147,3 +147,9 @@ Birth reveal → a short scene-setting card ("Spring. You wake in your father's 
 must go in.") → the camera turns to show home, the strip and the church with labels → the tutorial objective
 is tracked with its beacon. Control hints are reduced to movement, camera (RMB-drag) and click/E; everything
 else is taught by the objectives themselves.
+
+## 7. Hints that go away, and small prompts (Dec 24 2026)
+
+- **One hint, once** (`src/ui/core/hints.ts`). How to look, walk and free the cursor is shown when you start, for 7 seconds, then fades and does not come back. The keys for troops (4 to 7, 8, C) are shown once in your first battle.
+- **Working.** The prompt is one slim line. While you work it is hidden, and only a thin bar shows. The help of the timing game goes away once you have struck eight good strokes.
+- "Steel is out" is said once. `tests/ui/hints.test.ts`.

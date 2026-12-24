@@ -98,6 +98,13 @@ export class PlayerPort implements PlayerCombatPort {
     } else this.aim = null;
   }
 
+  private windedAt = -99;
+  private winded(pf: Fighter): void {
+    if (this.arena.time - this.windedAt < 6) return;
+    this.windedAt = this.arena.time;
+    this.arena.env.notify('warn', 'You are out of breath. Give ground a moment, with the shield down.', pf.personId);
+  }
+
   /** Seconds a dodge asked for too soon is still wanted. */
   private wantDodge = 0;
 
@@ -292,6 +299,8 @@ export class PlayerPort implements PlayerCombatPort {
           pf.dashT = 0;
           if (fr.mounted) { pf.dur *= SADDLE_PACE; if (pf.target) pf.strikeYaw = yawTo(pf.x, pf.z, pf.target.x, pf.target.z); }
           this.attackPending = false; this.quickQueued = false; this.engagedT = ENGAGED_LINGER; pf.cooldown = 0.05; }
+        // nothing happened because he has no breath left for it: say so, rather than let the button seem dead
+        else if (pf.stamina < 6) this.winded(pf);
       }
     }
     // a feint: the guard key in the first part of one's own swing checks the blow and draws the foe's guard
@@ -360,6 +369,8 @@ export class PlayerPort implements PlayerCombatPort {
   private rangedIntent(pf: Fighter, fr: PlayerCombatFrame, personId: number): void {
     const a = this.arena;
     const r = pf.gear.ranged!;
+    // the bow came to hand behind a raised shield: the shield goes down first (else he stood behind it for good, able neither to strike nor to shoot)
+    if (pf.st === S.Block || pf.st === S.Charge) a.toIdle(pf);
     const wantAim = this.blockHeld || this.attackHeld;
     const rmb = this.blockHeld;
     const fire = rmb ? this.attackPending : this.releaseEdge;

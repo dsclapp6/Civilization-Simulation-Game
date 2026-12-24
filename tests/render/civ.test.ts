@@ -2,6 +2,7 @@
 // camera, orders on the ground, deposits in the world, siege works — their logic (what is drawn, when it is rebuilt).
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
+import { RAM_STRIKE } from '../../src/core/ram';
 import type { CharacterDrawItem, BuildingView } from '../../src/core/view';
 import { FADE_R, FULL_R, QuestMarks } from '../../src/render/feedback/marks';
 import { BuildAreaOverlay, rasterizeArea } from '../../src/render/feedback/buildArea';
@@ -233,10 +234,12 @@ describe('siege works', () => {
     expect(fx.some((e) => e.kind === 'fire')).toBe(true);
     const ram = s.root.children.find((c) => c.name === 'siege:ram')!;
     const arm = ram.children.find((c) => !(c as THREE.Mesh).isMesh)!;
-    const before = arm.rotation.x;
-    list[0].swing = 1;
+    // where the beam (a chain's length under the ridge) hangs, forward or back: hauled back at a fifth of the stroke, thrown forward as it strikes
+    const reach = (): number => new THREE.Vector3(0, -1.5, 0).applyMatrix4(arm.matrix).z;
+    expect(reach()).toBeLessThan(-0.2);
+    list[0].swing = RAM_STRIKE;
     s.update(list, 0.016);
-    expect(arm.rotation.x).not.toBe(before);
+    expect(reach()).toBeGreaterThan(0.8);
     fx = s.update(list.slice(0, 2), 0.016);
     expect(s.count).toBe(2);
     expect(fx.length).toBe(0);

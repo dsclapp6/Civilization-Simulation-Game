@@ -70,6 +70,8 @@ export interface CombatApi {
   /** A fight in the detail zone near the player (people are summoned if not already agents). */
   engage(sides: FightSide[], opts?: { at?: P2; yieldAllowed?: boolean; reason?: string; intent?: FightIntent }): number;
   isFighting(person: PersonId): boolean;
+  /** Is the storm the player is in still forming up (no blow struck yet, steel still in the scabbard)? */
+  mustering?(): boolean;
   /** Off-screen harm for macro battles, raids, accidents: rolls a wound by intensity 0..1. */
   harm(person: PersonId, intensity: number, cause: string): HarmResult;
   /** Fire in the place the defenders stand for: it takes the heart out of them (docs/WAR.md §Fire and rebuilding). */

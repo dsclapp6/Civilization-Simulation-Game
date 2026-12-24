@@ -66,6 +66,7 @@ export class Sfx {
         case 'knead': this.knead(t, g, pitch); break;
         case 'creak': this.creak(t, g, pitch); break;
         case 'crash': this.crash(t, g, pitch); break;
+        case 'trumpet': this.trumpet(t, g, pitch); break;
         case 'splash': this.hiss(t, 0.35, 0.3 * g, 'bandpass', 900 * pitch, 2600 * pitch, 0.8); this.hiss(t + 0.12, 0.6, 0.12 * g, 'highpass', 3200 * pitch, 2200 * pitch, 0.7); break;
         case 'whistle': this.tone(t, 1750 * pitch, 0.2, 0.2 * g, 'sine', 2650 * pitch); this.tone(t + 0.24, 2700 * pitch, 0.42, 0.2 * g, 'sine', 1850 * pitch); this.hiss(t, 0.6, 0.02 * g, 'bandpass', 2300, 2300, 6); break;
         default: { const unknown: never = name; void unknown; }
@@ -230,6 +231,16 @@ export class Sfx {
   private ding(t: number, g: number, p: number): void {
     this.tone(t, 784 * p, 0.5, 0.22 * g, 'sine');
     this.tone(t + 0.12, 1175 * p, 0.7, 0.2 * g, 'sine');
+  }
+
+  /** Two long war trumpets, a fifth and an octave: short, short, long. */
+  private trumpet(t: number, g: number, p: number): void {
+    const f = 233 * p;
+    for (const [at, k, dur] of [[0, 1, 0.24], [0.28, 1, 0.24], [0.56, 1.5, 0.5], [1.12, 1.5, 0.24], [1.4, 2, 1.5]] as const) {
+      this.tone(t + at, f * k * 0.985, dur, 0.13 * g, 'sawtooth', f * k);
+      this.tone(t + at, f * k * 0.99, dur, 0.1 * g, 'square', f * k * 1.004);
+      this.tone(t + at, f * k * 2, dur * 0.8, 0.05 * g, 'triangle');
+    }
   }
 
   private bell(t: number, g: number, p: number): void {

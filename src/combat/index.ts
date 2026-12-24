@@ -335,6 +335,7 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
     retask: (fight, tasks, companies) => arena.retask(fight, tasks, companies),
     sideOf: (person) => arena.fighterOf(person)?.side ?? -1,
     isFighting: (person) => arena.inFight(person),
+    mustering: () => arena.mustering(),
     knock: (person, seconds) => { const f = arena.fighterOf(person); if (f?.active) arena.knockDown(f, seconds); },
     harm: (person, intensity, cause): HarmResult => {
       const p = sim.state.persons.get(person);

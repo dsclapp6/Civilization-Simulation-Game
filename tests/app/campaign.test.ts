@@ -44,11 +44,13 @@ describe('the army campaign', () => {
       if (p === 'camp' || p === 'before') tents = Math.max(tents, [...t.sim.state.buildings.values()].filter((b) => b.kind === 'tent').length);
       return seen.has('storm');
     });
-    // night falls on the road or before the walls: a camp of tents; at first light the camp is struck and the storm goes in
+    // night falls on the road or before the walls: a camp of tents; at first light the storm goes in from it, and it stands behind them
     expect(seen.has('camp') || seen.has('before')).toBe(true);
     expect(tents).toBeGreaterThan(0);
     expect(seen.has('storm')).toBe(true);
-    expect([...t.sim.state.buildings.values()].filter((b) => b.kind === 'tent').length).toBe(0);
+    if (seen.has('before')) expect([...t.sim.state.buildings.values()].filter((b) => b.kind === 'tent').length).toBeGreaterThan(0);
+    run(t, 3000, () => t.campaign.phase === null);
+    if (t.campaign.phase === null) expect([...t.sim.state.buildings.values()].filter((b) => b.kind === 'tent').length).toBe(0);
   });
 
   it('first light breaks the camp; the storm goes in, and it ends with the place taken, the host gone home, or a camp before the walls', () => {

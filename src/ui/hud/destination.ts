@@ -15,7 +15,9 @@ export class Destination {
   }
 
   update(game: GameServices, host: UiHost, scale: number): void {
-    const going = game.player.hud()?.going ?? null;
+    // (while the host forms up: the place in the line that is kept for him)
+    const line = (game.sim.services.combat as { siegeStatus?(): { muster?: { x: number; z: number; there: boolean } } | null } | undefined)?.siegeStatus?.()?.muster;
+    const going = game.player.hud()?.going ?? (line && !line.there ? { x: line.x, z: line.z, label: 'Your place in the line', action: '' } : null);
     const r = host.renderer();
     const scr = going && r ? r.project(going.x, game.sim.world.heightAt(going.x, going.z) + 0.1, going.z) : null;
     if (!going || !scr) {

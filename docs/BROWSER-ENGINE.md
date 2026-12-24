@@ -39,8 +39,23 @@ Measured on the owner's laptop (Snapdragon X Plus, built-in graphics), at 2304 Ã
 frame rate (`src/render/pacing.ts`) while the text stays sharp, cheaper passes (`src/render/post/postFx.ts`), solid surfaces drawn without the test for holes, and every shader compiled
 behind the loading screen instead of at first sight (`src/render/warm.ts`).
 
-**Rust.** The kernels in `engine/` already do the heavy sums (terrain, long paths, trade). More of it would not raise the frame rate here. It would help next with: crowds of over a hundred people, plant placement while
-riding fast, and the first build of a great city. Building it needs the Rust toolchain.
+**Third look (December 24, 2026)**, same laptop, 1887 Ã— 933, medium:
+
+| | median | 95 of 100 under | longest |
+|---|---|---|---|
+| Storm of a castle, about 300 people | 16.7 ms | 20 ms | 139 to 171 ms, once, as it is set up |
+| Galloping 20 s, before | 16.6 ms | 20 ms | 103 ms, 4 to 5 frames over 50 ms |
+| Galloping 20 s, after | 16.6 ms | 19.4 ms | 79 ms, 2 frames over 50 ms |
+| Arriving in a great city | 16.7 ms | 20.2 ms | 139 ms |
+| Throne room of the palace, before (sharpness fixed) | 20.1 ms | 23.7 ms | 27 ms |
+| Throne room of the palace, after | 16.6 ms | 18.9 ms | 22 ms |
+
+- Riding changed nearly every kind of plant at once, up to 1.2 MB written into buffers the graphics chip was still drawing from. Now about 3,000 plants are written in a frame, one kind at a time with all its distances together (`src/render/vegetation/`).
+- The sharpness only gave way to frames that were *very* late, so a room at a steady 20 ms stayed at 48 a second. Now it also gives way when every frame is a little late (`src/render/pacing.ts`, `tests/render/pacingSteady.test.ts`). The throne room settles at 80% sharpness.
+- The simulation takes 0.6 ms a frame in the storm. These are single runs, and they vary a little.
+
+**Rust.** The kernels in `engine/` already do the heavy sums (terrain, long paths, trade). More of it would not raise the frame rate here. A crowd of three hundred already runs at 60, so what is
+left for it is the first build of a great city. Building it needs the Rust toolchain.
 
 ## Implementation and maintenance
 

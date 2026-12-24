@@ -63,6 +63,8 @@ export class Mil {
   alerts!: AlertSystem;
   /** Moves whenever something the alert level and the forts depend on changes (armies, battles, sieges, wars): not saved. */
   alertStamp = 0;
+  /** The storm about to begin forms up first (app/campaign.ts): taken by the detail battle that begins with it. */
+  muster: import('./war').MusterPlan | null = null;
 
   constructor(readonly sim: Simulation, deps: MilDeps) {
     this.state = sim.state;

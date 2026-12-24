@@ -148,6 +148,9 @@ export function coverCell(world: WorldModel, cx: number, cz: number, feet: reado
 
 interface Cell { data: CoverCellData; used: number }
 
+/** Plants written into the buffers in one frame, about (64 bytes each). */
+const PLANTS_A_FRAME = 2600;
+
 export class GroundCover {
   readonly root = new THREE.Group();
   private radius = 0;
@@ -236,7 +239,9 @@ export class GroundCover {
       this.cells.set(key, { data: this.layOut(key), used: this.frame });
       this.dirty = true;
     }
-    if (this.dirty) this.gather();
+    if (this.dirty) { this.dirty = false; this.stale = (1 << COVER_KINDS.length) - 1; }
+    // (a kind or two a frame: all of them at once is a megabyte written under the hands of the graphics card, and a hitch at every bend of the road)
+    if (this.stale) this.gather(budgetMs > 1000 ? Infinity : PLANTS_A_FRAME);
     if (this.cells.size > this.wanted.length * 2 + 96) {
       const old = [...this.cells.entries()].sort((a, b) => a[1].used - b[1].used);
       for (let i = 0; i < old.length - this.wanted.length - 48; i++) this.cells.delete(old[i][0]);
@@ -302,10 +307,18 @@ export class GroundCover {
     return coverCell(this.world, cx, cz, buckets[(cz - kz * per) * per + (cx - kx * per)], blocked);
   }
 
-  private gather(): void {
-    this.dirty = false;
+  /** The kinds whose instances must be laid out afresh (bits), and the one to go on from. */
+  private stale = 0;
+  private next = 0;
+
+  private gather(most: number): void {
     const kits = this.kits!;
-    for (let k = 0; k < COVER_KINDS.length; k++) {
+    let written = 0;
+    for (let n = 0; n < COVER_KINDS.length && this.stale && written < most; n++) {
+      const k = this.next;
+      this.next = (k + 1) % COVER_KINDS.length;
+      if (!(this.stale & (1 << k))) continue;
+      this.stale &= ~(1 << k);
       let need = 0;
       for (const key of this.wanted) need += (this.cells.get(key)?.data[k].length ?? 0) / 5;
       let mesh = this.meshes[k];
@@ -337,6 +350,7 @@ export class GroundCover {
         }
       }
       mesh.count = o;
+      written += o;
       mesh.instanceMatrix.clearUpdateRanges();
       mesh.instanceMatrix.addUpdateRange(0, o * 16);
       mesh.instanceMatrix.needsUpdate = true;

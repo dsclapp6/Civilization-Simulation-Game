@@ -2,6 +2,7 @@
 // fights; gear of five rarities from kills, chests, armouries and great tasks; a class tree with three exclusive peaks;
 // money spent on upgrades. Serves a liege who sends him on missions; works odd jobs for villagers and tasks for the
 // monasteries; needs his lord's leave to roam. Saved in state.ext['hero']. Installs after territory and the campaign.
+import { underArms } from '../military/underArms';
 import { fireNear } from '../flames';
 import { Rng } from '../../core/rng';
 import type { ActionGain, ActionOption, ActionOutcome, ActionProvider, TargetRef } from '../actions';
@@ -2149,7 +2150,7 @@ export class Hero implements C.HeroCore {
       if (sp && ST.ensureStory(sp)) ST.storyTick(sp);
       return;
     }
-    if (d.stable === undefined) this.ensureLivery(d, b.x, b.z);
+    if (d.stable === undefined && !underArms(this.sim)) this.ensureLivery(d, b.x, b.z);
     this.placeTick(b.x, b.z);
     this.siteTick(b.x, b.z);
     this.taskTick(b.x, b.z);

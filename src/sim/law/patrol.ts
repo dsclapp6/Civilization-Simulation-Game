@@ -3,6 +3,7 @@
 // refuse, flee, come back (the fight, to wound or kill, and the prisoner if he goes down or yields). The state machine is here
 // (phases, lines, deadlines, the choices); the men are people in the detail zone driven through the ZoneApi's summon and orders,
 // and without a zone (headless, tests) the same phases run on timers.
+import { underArms, warAt } from '../military/underArms';
 import type { P2 } from '../../core/math';
 import { clamp, dist, hash01, yawTo } from '../../core/math';
 import { DAY_SECONDS, isNight } from '../../core/time';
@@ -359,6 +360,11 @@ export class PatrolSystem {
     const me = this.target(p);
     if (!me) { this.finish(p); return; }
     const body = L.player?.body() ?? null;
+    // a battle has come over the place since they set out: nobody asks a man his business in it
+    if (p.target === L.playerId && (p.phase === 'coming' || p.phase === 'halt' || p.phase === 'escort') && (underArms(L.sim) || warAt(L.sim, p.settlement))) {
+      if (p.phase === 'coming') this.finish(p); else this.goAway(p);
+      return;
+    }
     switch (p.phase) {
       case 'coming': {
         const lp = this.leaderPos(p);

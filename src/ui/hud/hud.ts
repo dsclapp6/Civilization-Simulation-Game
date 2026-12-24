@@ -686,7 +686,8 @@ export class Hud {
   }
 
   private updatePrompt(hud: ReturnType<GameServices['player']['hud']>): void {
-    const p = hud && hud.combat?.state !== 'down' ? promptView(hud.prompt) : null;
+    // (not while a job is in hand: its bar says what he is at)
+    const p = hud && hud.combat?.state !== 'down' && !(hud.action && hud.prompt?.label === hud.action.label) ? promptView(hud.prompt) : null;
     if (!p) {
       if (this.promptShown) { this.promptShown = false; this.promptEl.classList.add('mu-hide'); }
       return;

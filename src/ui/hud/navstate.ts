@@ -83,6 +83,9 @@ export class NavState {
       this.push(`q${r.person}`, r.kind, r.x, r.z, sim.world.heightAt(r.x, r.z) + 2.6, r.text, MARK_COLOR[r.kind], false);
       taken++;
     }
+    // the host is forming up: his place in the line before anything else
+    const line = (sim.services.combat as { siegeStatus?(): { muster?: { x: number; z: number; there: boolean } } | null } | undefined)?.siegeStatus?.()?.muster;
+    if (line && !line.there) this.push('muster', 'objective', line.x, line.z, sim.world.heightAt(line.x, line.z) + 2.2, 'Your place in the line', COLOR.objective, true);
     let haveHome = false, haveWork = false;
     const src = sim.view.worldMarkers?.();
     if (src) {

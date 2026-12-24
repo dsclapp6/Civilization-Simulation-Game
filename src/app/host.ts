@@ -73,7 +73,7 @@ export class AppHost implements UiHost {
       ...(own ? [{ id: 'own', title: 'Your game', about: 'Where you left it.', saved: true, starts: [] }] : []),
       {
         id: 'assault', title: 'The storming of the castle', saved: assault,
-        about: 'You are a seasoned soldier in a host of more than three hundred, camped before a castle of stone with a hundred and sixty men behind its walls. It is almost first light, and the trumpets are about to sound. Kept apart from your own game.',
+        about: 'You are a seasoned soldier in a host of more than three hundred, camped before a castle of stone with a hundred and sixty men behind its walls. At first light you form up with the others, walk to the line, and wait for the trumpets. Kept apart from your own game.',
         starts: [{ id: 'knight', label: assault ? 'Start again: sword and shield' : 'Fight with sword and shield', icon: 'swords' as const }, { id: 'archer', label: assault ? 'Start again: with the bow' : 'Fight with the bow', icon: 'archery' as const }],
       },
     ];

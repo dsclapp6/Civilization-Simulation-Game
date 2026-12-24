@@ -324,7 +324,7 @@ export class SiegeEvents {
     if (!w || this.sc.gateOpen()) return;
     const s = this.sc.stage(34);
     w.x = s.x; w.z = s.z; w.y = this.arena.groundY(s.x, s.z);
-    w.state = 'ok'; w.phase = 'march'; w.swing = 0; w.cool = 0;
+    w.state = 'ok'; w.phase = 'march'; w.swing = 0; w.cool = 0; w.second = !!w.second || this.sc.works.some((q) => q !== w && q.kind === 'ram' && !q.wall && q.state === 'ok');
     this.tell('info', 'Another ram is brought up.', 'They are bringing up another ram.');
   }
 

@@ -598,6 +598,23 @@ whose host of about 320 lies 150 m from a rival's stone castle with 160 in it. H
 
 Tests: `tests/app/assault.test.ts`, `tests/combat/reserves.test.ts`.
 
+## From the camp to the wall
+
+Nobody is set down before the gate any more (`src/combat/muster.ts`, December 24, 2026).
+
+1. **At the camp.** The camp stands about 64 m behind the line, and stays standing during the storm. At first light the host is called to arms where it is: men take their arms, the ram's crew goes to its beam, the ladders are taken up.
+2. **The walk.** They go to the line rank by rank at a walking pace (2.6 m/s). The ram and the ladders are brought up with them. You walk too. "Your place in the line" is on the compass, with a ring on the ground. Your weapon stays sheathed.
+3. **The line.** The captain says a few words. The trumpets sound when you are in your place and at least 80 in 100 of the men are in theirs, and not before 24 s. If you do not come, they go without you after 100 s.
+4. **Too early.** Going at the wall alone, or shooting, begins it at once: "They have seen you!".
+
+Until the trumpets nobody shoots, no clock of the battle runs, and commanders give no orders. A storm that was fought on another day before the same walls forms up again from the camp. `tests/combat/muster.test.ts`, `tests/app/campaign.test.ts`.
+
+**The ram strikes what it breaks** (`src/core/ram.ts`). It comes onto the line of the gate first, goes straight up it, squares itself, and stops where the iron head meets the gate at the end of the stroke. The blow, the splinters, the sound and the damage come at that moment and at that place; the drawing uses the same numbers. While the gate is open for a sortie the beam hangs still. A second ram waits behind the first. `tests/combat/ram.test.ts`.
+
+**No courtesies in a storm** (`src/sim/military/underArms.ts`). No toll at the gate, no watch or patrol that stops you, no summons, no livery stable notice, no greeting: not while the place is being stormed, not while you are fighting, and not for three days after it is taken. `tests/sim/underArms.test.ts`.
+
+**The mouse is never dead.** A conversation ends when a fight comes upon you. A blow or a guard takes your hands off the ram or any other job (not off a ladder). A bow taken up behind a raised shield brings the shield down. A mouse button let go outside the window is noticed at the next move. Out of breath, the game says so. `tests/combat/player.test.ts`, `tests/combat/warActions.test.ts`, `tests/player/mouse.test.ts`.
+
 ## Battle mode
 
 **C** in a battle where you command men; in a battle of sixteen or more it opens by itself when the fight begins, unless you are a soldier with a squad in

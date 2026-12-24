@@ -1,7 +1,9 @@
 // The player's verbs in a storm: push the ram, climb a ladder, man a station (docs/WAR.md).
 import { describe, expect, it } from 'vitest';
+import { S } from '../../src/combat/fighter';
 import { SIM_DT } from '../../src/core/time';
 import type { ActionOption } from '../../src/sim/actions';
+import { input } from './helpers';
 import { storm, type Storm } from './stormHelpers';
 
 const optionsOf = (t: Storm): ActionOption[] => t.r.sim.actions.list(t.r.sim.state.run.playerId, { kind: 'self' }).filter((o) => o.provider === 'war');
@@ -37,6 +39,21 @@ describe('the player at the ram', () => {
     // stopping takes him out of the crew
     t.r.player!.cancelAction();
     expect(scene.pushers.has(pf(t))).toBe(false);
+  });
+
+  it('a blow or a guard takes him off the beam at once: the mouse is never dead in his hands', () => {
+    const t = storm('wa-ram-blow', { archers: 0, foot: 14 }, { archers: 0, foot: 3 }, { ladders: 0 }, 'wall', 'attacker');
+    const scene = sceneOf(t), pid = t.r.sim.state.run.playerId, ram = scene.works.find((w) => w.kind === 'ram')!;
+    walkTo(t, ram.x + 2.4, ram.z);
+    const step = (over: Parameters<typeof input>[0]): void => { t.r.player!.setInput(input(over)); t.r.sim.step(SIM_DT); t.r.player!.frame?.(SIM_DT); };
+    for (let i = 0; i < 20; i++) step({});
+    expect(t.r.player!.perform(optionsOf(t).find((o) => o.id === 'push')!).ok).toBe(true);
+    step({});
+    expect(t.r.sim.actions.job(pid)).toBeTruthy();
+    for (let i = 0; i < 6; i++) step({ block: true });
+    expect(t.r.sim.actions.job(pid)).toBeFalsy();
+    expect(scene.pushers.has(pf(t))).toBe(false);
+    expect(pf(t).st).toBe(S.Block);
   });
 
   it('is offered too when a man is in front of him (in a storm there always is one): the verb acts on the player, not on the man', () => {

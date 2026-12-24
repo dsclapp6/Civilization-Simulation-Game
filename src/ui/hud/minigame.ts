@@ -14,6 +14,7 @@
 // has given so far (the bout this much quicker); K is taken only by the game that uses it (seed and cover).
 import { h } from '../core/dom';
 import { keycap } from '../components/widgets';
+import { Learned } from '../core/hints';
 
 export type MiniKind = 'rhythm' | 'sow' | 'steady' | 'aim';
 
@@ -187,6 +188,8 @@ export class MiniGameView {
   private saved = 0;
   private sumText = '';
   private wordTtl = 0;
+  /** Its name and its key are shown until it has been played a few times. */
+  private readonly learned = new Learned('millennia.games', 8);
   // parts of the stage (made once per kind)
   private needleEl: HTMLElement | null = null;
   private bandEl: HTMLElement | null = null;
@@ -223,6 +226,7 @@ export class MiniGameView {
       // a new bout starts the tally afresh; a step of the same bout that plays another game keeps it
       const serial = action?.serial ?? -1;
       if (serial !== this.serial || !kind) { this.serial = serial; this.saved = 0; this.sumText = ''; this.sum.textContent = ''; }
+      if (kind) this.el.classList.toggle('known', this.learned.knows(kind));
       if (kind) this.build(kind, action?.anim === 'work_plough');
     }
     const L = this.logic;
@@ -252,6 +256,7 @@ export class MiniGameView {
 
   private give(s: Stroke): void {
     this.onStroke(s.score);
+    if (this.logic) this.learned.did(this.logic.kind);
     // what the hand gives: the runner brings the bout's end 4.5% nearer per perfect stroke (capped near the end)
     this.saved = Math.min(0.98, this.saved + 0.045 * s.score);
     const L = this.logic;

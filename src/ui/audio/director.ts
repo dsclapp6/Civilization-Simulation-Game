@@ -60,6 +60,7 @@ export class SoundDirector {
       const g = b ? carry(Math.hypot(e.x - b.x, e.z - b.z), e.reach) * e.gain : 0;
       if (g > 0.03) this.sfx.play(e.sfx as SfxName, g, (e.pitch ?? 1) * (0.94 + Math.random() * 0.12));
     });
+    guard('stormBegun', () => this.sfx.play('trumpet', 1));
     guard('skillLevel', (e) => { if (e.person === me()) this.sfx.play('chime', 1); });
     guard('rankChanged', (e) => { if (e.person === me()) this.sfx.play('chime', 1, 0.8); });
     guard('objective', (e) => { if (e.phase === 'done') this.sfx.play('ding', 1); else if (e.phase === 'added') this.sfx.play('ding', 0.5, 0.7); });

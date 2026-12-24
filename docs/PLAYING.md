@@ -26,7 +26,7 @@ eligible is left the run ends and your Legacy gold stays.
 The page lists your own game, if there is one, and a ready-made one:
 
 **The storming of the castle.** You are a seasoned soldier in a host of about 320, camped before a stone castle with 160 men in it, a little before
-dawn. Choose sword and shield or the bow. First light comes in under a minute, and the storm with it. It is saved as you play, in a place of its own
+dawn. Choose sword and shield or the bow. First light comes in under a minute. The host forms up and walks to its line: go to the mark, wait for the trumpets, and go in. It is saved as you play, in a place of its own
 (IndexedDB `millennia-assault`), so your own game is not touched. Leave when you like and *Continue* from the same page. *Start again* begins it
 afresh. (docs/WAR.md §The castle assault, ready to play)
 

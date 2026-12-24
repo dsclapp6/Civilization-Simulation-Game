@@ -1,6 +1,7 @@
 // The levy at the gates (owner's pass, Dec 2026; docs/ROADS.md): two wardens stand at each gate of a walled city or town, and a stranger
 // pays to come in — once a day, twice as much with a horse, less where he is liked and nothing where he is honoured, more where he is
 // distrusted. Where he is hated the gate is shut to him until he makes amends. One who walks in without paying has the wardens on him.
+import { underArms, warAt } from '../military/underArms';
 import { pointInPolygon } from '../../core/math';
 import { formatMoney } from '../money';
 import { createPerson } from '../people';
@@ -110,13 +111,15 @@ export class Gates {
     this.slow -= dt;
     if (this.slow > 0) return;
     this.slow = TICK;
+    // a storm: the wardens are on the walls, not at the gate with their hands out
+    if (underArms(this.sim) && this.posts.size) for (const p of this.posts.values()) if (p.shown && !p.men.some((id) => this.sim.services.combat?.isFighting(id)) && warAt(this.sim, p.settlement)) this.hide(p);
     const b = this.deps.player?.body();
     const me = this.me();
     if (!b || !me || me.death) return;
     const combat = this.sim.services.combat;
     const near = this.postsNear(b.x, b.z);
     for (const p of this.posts.values()) if (p.shown && !near.includes(p) && !p.men.some((id) => combat?.isFighting(id))) this.hide(p);
-    for (const p of near) this.show(p);
+    for (const p of near) if (!warAt(this.sim, p.settlement)) this.show(p);
     const inside = this.insideOf(b.x, b.z);
     const was = this.last;
     this.last = { x: b.x, z: b.z, inside };
@@ -183,7 +186,7 @@ export class Gates {
 
   private ask(gate: Post, me: Person): void {
     const t = this.standing.toll(gate.settlement);
-    if (!t || (t.paid && !t.barred)) return;
+    if (!t || (t.paid && !t.barred) || warAt(this.sim, gate.settlement)) return;
     this.asked = gate;
     const w = this.alive(gate)[0];
     if (w) {
@@ -197,7 +200,7 @@ export class Gates {
   private entered(inside: number, near: readonly Post[]): void {
     const t = this.standing.toll(inside);
     const post = near.find((p) => p.settlement === inside);
-    if (!t || (t.paid && !t.barred) || !post) return;
+    if (!t || (t.paid && !t.barred) || !post || warAt(this.sim, inside)) return;
     // he came by so fast that nobody had time to ask: they call him back first
     if (post.key !== this.refused && this.deps.zone?.agent(this.alive(post)[0] ?? 0)) { this.ask(post, this.me()!); return; }
     this.runIn(post, t);
@@ -241,7 +244,7 @@ export class Gates {
   meeting(): Meeting | null {
     const g = this.asked;
     const me = this.me();
-    if (!g || !me) return null;
+    if (!g || !me || underArms(this.sim) || warAt(this.sim, g.settlement)) return null;
     const t = this.standing.toll(g.settlement);
     if (!t || (t.paid && !t.barred)) return null;
     const s = this.sim.world.settlements[g.settlement];

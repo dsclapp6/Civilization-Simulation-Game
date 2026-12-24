@@ -21,6 +21,8 @@ export class Pacing {
   private elapsed = 0;
   private frames = 0;
   private slow = 0;
+  /** Milliseconds of the frames that were not slow. */
+  private even = 0;
   private warm = 0;
   private calm = 0;
   private wait = 5000;
@@ -28,7 +30,7 @@ export class Pacing {
 
   reset(scale = 1): void {
     this.scale = scale;
-    this.elapsed = this.frames = this.slow = this.warm = this.calm = 0;
+    this.elapsed = this.frames = this.slow = this.even = this.warm = this.calm = 0;
     this.wait = 5000;
     this.sinceUp = Infinity;
   }
@@ -41,10 +43,12 @@ export class Pacing {
     this.frames++;
     this.elapsed += ms;
     this.sinceUp += ms;
-    if (ms > budget * 1.3) this.slow++;
+    if (ms > budget * 1.3) this.slow++; else this.even += ms;
     if (this.elapsed < 800 || this.frames < 8) return false;
     const missed = this.slow / this.frames, mean = this.elapsed / this.frames, old = this.scale;
-    if (missed > 0.15) {
+    const late = this.even / Math.max(1, this.frames - this.slow) > budget * 1.12;
+    // (every frame a little late misses as surely as some of them very late: a throne room at 20 ms each stood at 48 a second for good)
+    if (missed > 0.15 || late) {
       this.calm = 0;
       if (gpuMs === undefined || gpuMs > budget * 0.6) {
         if (this.sinceUp < 6000) { this.wait = Math.min(120000, this.wait * 2); this.sinceUp = Infinity; }
@@ -59,7 +63,7 @@ export class Pacing {
         this.sinceUp = 0;
       }
     }
-    this.elapsed = this.frames = this.slow = 0;
+    this.elapsed = this.frames = this.slow = this.even = 0;
     return old !== this.scale;
   }
 }

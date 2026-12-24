@@ -16,6 +16,8 @@ import { LADDER_MIN_RISE } from '../agents/stations';
 import type { WallStation } from '../agents/types';
 import { BUILDINGS } from '../content/types';
 import { clamp, dist, hash3, type P2 } from '../core/math';
+import { Muster } from './muster';
+import { gateFace, RAM_STRIKE, RAM_TOUCH } from '../core/ram';
 import type { SiegeWorkDrawItem } from '../core/view';
 import { breachOf, GATE_BROKEN_AT } from '../sim/military/alert';
 import { guardStep, holdStatus } from './hold';
@@ -71,8 +73,8 @@ export interface Work {
   length: number;
   swing: number;
   state: 'ok' | 'burning' | 'broken';
-  /** carry: being brought; march: a ram on its way; batter: at the gate; up/down: a ladder planted / thrown off. */
-  phase: 'carry' | 'march' | 'batter' | 'up' | 'down' | 'idle';
+  /** carry: being brought; march: a ram on its way; batter: at the gate; back: hauled out of the gateway it has broken; up/down: a ladder planted / thrown off. */
+  phase: 'carry' | 'march' | 'batter' | 'back' | 'up' | 'down' | 'idle';
   crew: Fighter[];
   goalX: number; goalZ: number;
   station: Station | null;
@@ -90,6 +92,8 @@ export interface Work {
   way?: P2[];
   /** A ram set not to the gate but to a length of wall (docs/WAR.md §What gives way). */
   wall?: SceneWall;
+  /** A ram that waits behind the first, and takes its place if that one is broken. */
+  second?: boolean;
 }
 
 interface SceneWall {
@@ -333,18 +337,13 @@ export class SiegeScene {
     const stage = this.stage(62);
     let ax = stage.x, az = stage.z;
     if (player && player.side === this.attackerSide && dist(player.x, player.z, stage.x, stage.z) < 260) { ax = player.x; az = player.z; }
+    const muster = player && player.side === this.attackerSide ? this.setup.muster : undefined;
+    if (muster) { ax = muster.line.x; az = muster.line.z; }
     this.campX = ax; this.campZ = az;
     const mouth = this.gate ?? this.gap;
     const face = Math.atan2((mouth?.x ?? this.cx) - ax, (mouth?.z ?? this.cz) - az);
     const right = { x: Math.cos(face), z: -Math.sin(face) }, fwd = { x: Math.sin(face), z: Math.cos(face) };
-    const set = (f: Fighter, x: number, z: number, yaw: number): void => {
-      if (f.isPlayer) return;
-      const p = a.nav && !a.nav.walkable(x, z) && a.nav.nearestWalkable(x, z, 10, TMP) ? TMP : { x, z };
-      f.x = f.px = p.x; f.z = f.pz = p.z; f.y = a.groundY(p.x, p.z); f.yaw = yaw;
-      f.dMode = 0; f.speed = 0; f.wantSpeed = 0;
-      const ag = f.person ? a.env.zone?.agent(f.personId) : null;
-      if (ag) { ag.x = f.x; ag.z = f.z; ag.y = f.y; ag.yaw = yaw; }
-    };
+    const set = (f: Fighter, x: number, z: number, yaw: number): void => this.setDown(f, x, z, yaw);
     // the attackers, in ranks of ten, the heavy men in front
     const order = att.filter((f) => !f.isPlayer).sort((p, q) => rank(q) - rank(p) || p.key - q.key);
     order.forEach((f, i) => {
@@ -377,6 +376,22 @@ export class SiegeScene {
     });
     this.applyTasks(setupTasks(this.setup), this.setup.companies);
     this.makeWorks(order);
+    if (muster) this.muster = new Muster(a, this, fight, this.attackerSide, muster, face);
+  }
+
+  /** The host is still forming up (muster.ts); null once the trumpets have sounded. */
+  muster: Muster | null = null;
+  get settlement(): number { return this.sid; }
+
+  /** Sets a man down here, with the body the zone keeps for him. */
+  setDown(f: Fighter, x: number, z: number, yaw: number): void {
+    if (f.isPlayer) return;
+    const a = this.arena;
+    const p = a.nav && !a.nav.walkable(x, z) && a.nav.nearestWalkable(x, z, 10, TMP) ? TMP : { x, z };
+    f.x = f.px = p.x; f.z = f.pz = p.z; f.y = a.groundY(p.x, p.z); f.yaw = yaw;
+    f.dMode = 0; f.speed = 0; f.wantSpeed = 0;
+    const ag = f.person ? a.env.zone?.agent(f.personId) : null;
+    if (ag) { ag.x = f.x; ag.z = f.z; ag.y = f.y; ag.yaw = yaw; }
   }
 
   /** The way each man on the ground is going when a wall stands between him and where he wants to be: by the gate or the breach. */
@@ -557,12 +572,11 @@ export class SiegeScene {
     const ramCrew = planned ? clamp(Math.round(Math.max(ramMen, 3) / Math.max(1, rams)), 3, 6) : 6;
     for (let i = 0; i < rams; i++) {
       const ox = this.campX + right.x * (i === 0 ? -5 : 5), oz = this.campZ + right.z * (i === 0 ? -5 : 5);
-      const f = this.stage(3);
       const w = this.newWork('ram', ox, oz, toward);
-      w.goalX = f.x + right.x * (i === 0 ? -1.2 : 1.2); w.goalZ = f.z + right.z * (i === 0 ? -1.2 : 1.2);
       // the second is set to the weakest length of wall near the gate
       const wall = i === 1 ? this.weakWall() : null;
-      if (wall) { w.wall = wall; w.goalX = wall.x + wall.ox * (wall.hd + 3.6); w.goalZ = wall.z + wall.oz * (wall.hd + 3.6); }
+      if (wall) w.wall = wall; else if (i === 1) w.second = true;
+      this.ramGoal(w);
       w.phase = 'march';
       w.crew = crew(ramCrew);
       for (const m of w.crew) { m.role = R.Ram; m.work = w; }
@@ -686,6 +700,7 @@ export class SiegeScene {
   // ---------------------------------------------------------------------------------------------
 
   step(dt: number): void {
+    if (this.muster) { this.muster.step(dt); if (this.muster.over) this.muster = null; return; }
     this.t += dt;
     this.roleT -= dt;
     if (this.roleT <= 0) { this.roleT = ROLE_PERIOD; this.assign(); }
@@ -817,25 +832,36 @@ export class SiegeScene {
   private stepRam(w: Work, dt: number): boolean {
     const g = w.wall ?? this.gate;
     const crewN = this.crewNear(w);
-    if (!g || (w.wall ? breachOf(w.wall.b.damage) >= 0.5 : this.gateOpen())) { w.phase = 'idle'; w.swing = 0; return false; }
+    if (!g || w.phase === 'idle') { w.swing = 0; return false; }
+    if (w.wall ? breachOf(w.wall.b.damage) >= 0.5 : this.gateBroken() || this.gateOpened) { this.clearTheWay(w, g, crewN, dt); return false; }
+    // (the gate is open for a sortie: the beam hangs still, and is taken up again when it shuts)
+    if (!w.wall && this.gateOpen()) { w.swing = 0; return true; }
     if (w.phase === 'march') {
-      const dx = w.goalX - w.x, dz = w.goalZ - w.z, d = Math.hypot(dx, dz);
-      if (d < 0.7) { w.phase = 'batter'; w.cool = RAM_PERIOD * 0.5; return true; }
+      this.ramGoal(w);
+      const d = dist(w.goalX, w.goalZ, w.x, w.z);
+      if (d < 0.04) {
+        // squared up to what it is to break before the first stroke
+        w.yaw = turn(w.yaw, Math.atan2(-g.ox, -g.oz), 0.7 * dt);
+        if (!w.second && Math.abs(angle(w.yaw, Math.atan2(-g.ox, -g.oz))) < 0.03) w.phase = 'batter';
+        return true;
+      }
       if (crewN >= 2) {
-        const v = RAM_SPEED * clamp(crewN / 5, 0.45, 1);
-        const step = Math.min(d, v * dt);
-        const nx = w.x + (dx / d) * step, nz = w.z + (dz / d) * step;
-        w.x = nx; w.z = nz; w.y = this.arena.groundY(nx, nz);
-        w.yaw = Math.atan2(dx, dz);
+        // onto the line of the gate first, then straight up it: a ram that comes at a slant strikes the jamb
+        const off = (w.x - w.goalX) * g.oz - (w.z - w.goalZ) * g.ox, before = (w.x - w.goalX) * g.ox + (w.z - w.goalZ) * g.oz;
+        const lead = Math.abs(off) < 0.25 ? 0 : clamp(before - 3, 0, 9);
+        const tx = w.goalX + g.ox * lead - w.x, tz = w.goalZ + g.oz * lead - w.z, l = Math.hypot(tx, tz) || 1;
+        const step = Math.min(l, RAM_SPEED * clamp(crewN / 5, 0.45, 1) * dt);
+        w.x += (tx / l) * step; w.z += (tz / l) * step; w.y = this.arena.groundY(w.x, w.z);
+        w.yaw = turn(w.yaw, before < 1 ? Math.atan2(-g.ox, -g.oz) : Math.atan2(tx, tz), 0.7 * dt);
       }
       return true;
     }
     // at the gate: swing, and on the stroke the gate takes a blow
     w.y = this.arena.groundY(w.x, w.z);
-    if (crewN === 0) { w.swing = 0; return true; }
+    if (crewN === 0) { w.swing = w.swing > RAM_STRIKE ? Math.min(1, w.swing + dt / RAM_PERIOD) % 1 : Math.max(0, w.swing - dt); return true; }
     const prev = w.swing;
     w.swing += dt / RAM_PERIOD;
-    if (prev < 0.62 && w.swing >= 0.62) {
+    if (prev < RAM_STRIKE && w.swing >= RAM_STRIKE) {
       const force = clamp(crewN / 5, 0.3, 1.3);
       const whole = !this.gateBroken();
       this.damage(g.b, (w.wall ? (w.wall.kind === 'palisade' ? RAM_STAKES : RAM_WALL) : RAM_BLOW) * force * (g.b.level >= 2 ? 0.65 : 1));
@@ -843,12 +869,39 @@ export class SiegeScene {
       a.env.ctx.events?.emit('noise', { sfx: 'thud', x: g.x, z: g.z, gain: 1, reach: 140, pitch: 0.75 });
       if (w.wall) for (let i = 0; i < 3; i++) a.env.fx.add('chips', g.x + g.ox * (g.hd + 0.3) + (a.rng.next() - 0.5) * 3, a.groundY(g.x, g.z) + 1 + i * 1.3, g.z + g.oz * (g.hd + 0.3) + (a.rng.next() - 0.5) * 3, 1.2);
       if (!w.wall && whole && this.gateBroken()) this.gateBursts(g);
-      a.env.fx.add('impact', g.x + g.ox * (g.hd + 0.4), a.groundY(g.x, g.z) + 1.6, g.z + g.oz * (g.hd + 0.4), 1.6);
-      a.env.fx.add('dust', g.x + g.ox * (g.hd + 0.4), a.groundY(g.x, g.z) + 0.4, g.z + g.oz * (g.hd + 0.4), 1.0);
+      // where the iron meets it
+      const hx = w.x + Math.sin(w.yaw) * RAM_TOUCH, hz = w.z + Math.cos(w.yaw) * RAM_TOUCH;
+      a.env.fx.add('impact', hx, w.y + 1.85, hz, 1.6);
+      a.env.fx.add('dust', hx, w.y + 0.4, hz, 1.0);
+      if (!w.wall) a.env.fx.add('chips', hx, w.y + 1.9, hz, 1.2);
+      a.env.ctx.events.emit('noise', { sfx: 'crash', x: hx, z: hz, gain: 0.55, reach: 130, pitch: 0.62 });
       this.fight.quiet = 0;
     }
     if (w.swing >= 1) w.swing = 0;
     return true;
+  }
+
+  /** Where a ram is set: close enough that the head of its beam meets the gate (or the wall) at the end of the stroke, and square to it. */
+  private ramGoal(w: Work): void {
+    const g = w.wall ?? this.gate;
+    if (!g) return;
+    const front = Math.sin(g.rot) * g.ox + Math.cos(g.rot) * g.oz >= 0 ? 1 : -1;
+    let k = (g.kind === 'gatehouse' ? front * gateFace(g.kind, g.b.level, g.hd) : g.hd) + RAM_TOUCH - 0.05;
+    // the second one stands behind the first until that is broken
+    if (w.second) { if (this.works.some((q) => q !== w && q.kind === 'ram' && !q.wall && q.state !== 'broken')) k += 9; else w.second = false; }
+    w.goalX = g.x + g.ox * k; w.goalZ = g.z + g.oz * k;
+  }
+
+  /** The way is open: the ram is hauled back out of the gateway and off to one side, so the host can go in by it. */
+  private clearTheWay(w: Work, g: SceneWall, crewN: number, dt: number): void {
+    w.swing = 0;
+    if (w.phase !== 'back') { if (dist(w.x, w.z, g.x, g.z) > g.hd + 13) { w.phase = 'idle'; return; } w.phase = 'back'; }
+    const out = (w.x - g.x) * g.ox + (w.z - g.z) * g.oz, side = (w.x - g.x) * g.oz - (w.z - g.z) * g.ox;
+    // straight back first, then aside
+    const clear = out > g.hd + 5.5, v = (crewN ? 1.5 : 0.8) * dt, s = side >= 0 ? 1 : -1;
+    if (Math.abs(side) >= 5 && clear) { w.phase = 'idle'; return; }
+    w.x += (g.ox * (out < g.hd + 11 ? 1 : 0) + (clear ? g.oz * s : 0)) * v; w.z += (g.oz * (out < g.hd + 11 ? 1 : 0) - (clear ? g.ox * s : 0)) * v;
+    w.y = this.arena.groundY(w.x, w.z);
   }
 
   /** The leaves fly in off their hinges: the men with their shoulders to them go down. */
@@ -891,12 +944,22 @@ export class SiegeScene {
     const i = Math.max(0, w.crew.indexOf(f));
     const side = i % 2 === 0 ? -1 : 1, row = Math.floor(i / 2);
     const s = Math.sin(w.yaw), c = Math.cos(w.yaw);
-    const lx = side * 1.35, lz = 1.4 - row * 1.6;
+    // (nobody stands in the gateway itself: under a timber tower the ram goes in and its men push from behind)
+    const g = w.phase === 'march' || w.phase === 'batter' ? w.wall ?? this.gate : null;
+    const room = g ? (w.x - g.x) * g.ox + (w.z - g.z) * g.oz - g.hd - 0.7 : 9;
+    const lx = side * 1.5, lz = Math.min(1.4, room) - row * 1.6;
     out.x = w.x + lx * c + lz * s;
     out.z = w.z - lx * s + lz * c;
   }
 
   // ---- ladders ----
+
+  /** Where a bearer walks beside the ladder he helps to carry. */
+  bearerSlot(f: Fighter, w: Work, out: P2): void {
+    const i = Math.max(0, w.crew.indexOf(f)), s = Math.sin(w.yaw), c = Math.cos(w.yaw);
+    const lx = (i % 2 === 0 ? -1 : 1) * 0.9, lz = 1.6 - Math.floor(i / 2) * 1.8;
+    out.x = w.x + lx * c + lz * s; out.z = w.z - lx * s + lz * c;
+  }
 
   private stepLadder(w: Work, dt: number): boolean {
     const st = w.station;
@@ -1193,7 +1256,7 @@ export class SiegeScene {
 
   private crewStep(a: Arena, f: Fighter, fight: Fight): boolean {
     const w = f.work;
-    if (!w || w.state === 'broken' || this.gateOpen()) { f.role = R.None; f.work = null; return false; }
+    if (!w || w.state === 'broken' || w.phase === 'idle' || (w.phase !== 'back' && this.gateOpen())) { f.role = R.None; f.work = null; return false; }
     // set upon: he drops the beam and fights
     const e = a.nearestEnemy(f, fight);
     if (e && !e.onWall && gap(f, e) < 1.9) { f.target = e; return false; }
@@ -1218,10 +1281,8 @@ export class SiegeScene {
     if (e && !e.onWall && gap(f, e) < 1.9) { f.target = e; return false; }
     if (w.phase === 'carry' || w.phase === 'down') {
       // walk beside the ladder
-      const i = Math.max(0, w.crew.indexOf(f));
-      const s = Math.sin(w.yaw), c = Math.cos(w.yaw);
-      const lx = (i % 2 === 0 ? -1 : 1) * 0.9, lz = 1.6 - Math.floor(i / 2) * 1.8;
-      const tx = w.x + lx * c + lz * s, tz = w.z - lx * s + lz * c;
+      this.bearerSlot(f, w, TMP);
+      const tx = TMP.x, tz = TMP.z;
       const dx = tx - f.x, dz = tz - f.z, d = Math.hypot(dx, dz);
       f.wantYaw = w.yaw;
       if (d > 0.6) { f.wantX = dx / d; f.wantZ = dz / d; f.wantSpeed = clamp(d * 2, 0.6, 3); f.anim = 'carry_walk'; }
@@ -1374,7 +1435,7 @@ export class SiegeScene {
     for (const f of this.fight.sides[this.attackerSide].members) if (f.active && f.onWall) onWalls++;
     for (const w of this.walls) if ((w.kind === 'wall' || w.kind === 'palisade') && breachOf(w.b.damage) >= 0.5) breaches++;
     const gate: SiegeStatus['gate'] = !this.gate ? (this.gap ? 'open' : 'none') : this.gateBroken() ? 'broken' : this.gateOpened ? 'open' : 'shut';
-    return { settlement: this.sid, sides: this.sides(), gate, gateIntegrity: this.gateIntegrity(), rams, ladders, onWalls, breaches, stationed, engines: engines, attacking: this.fight.sides[this.attackerSide].members.some((f) => f.isPlayer), hold: holdStatus(this.fight) ?? undefined };
+    return { ...(this.muster ? { muster: this.muster.status() } : {}), settlement: this.sid, sides: this.sides(), gate, gateIntegrity: this.gateIntegrity(), rams, ladders, onWalls, breaches, stationed, engines: engines, attacking: this.fight.sides[this.attackerSide].members.some((f) => f.isPlayer), hold: holdStatus(this.fight) ?? undefined };
   }
 
   /** The quarter of the place a point lies on (0 = north, then sunwise; +z is south as on the map). */
@@ -1460,7 +1521,7 @@ export class SiegeScene {
   ramNear(x: number, z: number, within: number): Work | null {
     let best: Work | null = null, bd = within;
     for (const w of this.works) {
-      if (w.kind !== 'ram' || w.state === 'broken' || w.phase === 'idle') continue;
+      if (w.kind !== 'ram' || w.state === 'broken' || w.phase === 'idle' || w.phase === 'back') continue;
       const d = dist(x, z, w.x, w.z);
       if (d < bd) { bd = d; best = w; }
     }
@@ -1502,6 +1563,10 @@ export class SiegeScene {
         d.length = w.length;
         // a ladder not yet planted is carried flat; one thrown off lies on the ground (drawn broken)
         d.state = w.phase === 'down' ? 'broken' : 'ok';
+        // (and swung up from the shoulders when they are under the wall)
+        d.pitch = w.phase === 'carry' ? 1.5 : Math.max(0, (d.pitch ?? 0) - 0.045);
+        const k = d.pitch / 1.5;
+        d.x -= Math.sin(w.yaw) * w.length * 0.5 * k; d.z -= Math.cos(w.yaw) * w.length * 0.5 * k; d.y += 1.3 * k;
       } else {
         d.swing = w.swing;
         d.state = w.state;
@@ -1524,6 +1589,9 @@ export class SiegeScene {
 }
 
 const TMP: P2 = { x: 0, z: 0 };
+
+const angle = (a: number, b: number): number => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+const turn = (a: number, b: number, by: number): number => a + clamp(angle(a, b), -by, by);
 
 function rank(f: Fighter): number { return (f.gear.shield ? 100 : 0) + f.gear.worn * 2 + f.melee + (f.person?.rankTier ?? 0) * 3; }
 

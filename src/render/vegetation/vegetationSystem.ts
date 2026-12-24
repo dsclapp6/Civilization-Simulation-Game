@@ -104,6 +104,9 @@ const NO_FADE = new THREE.Vector4(-2, -1, 1e9, 2e9);
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 
+/** Plants written into the buffers in one frame, about (64 bytes each). */
+const PLANTS_A_FRAME = 3200;
+
 export class VegetationSystem {
   readonly root = new THREE.Group();
   private readonly chunks = new Map<number, VegChunk>();
@@ -223,14 +226,18 @@ export class VegetationSystem {
       loaded++;
     }
     this.starved = loaded > 0 || !this.queue.length ? 0 : this.starved + 1;
-    this.rebuildDirty();
+    this.rebuildDirty(this.settling ? Infinity : PLANTS_A_FRAME);
     this.cover.update(camera, Math.max(0.4, budgetMs - (performance.now() - t0)));
     this.clutter.update(camera);
     return performance.now() - t0;
   }
 
+  /** Everything at once: behind a loading screen, or for a test. */
+  private settling = false;
+
   settle(camera: THREE.PerspectiveCamera, maxMs: number): void {
     const t0 = performance.now();
+    this.settling = true;
     this.forceEval = true;
     for (let i = 0; i < 400; i++) {
       this.update(camera, 50);
@@ -239,6 +246,7 @@ export class VegetationSystem {
     }
     this.forceEval = true;
     this.update(camera, 0);
+    this.settling = false;
     this.cover.settle(camera);
     this.clutter.settle(camera);
   }
@@ -421,11 +429,23 @@ export class VegetationSystem {
     this.chunks.delete(c.key);
   }
 
-  private rebuildDirty(): void {
+  /** The kind whose turn it is when not all of them can be done in one frame. */
+  private turn = 0;
+
+  /**
+   * Writes the instances of the kinds that have changed: all the bands of one kind together (a plant passes from one to the next, and must
+   * not be missing between them), and no more than `most` plants in a frame. Riding fast changes nearly every kind at once.
+   */
+  private rebuildDirty(most: number): void {
     const s = this.settings;
-    let total = 0;
-    for (let b = 0; b < 4; b++) {
-      for (let k = 0; k < KINDS.length; k++) {
+    let total = 0, written = 0;
+    const from = this.turn;
+    for (let i = 0; i < KINDS.length; i++) {
+      const k = (from + i) % KINDS.length;
+      const wait = written >= most;
+      if (wait && this.turn === from) this.turn = k;
+      for (let b = 0; b < 4; b++) {
+        if (wait) { total += this.meshes[b][k].count; continue; }
         const bm = this.meshes[b][k];
         if (!bm.dirty) { total += bm.count; continue; }
         bm.dirty = false;
@@ -468,7 +488,7 @@ export class VegetationSystem {
           if (bm.mesh) { this.root.remove(bm.mesh); bm.mesh.dispose(); }
           const lod = (b <= 1 ? 0 : b === 2 ? 1 : 2) as 0 | 1 | 2;
           const kit = this.kit(KINDS[k], lod);
-          const cap = Math.ceil(need * 1.4) + 64;
+          const cap = Math.ceil(need * 1.8) + 96;
           const mesh = new THREE.InstancedMesh(kit.geometry, kit.material, cap);
           mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
           mesh.frustumCulled = false;
@@ -509,6 +529,7 @@ export class VegetationSystem {
         bm.mesh.count = o;
         bm.spans = spans;
         if (last > first) {
+          written += last - first;
           const attr = bm.mesh.instanceMatrix;
           // During warm-up several edits may precede a single draw.
           for (const range of attr.updateRanges) {

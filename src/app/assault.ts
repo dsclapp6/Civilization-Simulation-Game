@@ -113,7 +113,7 @@ export function assaultWords(sim: Simulation, target: number, cls: AssaultClass)
     title: `Before the walls of ${t?.name ?? 'the castle'}`,
     text: [
       `You are ${me ? fullName(me) : 'a soldier'}, ${cls === 'archer' ? 'an archer' : 'a man-at-arms'} in the host of ${lord ? fullName(lord) : 'your lord'}: ${n} men, camped a bowshot from ${t?.name ?? 'the castle'}. Behind that wall there are a hundred and sixty more, and they have watched our fires all night.`,
-      'In a little while it is first light, and the trumpets sound. Then the ram goes to the gate and the ladders to the wall, and you go with them. Get in, by the gate or over the top; clear the walls and the yard; take the keep.',
+      'In a little while it is first light. The host forms up before the camp and walks to its line, and you with it: go to the mark, and stand in your place until the trumpets sound. Then the ram goes to the gate and the ladders to the wall. Get in, by the gate or over the top; clear the walls and the yard; take the keep.',
       `Your pack has bandages, salves and torches (U opens it in the fight; a torch will burn a tower or a hall). ${cls === 'archer' ? 'You have your bow and a hundred and twenty arrows; shoot the men off the walk before you climb.' : 'You have your sword and shield, and a heavier thing for armoured men.'} When half of them are down it is enough to beat the man who holds the place, before his hall. Leave when you like: it is saved, and goes on where you left it.`,
     ].join('\n\n'),
   };

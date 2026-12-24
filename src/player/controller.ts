@@ -789,8 +789,11 @@ export class PlayerController implements PlayerApi {
 
     const pending = this.journey?.encounter != null;
     const conv = this.social.current();
-    const talking = conv !== null && !conv.ended && conv.actor === this.personId;
+    let talking = conv !== null && !conv.ended && conv.actor === this.personId;
     const input = this.input;
+    // a fight has come upon him: whatever was being said, his hands are his own again
+    const embattled = !!this.sim.services.combat?.isFighting(this.personId);
+    if (talking && embattled) { this.social.end(conv!.id); talking = false; }
     const rs = this.restraintNow;
     // bound, the keys do not move the body (the restraint does)
     const wantsMove = rs ? false : Math.hypot(input.forward, input.right) > 0.2;
@@ -806,6 +809,8 @@ export class PlayerController implements PlayerApi {
     if (active && !pending) {
       if (eCancel) this.sim.actions.cancel(this.personId, 'cancelled');
       else if ((wantsMove || eDodge) && active.option.seconds > 0) this.sim.actions.cancel(this.personId, 'moved');
+      // a blow or a guard ends a job (the ram's beam, a bandage): the buttons are never dead with steel out
+      else if (embattled && this.drawnWeapon && active.option.seconds > 0 && active.option.id !== 'climb' && (input.attack || input.block)) this.sim.actions.cancel(this.personId, 'moved');
       else if (this.outOfReach(active)) this.sim.actions.cancel(this.personId, 'moved');
     }
     // ---- the swing into the saddle (F again in the gold band), timed in real seconds at any speed ----
@@ -1506,9 +1511,12 @@ export class PlayerController implements PlayerApi {
     }
   }
 
+  /** Said once: what a drawn weapon does to the mouse. */
+  private steelTold = false;
   private stepWeapon(toggle: boolean, dt: number): void {
     if (toggle) this.setDrawn(!this.drawnWeapon);
-    const fighting = (this.sim.services.combat?.fightOf?.(this.personId) ?? 0) > 0;
+    // (a man forming up with the host keeps his blade in its sheath until the trumpets, or until he draws it himself)
+    const fighting = (this.sim.services.combat?.fightOf?.(this.personId) ?? 0) > 0 && !this.sim.services.combat?.mustering?.();
     if (fighting) {
       this.fightQuiet = 0;
       // a rider on the move is not made to stand: the blade stays in its sheath until he strikes or draws it himself
@@ -1522,7 +1530,7 @@ export class PlayerController implements PlayerApi {
         this.go = null;
         this.followId = null;
         this.pointer?.leave();
-        this.notify('danger', 'Steel is out. The mouse looks about now; G puts your weapon away.');
+        if (!this.steelTold) { this.steelTold = true; this.notify('danger', 'Steel is out. The mouse looks about now; G puts your weapon away.'); }
       }
     } else {
       this.sheathedInFight = false; this.rideTold = false;

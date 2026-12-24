@@ -49,6 +49,8 @@ export function think(a: Arena, f: Fighter, dt: number): void {
       return;
     default: break;
   }
+  // the host is forming up: nobody fights yet
+  if (fight.scene?.muster) { fight.scene.muster.direct(f); return; }
   const aiming = f.st === S.Aim || f.st === S.Draw;
   if (f.think > 0 && !aiming) return;
   if (!aiming) f.think = THINK_PERIOD + (f.key % 7) * 0.006;

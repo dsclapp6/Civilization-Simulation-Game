@@ -343,7 +343,7 @@ export interface MilitaryRuntime extends MilitaryApi {
   hireMercenaries(house: HouseId, count: number, kind?: 'archer' | 'man_at_arms' | 'crossbow'): number;
   // ---- additive: campaigns the player plans and rides with ----
   /** Storms the place the army is before now (begins the siege first when it has only just arrived). */
-  stormNow?(army: number): Result;
+  stormNow?(army: number, muster?: import('./war').MusterPlan): Result;
   /** A storm that was under way when the game was put away: its battle is laid aside so that it can be gone at again (else the macro model settles it). */
   takeUp?(army: number): boolean;
   /** Sound the retreat: break off the battle (an orderly withdrawal), lift the siege, turn the host for home. */

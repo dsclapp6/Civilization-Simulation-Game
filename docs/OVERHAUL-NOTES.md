@@ -551,6 +551,12 @@ fought; leaving a storm and coming back settled it by a dice roll; villagers wen
 
 **First guesses, to be tuned by playing:** how hard the assault is, how deep people's purses are, how far apart the prices of two districts lie.
 
+### The assault, second pass (Dec 24 2026)
+
+What changed for the player: docs/WAR.md §From the camp to the wall, docs/CLARITY.md §Hints that go away, docs/BROWSER-ENGINE.md §Third look.
+
+Contract additions, all optional: `CombatApi.mustering?()`, `MilitaryApi.stormNow?(army, muster?)`, `SiegeSetup.muster?`, `SiegeStatus.muster?`, the event `stormBegun`, the sound `trumpet`.
+
 ## Flagged: hard, partly done, or needs a decision from you
 
 1. **Art.** The look is procedural low-poly, built in code; since Dec 22 the animals, common weapons and five props come from CC0 models (above), while people and buildings are still built in code. The sharpening pass and render scale help edges. Crisp, detailed characters, buildings and horses would need either authored 3D assets (a big asset pipeline) or a much more detailed procedural kit. This is the single biggest gap from "sharper graphics", and code alone won't close it.

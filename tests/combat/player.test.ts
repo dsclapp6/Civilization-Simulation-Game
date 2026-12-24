@@ -179,6 +179,21 @@ describe('the player in a fight', () => {
     expect(pf.st === S.Draw || pf.st === S.Aim).toBe(true);
   });
 
+  it('a bow taken up behind a raised shield brings the shield down: the hands are never stuck', () => {
+    const { r, me, pf, ff, yaw } = duelRig('pl-bow-behind-shield');
+    ff.x += Math.sin(yaw) * 18; ff.z += Math.cos(yaw) * 18;
+    hold(r, 0.4, { block: true, cameraYaw: yaw });
+    expect(pf.st).toBe(S.Block);
+    // the bow comes to hand while the button is still down
+    me.inventory['longbow#2'] = 1; me.inventory['arrow#1'] = 24;
+    r.combat.arena.setKitOverride(me.id, { weapon: 'dagger', ranged: 'longbow', armour: [] });
+    r.economy.equip(me.id, 'main', 'longbow#2');
+    hold(r, 0.3, { block: true, cameraYaw: yaw });
+    expect(pf.st === S.Draw || pf.st === S.Aim).toBe(true);
+    hold(r, 0.5, { cameraYaw: yaw });
+    expect(pf.st).not.toBe(S.Block);
+  });
+
   it('a mounted charge with a couched lance hits harder the faster the horse', () => {
     const r = combatRig({ seed: 'pl-lance', player: true });
     const pid = r.sim.state.run.playerId;
