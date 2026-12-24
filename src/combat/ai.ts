@@ -649,6 +649,8 @@ function beastThink(a: Arena, f: Fighter, t: Fighter, g: number, fight: Fight): 
 // ---------------------------------------------------------------------------------------------
 
 const CATCH_UP = 3.7;
+/** Left well behind (their captain runs, or rides): as fast as legs and horses go in harness. */
+const LEFT_BEHIND = 9, RUN_AFTER = 5.2, RIDE_AFTER = 8.5;
 const WITHDRAWN = 55;
 
 /** Carries out the order of the man's group. True if it took his turn; false to fight as he would have (with the target it chose). */
@@ -687,7 +689,7 @@ function slotStep(a: Arena, f: Fighter, fight: Fight): boolean {
     return true;
   }
   if (sd > 0.55) {
-    const speed = f.dHurry ? CATCH_UP : Math.min(f.dSpeed * clamp(sd / 1.8, 0.45, 1.5), CATCH_UP);
+    const speed = f.dHurry ? (sd > LEFT_BEHIND ? (f.mounted ? RIDE_AFTER : RUN_AFTER) : Math.max(CATCH_UP, f.dSpeed)) : Math.min(f.dSpeed * clamp(sd / 1.8, 0.45, 1.5), Math.max(CATCH_UP, f.dSpeed));
     f.wantX = sdx / sd; f.wantZ = sdz / sd;
     f.wantSpeed = speed;
     f.wantYaw = sd > 2.5 ? Math.atan2(sdx, sdz) : f.dYaw;

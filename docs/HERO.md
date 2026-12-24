@@ -324,6 +324,11 @@ its other gifts, and your class's skills add nothing to it. Every bazaar has one
   gates, and on the walls of castle rooms. After dark they are what a place is lit by.
 - **A torch in your hand**: Tab, *Light a torch*. You need a torch in the bag (markets and stalls sell
   them, and you can make some at a campfire). It burns for about a third of a day.
+- **Three torches are in your pack** when a hero's game begins. A hero from an older save finds them there once.
+- **Set fire to a house or a tower**: stand within five metres of one and press **U**. *Set fire to the …* lights a torch if none is burning
+  and puts it to the building. Thatch and timber catch; so do watchtowers and the inside of a tower, a gatehouse or a stone keep, which are gutted
+  and stand as shells. Curtain walls and your own roof do not burn. In a storm it takes the heart out of those within. Anywhere else it is arson,
+  and whoever sees you remembers it.
 - **Fire arrows**: with a bow in hand, by a campfire, a street torch, a burning house or your own torch, you light the next ten arrows. They burn a man for a few seconds and set thatch and timber alight. Enemy archers who stand by a fire do
   the same.
 - **Put fire to it**: with a lit torch in hand, on the wheel of a timber building (docs/WAR.md §Fire and rebuilding).

@@ -32,6 +32,8 @@ export interface PlaqueInput {
   horse: { eta: number } | null;
   /** Metres and compass bearing (radians clockwise from north) to the edge of the land while escorted. */
   exit: { metres: number; bearing: number } | null;
+  /** He is in a fight. */
+  fighting?: boolean;
 }
 
 const DIRS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'] as const;
@@ -80,7 +82,8 @@ export function plaque(i: PlaqueInput): Plaque | null {
   if (p && p.phase === 'attack') return { kind: 'coming', tone: 'vermilion', icon: 'swords', title: 'They are on you', sub: 'Fight, flee or yield.', action: null };
   const t = i.trespass;
   if (t && t.level === 'hostile') return { kind: 'land', tone: 'vermilion', icon: 'swords', title: `Hostile: ${t.hostileHouse ?? lowerFirst(t.reason)}`, sub: 'Armed men will ride at you if you are seen.', action: null };
-  if (t && t.level === 'private') return { kind: 'land', tone: 'gold', icon: 'lock', title: `Lands of ${t.lord} · private`, sub: t.reason ? `${t.reason.charAt(0).toUpperCase()}${t.reason.slice(1)}.` : '', action: null };
+  // (and nobody asks whose grass it is that a host is fighting on)
+  if (t && t.level === 'private' && !i.fighting) return { kind: 'land', tone: 'gold', icon: 'lock', title: `Lands of ${t.lord} · private`, sub: t.reason ? `${t.reason.charAt(0).toUpperCase()}${t.reason.slice(1)}.` : '', action: null };
   if (i.horse) return { kind: 'horse', tone: 'green', icon: 'horse', title: 'Your horse is coming', sub: i.horse.eta > 1 ? `About ${i.horse.eta} s` : 'It is here', action: null };
   return null;
 }
@@ -138,7 +141,7 @@ function build(ctx: HudPartCtx): HudPart {
     if (patrol && patrol.phase === 'escort' && patrol.exit) {
       exit = { metres: dist(body.x, body.z, patrol.exit.x, patrol.exit.z), bearing: bearingTo(body.x, body.z, patrol.exit.x, patrol.exit.z) };
     }
-    return { trespass, patrol, captive: g.law?.captivity(me) ?? null, restraint: hud.restraint ?? null, horse: hud.horseCall ?? null, exit };
+    return { trespass, patrol, captive: g.law?.captivity(me) ?? null, restraint: hud.restraint ?? null, horse: hud.horseCall ?? null, exit, fighting: g.sim.services.combat?.isFighting(me) ?? false };
   };
 
   const openLaw = (): void => ctx.open({ panel: 'ext', name: 'law', data: { mode: 'hud' } });

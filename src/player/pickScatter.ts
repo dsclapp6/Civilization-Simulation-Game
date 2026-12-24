@@ -26,6 +26,8 @@ const SHAPES: Partial<Record<ScatterKind, Shape>> = {
   deadtree: { trunk: 0.32, crownY: 5.0, crown: 1.5 },
   rock_large: { trunk: 0, crownY: 0.6, crown: 1.3, rock: true },
   boulder: { trunk: 0, crownY: 1.0, crown: 2.0, rock: true },
+  crag: { trunk: 0, crownY: 1.8, crown: 1.9, rock: true },
+  slab: { trunk: 0, crownY: 0.3, crown: 1.9, rock: true },
 };
 
 export interface ScatterHit {
@@ -117,5 +119,5 @@ export function pickScatter(
 /** Plain names for the things `pickScatter` finds (the zone's own labels are preferred when it has them). */
 export const SCATTER_NAME: Partial<Record<ScatterKind, string>> = {
   oak: 'Oak', beech: 'Beech', birch: 'Birch', ash: 'Ash', willow: 'Willow', pine: 'Pine', spruce: 'Spruce', apple: 'Apple tree',
-  deadtree: 'Dead tree', rock_large: 'Rock', boulder: 'Boulder',
+  deadtree: 'Dead tree', rock_large: 'Rock', boulder: 'Boulder', crag: 'Standing crag', slab: 'Shelf of rock',
 };

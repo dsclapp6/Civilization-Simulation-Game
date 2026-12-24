@@ -21,7 +21,8 @@ movement instead of the movement waiting for the body.
 ## What grows and what runs
 
 - **Berries.** Bushes stand along the roads and at the wood's edge. **E** picks them: strawberries in spring, raspberries in summer,
-  brambles in autumn, nothing in winter. A stripped bush bears again after three days.
+  brambles in autumn, nothing in winter. A stripped bush bears again after three days. Some valleys are thick with them and the next has
+  hardly any (`src/world/plenty.ts`).
 - **Game.** Deer, boar, hares and foxes can be hunted with any weapon, on foot or from the saddle. A beast that is hurt bolts; a
   wolf, a boar or a dog turns on you.
 - **Meat.** A killed beast leaves a carcass for about seven minutes. **E** takes its meat and hide.
@@ -44,6 +45,21 @@ A party comes into sight every 35 to 70 seconds you are on a road, at most three
 Kill or rout them and **E** again empties it: the coin, the goods, and from a carriage a good piece of gear.
 
 (`src/sim/wilds/parties.ts`, `src/sim/wilds/roads.ts`, `src/assets/roadWorks.ts`)
+
+## Riding away
+
+You do not have to answer robbers, nor fight them.
+
+- **When they stop you** the card has *Ride for it* (*Run for it* on foot). Pressing a movement key does the same.
+- **In the saddle at a trot or faster** your weapon stays where it is when they come at you, and the reins stay yours. **G** draws it if you
+  would rather fight.
+- **Once the nearest of them is 45 m behind you** for a second and a half, the fight is over. Nobody has won it. They stand and look after you.
+- **On foot** you can get clear as well, with **Shift**. Your weapon stays put away while you make ground, until you strike, guard or stop. A robber who
+  has a horse will catch you up.
+- **On the map** a rider gets away from outlaws and wolves about nine times in ten.
+
+A duel, a battle and a storm are not left by walking off.
+(`gotAway`, `src/combat/arena.ts`; `src/sim/wilds/parties.ts`, `camps.ts`; `src/player/encounters.ts`; tests `tests/combat/escape.test.ts`)
 
 ## Striking anybody
 

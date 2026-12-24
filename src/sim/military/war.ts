@@ -50,6 +50,9 @@ export interface WarEngageOpts {
   /** The player commands men of one side: the first `span` fighters of that side's list (the men nearest him in the roster) take his
    *  orders; the rest follow their side's commander. Absent = the player commands nobody (he follows orders). */
   command?: { side: number; span: number };
+  /** A storm: those of each side who stand behind the men that fight, and come up as they fall (docs/WAR.md §Fresh men); told of each who does. */
+  reserves?: readonly (readonly PersonId[])[];
+  fielded?(person: PersonId, side: number): void;
 }
 
 /** How near a place is to being taken (docs/WAR.md §Taking a place). Shares are 0..1. */

@@ -17,7 +17,7 @@ import { gainSkill } from '../skills';
 import { fullName, NONE, type BuildingState, type Person, type PersonId } from '../state';
 import type { WildThing } from '../wave3';
 import type { Wave3Deps } from '../wave3deps';
-import type { Meeting } from './parties';
+import { away, type Meeting } from './parties';
 import { footing, judge, questionOf, type Asker } from './question';
 import { nearestRoad, sample, wayThrough } from './roads';
 
@@ -437,7 +437,7 @@ export class Camps {
     if (c.state === 'fight') { this.after(c, me); return; }
     if (c.state === 'beaten' || c.state === 'left') return;
     if (combat?.isFighting(me.id)) return;
-    if (c.state === 'ask') { if (d > 24) { this.asked = null; c.state = 'rest'; c.settled = true; if (c.kind === 'robbers') this.attack(c); } return; }
+    if (c.state === 'ask') { if (d > 24) { this.asked = null; c.state = 'rest'; c.settled = true; if (c.kind === 'robbers' && c.people[0]) { zone.say(c.people[0].id, 'Run, little hare!', 3); for (const p of this.able(c)) this.settle(p); } } return; }
     const hidden = 1 - Math.min(0.7, me.might?.stealth ?? 0);
     if (c.kind === 'robbers' && !c.settled && d < 19 * hidden) { this.ask(c, 'Well now. Look what has walked in out of the dark.'); return; }
     if (c.kind === 'soldiers' && !c.settled && d < 10) {
@@ -483,7 +483,8 @@ export class Camps {
     const guards = left.filter((m) => m.guard);
     if (guards.length) {
       // still theirs: they go back to their fire, and have what they asked for of one who lies beaten
-      if (c.kind === 'robbers' && me.health.hp < 0.35 && me.money > 0) {
+      const at = this.deps.player?.body();
+      if (c.kind === 'robbers' && me.health.hp < 0.35 && me.money > 0 && (!at || Math.hypot(at.x - c.x, at.z - c.z) < 40)) {
         const took = Math.min(me.money, Math.max(c.demand, Math.round(me.money * 0.5)));
         me.money -= took; this.sim.state.touch(me);
         this.notify('loss', `They cut your purse as you lie there: ${formatMoney(took)} gone.`);
@@ -539,6 +540,7 @@ export class Camps {
       options: [
         { id: 'fight', label: 'Draw your sword', detail: `${n} against you. The land would thank you for it.`, enabled: true, tone: 'danger' },
         { id: 'pay', label: pay > 0 ? `Throw them ${formatMoney(pay)}` : 'Show them your empty purse', detail: 'They let you walk back to the road.', enabled: true },
+        away(this.deps.player?.pace?.().mounted ?? false),
         { id: 'share', label: 'Sit down and share your food', detail: 'A hungry man may think twice of cutting the throat that feeds him.', enabled: meal, reason: 'You have nothing to share.' },
       ],
     };
@@ -576,9 +578,10 @@ export class Camps {
       this.attack(c);
       return { ok: true, message: 'They eat your bread, and reach for their knives.' };
     }
-    say('Up, lads!');
+    if (id === 'ride') this.deps.player?.breakAway?.();
+    say(id === 'ride' ? 'After him!' : 'Up, lads!');
     this.attack(c);
-    return { ok: true, message: 'You draw.' };
+    return { ok: true, message: id === 'ride' ? 'You are gone before they are on their feet.' : 'You draw.' };
   }
 
   // ---- the verbs ----

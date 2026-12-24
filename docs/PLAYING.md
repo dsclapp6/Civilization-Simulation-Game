@@ -13,13 +13,22 @@ npm run build && npm run preview   # production build
 ```
 
 The game is the default mode (`?mode=game`). The main menu offers **Continue** (if a run is saved), **New run**
-(difficulty and how to begin: *Be born into a family* → stat shop → birth, or *Start as a lord*) and the settings. A new run generates a continent from a random seed
+(difficulty and how to begin: *Be born into a family* → stat shop → birth, or *Start as a lord*), **Load Game** (below) and the settings. A new run generates a continent from a random seed
 (about 4 s in a browser, with a loading screen), settles the people, builds the renderer and drops you at
 your home door at 06:00 on the first day of Spring.
 
 Exactly one run is kept, saved to IndexedDB every ~10 s, on every important event, when the tab is hidden
 and when you leave to the menu. The world pauses while the game is closed. Death is permanent; if nobody
 eligible is left the run ends and your Legacy gold stays.
+
+### Load Game
+
+The page lists your own game, if there is one, and a ready-made one:
+
+**The storming of the castle.** You are a seasoned soldier in a host of about 320, camped before a stone castle with 160 men in it, a little before
+dawn. Choose sword and shield or the bow. First light comes in under a minute, and the storm with it. It is saved as you play, in a place of its own
+(IndexedDB `millennia-assault`), so your own game is not touched. Leave when you like and *Continue* from the same page. *Start again* begins it
+afresh. (docs/WAR.md §The castle assault, ready to play)
 
 ## Controls
 
@@ -328,7 +337,7 @@ on the spot, slows time, and asks you to choose:
 
 | Encounter | Choices |
 |---|---|
-| Bandits | pay what they ask · run for it (Agility, Endurance, a horse; on failure you lose goods and coin and take a wound) · talk your way out (Charisma, Persuasion, rank) |
+| Bandits | pay what they ask · ride for it (a horse gets you away about nine times in ten) or run for it (Agility, Endurance; on failure you lose goods and coin and take a wound) · talk your way out (Charisma, Persuasion, rank) |
 | A patrol | pay the toll · talk past (rank helps) · turn back |
 | A merchant | look over his wares (the nearest market's prices) · news · move on |
 | Travellers, pilgrims, a messenger | share news · walk with them / give alms · move on |
@@ -450,6 +459,7 @@ All optional, on the URL of the game page (`?mode=world|gallery|chars|village|ui
 |---|---|
 | `autostart=1` | skip the menus and start a new run (`autostart=continue` resumes the saved run) |
 | `seed=abc` `difficulty=squire\|knight\|lord\|king` `start=lord` | the continent and difficulty of an autostarted run; `start=lord` begins as the holder of a manor instead of a birth |
+| `load=assault` `as=knight\|archer` | open the ready-made castle assault: with `as` from its beginning, without it where you left off |
 | `quality=low\|medium\|high` | override the saved quality setting |
 | `time=0..1` `day=0..3` `season=0..3` | start at this time of day / day of the season / season |
 | `debug=1` | overlay with frame timings, renderer and simulation statistics (and, with `profile=1`, the cost of the busiest systems) |

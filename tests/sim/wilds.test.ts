@@ -102,6 +102,36 @@ describe('the roads', () => {
   });
 });
 
+describe('highwaymen', () => {
+  it('can be run from instead of answered: he takes to his heels, and once he is clear of them it is over and nobody is hurt', () => {
+    const { sim, wilds, player, combat, zone } = rig('ride-off1');
+    const me = sim.state.persons.get(sim.state.run.playerId)!;
+    const road = sim.world.roads[0].points;
+    player!.placeAt((road[0].x + road[1].x) / 2, (road[0].z + road[1].z) / 2);
+    const p = wilds.roads.raise('highwaymen', 30)!;
+    // he walks up to them until they speak
+    for (let i = 0; i < 80 && !wilds.meeting!(); i++) {
+      const b = player!.body()!, r = zone.agent(p.robbers[0].id) ?? p.spot, dx = r.x - b.x, dz = r.z - b.z, l = Math.hypot(dx, dz) || 1;
+      player!.placeAt(b.x + (dx / l) * Math.min(1, l - 3), b.z + (dz / l) * Math.min(1, l - 3), Math.atan2(dx, dz));
+      for (let k = 0; k < 5; k++) sim.step(1 / 20);
+    }
+    expect(wilds.meeting!()).not.toBeNull();
+    const ride = wilds.meeting!()!.options.find((o) => o.id === 'ride')!;
+    expect(ride.enabled).toBe(true);
+    expect(ride.label).toBe('Run for it');
+    const ended: Array<{ escaped?: boolean }> = [];
+    sim.events.on('fightEnded', (e) => ended.push(e as { escaped?: boolean }));
+    const had = me.money, from = { ...player!.body()! };
+    expect(wilds.answer!('ride').ok).toBe(true);
+    expect(wilds.meeting!()).toBeNull();
+    for (let i = 0; i < 80 && !ended.length; i++) { const b = player!.body()!; player!.placeAt(b.x + 2.2, b.z, Math.PI / 2); for (let k = 0; k < 5; k++) sim.step(1 / 20); }
+    expect(ended[0]?.escaped).toBe(true);
+    expect(combat.isFighting(me.id)).toBe(false);
+    expect(player!.body()!.x - from.x).toBeGreaterThan(30);
+    expect(me.money).toBe(had);
+  });
+});
+
 describe('the gate', () => {
   it('a rider called to from afar draws rein short of it, and the warden\'s question stands until it is answered', () => {
     const { sim, wilds, player } = rig('gate1');

@@ -56,6 +56,8 @@ export const F = {
   Plain: 256,
   /** Dressed stone, however dark: wears the tile of large squared blocks (the walls under the ground). */
   Dressed: 512,
+  /** Bare living rock: wears the rock face, not the masonry its grey would be taken for. */
+  Crag: 1024,
 } as const;
 
 export type Col = number;
@@ -585,7 +587,7 @@ export class MeshBuilder {
       nx /= nl; ny /= nl; nz /= nl;
       const fl = this.tFlags[t];
       // (cloth is woven whatever its dye: a yellow flag is not thatch)
-      const tex = T && fl & F.Dressed ? SURF.ashlar + 1 : T && !(fl & F.Plain) ? opts.mat === Mat.Cloth ? SURF.linen + 1 : surfaceFor((this.col[o] + this.col[o + 3] + this.col[o + 6]) / 3, (this.col[o + 1] + this.col[o + 4] + this.col[o + 7]) / 3, (this.col[o + 2] + this.col[o + 5] + this.col[o + 8]) / 3, this.tLayer[t]) : 0;
+      const tex = T && fl & F.Dressed ? SURF.ashlar + 1 : T && fl & F.Crag ? SURF.rock + 1 : T && !(fl & F.Plain) ? opts.mat === Mat.Cloth ? SURF.linen + 1 : surfaceFor((this.col[o] + this.col[o + 3] + this.col[o + 6]) / 3, (this.col[o + 1] + this.col[o + 4] + this.col[o + 7]) / 3, (this.col[o + 2] + this.col[o + 5] + this.col[o + 8]) / 3, this.tLayer[t]) : 0;
       for (let v = 0; v < 3; v++) {
         const pi = o + v * 3, wi = (w + v) * 3;
         P[wi] = this.pos[pi]; P[wi + 1] = this.pos[pi + 1]; P[wi + 2] = this.pos[pi + 2];

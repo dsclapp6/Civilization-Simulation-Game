@@ -5,7 +5,7 @@
 // Crowns are layers of jagged fronds (lit on top, dark beneath, drooping tips) over crooked, flared trunks with roots.
 import type { ScatterKind } from '../../world/types';
 import type { CoverKind } from '../types';
-import { MeshBuilder, posHash, type V3 } from '../core/builder';
+import { F, MeshBuilder, posHash, type V3 } from '../core/builder';
 import type { Phenology } from './phenology';
 
 export interface PlantSpec {
@@ -210,7 +210,7 @@ function trunk(b: MeshBuilder, top: V3, r0: number, col: number, sides: number, 
 /** Octahedron (8 tris) for far LODs. */
 function octa(b: MeshBuilder, c: V3, r: V3, leaf: boolean, col: number, dim = 1): void {
   b.leafRandom = leaf;
-  b.leafValue = -1;
+  b.leafValue = leaf ? -1 : -2; // (what is not foliage here is stone)
   b.center = c;
   const [x, y, z] = c;
   const px: V3 = [x + r[0], y, z], nx: V3 = [x - r[0], y, z], py: V3 = [x, y + r[1], z], ny: V3 = [x, y - r[1], z], pz: V3 = [x, y, z + r[2]], nz: V3 = [x, y, z - r[2]];
@@ -557,6 +557,31 @@ export const PLANTS: Record<ScatterKind, PlantSpec> = {
   rock_small: { phen: 'none', doubleSided: false, build: rock(0.45, 0.32, 0.4, 0, 0) },
   rock_large: { phen: 'none', doubleSided: false, build: rock(1.5, 1.0, 1.25, 1, 0) },
   boulder: { phen: 'none', doubleSided: false, build: rock(2.9, 2.1, 2.5, 1, 1) },
+  // a crag: a split tooth of rock standing out of the turf, taller than a man on a horse
+  crag: {
+    phen: 'none', doubleSided: false,
+    build: (b, lod) => {
+      bare(b);
+      if (lod === 2) { octa(b, [0, 1.2, 0], [1.9, 3.4, 1.6], false, 0x85827a); return; }
+      const d = lod === 0 ? 1 : 0;
+      b.blob(0, 0.9, 0, 1.75, 3.1, 1.45, stony, 0.2, d, 41);
+      b.blob(1.05, 0.2, 0.55, 1.35, 1.75, 1.15, stony, 0.24, 0, 43);
+      b.blob(-0.95, 0.1, -0.5, 1.2, 1.25, 1.1, stony, 0.25, 0, 47);
+      if (lod === 0) b.blob(-0.3, 2.7, 0.15, 0.95, 1.5, 0.8, stony, 0.22, 0, 53);
+    },
+  },
+  // a shelf: beds of rock breaking the turf one behind another, knee to waist high
+  slab: {
+    phen: 'none', doubleSided: false,
+    build: (b, lod) => {
+      bare(b);
+      if (lod === 2) { octa(b, [0, -0.1, 0], [3.4, 1.05, 2.3], false, 0x85827a); return; }
+      const d = lod === 0 ? 1 : 0;
+      b.blob(0, -0.35, 0, 3.6, 1.15, 2.4, stony, 0.16, d, 61);
+      b.blob(-0.9, 0.05, 0.35, 2.2, 1.0, 1.5, stony, 0.18, 0, 67);
+      if (lod === 0) { b.blob(1.7, 0.0, -0.75, 1.3, 0.85, 1.0, stony, 0.22, 0, 71); b.blob(-2.6, -0.1, -1.2, 0.9, 0.6, 0.8, stony, 0.24, 0, 73); }
+    },
+  },
   stump: {
     phen: 'none', doubleSided: false,
     build: (b, lod) => {
@@ -727,12 +752,11 @@ export const COVER: Record<CoverKind, PlantSpec & { like: ScatterKind }> = {
   },
   outcrop: {
     like: 'rock_large', phen: 'none', doubleSided: false,
-    // a rock outcrop breaking a steep slope: three tilted beds of stone, sunk into the hill (24 triangles)
+    // a rock outcrop breaking a steep slope: a bed of stone sunk into the hill and a lesser one against it (28 triangles)
     build: (b) => {
-      b.swayFn = null;
-      octa(b, [0, -0.1, 0], [1.1, 0.42, 0.75], false, 0x86827a);
-      octa(b, [0.25, 0.28, -0.1], [0.8, 0.3, 0.55], false, 0x96918a);
-      octa(b, [-0.35, 0.5, 0.12], [0.5, 0.24, 0.42], false, 0x7c786f);
+      bare(b);
+      b.blob(0, 0, 0, 1.2, 0.66, 0.85, stony, 0.22, 0, 81);
+      octa(b, [-0.95, -0.12, 0.45], [0.62, 0.4, 0.5], false, 0x827f77);
     },
   },
   moss: {
@@ -774,10 +798,19 @@ function shadeGrey(k: number): number {
   return (g << 16) | (g << 8) | g;
 }
 
+/** Living rock: no sway, no leaf tint, the texture of a rock face. */
+function bare(b: MeshBuilder): void { b.swayFn = null; b.leafValue = -2; b.flags |= F.Crag; }
+/** Moss and lichen where it lies flat to the rain, clean grey on the faces, dark below. */
+function stony(nx: number, ny: number, nz: number): number {
+  if (ny > 0.62) return posHash(nz * 5, ny * 3, 1) < 0.5 ? 0x788052 : 0x9b9a8b;
+  if (ny < -0.2) return 0x68665f;
+  const k = posHash(nx * 7, nz * 7, 2);
+  return k < 0.4 ? 0x918e86 : k < 0.75 ? 0x827f77 : 0x767369;
+}
+
 function rock(rx: number, ry: number, rz: number, detail0: number, extra: number): (b: MeshBuilder, lod: 0 | 1 | 2) => void {
   return (b, lod) => {
-    b.swayFn = null;
-    b.leafValue = -1;
+    bare(b);
     const col = (_nx: number, ny: number, nz: number) => {
       if (ny > 0.55) return posHash(nz * 5, ny * 3, 1) < 0.45 ? 0x7c8458 : 0x9a9a8a;
       if (ny < -0.2) return 0x6c6a64;

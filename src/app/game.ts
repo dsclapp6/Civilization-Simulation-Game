@@ -51,7 +51,7 @@ declare global {
   interface Window { __game?: GameHooks; __ui?: GameUI }
 }
 
-export async function start(root: AppRoot, host: AppHost, request?: 'continue' | Parameters<MenuDeps['startRun']>[0]): Promise<void> {
+export async function start(root: AppRoot, host: AppHost, request?: 'continue' | { load: string; start?: string } | Parameters<MenuDeps['startRun']>[0]): Promise<void> {
   const params = root.params;
   // scenarios from the main menu (and `?scenario=castle`): a practice run set up in the ordinary game
   host.startScenario = async (id: string) => {
@@ -276,7 +276,12 @@ export async function start(root: AppRoot, host: AppHost, request?: 'continue' |
   const scenario = params.get('scenario');
   if (scenario && host.startScenario) { await host.startScenario(scenario); return; }
 
+  // `?load=assault` (and `&as=knight|archer` to begin it afresh): straight into the ready-made castle assault
+  const load = params.get('load');
+  if (load) { await host.loadGame(load, params.get('as') ?? undefined); return; }
+
   if (request === 'continue') return host.continueRun();
+  if (request && 'load' in request) return host.loadGame(request.load, request.start);
   if (request) return ui.startRun(request);
 
   // ---- developer shortcut past the menus ----

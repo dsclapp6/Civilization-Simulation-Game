@@ -7,6 +7,7 @@ import type { WorldPropView } from '../../core/view';
 import { Biome, Ground, type WorldModel } from '../../world/types';
 import { BEAST_DROPS } from '../hero/loot';
 import type { WildThing } from '../wave3';
+import { BERRY_SALT, plentyAt } from '../../world/plenty';
 import { roadSpotsIn } from './roads';
 
 export const BUSH_ID = 70_000_000, CARCASS_ID = 20_500_000_000, BODY_ID = 21_500_000_000;
@@ -48,6 +49,8 @@ export class Things {
     const w = this.world;
     const tryAt = (x: number, z: number): void => {
       if (c.length >= 7 || Math.floor(x / CELL) !== cx || Math.floor(z / CELL) !== cz) return;
+      // berry country and country with none to speak of (world/plenty.ts: it is what the markets say too)
+      if (hash01(Math.round(x * 3), Math.round(z * 3), 47) > 0.3 + 1.1 * plentyAt(x, z, BERRY_SALT)) return;
       const near = w.nearestSettlement(x, z);
       if (Math.hypot(near.x - x, near.z - z) < near.radius * 0.9) return;
       const biome = w.biomeAt(x, z), ground = w.groundAt(x, z);

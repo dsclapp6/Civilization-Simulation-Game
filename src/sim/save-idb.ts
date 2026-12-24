@@ -26,10 +26,13 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
 export class IdbSaveStore implements SaveStore {
   private dbPromise: Promise<IDBDatabase> | null = null;
 
+  /** `name`: the database of a saved game that stands beside the player's own (save-side.ts). */
+  constructor(private readonly name: string = DB_NAME) {}
+
   private open(): Promise<IDBDatabase> {
     if (!this.dbPromise) {
       this.dbPromise = new Promise((resolve, reject) => {
-        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        const req = indexedDB.open(this.name, DB_VERSION);
         req.onupgradeneeded = () => {
           const db = req.result;
           if (!db.objectStoreNames.contains(PROFILE_STORE)) db.createObjectStore(PROFILE_STORE);

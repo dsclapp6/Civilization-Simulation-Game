@@ -4,7 +4,9 @@ import type { Person, PersonId } from '../state';
 import { CAREERS } from '../careers';
 import type { Conversation, DialogueLine, DialogueOption, TopicProvider, TopicReply } from '../social/types';
 import type { Econ } from './core';
-import { basePriceOf, careerEcon, pd } from './data';
+import { GOODS, basePriceOf, careerEcon, pd } from './data';
+import { deals, folkDeal, namesOf } from './folktrade';
+import { districtOf } from './region';
 import { apiPrice } from './market';
 import { applyForJob, jobId, jobsAt, JOB_KINDS } from './jobs';
 import { hire, dismiss, standardWage } from './holdings';
@@ -12,6 +14,8 @@ import { manumissionPrice, obligationsOf } from './obligations';
 import { ageYears } from '../state';
 
 function say(speaker: PersonId, text: string, tone?: DialogueLine['tone']): DialogueLine { return tone ? { speaker, text, tone } : { speaker, text }; }
+
+const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 
 function isMaster(p: Person): boolean { return CAREERS[p.career].field === 'craft' && p.careerStage >= 2; }
 function isHiringOfficer(E: Econ, p: Person): boolean {
@@ -44,7 +48,10 @@ export function economyTopics(E: Econ): TopicProvider {
         const ok = age >= 12 && age <= 18;
         out.push(opt('econ.apprentice', 'Ask to be apprenticed', 'work', ok, ok ? undefined : 'Apprentices are taken between twelve and eighteen', 9));
       }
-      if ((ce.sells?.length ?? 0) + (ce.buys?.length ?? 0) > 0) out.push(opt('econ.trade', 'Trade…', 'trade', true, undefined, 7));
+      const dealer = (ce.sells?.length ?? 0) + (ce.buys?.length ?? 0) > 0;
+      if (dealer || deals(E, b)) out.push(opt('econ.trade', dealer ? 'Trade…' : 'Buy, sell or barter…', 'trade', true, undefined, 7));
+      if (deals(E, b)) out.push(opt('econ.need', 'Ask what they need, and what they can spare', 'ask', true, undefined, 5));
+      out.push(opt('econ.goods', 'Ask what is plentiful here, and what is dear', 'ask', true, undefined, 3));
       // hiring
       const hh = E.hhOf(a);
       if (hh && hh.head === a.id && b.household !== hh.id && ageYears(b, E.day) >= 14 && !b.flags.player) {
@@ -92,6 +99,22 @@ export function economyTopics(E: Econ): TopicProvider {
           const r = applyForJob(E, a.id, id);
           if (r.ok) return { lines: [say(bid, `Very well. You will live under my roof and learn the ${CAREERS[b.career].label.toLowerCase()}'s trade for seven years. Work hard.`, 'pleased')], opinion: 3 };
           return { lines: [say(bid, r.reason ?? 'I cannot take you on.', 'wary')] };
+        }
+        case 'econ.need': {
+          const d = folkDeal(E, b);
+          const wants = d ? namesOf([...d.wants.values()].filter((l) => l.factor >= 1), 3) : '', spares = d ? namesOf(d.spares.values(), 3) : '';
+          if (!d || (!wants && !spares)) return { lines: [say(bid, 'We want for nothing just now, thank God.', 'friendly')] };
+          const first = d.hungry ? `The larder is all but bare. ${wants ? `${cap(wants)}: I would pay well for any of it.` : 'Anything a body can eat, I would pay for.'}` : wants ? `I could do with ${wants}, if you have any about you.` : 'I want for little.';
+          const purse = d.budget < 3 ? ' I have hardly a penny, mind; it would have to be goods for goods.' : '';
+          return { lines: [say(bid, `${first}${spares ? ` And I have ${spares} to spare.` : ''}${purse}`, d.hungry ? 'sad' : 'friendly')], ui: { panel: 'trade', partner: { kind: 'person', id: bid } } };
+        }
+        case 'econ.goods': {
+          const d = districtOf(E, b.settlement, 3), name = (g: string): string => GOODS[g].name.toLowerCase();
+          const list = (l: string[]): string => l.length < 2 ? l.map(name).join('') : `${l.slice(0, -1).map(name).join(', ')} and ${name(l[l.length - 1])}`;
+          if (d.plenty.length + d.scarce.length === 0) return { lines: [say(bid, 'We have a little of everything here and not much of anything. Prices are what they are anywhere.', 'neutral')] };
+          const more = d.plenty.length ? `${cap(list(d.plenty))}: there is plenty of that hereabouts, and it goes cheap.` : 'There is nothing we have more of than other folk.';
+          const less = d.scarce.length ? ` But ${list(d.scarce)} ${d.scarce.length > 1 ? 'are' : 'is'} hard to come by; bring some and you will be paid for the walk.` : '';
+          return { lines: [say(bid, more + less, 'neutral')] };
         }
         case 'econ.trade':
           return { lines: [say(bid, 'Let us see what we can do.', 'friendly')], ui: { panel: 'trade', partner: { kind: 'person', id: bid } } };

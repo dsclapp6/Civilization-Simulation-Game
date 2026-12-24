@@ -164,7 +164,9 @@
 
 /* ---- full-screen overlays ---- */
 .mu-hud-danger { inset: 0; opacity: 0; transition: opacity 0.5s; pointer-events: none; background: radial-gradient(ellipse at 50% 50%, rgba(160, 20, 10, 0) 52%, rgba(190, 28, 16, 0.46) 100%); }
-.mu-hud.danger .mu-hud-danger { opacity: 1; animation: mu-pulse 1.5s ease-in-out infinite; }
+/* the alarm rings loud and then steps back: a long fight is not looked at through red glass */
+.mu-hud.danger .mu-hud-danger { opacity: 0.22; animation: mu-alarm 6s ease-out; }
+@keyframes mu-alarm { 0% { opacity: 0; } 6% { opacity: 1; } 18% { opacity: 0.6; } 30% { opacity: 1; } 42% { opacity: 0.6; } 54% { opacity: 0.9; } 100% { opacity: 0.22; } }
 
 .mu-hud-sleep { inset: 0; opacity: 0; pointer-events: none; transition: opacity 0.9s ease; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 55%, rgba(34, 24, 12, 0.88), rgba(8, 5, 2, 0.97)); }
 .mu-hud-sleep.sleep { background: radial-gradient(ellipse at 50% 55%, rgba(18, 24, 58, 0.95), rgba(4, 6, 20, 0.995)); }

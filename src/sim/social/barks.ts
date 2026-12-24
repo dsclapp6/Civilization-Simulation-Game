@@ -17,6 +17,9 @@ const CHANCE: Record<BarkSituation, number> = {
 /** These cut through the street-wide limit (a shout of alarm is always heard). */
 const URGENT: ReadonlySet<BarkSituation> = new Set<BarkSituation>(['fear', 'bump', 'angry']);
 
+/** When a bargain may be called out. */
+const DEALING: ReadonlySet<BarkSituation> = new Set<BarkSituation>(['greet', 'greet_superior', 'market', 'idle', 'busy']);
+
 export const BARK_SITUATIONS: readonly BarkSituation[] = Object.keys(CHANCE) as BarkSituation[];
 
 export class Barks {
@@ -39,7 +42,9 @@ export class Barks {
       while (this.recent.length > 0 && (now - this.recent[0] > BARK.windowDays || this.recent[0] > now)) this.recent.shift();
       if (this.recent.length >= BARK.windowMax) return null;
     }
-    const text = this.say(speakerId, situation, listenerId);
+    // someone who wants what the passer-by carries, or has a thing to sell, says so instead of wishing them good day
+    const deal = listenerId !== undefined && DEALING.has(situation) && noise01(speakerId, listenerId, `deal:${Math.floor(now * 48)}`) < 0.45 ? core.hooks.offerHook?.(speakerId, listenerId) ?? null : null;
+    const text = deal ?? this.say(speakerId, situation, listenerId);
     if (text === null) return null;
     this.lastSpoke.set(speakerId, now);
     this.recent.push(now);

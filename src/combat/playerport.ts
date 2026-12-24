@@ -519,6 +519,18 @@ export class PlayerPort implements PlayerCombatPort {
     return null;
   }
 
+  /** His back is to the nearest of them and he is going the other way: he is leaving, not stepping back behind his guard. */
+  private turnedAway(pf: Fighter): boolean {
+    const f = this.stickF, r = this.stickR;
+    if (Math.hypot(f, r) < 0.3) return false;
+    const e = this.nearestHostile(pf, 12);
+    if (!e) return true;
+    const s = Math.sin(this.cameraYaw), c = Math.cos(this.cameraYaw);
+    const at = yawTo(pf.x, pf.z, e.x, e.z);
+    const go = Math.atan2(s * f - c * r, c * f + s * r);
+    return Math.abs(normAngle(at - this.cameraYaw)) > 1.6 && Math.abs(normAngle(at - go)) > 1.6;
+  }
+
   private finish(pf: Fighter, out: PlayerCombatPose, fr: PlayerCombatFrame, inFight: boolean): void {
     this.engagedT = Math.max(0, this.engagedT - fr.dt);
     // the duel's reading for the HUD: our guard, the line of the blow coming, the riposte window, breath
@@ -533,6 +545,8 @@ export class PlayerPort implements PlayerCombatPort {
     const engaged = hostile || this.engagedT > 0 || this.aimingNow || pf.st !== S.Idle;
     out.engaged = engaged;
     const stt = pf.st;
+    // (back turned and running: his feet are his own, and nothing pulls him round to face them)
+    const leaving = hostile && !fr.mounted && stt === S.Idle && this.turnedAway(pf);
     out.animVariant = 0;
     out.combo = pf.st === S.Windup || pf.st === S.Recover || pf.comboT > 0 ? pf.combo : 0;
     out.move = (stt === S.Windup || stt === S.Recover) && pf.move?.name ? pf.move.name : null;
@@ -570,7 +584,7 @@ export class PlayerPort implements PlayerCombatPort {
       case S.Shoot: scale = 0.15; break;
       case S.Reload: scale = 0.6; break;
       case S.Dodge: scale = 1; break;
-      default: scale = hostile && fr.speed < 4 && !fr.mounted ? 0.62 : 1;
+      default: scale = hostile && fr.speed < 4 && !fr.mounted && !leaving ? 0.62 : 1;
     }
     // the horse runs on whatever the rider's arms are doing
     if (fr.mounted && stt !== S.Stagger && stt !== S.Down) scale = 1;
@@ -590,7 +604,7 @@ export class PlayerPort implements PlayerCombatPort {
     } else if (stt === S.Block) {
       const e = this.nearestHostile(pf, 6);
       out.faceYaw = e ? yawTo(pf.x, pf.z, e.x, e.z) : this.cameraYaw;
-    } else if (hostile && fr.speed < 4 && !fr.mounted && stt === S.Idle) {
+    } else if (hostile && fr.speed < 4 && !fr.mounted && stt === S.Idle && !leaving) {
       const e = this.nearestHostile(pf, 9);
       if (e) out.faceYaw = yawTo(pf.x, pf.z, e.x, e.z);
     }

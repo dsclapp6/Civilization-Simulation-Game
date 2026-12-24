@@ -479,7 +479,8 @@ export function scenarioEnd(P: Pick<ScenarioPorts, 'zone'>, t: HeroTask): void {
 
 /** People near the hero who have a trouble call out to him (once a day each). */
 export function callOut(w: ScenarioWorld, zone: ScenarioPorts['zone'] & { agents(): ReadonlyArray<{ personId: PersonId; x: number; z: number; visible: boolean; control?: string }> }, x: number, z: number, heard: Set<string>): void {
-  if (!zone) return;
+  // (nobody speaks of his lost mare in the middle of a fight, nor in a place that is being stormed)
+  if (!zone || w.sim.services.combat?.isFighting(w.sim.state.run.playerId)) return;
   const day = Math.floor(w.day);
   for (const a of zone.agents()) {
     // (a man under orders, a guard in his lord's hall or a rider in a company, has something else on his mind)
@@ -487,7 +488,7 @@ export function callOut(w: ScenarioWorld, zone: ScenarioPorts['zone'] & { agents
     const key = `${a.personId}:${day}`;
     if (heard.has(key)) continue;
     const p = w.sim.state.persons.get(a.personId);
-    if (!p) continue;
+    if (!p || w.sim.services.military?.alertOf?.(p.settlement) === 'assault') continue;
     const sc = scenarioFor(w, p);
     heard.add(key);
     if (!sc) continue;

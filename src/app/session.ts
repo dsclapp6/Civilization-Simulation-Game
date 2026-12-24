@@ -144,6 +144,7 @@ export async function buildSession(sim: Simulation, o: SessionOptions): Promise<
 
   const campaign = new CampaignMode(sim, zone, player);
   offs.push(sim.actions.register(campaign.provider()));
+  campaign.placed = alignCamera;
   const campaignApi: CampaignApi = {
     phase: () => campaign.phase,
     army: () => campaign.army,

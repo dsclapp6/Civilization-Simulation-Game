@@ -12,6 +12,7 @@ import { shiftFamilyRank } from '../succession';
 import { ageYears, type Person } from '../state';
 import type { Econ } from './core';
 import { CAREER_ECON, GOODS, GOOD_LIST, careerEcon, keyOf, pd } from './data';
+import { folkDeal, namesOf } from './folktrade';
 import { bagAdd, bagEntries, bagGet, bagTake, countGood } from './items';
 import { employmentOf } from './jobs';
 import { buyFreedom, fleeToTown, manumissionPrice } from './obligations';
@@ -310,11 +311,17 @@ function listPerson(E: Econ, p: Person, id: number, out: ActionOption[]): void {
   const age = ageYears(p, E.day);
   // trade with traders
   const ce = careerEcon(q.career);
-  if ((ce.sells?.length ?? 0) + (ce.buys?.length ?? 0) > 0) {
-    out.push(option({
-      id: 'trade.person', label: `Trade with ${q.first}`, seconds: 0, category: 'trade', repeat: false, priority: 12, ...base,
-      preview: `${CAREERS[q.career].label}: ${(ce.sells ?? []).slice(0, 4).join(', ')}`, data: { act: 'open', ui: { panel: 'trade', partner: { kind: 'person', id } } } as WorkData,
-    }));
+  const dealer = (ce.sells?.length ?? 0) + (ce.buys?.length ?? 0) > 0;
+  const folk = folkDeal(E, q);
+  if (dealer || folk) {
+    const spares = folk ? namesOf(folk.spares.values(), 3) : '', wants = folk ? namesOf(folk.wants.values(), 3) : '';
+    const o = option({
+      id: 'trade.person', label: dealer ? `Trade with ${q.first}` : `Buy, sell or barter with ${q.first}`, seconds: 0, category: 'trade', repeat: false, priority: dealer ? 12 : 9, ...base,
+      preview: dealer ? `${CAREERS[q.career].label}: ${(ce.sells ?? []).slice(0, 4).map((g) => GOODS[g]?.name.toLowerCase() ?? g).join(', ')}` : `Wants ${wants || 'nothing much'}${spares ? ` · can spare ${spares}` : ''}`,
+      data: { act: 'open', ui: { panel: 'trade', partner: { kind: 'person', id } } } as WorkData,
+    });
+    if (E.social.opinion(q.id, p.id) <= -55) { o.enabled = false; o.reason = `${q.first} will have nothing to do with you`; }
+    out.push(o);
   }
   // an errand for a neighbour
   if (age >= 10 && ageYears(q, E.day) >= 16 && q.settlement === p.settlement) {

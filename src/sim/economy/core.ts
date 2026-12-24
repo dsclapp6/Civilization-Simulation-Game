@@ -16,6 +16,7 @@ import {
   NONE, ageYears, type GameState, type Household, type Person, type PersonId,
 } from '../state';
 import { MACRO_GOODS } from './data';
+import type { FolkSave } from './folktrade';
 import type {
   Employment, EquipSlot, HouseholdTask, LedgerLine,
 } from './types';
@@ -107,6 +108,8 @@ export interface EconSave {
   last: { day: number; week: number; year: number; /** 1 while the player's household table is laid (set by the macro household tick), 0 when it went short. */ board?: number };
   /** Goods on the carts of households that bought at a market (arrive in the stores at their day). */
   carts: CartSave[];
+  /** What passed between the player and ordinary people this week (folktrade.ts); absent until the first such bargain. */
+  folk?: FolkSave;
 }
 
 export function newEconSave(): EconSave {

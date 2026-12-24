@@ -5,7 +5,7 @@ import { BUILDINGS } from '../../content/types';
 import { QUALITY_NAMES, type ItemKey, type MarketLine, type MarketView, type TradeQuote } from '../../sim/economy/types';
 import { fullName } from '../../sim/state';
 import { h } from '../core/dom';
-import { formatMoney, thousands } from '../core/format';
+import { formatMoney, thousands, unitPrice } from '../core/format';
 import { icon } from '../core/icons';
 import { GOOD_ICON } from '../core/iconMap';
 import { TradeBasket, settlementWords, trendLevel, trendWords } from '../core/tradeBasket';
@@ -32,7 +32,9 @@ export function tradePanel(ctx: PanelCtx, partner: TradePartnerRef): UiPanel {
     }
     if (partner.kind === 'person') {
       const p = sim.state.persons.get(partner.id);
-      return { name: p ? fullName(p) : 'A trader', sub: ctx.social.relationLabel(actor, partner.id) };
+      const f = eco.folk?.(partner.id);
+      const purse = f ? (f.budget < 1 ? 'has hardly a penny: it must be goods for goods' : `has about ${formatMoney(Math.floor(f.budget))} to spend`) : '';
+      return { name: p ? fullName(p) : 'A trader', sub: [ctx.social.relationLabel(actor, partner.id), purse].filter(Boolean).join(' · ') };
     }
     const b = sim.state.buildings.get(partner.id);
     return { name: b ? BUILDINGS[b.kind].name : 'A shop', sub: 'Trade' };
@@ -45,8 +47,14 @@ export function tradePanel(ctx: PanelCtx, partner: TradePartnerRef): UiPanel {
 
   const bounds = (their: Map<ItemKey, MarketLine>, key: ItemKey): { stock: number; have: number } => ({
     stock: their.get(key)?.stock ?? 0,
-    have: sim.state.persons.get(actor)?.inventory[key] ?? 0,
+    have: Math.min(sim.state.persons.get(actor)?.inventory[key] ?? 0, their.get(key)?.want ?? Infinity),
   });
+  /** "Common here" or "Rare here": what the district has plenty of, or lacks (sim/economy/region.ts). */
+  const plentyTag = (l: MarketLine | undefined): HTMLElement | null => {
+    const a = l?.plenty ?? 0;
+    if (Math.abs(a) < 0.42) return null;
+    return h('span.mu-plenty', { class: a > 0 ? 'common' : 'rare', tip: a > 0 ? 'There is plenty of it in this district: cheap to buy, and worth carrying elsewhere' : 'Hard to come by in this district: dear to buy, and worth bringing from elsewhere' }, a > 0 ? 'common here' : 'rare here');
+  };
 
   const qtyControl = (key: ItemKey, side: 'buy' | 'sell', their: Map<ItemKey, MarketLine>, canTrade: boolean, rerender: () => void): HTMLElement => {
     const signed = basket.qty(key);
@@ -87,23 +95,26 @@ export function tradePanel(ctx: PanelCtx, partner: TradePartnerRef): UiPanel {
       const lvl = trendLevel(l.trend);
       return h('div.mu-trade-row', { class: basket.qty(l.key) > 0 ? 'in' : '' },
         h('span.mu-inv-ico', null, icon(GOOD_ICON[l.good.category], 17)),
-        h('span.mu-grow.mu-trunc', { tip: l.good.unit }, h('b', null, `${q && l.quality !== 1 ? `${q} ` : ''}${l.good.name}`)),
+        h('span.mu-grow.mu-trunc', { tip: l.good.unit }, h('b', null, `${q && l.quality !== 1 ? `${q} ` : ''}${l.good.name}`)), plentyTag(l),
         h('span.mu-dim.mu-small.mu-num', { tip: 'In stock' }, `${thousands(l.stock)}`),
-        h('span.mu-trade-price.mu-num', { tip: trendWords(l.trend) }, formatMoney(l.buy), lvl === 'flat' ? null : icon(lvl === 'up' ? 'tri_up' : 'tri_down', 11, `mu-trend ${lvl === 'up' ? 'bad' : 'good'}`)),
+        h('span.mu-trade-price.mu-num', { tip: trendWords(l.trend) }, unitPrice(l.buy), lvl === 'flat' ? null : icon(lvl === 'up' ? 'tri_up' : 'tri_down', 11, `mu-trend ${lvl === 'up' ? 'bad' : 'good'}`)),
         qtyControl(l.key, 'buy', their, open, rerender));
     });
 
     // ---- your goods
-    const myRows = inv.items.map((s) => {
+    // what they want comes first, what they need before all
+    const eager = (k: ItemKey): number => { const l = their.get(k); return !l || l.sell <= 0 ? 0 : l.need ? 3 : l.why ? 2 : 1; };
+    const mine = partner.kind === 'person' ? [...inv.items].sort((a, b) => eager(b.key) - eager(a.key)) : inv.items;
+    const myRows = mine.map((s) => {
       const l = their.get(s.key);
       const price = l ? l.sell : partner.kind === 'market' ? eco.price(settlementId(), s.key, 'sell') : 0;
       const wanted = price > 0 && (partner.kind === 'market' || !!l);
       const lvl = l ? trendLevel(l.trend) : 'flat';
       return h('div.mu-trade-row', { class: `${basket.qty(s.key) < 0 ? 'in' : ''}${wanted ? '' : ' unwanted'}` },
         h('span.mu-inv-ico', null, icon(GOOD_ICON[s.good.category], 17)),
-        h('span.mu-grow.mu-trunc', null, h('b', null, ctx.describe(s.key))),
+        h('span.mu-grow.mu-trunc', l?.why ? { tip: l.why } : null, h('b', null, ctx.describe(s.key))), l?.need ? h('span.mu-plenty.need', null, 'they need it') : l?.why ? h('span.mu-plenty.want', null, 'wanted') : plentyTag(l),
         h('span.mu-dim.mu-small.mu-num', { tip: 'You have' }, `×${thousands(s.qty)}`),
-        h('span.mu-trade-price.mu-num', { tip: wanted ? l ? trendWords(l.trend) : 'What they will pay' : 'They do not buy this' }, wanted ? formatMoney(price) : '—', wanted && lvl !== 'flat' ? icon(lvl === 'up' ? 'tri_up' : 'tri_down', 11, `mu-trend ${lvl === 'up' ? 'good' : 'bad'}`) : null),
+        h('span.mu-trade-price.mu-num', { tip: wanted ? l ? trendWords(l.trend) : 'What they will pay' : 'They do not buy this' }, wanted ? unitPrice(price) : '—', wanted && lvl !== 'flat' ? icon(lvl === 'up' ? 'tri_up' : 'tri_down', 11, `mu-trend ${lvl === 'up' ? 'good' : 'bad'}`) : null),
         qtyControl(s.key, 'sell', their, open && wanted, rerender));
     });
 

@@ -13,7 +13,7 @@ import type { Zone } from './zone';
 
 const SCATTER_NAMES: Record<string, string> = {
   oak: 'Oak', beech: 'Beech', birch: 'Birch', ash: 'Ash', willow: 'Willow', pine: 'Pine', spruce: 'Spruce', apple: 'Apple tree',
-  deadtree: 'Dead tree', rock_large: 'Rock', rock_small: 'Small rock', boulder: 'Boulder', bush: 'Bush', bramble: 'Brambles',
+  deadtree: 'Dead tree', rock_large: 'Rock', rock_small: 'Small rock', boulder: 'Boulder', crag: 'Standing crag', slab: 'Shelf of rock', bush: 'Bush', bramble: 'Brambles',
   stump: 'Old stump', log: 'Fallen log',
 };
 

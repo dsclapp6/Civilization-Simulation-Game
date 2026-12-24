@@ -16,7 +16,7 @@ import { Ground } from '../world/types';
 export const SCATTER_KINDS: ScatterKind[] = [
   'oak', 'beech', 'birch', 'ash', 'willow', 'pine', 'spruce', 'apple',
   'bush', 'bramble', 'reeds', 'fern', 'grass_tuft', 'flowers',
-  'rock_small', 'rock_large', 'boulder', 'stump', 'log', 'deadtree',
+  'rock_small', 'rock_large', 'boulder', 'stump', 'log', 'deadtree', 'crag', 'slab',
 ];
 export const FX_KINDS: FxEvent['kind'][] = ['dust', 'blood', 'sparks', 'smoke', 'fire', 'splash', 'chips', 'chaff', 'impact', 'hearth_smoke', 'steam', 'clods'];
 export const CATEGORIES: BuildingCategory[] = ['home', 'farm', 'work', 'social', 'trade', 'church', 'civic', 'defence', 'camp'];

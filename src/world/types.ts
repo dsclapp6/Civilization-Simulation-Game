@@ -31,7 +31,9 @@ export type GroundId = (typeof Ground)[keyof typeof Ground];
 export type ScatterKind =
   | 'oak' | 'beech' | 'birch' | 'ash' | 'willow' | 'pine' | 'spruce' | 'apple'
   | 'bush' | 'bramble' | 'reeds' | 'fern' | 'grass_tuft' | 'flowers'
-  | 'rock_small' | 'rock_large' | 'boulder' | 'stump' | 'log' | 'deadtree';
+  | 'rock_small' | 'rock_large' | 'boulder' | 'stump' | 'log' | 'deadtree'
+  /** Additive: a standing crag, taller than a man, and a low shelf of bedrock breaking the turf. */
+  | 'crag' | 'slab';
 
 export interface ScatterItem {
   /** Stable id: chunkIndex * 4096 + index within chunk. The sim stores felled ids. */

@@ -483,6 +483,9 @@ export function takeEven(line: ReadonlyArray<{ p: Person; k: UnitKind }>, cap: n
   return out;
 }
 
+/** Those of one side who wait behind a storm, at most. */
+const RESERVES = 260;
+
 function beginDetail(M: Mil, rec: BattleRec, a: Army, d: Army, mine: Army): void {
   const combat = M.combat;
   const pid = M.playerId;
@@ -500,7 +503,13 @@ function beginDetail(M: Mil, rec: BattleRec, a: Army, d: Army, mine: Army): void
   const detD = mine === a ? detailOther : detailMine;
   rec.detailA = detA.map((p) => p.id);
   rec.detailD = detD.map((p) => p.id);
-  rec.clock = rec.siege >= 0 ? CFG.stormSeconds : CFG.detailSeconds;
+  // a great storm: those of both hosts who have no room in it stand behind and come up as men fall (docs/WAR.md §Fresh men). A
+  // smaller host is all in it already, and is matched with as many of the others as before
+  const big = rec.siege >= 0 && detailMine.length >= cap;
+  const rest = (f: Fighters, have: readonly PersonId[]): PersonId[] => { const s = new Set(have); return big ? takeEven(f.people.filter((p) => !s.has(p.id)).map((p) => ({ p, k: f.kinds[f.people.indexOf(p)] })), RESERVES).map((p) => p.id) : []; };
+  const behind = [rest(fa, rec.detailA), rest(fd, rec.detailD)];
+  if (behind[0].length || behind[1].length) rec.whole = true;
+  rec.clock = rec.siege >= 0 ? CFG.stormSeconds + Math.min(1300, 2.4 * (behind[0].length + behind[1].length)) : CFG.detailSeconds;
 
   // the line forms around the player
   const body = M.playerApi?.body();
@@ -518,7 +527,11 @@ function beginDetail(M: Mil, rec: BattleRec, a: Army, d: Army, mine: Army): void
   const level = M.career.commandLevel();
   const span = commandSpan(level);
   if (span > 0) opts.command = { side: mine === a ? 0 : 1, span };
-  if (storm) opts.siege = siegeSetup(M, rec, a, detailMine.length, detA, detD);
+  if (storm) opts.siege = siegeSetup(M, rec, a, detailMine.length, big ? [...detA, ...behind[0].map((id) => M.state.persons.get(id)!)] : detA, detD);
+  if (behind[0].length || behind[1].length) {
+    opts.reserves = behind;
+    opts.fielded = (id, side) => { (side === 0 ? rec.detailA : rec.detailD).push(id); };
+  }
   rec.fight = combat.engage(sides, opts);
   M.notify(`Battle is joined at ${M.placeName(rec.settlement)}! ${M.houseName(a.house)} against ${M.houseName(d.house)}.`, 'danger', pid);
   M.touch();
@@ -613,6 +626,14 @@ function detailEnded(M: Mil, rec: BattleRec): boolean {
   return true;
 }
 
+/** Lays aside a storm restored from a save, before anything has settled it. */
+export function takeUp(M: Mil, armyId: number): boolean {
+  const rec = M.data.battles.find((b) => b.a === armyId && b.siege >= 0 && !b.fight && b.result === '');
+  if (!rec) return false;
+  dropBattle(M, rec);
+  return true;
+}
+
 function dropBattle(M: Mil, rec: BattleRec): void {
   const i = M.data.battles.indexOf(rec);
   if (i >= 0) M.data.battles.splice(i, 1);
@@ -636,6 +657,8 @@ function concludeDetail(M: Mil, rec: BattleRec): void {
   else if (detailWon && ((detailWon === 'a') !== res.attWon) && res.margin < 0.5 && M.rng('military.battle').next() < 0.5) res.attWon = detailWon === 'a';
   // the place was taken in the fight itself: the rest of its garrison, out of the player's sight, gives up with it
   if (rec.taken) { res.attWon = true; res.attLoss *= 0.4; res.defLoss *= 0.5; }
+  // the whole of both hosts was in it: what the fight said is so, and the few who never came up lose little
+  if (rec.whole && detailWon) { res.attWon = detailWon === 'a'; if (!rec.taken) { res.attLoss *= detailWon === 'a' ? 0.4 : 0.6; res.defLoss *= 0.4; } }
   if (!fa.people.length && !fd.people.length) res.attWon = detailWon ? detailWon === 'a' : res.attWon;
   conclude(M, rec, a, d, fa, fd, res, { excluded: exclude, result: fr, wonBy: rec.result });
 }

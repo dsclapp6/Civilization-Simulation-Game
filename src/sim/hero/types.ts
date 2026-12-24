@@ -300,6 +300,8 @@ export interface HeroSave {
   remedyIn?: number;
   /** Additive: the day (absDay) his torch burns out. */
   torch?: number;
+  /** Additive (Dec 2026): 1 once torches were put in his pack (the starting kit). */
+  torches?: number;
   /** What kind of horse he has (mounts.ts HORSES); absent = none of his own. */
   mount?: number;
   /** Treaties he has signed with other places (treaties.ts). */

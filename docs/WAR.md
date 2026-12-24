@@ -369,6 +369,10 @@ puts the game back with the battle, the siege and the army with its plan, and no
 `concludeDetail` settles the battle by the macro model at the next step. `tests/sim/military/storm.test.ts` saves in the middle of a storm, loads
 into a session with no combat module and runs the battle out.
 
+Since the pass of Dec 24 2026 this holds only for storms the player is not in. His own campaign does not settle a storm behind his back: on a load the
+broken-off battle is laid aside (`takeUp`), the host stands before the walls again with the men it has left, and after a moment it goes at them once
+more. The gate and the walls are as they were.
+
 ## 15. Tests of wave D1
 
 | File | What it pins down |
@@ -423,8 +427,22 @@ the two sides can do just then:
 
 The rolls come from the fight's own random stream, so the same storm happens the same way twice.
 
-**Who fights in detail.** Of a big host sixty a side are drawn and fought man by man. They are picked so that each kind of soldier has its
+**Who fights in detail.** Of a big host sixty a side at a time are drawn and fought man by man. They are picked so that each kind of soldier has its
 own share (`takeEven`, `src/sim/military/battle.ts`): a host with one bow in five brings twelve, wherever they stand in the roster.
+
+### Fresh men
+
+In a storm that you are in, the rest are not left out of it (`src/combat/reserves.ts`): up to 260 a side stand behind the sixty. As men fall, those behind
+come up file by file, from the camp or out of the yard and the hall, until nobody is left behind. The meter counts them, so a castle with 160 in it has
+to be fought for 160 men deep. The besiegers come on in bigger bodies than the garrison. A side cut below 45% of its line sends more, sooner.
+
+**Beaten off.** When the besiegers have nobody behind them and hardly an eighth of their men still stand, the storm fails and the garrison has won.
+Where both hosts were in the fight from first to last, the fight itself decides, not the reckoning behind it (`BattleRec.whole`).
+
+**The way round.** A man with a wall between him and his mark goes by the gate, the breach or a ladder instead of pushing at the stones
+(`wayRound`, `src/combat/scene.ts`). Three men look for a way each step, and the ways are kept.
+
+On the ground lie at most 130 of the dead.
 
 **Who stands on the walls.** Two in five of the garrison are up with a bow, twelve at the least (`UP_SHARE`, `src/combat/scene.ts`). The rest wait in ranks
 behind the gate. Archers near a breach step back from it to shoot. A man on a ladder does not stop to duck.
@@ -566,10 +584,24 @@ Each way of not being hit is good against some weapons (`src/combat/strike.ts`).
 
 A blow slipped late leaves him open: strike at once. Two dodges cannot follow each other without a breath between.
 
+## The castle assault, ready to play
+
+*Load Game* on the main menu (`src/app/assault.ts`). It is the ordinary game, set up at one hour: a hero of level 12, armed for his calling, a man of a lord
+whose host of about 320 lies 150 m from a rival's stone castle with 160 in it. He leads a file of eight. The land is always the same (seed
+`stormfront`), and so is the castle.
+
+- **It is close.** The host is four levels better than the garrison, man for man, to make up for the wall. Left to itself the storm was beaten off after
+  about eight minutes, in two runs; in the second only six of the garrison were left. With the hero putting a man down every twelve seconds
+  the castle fell in five, in one run. All were driven by script.
+- **To win:** nine in ten of the garrison, or half of them and the man who holds the place, who keeps before his hall.
+- **Afterwards** the game goes on as any other.
+
+Tests: `tests/app/assault.test.ts`, `tests/combat/reserves.test.ts`.
+
 ## Battle mode
 
-**C** in a battle where you command men; in a battle of sixteen or more it opens by itself when the fight begins (`src/ui/panels/battle.ts`,
-`src/sim/military/report.ts`). The world runs slow, and you look down on the field.
+**C** in a battle where you command men; in a battle of sixteen or more it opens by itself when the fight begins, unless you are a soldier with a squad in
+another man's host (`src/ui/panels/battle.ts`, `src/sim/military/report.ts`). The world runs slow, and you look down on the field.
 
 - **Who commands.** Your own men are always yours. In another man's host you lead a squad from level 7 and a company from level 13.
 - **What the scouts say**, on the left: how many they are and of what kind, how far off, in what heart, their level against yours, who leads them, and how it is
@@ -583,6 +615,7 @@ A blow slipped late leaves him open: strike at once. Two dodges cannot follow ea
 - **A burning building** (`src/sim/happenings/disasters.ts`): thatch and timber burn, stone does not. A torch or a fire arrow starts it. It spreads to the houses beside it, faster in a dry spell. Those who see
   you do it hate you for it, all over the place.
 - **In a storm** the attackers burn up to four houses, and your men do it for you.
+- **Towers, gatehouses and stone keeps** can be fired from within by hand: floors and roof burn and the shell stands.
 - **Rebuilding** (`src/sim/happenings/rebuild.ts`): a scorched roof the neighbours mend. A house burnt out is raised again by a crew, from the footings, in stages, and
   its lord or its family pays for the stuff and the hands. A city works on four at once, a town on three, a castle on two, a village on one. Where nobody has the money the black gap stays.
   Nothing is begun while something still burns or an enemy lies before the walls.

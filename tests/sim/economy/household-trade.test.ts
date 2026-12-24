@@ -65,7 +65,7 @@ describe('procure', () => {
     const stock = stockOf(eco.econ, home.id, 'stone');
     const r = eco.procure!(hh.id, 'stone', target * 2);
     expect(r.got).toBeGreaterThan(stock * 0.85);
-    expect(r.got).toBeLessThanOrEqual(target * 2);
+    expect(r.got).toBeLessThanOrEqual(target * 2 + 0.01); // (loads are counted in hundredths)
     const carts = eco.deliveries!(hh.id).filter((d) => d.good === 'stone');
     expect(carts.length).toBeGreaterThan(1); // from more than one market
     expect(new Set(carts.map((c) => c.from)).size).toBeGreaterThan(1);

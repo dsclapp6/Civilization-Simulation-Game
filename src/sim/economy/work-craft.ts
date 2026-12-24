@@ -43,7 +43,10 @@ type CraftAct = CraftData | ApprenticeData | MasterData | WoodData | DigData;
 
 const TREES: ReadonlySet<ScatterKind> = new Set<ScatterKind>(['oak', 'beech', 'birch', 'ash', 'willow', 'pine', 'spruce', 'apple']);
 const DEADWOOD: ReadonlySet<ScatterKind> = new Set<ScatterKind>(['deadtree', 'stump', 'log', 'bush', 'bramble']);
-const ROCKS: ReadonlySet<ScatterKind> = new Set<ScatterKind>(['rock_small', 'rock_large', 'boulder']);
+const ROCKS: ReadonlySet<ScatterKind> = new Set<ScatterKind>(['rock_small', 'rock_large', 'boulder', 'crag', 'slab']);
+/** Stone in each, against a plain rock of the same scale. */
+const STONE_FACTOR: Partial<Record<ScatterKind, number>> = { rock_small: 0.5, boulder: 2, crag: 2.5, slab: 2 };
+const stoneIn = (kind: ScatterKind, scale: number): number => scale * 2 * (STONE_FACTOR[kind] ?? 1);
 const TIMBER_FACTOR: Partial<Record<ScatterKind, number>> = { oak: 1.2, beech: 1.1, pine: 1, spruce: 0.9, birch: 0.8, ash: 0.9, willow: 0.6, apple: 0.5 };
 
 /** Levels beyond a person's skill at which a recipe is still within their reach (to try, and very likely to spoil). */
@@ -498,8 +501,8 @@ function listScatter(E: Econ, p: Person, id: number, out: ActionOption[]): void 
     if (!pick) { out.push(disabled({ id: 'wood.quarry', label: 'Break the rock', ...base }, 'Needs a pick')); return; }
     const speed = speedOf(E, p, 'mining', 'str', pick.quality);
     const o = option({
-      id: 'wood.quarry', label: it.kind === 'boulder' ? 'Break up the boulder' : 'Break the rock', seconds: secondsFor(2, speed, 8, 60), anim: 'work_pick', mainHand: 'pick', carry: 'stone',
-      preview: `About ${Math.max(1, Math.round(it.scale * 2))} blocks of stone · Mining`, priority: 30, repeat: false, ...base,
+      id: 'wood.quarry', label: it.kind === 'boulder' ? 'Break up the boulder' : it.kind === 'crag' ? 'Quarry the crag' : it.kind === 'slab' ? 'Quarry the shelf' : 'Break the rock', seconds: secondsFor(2, speed, 8, 60), anim: 'work_pick', mainHand: 'pick', carry: 'stone',
+      preview: `About ${Math.max(1, Math.round(stoneIn(it.kind, it.scale)))} blocks of stone · Mining`, priority: 30, repeat: false, ...base,
       data: { act: 'quarry_rock', scatter: id, kind: it.kind, scale: it.scale } as CraftAct,
     });
     if (block) { o.enabled = false; o.reason = block; }
@@ -556,7 +559,7 @@ function woodWork(E: Econ, p: Person, d: WoodData): ActionOutcome {
     boutDone(E, p, { skill: 'woodcutting', xp: 6, heavy: 0.4, bouts: 1 });
     return { ok: true, message: `You gather ${n} bundles of firewood.`, gains: [{ label: 'Firewood', amount: n, ref: 'firewood' }, { label: 'Woodcutting', ref: 'woodcutting' }] };
   }
-  const n = Math.max(1, stoch(E, d.scale * 2 * (1 + perkSum(p, 'mining', 'yield'))));
+  const n = Math.max(1, stoch(E, stoneIn(d.kind, d.scale) * (1 + perkSum(p, 'mining', 'yield'))));
   giveOutput(E, p, 'stone', n);
   E.sim.view.markFelled(d.scatter);
   const pick = toolFor(E, p, 'pick');

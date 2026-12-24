@@ -142,6 +142,10 @@ export class PlayerController implements PlayerApi {
   private autoDrawn = false;
   /** Sheathed by hand in the middle of a fight: it stays away until that fight ends. */
   private sheathedInFight = false;
+  /** In this fight he has been told that he can ride out of it. */
+  private rideTold = false;
+  /** Seconds he is still taken to be running from it (breakAway). */
+  private off = 0;
   private fightQuiet = 0;
   private heldWeapon: HeldItem = 'none';
   /** Hero pass: the shield that comes out with the weapon (a hero's worn shield), else none. */
@@ -690,6 +694,10 @@ export class PlayerController implements PlayerApi {
   }
 
   travel(): TravelState | null { return this.journey ? this.journey.state : null; }
+
+  breakAway(): void { this.off = 3; if (this.drawnWeapon) { this.drawnWeapon = false; this.autoDrawn = false; } }
+
+  pace(): { mounted: boolean; speed: number } { return { mounted: this.avatar.mounted !== null, speed: this.avatar.speed }; }
 
   body(): { x: number; y: number; z: number; yaw: number; walk?: boolean } | null {
     return this.dead ? null : this.bodyView;
@@ -1503,7 +1511,12 @@ export class PlayerController implements PlayerApi {
     const fighting = (this.sim.services.combat?.fightOf?.(this.personId) ?? 0) > 0;
     if (fighting) {
       this.fightQuiet = 0;
-      if (!this.drawnWeapon && !this.sheathedInFight) {
+      // a rider on the move is not made to stand: the blade stays in its sheath until he strikes or draws it himself
+      const quick = this.avatar.speed > (this.avatar.mounted ? 3 : 4), strikes = this.input.attack || this.input.block;
+      this.off = strikes ? 0 : this.off > 0 && quick ? Math.max(this.off, 1.5) : Math.max(0, this.off - dt);
+      const riding = (this.off > 0 || (this.avatar.mounted !== null && quick)) && !this.input.attack;
+      if (riding && !this.drawnWeapon && !this.rideTold) { this.rideTold = true; this.notify('danger', `They are after you! Shift to ${this.avatar.mounted ? 'gallop' : 'run'} clear of them; G to draw and fight.`); }
+      if (!this.drawnWeapon && !this.sheathedInFight && !riding) {
         this.drawnWeapon = true;
         this.autoDrawn = true;
         this.go = null;
@@ -1512,7 +1525,8 @@ export class PlayerController implements PlayerApi {
         this.notify('danger', 'Steel is out. The mouse looks about now; G puts your weapon away.');
       }
     } else {
-      this.sheathedInFight = false;
+      this.sheathedInFight = false; this.rideTold = false;
+      this.off = Math.max(0, this.off - dt);
       if (this.drawnWeapon && this.autoDrawn) {
         this.fightQuiet += dt;
         if (this.fightQuiet > 4 && !this.combatPose?.engaged) { this.drawnWeapon = false; this.autoDrawn = false; }

@@ -532,6 +532,25 @@ For the plough team: `SimView.ploughing?` with `PloughingView`; the kinds `ploug
 
 **Not done.** A man under a falling thing is hurt by one number, not by where it strikes. Far from you nothing of this is acted out: only its result is reckoned.
 
+### Getting away, stones, dealing with people, fire, and a castle to storm (Dec 24 2026)
+
+| asked for | where |
+|---|---|
+| Ride away from robbers instead of being held by them | docs/ROADS.md §Riding away |
+| Rocks and boulders over the whole map | `stones`, `src/world/scatter.ts`: crags, slabs, great single boulders and field stones, thick on high and steep ground and thin on ploughland |
+| People who buy, pay and barter; goods rare or common by region | docs/ECONOMY.md §Trading with people, §Regions |
+| A torch from the start, and setting a house or tower alight | docs/HERO.md §Fire and light |
+| A game to load: a soldier in a great assault on a castle | docs/WAR.md §The castle assault, ready to play; docs/PLAYING.md §Load Game |
+
+**Found on the way and mended.** In every storm men used to push against walls for ever instead of going round by the gate; of a large host only sixty ever
+fought; leaving a storm and coming back settled it by a dice roll; villagers went on about lost mares in the middle of a battle.
+
+**Contracts, all additive.** `FightResult.escaped`; the player's `pace()`; the scatter kinds `crag` and `slab`; `MarketLine.plenty`, `want`, `why`, `need`; `EconomyApi.folk?`, `district?`;
+`SocialHooks.offerHook?`; `EconSave.folk?`; `HeroSave.torches?`; `UiHost.loadGames?`, `loadGame?` with `LoadEntry`; `WarEngageOpts.reserves?`, `fielded?`; `BattleRec.whole?`; the military `takeUp?`;
+`IdbSaveStore(name)`; `PlaqueInput.fighting?`.
+
+**First guesses, to be tuned by playing:** how hard the assault is, how deep people's purses are, how far apart the prices of two districts lie.
+
 ## Flagged: hard, partly done, or needs a decision from you
 
 1. **Art.** The look is procedural low-poly, built in code; since Dec 22 the animals, common weapons and five props come from CC0 models (above), while people and buildings are still built in code. The sharpening pass and render scale help edges. Crisp, detailed characters, buildings and horses would need either authored 3D assets (a big asset pipeline) or a much more detailed procedural kit. This is the single biggest gap from "sharper graphics", and code alone won't close it.

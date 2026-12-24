@@ -142,12 +142,27 @@ export interface UiRendererControls {
 }
 
 /** The app side of the UI: lifecycle and meta state. */
+/** A game on the Load game page. */
+export interface LoadEntry {
+  id: string;
+  title: string;
+  about: string;
+  /** There is a game of it to go on with. */
+  saved: boolean;
+  /** Ways to begin it afresh (none: the player's own game). */
+  starts: ReadonlyArray<{ id: string; label: string; icon: 'swords' | 'archery' }>;
+}
+
 export interface UiHost {
   profile(): Profile;
   hasSavedRun(): Promise<boolean>;
   /** New continent + new character with the chosen difficulty and bought stat ranks (gold is spent), or (`start: 'lord'`) a manor of one's own. */
   startNewRun(opts: { difficulty: Difficulty; statUpgrades: StatUpgrades; start?: 'birth' | 'lord' | 'hero'; heroClass?: 'knight' | 'archer' | 'thief'; story?: boolean }): Promise<void>;
   continueRun(): Promise<void>;
+  /** Additive (Dec 2026): the games that can be loaded besides the player's own (a ready-made one can be begun as well as gone on with). */
+  loadGames?(): Promise<LoadEntry[]>;
+  /** Loads one of them: goes on where it was left, or (`start`) begins it afresh as one of its `starts`. */
+  loadGame?(id: string, start?: string): Promise<void>;
   /** The running game, or null at the menu / while loading. */
   game(): GameServices | null;
   /** Save and leave to the main menu. */

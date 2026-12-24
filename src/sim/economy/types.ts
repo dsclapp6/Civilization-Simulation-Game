@@ -112,6 +112,15 @@ export interface MarketLine {
   stock: number;
   /** -1..1: price vs. the reference price (for up/down arrows). */
   trend: number;
+  // ---- additive (owner's request, Dec 2026: people trade, districts differ) ----
+  /** -1 (rare in this district) … 1 (common there); absent when it is as anywhere. */
+  plenty?: number;
+  /** The most this person will take of it (absent: a market or a shop takes all you have). */
+  want?: number;
+  /** Why they want it ("The house is short of food"). */
+  why?: string;
+  /** They need it. */
+  need?: boolean;
 }
 
 export interface MarketView {
@@ -354,6 +363,10 @@ export interface EconomyApi {
   price(settlement: number, key: ItemKey, side: 'buy' | 'sell'): number;
   /** What a person or shop will trade (their stock and prices); markets via market(). */
   partnerStock(partner: TradePartnerRef, actor: PersonId): MarketLine[];
+  /** Additive (Dec 2026): what an ordinary person has to spend, what they want and what they can spare (null: they do not deal). */
+  folk?(person: PersonId): { budget: number; wants: string[]; spares: string[]; hungry: boolean } | null;
+  /** Additive (Dec 2026): the goods a place has plenty of and those hard to come by there (names, the plainest first). */
+  district?(settlement: number): { plenty: string[]; scarce: string[] };
   quote(actor: PersonId, partner: TradePartnerRef, lines: TradeLine[]): TradeQuote;
   trade(actor: PersonId, partner: TradePartnerRef, lines: TradeLine[]): TradeResult;
 

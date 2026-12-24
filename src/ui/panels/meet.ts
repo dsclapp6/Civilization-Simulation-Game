@@ -3,6 +3,7 @@
 // shows whatever question is open (`wilds.meeting()`) and goes when there is none.
 import { h } from '../core/dom';
 import type { IconName } from '../core/icons';
+import { canon } from '../../player/keybinds';
 import { keycap } from '../components/widgets';
 import { createWindow } from '../components/window';
 import type { PanelCtx, UiPanel } from '../app/panel';
@@ -62,10 +63,18 @@ export function meetPanel(ctx: PanelCtx): UiPanel {
       })));
   }
 
+  // a movement key, pressed fresh, is an answer to robbers: he is off (the key held down carries him on when the card has gone)
+  const onKey = (e: KeyboardEvent): void => {
+    if (closed || e.repeat || e.ctrlKey || e.altKey || e.metaKey || !/^Key[WASD]$/.test(canon(e.code))) return;
+    if (wilds?.meeting?.()?.options.some((o) => o.id === 'ride' && o.enabled)) answer('ride');
+  };
+  window.addEventListener('keydown', onKey, true);
+
   const tick = every(0.2, () => { if (!wilds?.meeting?.()) close(); else render(); });
   render();
   return panelOf({ id: 'meet', group: 'law', captures: true, pauses: 'never', escape: 'close', backdropCloses: null }, win.el, {
     tick,
+    dispose: () => window.removeEventListener('keydown', onKey, true),
     key(intent) {
       if (intent.type !== 'digit') return false;
       const o = wilds?.meeting?.()?.options[intent.n - 1];

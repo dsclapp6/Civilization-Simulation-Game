@@ -32,7 +32,7 @@ void main() {
 /** Trunk/footprint radius of scatter kinds at scale 1 (m), for the ring round them. */
 const SCATTER_R: Partial<Record<ScatterKind, number>> = {
   oak: 1.3, beech: 1.2, ash: 1.1, willow: 1.2, birch: 0.9, pine: 1.0, spruce: 1.1, apple: 0.9, deadtree: 0.9,
-  bush: 1.1, bramble: 1.0, rock_large: 1.4, boulder: 2.0, rock_small: 0.6, stump: 0.7, log: 1.6,
+  bush: 1.1, bramble: 1.0, rock_large: 1.4, boulder: 2.0, crag: 1.9, slab: 2.6, rock_small: 0.6, stump: 0.7, log: 1.6,
 };
 
 export interface HoverSources {

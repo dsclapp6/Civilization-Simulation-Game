@@ -20,6 +20,8 @@ import type { Econ, MarketRec } from './core';
 import { GOODS, GOOD_LIST, MACRO_GOODS, MACRO_INDEX, basePriceOf, careerEcon, keyOf, qualityOf, pd } from './data';
 import { RATION, STAPLE_GRAINS, dailyUse, marketBuyShare, typicalTier } from './diet';
 import { materialTarget, supplyFactor, supplyStamp } from './supply';
+import { folkDeal, noteFolk, type FolkDeal } from './folktrade';
+import { plentyOf, regionFactor, regionStock } from './region';
 import { bagAdd, bagGet } from './items';
 import { addOwned, canCarry, capacityOf, ownedQty, takeOwned, weightOf } from './own';
 import { perkSum, perkTotal } from './perks';
@@ -33,6 +35,10 @@ export const MARKET_SPREAD = 0.07;
 export const STALL_SPREAD = 0.1;
 export const SHOP_SPREAD = 0.18;
 export const DEALER_SPREAD = 0.14;
+/** Between neighbours: no stall to pay for. */
+export const FOLK_SPREAD = 0.1;
+/** Goods for goods: they are easier about the price than when it is all their coin. */
+const BARTER_EDGE = 0.05;
 
 /** Days of the hinterland's use a market keeps in stock. */
 const COVER: Record<string, number> = {
@@ -87,7 +93,7 @@ function computeTargets(E: Econ, mid: number): Float64Array {
   }
   for (let i = 0; i < MACRO_GOODS.length; i++) {
     const g = MACRO_GOODS[i];
-    arr[i] = GOODS[g].supply ? materialTarget(E, mid, g) : Math.max(3, arr[i] * (COVER[g] ?? 5));
+    arr[i] = GOODS[g].supply ? Math.max(3, materialTarget(E, mid, g) * regionStock(E, mid, g)) : Math.max(3, arr[i] * (COVER[g] ?? 5));
   }
   return arr;
 }
@@ -141,7 +147,7 @@ export function addStock(E: Econ, mid: number, good: string, qty: number): void 
 
 const GOOD_ORDER: Record<string, number> = Object.fromEntries(GOOD_LIST.map((g, i) => [g.id, i]));
 
-/** Static local price factors of a settlement (±11%, fish cheaper at ports, wood cheaper in forest), by good order. */
+/** Static local price factors of a settlement (±11%, fish cheaper at ports, wood cheaper in forest, and what the district has plenty of or lacks: region.ts), by good order. */
 function buildLocal(E: Econ, sid: number): Float64Array {
   const arr = new Float64Array(GOOD_LIST.length);
   const s = E.settlementById.get(sid);
@@ -151,6 +157,7 @@ function buildLocal(E: Econ, sid: number): Float64Array {
       if (g.id === 'fish' && s.port) f *= 0.85;
       if (g.id === 'firewood' || g.id === 'timber' || g.id === 'planks') f *= 0.9 + 0.5 * (1 - E.world.forestAt(s.x, s.z));
       if (s.kind === 'city' && (g.category === 'tool' || g.category === 'clothing')) f *= 1.04;
+      f *= regionFactor(E, sid, g.id);
     }
     arr[i] = f;
   });
@@ -428,6 +435,8 @@ interface Venue {
   seller: number;
   name: string;
   maxQuality: Quality;
+  /** An ordinary person's own dealings (folktrade.ts): what they want and can spare, how much of it, and the depth of their purse. */
+  folk?: FolkDeal;
 }
 
 export const MARKET_BUILDINGS: ReadonlySet<string> = new Set(['market_hall', 'market_stall', 'market_cross', 'warehouse']);
@@ -517,10 +526,14 @@ function venueOf(E: Econ, partner: TradePartnerRef): Venue | null {
   const ce = careerEcon(p.career);
   const sells = new Set(ce.sells ?? []);
   const buys = new Set(ce.buys ?? []);
+  const dealer = sells.size > 0 || buys.size > 0;
+  // everyone deals a little on their own account
+  const folk = folkDeal(E, p) ?? undefined;
+  if (folk) { for (const g of folk.spares.keys()) sells.add(g); for (const g of folk.wants.keys()) buys.add(g); }
   if (sells.size === 0 && buys.size === 0) return null;
   return {
-    settlement: p.settlement, spread: DEALER_SPREAD, sells, buys, isMarket: false, payer: E.hhOf(p), seller: p.id,
-    name: `${p.first}${p.byname ? ` ${p.byname}` : ''}`, maxQuality: 4,
+    settlement: p.settlement, spread: dealer ? DEALER_SPREAD : FOLK_SPREAD, sells, buys, isMarket: false, payer: E.hhOf(p), seller: p.id,
+    name: `${p.first}${p.byname ? ` ${p.byname}` : ''}`, maxQuality: 4, folk,
   };
 }
 
@@ -597,22 +610,40 @@ function stockLine(E: Econ, v: Venue, key: ItemKey, actor: Person | null): Marke
   const sellsIt = v.sells ? v.sells.has(good) : true;
   const buysIt = v.buys ? v.buys.has(good) : true;
   let stock = 0;
-  if (sellsIt) {
+  const spare = v.folk?.spares.get(good), wants = v.folk?.wants.get(good);
+  // (a dealer's own wares are his trade; what a person can spare is counted out)
+  const own = v.folk ? careerEcon(E.person(v.seller)?.career ?? 'none') : undefined;
+  const trade = sellsIt && !!spare && !own?.sells?.includes(good);
+  const plenty = plentyOf(E, v.settlement, good);
+  if (trade) stock = qualityOf(key) <= 1 ? spare?.qty ?? 0 : 0;
+  else if (sellsIt) {
     if (macro) stock = v.isMarket ? Math.max(0, stockOf(E, mid, good)) : Math.round(Math.min(40, (v.payer ? bagGet(v.payer.stores, good) : 0) + 14));
     else if (def.category === 'livestock') stock = 4;
-    else stock = !def.quality ? 25 : Math.max(1, 14 - 4 * (qualityOf(key)));
+    else {
+      stock = Math.max(1, Math.round((!def.quality ? 25 : Math.max(1, 14 - 4 * (qualityOf(key)))) * regionStock(E, v.settlement, good)));
+      // what is all but unknown in the district is on the board some weeks and not others (tools and arms are always to be had)
+      if (plenty < -0.6 && !def.quality && !EVERYWHERE.has(good) && hash01(v.settlement * 31 + E.weekIndex, GOOD_ORDER[good] ?? 0, 91) < 0.5) stock = 0;
+    }
   }
   const ref = basePriceOf(keyOf(good, q));
   let buy = sellsIt ? postedPrice(E, v.settlement, key, 'buy', v.spread) : 0;
   let sell = buysIt ? postedPrice(E, v.settlement, key, 'sell', v.spread) : 0;
   if (!sellsIt) stock = 0;
+  if (trade && spare) buy = round3(buy * spare.factor);
+  if (wants && sell > 0) sell = round3(sell * wants.factor);
   if (actor) {
     if (buy > 0) buy = round3(buy * (1 - edgeOf(E, actor, v, 'buy', good)));
     if (sell > 0) sell = round3(sell * (1 + edgeOf(E, actor, v, 'sell', good)));
   }
   const trend = ref > 0 ? Math.max(-1, Math.min(1, midPrice(E, v.settlement, good) * (basePriceOf(key) / def.basePrice) / ref - 1)) : 0;
-  return { key, good: def, quality: q, buy, sell, stock: Math.round(stock * 10) / 10, trend: Math.round(trend * 100) / 100 };
+  const line: MarketLine = { key, good: def, quality: q, buy, sell, stock: Math.round(stock * 10) / 10, trend: Math.round(trend * 100) / 100 };
+  if (Math.abs(plenty) >= 0.2) line.plenty = plenty;
+  if (v.folk && buysIt) { if (!own?.buys?.includes(good)) line.want = wants ? wants.qty : 0; if (wants?.why) line.why = wants.why; if (wants?.need) line.need = true; }
+  return line;
 }
+
+/** Small things for the road that are never out of stock, however far from where they are made. */
+const EVERYWHERE: ReadonlySet<string> = new Set(['torch', 'bandage', 'salve', 'arrow', 'bolt', 'flour', 'sack', 'basket', 'bucket', 'pot']);
 
 /** The lines (what the partner sells and buys) for a market, shop or trader, priced for `actor`. */
 export function partnerLines(E: Econ, partner: TradePartnerRef, actor: Person | null): MarketLine[] {
@@ -636,7 +667,30 @@ export function partnerLines(E: Econ, partner: TradePartnerRef, actor: Person | 
       if (line) out.push(line);
     }
   }
+  // what the actor carries that they would buy, whatever its workmanship (a good sword is still a sword)
+  if (actor && !v.isMarket) {
+    const listed = new Set(out.map((l) => l.key));
+    for (const k in actor.inventory) {
+      if (k.charCodeAt(0) === 126 || listed.has(k) || !(actor.inventory[k] > 0) || !v.buys?.has(parseItemKey(k).good)) continue;
+      const line = stockLine(E, v, k, actor);
+      if (line) { line.stock = 0; out.push(line); }
+    }
+  }
   return out;
+}
+
+/** Pence a person has to spend with you (a market and a workshop have their own depths). */
+function budgetOf(E: Econ, v: Venue): number {
+  if (!v.folk) return v.payer ? v.payer.purse : Infinity;
+  // a tradesman buys for his trade with the whole of the house's purse
+  const ce = careerEcon(E.person(v.seller)?.career ?? 'none');
+  return ce.buys?.length ? Math.max(v.folk.budget, v.payer?.purse ?? 0) : v.folk.budget;
+}
+
+/** What an ordinary person has to spend, wants and can spare, for the panels (null: they do not deal). */
+export function folkView(E: Econ, person: number): FolkDeal | null {
+  const v = venueOf(E, { kind: 'person', id: person });
+  return v?.folk ? { ...v.folk, budget: round2(budgetOf(E, v)) } : null;
 }
 
 export function marketView(E: Econ, settlement: number, actor: Person | null): MarketView | null {
@@ -668,7 +722,9 @@ export function quoteTrade(E: Econ, actorId: number, partner: TradePartnerRef, l
   if (!actor || actor.death) return fail('Nobody to trade');
   const v = venueOf(E, partner);
   if (!v) return fail(partner.kind === 'person' ? 'They have nothing to trade' : 'Nothing is sold here');
+  if (v.seller && partner.kind === 'person' && E.social.opinion(v.seller, actor.id) <= -55) return fail('They will have nothing to do with you');
   if (lines.length === 0) return { lines: [], money: 0, ok: true };
+  const barter = !!v.folk && lines.some((l) => l.qty > 0) && lines.some((l) => l.qty < 0);
   const out: TradeQuote['lines'] = [];
   let spend = 0, gain = 0, weightIn = 0, weightOut = 0, saleValue = 0;
   let reason: string | undefined;
@@ -693,7 +749,8 @@ export function quoteTrade(E: Econ, actorId: number, partner: TradePartnerRef, l
       const have = ownedQty(E, actor, l.key) - (given.get(l.key) ?? 0);
       if (have + 1e-6 < q) { reason = reason ?? `You do not have ${q} ${def.unit}`; continue; }
       if (v.buys && !v.buys.has(good)) { reason = reason ?? 'They are not buying that'; continue; }
-      let unit = line.sell;
+      if (line.want !== undefined && line.want + 1e-6 < q) { reason = reason ?? `They only want ${line.want}`; continue; }
+      let unit = barter ? round3(line.sell * (1 + BARTER_EDGE)) : line.sell;
       if (unit <= 0) unit = round3(basePriceOf(l.key) * 0.4);
       if (def.category === 'livestock' && E.hhOf(actor)?.head !== actor.id) { reason = reason ?? 'Those animals are not yours to sell'; continue; }
       const total = round2(unit * q);
@@ -709,7 +766,10 @@ export function quoteTrade(E: Econ, actorId: number, partner: TradePartnerRef, l
   const closed = isOpen(E, v);
   if (!reason && closed) reason = closed;
   if (!reason && money > 0 && !E.canAfford(actor, money, true)) reason = `You need ${pd(money)}`;
-  if (!reason && v.payer && money < 0 && v.payer.purse + 1e-9 < -money) reason = 'They cannot afford that';
+  if (!reason && money < 0) {
+    const has = budgetOf(E, v);
+    if (has + 1e-9 < -money) reason = v.folk && !v.isMarket ? (has < 0.25 ? 'They have no coin to spare: take something of theirs for it' : `They have only ${pd(Math.floor(has * 4) / 4)} to spend: take something of theirs for the rest`) : 'They cannot afford that';
+  }
   if (!reason && weightIn - weightOut > 0 && !canCarry(actor, weightIn - weightOut)) reason = `Too heavy to carry (you can bear ${capacityOf(actor)} kg)`;
   return reason ? { lines: out, money, ok: false, reason } : { lines: out, money, ok: true };
 }
@@ -724,6 +784,16 @@ export function doTrade(E: Econ, actorId: number, partner: TradePartnerRef, line
   const mid = E.marketFor(v.settlement);
   const settlement = v.settlement;
   const seller = v.seller;
+  const them = v.folk ? E.person(v.seller) : undefined;
+  let kind = 0;
+  if (v.folk && them) {
+    const ce = careerEcon(them.career);
+    for (const l of quote.lines) {
+      const { good } = parseItemKey(l.key);
+      if (l.qty < 0 && v.folk.wants.get(good)?.need) kind = 2;
+      if (l.qty > 0 ? !ce.sells?.includes(good) : !ce.buys?.includes(good)) noteFolk(E, them.id, good, l.qty);
+    }
+  }
   // goods
   for (const l of quote.lines) {
     const { good } = parseItemKey(l.key);
@@ -758,10 +828,16 @@ export function doTrade(E: Econ, actorId: number, partner: TradePartnerRef, line
   if (quote.money > 0) {
     E.spend(actor, quote.money, label, true);
     if (v.payer) E.credit(v.payer, quote.money);
+    else if (them) { them.money = round2(them.money + quote.money); E.state.touch(them); }
   } else if (quote.money < 0) {
     E.earn(actor, -quote.money, label);
-    if (v.payer) E.debit(v.payer, -quote.money);
+    // (from their own pocket first, when it is an ordinary person)
+    let owed = -quote.money;
+    if (them) { const own = Math.min(them.money, owed); them.money = round2(them.money - own); owed -= own; E.state.touch(them); }
+    if (v.payer) E.debit(v.payer, owed);
   }
+  // a fair bargain is remembered; one who brought bread to a hungry house is remembered longer
+  if (them && quote.lines.length > 0) E.social.adjustOpinion(them.id, actor.id, 1 + kind, kind ? 'brought what the house needed' : 'a fair bargain');
   // practice
   const value = quote.lines.reduce((s, l) => s + l.total, 0);
   gainSkill(E.sim, actor, 'trade', Math.min(8, 1 + value * 0.08));

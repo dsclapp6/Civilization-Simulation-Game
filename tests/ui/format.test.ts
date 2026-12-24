@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   MINUS, ageText, barFraction, chronicleDate, clamp01, clockText, compass, dateText, dateTimeText, deathCauseText, distanceText,
-  dueText, ellipsize, joinList, minuteOfDay, ordinal, pct, personWord, plural, relativeDay, signed, thousands, trim, weightText,
+  dueText, ellipsize, joinList, minuteOfDay, ordinal, pct, personWord, plural, relativeDay, signed, thousands, trim, unitPrice, weightText,
 } from '../../src/ui/core/format';
 import { formatMoney } from '../../src/sim/money';
 
@@ -117,5 +117,9 @@ describe('numbers and words', () => {
     expect(formatMoney(0)).toBe('0d');
     expect(formatMoney(14)).toBe('1s 2d');
     expect(formatMoney(240 + 36 + 5)).toBe('£1 3s 5d');
+    // the price of one small thing: never nothing
+    expect(unitPrice(0.08)).toBe('3 for ¼d');
+    expect(unitPrice(0.5)).toBe(formatMoney(0.5));
+    expect(unitPrice(14)).toBe('1s 2d');
   });
 });

@@ -30,7 +30,8 @@ import { CHARGE_SHOCK_LANCE, SADDLE, applyBlow, baseDamage, impact, meleeAccurac
 
 /** A couched lance at this pace (m/s, a full gallop) deals its whole shock; slower, less. */
 const LANCE_FULL_SPEED = 9.5;
-import { checkHold, type Hold } from './hold';
+import { beatenOff, checkHold, type Hold } from './hold';
+import { feed, freshMen, LONGER, LONGEST, waitingOf, type FreshMen } from './reserves';
 import { ARMOUR, RANGED, SHIELDS, WEAPONS, couchWeight, couchable, type ArmourDef, type AttackKey } from './weapons';
 import { LOCATION_NAMES, WoundBook, maxHpOf, shapeWound } from './wounds';
 import type { HitLocation } from '../sim/wave3';
@@ -62,6 +63,8 @@ export interface Fight {
   scene?: SiegeScene;
   /** A place is being fought for: when it is taken (hold.ts). */
   hold?: Hold;
+  /** The rest of both hosts, who come up as men fall (reserves.ts). */
+  fresh?: FreshMen;
   /** 'subdue': the side `subdueSide` strikes to wound and takes the downed and the yielding alive (a patrol taking a trespasser). */
   intent: FightIntent;
   subdueSide: number;
@@ -72,6 +75,8 @@ export interface Fight {
   quietEnd: number;
   /** Seconds at the start in which those against the player only draw and square up (a quarrel sprung on him). */
   beat: number;
+  /** Seconds the player has been clear of every one of them (he rode off, or ran): soon they give him up. */
+  clear: number;
 }
 
 /** Everything the arena needs from the rest of the game; all of it optional except the simulation context. */
@@ -131,7 +136,14 @@ const MAX_FIGHT_SECONDS = 600;
 const STORM_QUIET_END = 120;
 const MAX_STORM_SECONDS = 900;
 const DISPERSE_RADIUS = 170;
+/** So far from the nearest of them (m), and for so long (s), the player has got away and the fight is over for him. */
+export const CLEAR_AWAY = 45;
+const CLEAR_FOR = 1.4;
+/** Fights nobody simply rides away from: single combat, and the field (which has its own ways of leaving it). */
+const STAND = new Set(['duel', 'bout', 'battle', 'storm']);
 const CORPSE_SECONDS = 260;
+/** Bodies that lie on the ground at once, at most. */
+const MOST_CORPSES = 130;
 /** A carcass lies longer, so there is time to come back for the meat; its draw item's id is the beast's id above this. */
 const BEAST_CORPSE_SECONDS = 420;
 export const BEAST_CORPSE_BASE = 30_000_000;
@@ -294,7 +306,7 @@ export class Arena {
       id: this.nextFight++, sides: [], at: opts.at ?? this.focus(), yieldAllowed: opts.yieldAllowed ?? true,
       reason: opts.reason ?? 'fight', t: 0, quiet: 0, ended: false, startDay: this.absDay, playerIn: false, check: 0,
       intent: opts.intent ?? 'kill', subdueSide: -1, cmdT: 0,
-      maxSeconds: opts.siege ? MAX_STORM_SECONDS : MAX_FIGHT_SECONDS, quietEnd: opts.siege ? STORM_QUIET_END : FIGHT_QUIET_END, beat: 0,
+      maxSeconds: opts.siege ? MAX_STORM_SECONDS : MAX_FIGHT_SECONDS, quietEnd: opts.siege ? STORM_QUIET_END : FIGHT_QUIET_END, beat: 0, clear: 0,
     };
     const created: Fighter[] = [];
     sides.forEach((s, si) => {
@@ -348,6 +360,10 @@ export class Arena {
     if (fight.intent === 'subdue') this.startSubdue(fight, opts.subdueSide);
     if (opts.command || opts.siege || opts.reason === 'battle' || opts.reason === 'storm') this.startCommand(fight, sides, opts);
     if (opts.siege) this.startScene(fight, opts.siege);
+    if (fight.scene && opts.reserves?.some((r) => r.length > 0)) {
+      fight.fresh = freshMen(fight, opts.reserves, opts.fielded);
+      fight.maxSeconds += Math.min(LONGEST, LONGER * opts.reserves.reduce((n, r) => n + r.length, 0));
+    }
     env.fightsChanged();
     return fight.id;
   }
@@ -869,7 +885,16 @@ export class Arena {
       id: f.personId, x: f.x, y: f.y, z: f.z, yaw: f.yaw, look, lookVersion: base ? base.lookVersion : 1,
       mainHand: 'none', offHand: 'none', back: 'none', carry: 'none', anim: 'fall', animTime: 0, moveSpeed: 0, highlight: 0,
     };
-    this.corpses.push({ draw, until: this.time + CORPSE_SECONDS, born: this.time, person: f.personId });
+    this.layOut(draw, f.personId);
+  }
+
+  private layOut(draw: CharacterDrawItem, person: PersonId): void {
+    this.corpses.push({ draw, until: this.time + CORPSE_SECONDS, born: this.time, person });
+    // (a storm two hundred deep would heap the ground: the oldest go first, those he is standing among last)
+    if (this.corpses.length <= MOST_CORPSES) return;
+    const at = this.focus();
+    const i = this.corpses.findIndex((c) => Math.hypot(c.draw.x - at.x, c.draw.z - at.z) > 28);
+    this.corpses.splice(Math.max(0, i), 1);
   }
 
   private addBeastCorpse(f: Fighter): void {
@@ -918,7 +943,7 @@ export class Arena {
       id: personId, x: a.x, y: a.y, z: a.z, yaw: a.yaw, look: a.draw.look, lookVersion: a.draw.lookVersion,
       mainHand: 'none', offHand: 'none', back: 'none', carry: 'none', anim: 'fall', animTime: 0, moveSpeed: 0, highlight: 0,
     };
-    this.corpses.push({ draw, until: this.time + CORPSE_SECONDS, born: this.time, person: personId });
+    this.layOut(draw, personId);
   }
 
   corpseDraws(): readonly CharacterDrawItem[] {
@@ -1251,7 +1276,7 @@ export class Arena {
     let sp = f.wantSpeed;
     let dx = f.wantX, dz = f.wantZ;
     const st = f.st;
-    if (sp > 0 && this.round(f, this.tmpP)) { dx = this.tmpP.x; dz = this.tmpP.z; }
+    if (sp > 0 && (f.sc ? f.sc.wayRound(f, this.tmpP) : this.round(f, this.tmpP))) { dx = this.tmpP.x; dz = this.tmpP.z; }
     if (st === S.Windup) {
       // lunge a short step into the blow, towards where the fighter faces
       sp = f.t < f.dur * 0.9 ? f.lunge : 0;
@@ -1531,11 +1556,12 @@ export class Arena {
       if (fight.ended) continue;
       fight.t += span;
       fight.quiet += span;
+      if (fight.fresh) feed(this, fight, span);
       this.updateMorale(fight);
       // the player knocked off his feet, with the strength to get up again, is not beaten yet (a duel and an arrest end there)
       const up = fight.reason !== 'duel' && fight.reason !== 'bout' && fight.intent === 'kill';
       const alive = fight.sides.map((s) => s.members.filter((m) => (m.active || (up && m.isPlayer && m.st === S.Down && this.canRise(m))) && !m.gone).length);
-      const standing = alive.filter((n) => n > 0).length;
+      const standing = alive.filter((n, i) => n > 0 || waitingOf(fight, i) > 0).length;
       let why: string | null = null;
       if (standing <= 1) why = standing === 1 ? 'won' : 'mutual';
       else if (fight.quiet > fight.quietEnd) why = 'stalemate';
@@ -1545,16 +1571,46 @@ export class Arena {
         if (b && !fight.playerIn && dist(b.x, b.z, fight.at.x, fight.at.z) > DISPERSE_RADIUS) why = 'dispersed';
       }
       if (!why && checkHold(this, fight)) why = 'taken';
+      if (!why && beatenOff(this, fight)) why = 'beaten off';
+      if (!why && this.gotAway(fight, span)) { if (this.leaveFight(fight)) why = 'escaped'; else continue; }
       if (why) this.endFight(fight, why);
     }
+  }
+
+  /** Has the player put enough ground between himself and all of them? */
+  private gotAway(fight: Fight, span: number): boolean {
+    const pf = this.player;
+    if (!fight.playerIn || !pf || pf.fight !== fight.id || !pf.active || fight.indoors || fight.scene || fight.cmd || fight.hold || STAND.has(fight.reason)) return false;
+    let near = Infinity;
+    for (let si = 0; si < fight.sides.length; si++) {
+      if (si === pf.side) continue;
+      for (const e of fight.sides[si].members) if (e.active && !e.gone && !e.fled) near = Math.min(near, Math.hypot(e.x - pf.x, e.z - pf.z));
+    }
+    fight.clear = near > CLEAR_AWAY ? fight.clear + span : 0;
+    return fight.clear >= CLEAR_FOR;
+  }
+
+  /** He is out of it. True when the fight was his own (his people break off with him); in somebody else's the others fight on. */
+  private leaveFight(fight: Fight): boolean {
+    const pf = this.player!;
+    const side = fight.sides[pf.side];
+    this.env.notify('info', pf.mounted ? 'You leave them in your dust.' : 'You have got away from them.', pf.personId);
+    if (side.faction === 'player' || !side.members.some((m) => m !== pf && m.active && !m.gone)) return true;
+    side.members = side.members.filter((m) => m !== pf);
+    pf.fight = 0; pf.target = null;
+    if (pf.st !== S.Dead && pf.st !== S.Down) this.toIdle(pf);
+    fight.playerIn = false;
+    for (const s of fight.sides) for (const m of s.members) if (m.target === pf) { m.target = null; m.retarget = 0; }
+    this.env.fightsChanged();
+    return false;
   }
 
   /** Courage rises and falls with the odds. */
   private updateMorale(fight: Fight): void {
     for (const side of fight.sides) {
-      const mine = side.members.filter((m) => m.active).length;
+      const mine = side.members.filter((m) => m.active).length + waitingOf(fight, fight.sides.indexOf(side));
       let theirs = 0;
-      for (const o of fight.sides) if (o !== side) theirs += o.members.filter((m) => m.active).length;
+      for (const [i, o] of fight.sides.entries()) if (o !== side) theirs += o.members.filter((m) => m.active).length + waitingOf(fight, i);
       for (const f of side.members) {
         if (!f.active) continue;
         const hp = f.person ? f.person.health.hp : f.beastMax > 0 ? f.beastHp / f.beastMax : 1;
@@ -1579,11 +1635,13 @@ export class Arena {
     if (why === 'won') winnerSide = live.findIndex((l) => l.length > 0);
     // the garrison gave up: the place is the besiegers'
     if (why === 'taken' && fight.hold) winnerSide = fight.hold.attackers;
+    if (why === 'beaten off' && fight.hold) winnerSide = fight.hold.defenders;
     const result: FightResult = {
       id: fight.id, winner: winnerSide >= 0 ? fight.sides[winnerSide].faction : null,
       dead: [], wounded: [], captured: [], fled: [],
     };
     if (fight.hold && winnerSide === fight.hold.attackers) result.taken = fight.hold.taken || 'garrison';
+    if (why === 'escaped') result.escaped = true;
     for (let si = 0; si < fight.sides.length; si++) {
       for (const f of fight.sides[si].members) {
         if (f.person) {

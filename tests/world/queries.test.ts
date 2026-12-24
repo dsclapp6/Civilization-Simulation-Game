@@ -8,7 +8,7 @@ import { worldFor } from './helpers';
 
 const VALID_GROUNDS = new Set<number>(Object.values(Ground));
 const VALID_BIOMES = new Set<number>(Object.values(Biome));
-const SCATTER_KINDS: ScatterKind[] = ['oak', 'beech', 'birch', 'ash', 'willow', 'pine', 'spruce', 'apple', 'bush', 'bramble', 'reeds', 'fern', 'grass_tuft', 'flowers', 'rock_small', 'rock_large', 'boulder', 'stump', 'log', 'deadtree'];
+const SCATTER_KINDS: ScatterKind[] = ['oak', 'beech', 'birch', 'ash', 'willow', 'pine', 'spruce', 'apple', 'bush', 'bramble', 'reeds', 'fern', 'grass_tuft', 'flowers', 'rock_small', 'rock_large', 'boulder', 'stump', 'log', 'deadtree', 'crag', 'slab'];
 const TREES = new Set<string>(['oak', 'beech', 'birch', 'ash', 'willow', 'pine', 'spruce', 'apple']);
 
 describe('queries', () => {
@@ -258,7 +258,7 @@ describe('scatterInChunk', () => {
       let trees = 0;
       for (const it of items) {
         if (TREES.has(it.kind)) trees++;
-        if (it.kind === 'rock_small' || it.kind === 'rock_large' || it.kind === 'boulder') rocks++;
+        if (it.kind === 'rock_small' || it.kind === 'rock_large' || it.kind === 'boulder' || it.kind === 'crag' || it.kind === 'slab') rocks++;
         if (it.kind === 'reeds') reeds++;
         if (it.kind === 'willow') willows++;
         if (it.kind === 'bush' || it.kind === 'bramble') hedge++;
@@ -271,7 +271,8 @@ describe('scatterInChunk', () => {
     expect(maxTrees).toBeGreaterThan(60);
     expect(forestChunks).toBeGreaterThan(150);
     expect(treesTotal).toBeGreaterThan(10000);
-    expect(rocks).toBeGreaterThan(200);
+    // stones all over the realm, not only on the hills
+    expect(rocks).toBeGreaterThan(4000);
     expect(reeds).toBeGreaterThan(100);
     expect(willows).toBeGreaterThan(50);
     expect(hedge).toBeGreaterThan(1000);

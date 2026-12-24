@@ -183,6 +183,7 @@ export function mapDrawer(ctx: PanelCtx, port: MapDrawerPort): MapDrawer {
     const lands = landsOf(c.id);
     const offer = ruleOffer(ctx.game, c.id);
     const works = (cons?.outposts() ?? []).filter((o) => o.settlement === c.id);
+    const goods = ctx.eco.district?.(c.id);
     replace(detail,
       h('div.mu-map-place', null,
         h('div.mu-row.mu-between.mu-top', null,
@@ -195,6 +196,8 @@ export function mapDrawer(ctx: PanelCtx, port: MapDrawerPort): MapDrawer {
           h('dt', null, 'People'), h('dd', null, `about ${thousands(c.population)} in ${plural(c.households, 'household')}`),
           lord ? h('dt', null, c.lordTitle || 'Lord') : null, lord ? h('dd', null, lord) : null,
           h('dt', null, 'Fortunes'), h('dd', null, prosperityWords(c.prosperity)),
+          goods?.plenty.length ? h('dt', null, 'Plenty of') : null, goods?.plenty.length ? h('dd', { tip: 'Cheap to buy here, and worth carrying elsewhere' }, goods.plenty.join(', ')) : null,
+          goods?.scarce.length ? h('dt', null, 'Short of') : null, goods?.scarce.length ? h('dd', { tip: 'Dear here: bring some and it sells well' }, goods.scarce.join(', ')) : null,
           works.length ? h('dt', null, 'Outposts') : null, works.length ? h('dd', null, works.map((o) => o.name).join(', ')) : null,
           h('dt', null, 'From you'), h('dd', null, row.here ? 'where you are' : `${distanceText(row.distance)} ${row.direction}`)),
         message ? h('div.mu-bad.mu-small.mu-bold', { style: { marginTop: '6px' } }, message) : null,

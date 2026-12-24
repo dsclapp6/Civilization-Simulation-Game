@@ -6,6 +6,11 @@ import type { DeathCause, Person } from '../../sim/state';
 
 export { formatMoney };
 
+/** The price of one; small things by the farthing's worth: "3 for ¼d" (a loaf is worth less than the smallest coin). */
+export function unitPrice(pence: number): string {
+  return pence > 0.004 && pence < 0.19 ? `${Math.max(2, Math.round(0.25 / pence))} for ¼d` : formatMoney(pence);
+}
+
 export const MINUS = '−';
 
 export function pad2(n: number): string { return n < 10 ? `0${n}` : String(n); }

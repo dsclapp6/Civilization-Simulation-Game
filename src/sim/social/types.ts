@@ -133,6 +133,8 @@ export interface SocialHooks {
    * master's household itself and pays a premium of its own from the youth's household purse.
    */
   apprenticeHook?: (youth: PersonId, master: PersonId, dryRun?: boolean) => Result & { premium?: number };
+  /** Economy (Dec 2026): what someone calls out to a passer-by who carries a thing they want, or to whom they would sell; null for nothing. */
+  offerHook?: (speaker: PersonId, listener: PersonId) => string | null;
 }
 
 export interface SocialApi {

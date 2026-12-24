@@ -8,13 +8,16 @@ import { ageYears } from '../sim/state';
 import { militaryContext } from '../sim/military';
 import { planAttack } from './campaign';
 import type { Session } from './session';
+import type { Simulation } from '../sim/sim';
 
-export function castleScenario(s: Pick<Session, 'sim' | 'campaign'>): { ok: boolean; reason?: string } {
-  const sim = s.sim;
+export interface CastlePair { lord: number; from: number; target: number; d: number; stone: boolean }
+
+/** Lords with a castle of their own and a rival line's castle to march on, the best first: a curtain of stone before a timber bailey, the nearer before the farther. */
+export function castlePairs(sim: Simulation): CastlePair[] {
   const M = militaryContext(sim);
   const castles = sim.world.settlements.filter((x) => x.kind === 'castle');
   // a lord with a castle of his own, and the nearest castle of another line (a rival realm) to march on
-  let best: { lord: number; target: number; d: number; stone: boolean } | null = null;
+  const out: CastlePair[] = [];
   for (const mine of castles) {
     const house = M.realm.holderOf(mine.id);
     const head = house ? sim.state.persons.get(sim.state.houses.get(house)?.head ?? 0) : undefined;
@@ -27,9 +30,15 @@ export function castleScenario(s: Pick<Session, 'sim' | 'campaign'>): { ok: bool
 
       // a castle with a curtain of stone is preferred (a raised wall-walk to come up onto by ladder, not a timber bailey of stakes)
       const stone = (sim.state.buildingsAt.get(other.id) ?? []).some((b) => b.kind === 'wall' && b.construction >= 1);
-      if (!best || (stone && !best.stone) || (stone === best.stone && d < best.d)) best = { lord: head.id, target: other.id, d, stone };
+      out.push({ lord: head.id, from: mine.id, target: other.id, d, stone });
     }
   }
+  return out.sort((a, b) => Number(b.stone) - Number(a.stone) || a.d - b.d || a.target - b.target);
+}
+
+export function castleScenario(s: Pick<Session, 'sim' | 'campaign'>): { ok: boolean; reason?: string } {
+  const sim = s.sim;
+  const best = castlePairs(sim)[0];
   if (!best) return { ok: false, reason: 'No lord with a rival castle in this world' };
   // you ride as a knight of his: take his place for the setting-out, then fight as one of his knights
   const sw = sim.dispatch({ type: 'switchCharacter', personId: best.lord });

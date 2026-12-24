@@ -108,3 +108,38 @@ describe('fire arrows', () => {
 
   it('it is dark after dusk', () => { expect(isDark(10.95)).toBe(true); expect(isDark(10.5)).toBe(false); });
 });
+
+describe('fire from the first day', () => {
+  it('there are torches in the pack at the start; one action lights one and sets a house alight', () => {
+    const { sim, hero, player, me } = rig('torch-5');
+    const p = sim.state.persons.get(me)!;
+    expect(p.inventory.torch).toBeGreaterThanOrEqual(3);
+    const lit: number[] = [];
+    sim.services.happenings = { ...(sim.services.happenings ?? {}), wouldBurn: (id: number) => (sim.state.buildings.get(id)?.kind === 'church' ? 'Stone and earth do not burn' : null), setFire: (id: number) => { lit.push(id); return true; } } as never;
+    const hh = sim.state.households.get(p.household)?.home;
+    const b = [...sim.state.buildings.values()].find((q) => q.kind === 'cottage' && q.id !== hh && q.construction >= 1)!;
+    player.placeAt!(b.x + BUILDINGS.cottage.w, b.z, 0);
+    sim.step(0.05);
+    const q = hero.quick!().find((e) => e.id === `fire:burn:${b.id}`) ?? hero.quick!().find((e) => e.id.startsWith('fire:burn'));
+    expect(q, 'the quick menu offers it').toBeTruthy();
+    const before = p.inventory.torch;
+    expect(hero.useQuick!(q!.id).ok).toBe(true);
+    expect(lit).toHaveLength(1);
+    expect(p.inventory.torch).toBe(before - 1);
+    expect(hero.torchLit!()).toBe(true);
+    // the torch in his hand does for the next
+    expect(hero.useQuick!(q!.id).ok).toBe(true);
+    expect(p.inventory.torch).toBe(before - 1);
+  });
+
+  it('a game from before finds torches in the pack, once', () => {
+    const { sim, me } = rig('torch-6');
+    const p = sim.state.persons.get(me)!, d = sim.state.ext.hero as { torches?: number };
+    delete d.torches; delete p.inventory.torch;
+    sim.step(0.05); sim.step(0.05);
+    expect(p.inventory.torch).toBe(3);
+    delete p.inventory.torch;
+    sim.step(0.05);
+    expect(p.inventory.torch).toBeUndefined();
+  });
+});

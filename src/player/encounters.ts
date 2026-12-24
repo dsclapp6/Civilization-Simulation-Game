@@ -256,10 +256,10 @@ export function payMoney(env: Pick<EncounterEnv, 'ctx' | 'person'>, pence: numbe
 // Chances
 // ---------------------------------------------------------------------------------------------
 
-/** Outrunning bandits or wolves: Agility and Endurance, a fresh body, a horse (SPEC §2). */
+/** Outrunning bandits or wolves: Agility and Endurance, a fresh body, a horse (SPEC §2). Men on foot seldom catch a rider. */
 export function fleeChance(p: Person, mounted: boolean, stamina01: number, pursuers: number, ridingLevel: number): number {
   let c = 0.38 + 0.035 * (p.trained.agi - 10) + 0.02 * (p.trained.end - 10) + 0.18 * (stamina01 - 0.5) - 0.04 * (pursuers - 3);
-  if (mounted) c += 0.25 + 0.01 * ridingLevel;
+  if (mounted) return clamp(Math.max(c + 0.35 + 0.01 * ridingLevel, 0.86 - 0.015 * Math.max(0, pursuers - 3)), 0.7, 0.98);
   return clamp(c, 0.08, 0.92);
 }
 

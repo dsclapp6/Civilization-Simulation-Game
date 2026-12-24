@@ -26,7 +26,7 @@ function clutterRadius(s: VegetationSettings): number {
 
 const KINDS: ScatterKind[] = [
   'oak', 'beech', 'birch', 'ash', 'willow', 'pine', 'spruce', 'apple', 'bush', 'bramble', 'reeds', 'fern',
-  'grass_tuft', 'flowers', 'rock_small', 'rock_large', 'boulder', 'stump', 'log', 'deadtree',
+  'grass_tuft', 'flowers', 'rock_small', 'rock_large', 'boulder', 'stump', 'log', 'deadtree', 'crag', 'slab',
 ];
 const KIND_INDEX = new Map<ScatterKind, number>(KINDS.map((k, i) => [k, i]));
 
@@ -35,9 +35,11 @@ const KIND_INDEX = new Map<ScatterKind, number>(KINDS.map((k, i) => [k, i]));
  * 3 = all bands. Small things stop at the near band: further out they only read as speckle.
  */
 const REACH: Record<ScatterKind, 0 | 1 | 2 | 3> = {
-  oak: 3, beech: 3, birch: 3, ash: 3, willow: 3, pine: 3, spruce: 3, apple: 3, deadtree: 2, boulder: 2, rock_large: 1,
+  oak: 3, beech: 3, birch: 3, ash: 3, willow: 3, pine: 3, spruce: 3, apple: 3, deadtree: 2, boulder: 2, crag: 2, slab: 2, rock_large: 1,
   bush: 1, bramble: 1, reeds: 1, fern: 1, rock_small: 1, stump: 1, log: 1, grass_tuft: 0, flowers: 0,
 };
+/** Stones that lie along the slope of the ground (a crag stands up out of it). */
+const LYING = new Set<ScatterKind>(['rock_small', 'rock_large', 'boulder', 'slab']);
 const TREES = new Set<ScatterKind>(['oak', 'beech', 'birch', 'ash', 'willow', 'pine', 'spruce', 'apple', 'deadtree']);
 
 /** Instances of one kind in a chunk; woodland trees come first (the first `farCount` are drawn in the far band). */
@@ -89,6 +91,7 @@ function kitTriangles(kit: InstancedKit): number {
 
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
+const _lean = new THREE.Quaternion();
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const _y = new THREE.Vector3(0, 1, 0);
@@ -398,6 +401,11 @@ export class VegetationSystem {
         if (g < 0.2) { const k = 1.3 + g * 1.8; sy *= k; sx *= 1 + (k - 1) * 0.5; }
       }
       _q.setFromAxisAngle(_y, it.rot);
+      if (LYING.has(it.kind)) {
+        const r = it.kind === 'slab' ? 2.6 : 1.2, w = this.world;
+        _v1.set(w.heightAt(it.x - r, it.z) - w.heightAt(it.x + r, it.z), 2 * r, w.heightAt(it.x, it.z - r) - w.heightAt(it.x, it.z + r)).normalize();
+        _q.premultiply(_lean.setFromUnitVectors(_y, _v1));
+      }
       _m.compose(_p.set(it.x, y, it.z), _q, _s.set(sx, sy, sx));
       _m.toArray(arr.matrices, arr.count * 16);
       arr.count++;

@@ -460,7 +460,8 @@ export function researchDaily(R: Rlm, shard = 0, shards = 1): void {
           for (const g of Object.keys(rec.needs).sort()) {
             const road = rec.cart.reduce((s, c) => s + (c[1] === g ? c[2] : 0), 0);
             const want = rec.needs[g] - road;
-            if (want < 0.5) continue;
+            // (the last scrap of a load is ordered too, once nothing more is on the road: work does not wait for ever on a stick)
+            if (want <= 0.004 || (want < 0.5 && road > 0)) continue;
             const o = orderGoods(R, treasury, g, want, rec.settlement);
             if (o && o.got > 0) { rec.cart.push([R.day + o.days, g, o.got]); days = Math.max(days, o.days); }
           }

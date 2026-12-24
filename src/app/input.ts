@@ -64,6 +64,8 @@ export function turnRate(speed: number, mounted: boolean): number {
 
 export class InputLayer {
   private readonly down = new Set<string>();
+  /** Movement keys under his fingers, a window open or not: a card answered with W (robbers) closes with W still held, and he goes. */
+  private readonly fingers = new Set<string>();
   private readonly pressed = new Set<string>();
   private readonly released = new Set<string>();
   private readonly mapper = new InputMapper();
@@ -86,6 +88,8 @@ export class InputLayer {
   turned = 0;
   /** Where the cursor last was (client pixels) and whether that is the 3D view rather than an interface plate. */
   private readonly ptr = { x: 0, y: 0, onView: false, seen: false };
+  /** A window had the keys at the last frame. */
+  private away = false;
 
   constructor(private readonly host: InputHost, private readonly surface: HTMLElement) {
     const on = <T extends Event>(target: EventTarget, type: string, fn: (e: T) => void, opts?: AddEventListenerOptions): void => {
@@ -94,8 +98,8 @@ export class InputLayer {
     };
     on<KeyboardEvent>(window, 'keydown', (e) => this.onKeyDown(e));
     on<KeyboardEvent>(window, 'keyup', (e) => this.onKeyUp(e));
-    on<Event>(window, 'blur', () => this.clearHeld());
-    on<Event>(document, 'visibilitychange', () => { if (document.hidden) this.clearHeld(); });
+    on<Event>(window, 'blur', () => { this.fingers.clear(); this.clearHeld(); });
+    on<Event>(document, 'visibilitychange', () => { if (document.hidden) { this.fingers.clear(); this.clearHeld(); } });
     on<MouseEvent>(surface, 'mousedown', (e) => this.onMouseDown(e));
     on<MouseEvent>(window, 'mouseup', (e) => this.onMouseUp(e));
     on<MouseEvent>(window, 'mousemove', (e) => this.onMouseMove(e));
@@ -153,10 +157,13 @@ export class InputLayer {
       this.modes.suspend();
       this.exitLock();
       this.clearHeld();
+      this.away = true;
       this.host.pointerLeave();
       this.setCursor('');
       return EMPTY_INPUT;
     }
+    // the window is gone, and the keys he holds to walk are held still
+    if (this.away) { this.away = false; for (const c of this.fingers) this.down.add(c); }
     const mode = r ? r.getCameraMode() : 'follow';
     const mapView = mode === 'map' || this.host.travelling();
     // the pointer is ours only in the street view (inside a building too, the mouse keeps looking): not on the map or the road,
@@ -298,6 +305,7 @@ export class InputLayer {
     if (e.code === 'AltLeft' || e.code === 'AltRight') { this.onAltKey(e); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const code = canon(e.code);
+    if (MOVE_KEYS.has(code)) this.fingers.add(code);
     if (this.host.captured() || !this.host.inGame()) return;
     if (GAME_KEYS.has(e.code) || GAME_KEYS.has(code)) e.preventDefault();
     // a window that opened let go of every key; the one still held down walks on when it closes
@@ -309,6 +317,7 @@ export class InputLayer {
 
   private onKeyUp(e: KeyboardEvent): void {
     const code = canon(e.code);
+    this.fingers.delete(code);
     if (this.down.delete(code)) this.released.add(code);
   }
 

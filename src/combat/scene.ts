@@ -19,12 +19,13 @@ import { clamp, dist, hash3, type P2 } from '../core/math';
 import type { SiegeWorkDrawItem } from '../core/view';
 import { breachOf, GATE_BROKEN_AT } from '../sim/military/alert';
 import { guardStep, holdStatus } from './hold';
+import { waitingOf } from './reserves';
 import { SiegeEvents } from './siegeEvents';
 import type { SiegeSetup, SiegeStatus, WallSide } from '../sim/military/war';
 import { compassWord } from '../sim/placenames';
 import type { BuildingState } from '../sim/state';
 import { gap, type Arena, type Fight } from './arena';
-import { R, S, T, type Fighter } from './fighter';
+import { D, R, S, T, type Fighter } from './fighter';
 import { ballisticPitch } from './projectiles';
 import { RANGED } from './weapons';
 
@@ -106,6 +107,8 @@ const HOUSES: ReadonlySet<string> = new Set(['hovel', 'cottage', 'longhouse', 't
 /** Houses a storming host puts fire to, at most. */
 const MOST_FIRES = 4;
 
+/** Doors the men of a garrison come out of. */
+const DOORS: ReadonlySet<string> = new Set(['keep_stone', 'great_hall', 'palace', 'manor_house', 'motte', 'barracks', 'stable', 'guildhall', 'market_hall', 'church_stone', 'church_timber']);
 /** The share of a garrison that stands on the walls with a bow. */
 const UP_SHARE = 0.4;
 
@@ -374,6 +377,94 @@ export class SiegeScene {
     });
     this.applyTasks(setupTasks(this.setup), this.setup.companies);
     this.makeWorks(order);
+  }
+
+  /** The way each man on the ground is going when a wall stands between him and where he wants to be: by the gate or the breach. */
+  private readonly ways = new Map<number, { t: number; gx: number; gz: number; way: P2[]; i: number; sx: number; sz: number }>();
+  private wayT = -1;
+  private wayN = 0;
+  /**
+   * Nobody walks through a wall by pushing at it. Once there is a way in, a man whose enemy (or place in the line) is on the other side goes
+   * round by it. True when `out` holds the direction to take; false when he can go straight there, or there is no way yet.
+   */
+  wayRound(f: Fighter, out: P2): boolean {
+    const nav = this.arena.nav;
+    if (!nav || f.isPlayer || f.onWall || (f.role !== R.None && f.role !== R.Stairs) || !(this.gateOpen() || this.breached())) return false;
+    const t = f.role === R.Stairs ? null : f.target;
+    const gx = f.role === R.Stairs && f.station ? f.station.inx : t ? t.x : f.dMode === D.Slot ? f.dx : NaN;
+    const gz = f.role === R.Stairs && f.station ? f.station.inz : t ? t.z : f.dMode === D.Slot ? f.dz : NaN;
+    const dx = gx - f.x, dz = gz - f.z, d = Math.hypot(dx, dz);
+    if (!(d > 1.2) || (f.wantX * dx + f.wantZ * dz) / d < 0.5) return false;
+    let w = this.ways.get(f.key);
+    if (!w) this.ways.set(f.key, (w = { t: -1, gx: 0, gz: 0, way: [], i: 0, sx: 0, sz: 0 }));
+    const moved = dist(gx, gz, w.gx, w.gz);
+    if (this.t > w.t || (w.way.length > 0 && moved > 9)) {
+      w.gx = gx; w.gz = gz; w.i = 0; w.way = [];
+      w.t = this.t + 0.5 + (f.key % 5) * 0.07;
+      if (!this.clearLine(f.x, f.z, gx, gz)) {
+        // (a few of them look for the way in one step, the rest in the next)
+        if (this.wayT !== this.t) { this.wayT = this.t; this.wayN = 0; }
+        if (this.wayN++ >= 3) { w.t = this.t + 0.05; return false; }
+        w.way = nav.findPath({ x: f.x, z: f.z }, { x: gx, z: gz }) ?? [];
+        w.t = this.t + (w.way.length > 1 ? 4 : 2) + (f.key % 7) * 0.15;
+      }
+    }
+    while (w.i < w.way.length && Math.hypot(w.way[w.i].x - f.x, w.way[w.i].z - f.z) < 1.1) w.i++;
+    if (w.i >= w.way.length) { if (w.way.length) { w.way = []; w.t = this.t; } return false; }
+    const q = w.way[w.i], l = Math.hypot(q.x - f.x, q.z - f.z) || 1;
+    out.x = (q.x - f.x) / l; out.z = (q.z - f.z) / l;
+    if (f.speed > 0.4) f.wantYaw = Math.atan2(out.x, out.z);
+    return true;
+  }
+
+  /** Where the men who still stand behind a side come from (reserves.ts): the camp, or the door within the walls farthest from the enemy. */
+  comesFrom(side: number): { x: number; z: number; yaw: number } {
+    const yaw = this.faceYaw();
+    if (side === this.attackerSide) return { x: this.campX - Math.sin(yaw) * 24, z: this.campZ - Math.cos(yaw) * 24, yaw };
+    if (!this.doors) {
+      this.doors = [];
+      for (const b of this.arena.env.ctx.state.buildingsAt.get(this.sid) ?? []) {
+        if (b.construction < 1 || !DOORS.has(b.kind) || dist(b.x, b.z, this.cx, this.cz) > 140) continue;
+        const out = BUILDINGS[b.kind].d / 2 + 1.6;
+        this.doors.push({ x: b.x + Math.sin(b.rot) * out, z: b.z + Math.cos(b.rot) * out, yaw: b.rot });
+      }
+      if (!this.doors.length) this.doors.push({ x: this.setup.lordAt?.x ?? this.cx, z: this.setup.lordAt?.z ?? this.cz, yaw: yaw + Math.PI });
+    }
+    const foes = this.fight.sides[this.attackerSide].members.filter((f) => f.active && !f.onWall);
+    let best = this.doors[0], bs = -Infinity;
+    for (const d of this.doors) {
+      let near = 40;
+      for (const f of foes) near = Math.min(near, dist(f.x, f.z, d.x, d.z));
+      const s = near - dist(d.x, d.z, this.gate?.x ?? this.cx, this.gate?.z ?? this.cz) * 0.15;
+      if (s > bs) { bs = s; best = d; }
+    }
+    return best;
+  }
+  private doors: Array<{ x: number; z: number; yaw: number }> | null = null;
+
+  /** A man who has come up from behind: he takes the place of one who fell on the wall, or runs to the fight. */
+  receive(f: Fighter, from: { x: number; z: number; yaw: number }, i: number): void {
+    const a = this.arena;
+    f.sc = this;
+    f.task = this.setup.tasks?.[f.personId] ?? 0;
+    f.company = this.setup.companies?.[f.personId] ?? 0;
+    if (f.side === this.defenderSide && !f.mounted) {
+      const bows = this.fight.sides[this.defenderSide].members.filter((m) => m.active && m.station && m.gear.ranged).length;
+      const st = this.fight.hold && bows < this.fight.fresh!.cap[this.defenderSide] * UP_SHARE
+        ? this.stations.filter((s) => !s.holder).sort((p, q) => this.stationScore(p) - this.stationScore(q))[0] : undefined;
+      if (st && !this.gateOpen() && !this.breached()) {
+        if (!(f.gear.ranged && f.preferRanged) && RANGED.shortbow) this.armoury([], [f], 1);
+        this.man(f, st);
+        return;
+      }
+    }
+    const right = { x: Math.cos(from.yaw), z: -Math.sin(from.yaw) }, lat = (i % 4 - 1.5) * 1.5, back = Math.floor(i / 4) * 1.6;
+    const x = from.x + right.x * lat - Math.sin(from.yaw) * (f.side === this.attackerSide ? back : -back), z = from.z + right.z * lat - Math.cos(from.yaw) * (f.side === this.attackerSide ? back : -back);
+    const p = a.nav && !a.nav.walkable(x, z) && a.nav.nearestWalkable(x, z, 10, TMP) ? TMP : { x, z };
+    f.x = f.px = p.x; f.z = f.pz = p.z; f.y = a.groundY(p.x, p.z); f.yaw = from.yaw;
+    f.dMode = 0; f.speed = 0; f.wantSpeed = 0; f.onWall = false; f.yFixed = false;
+    const ag = f.person ? a.env.zone?.agent(f.personId) : null;
+    if (ag) { ag.x = f.x; ag.z = f.z; ag.y = f.y; ag.yaw = f.yaw; }
   }
 
   /** The lord of the place (or his captain) keeps before his hall with two of his best men, and the fight has something to be taken: hold.ts. */
@@ -683,7 +774,7 @@ export class SiegeScene {
    */
   private lastOnTheWall(att: readonly Fighter[], def: readonly Fighter[]): void {
     const left = def.filter((f) => f.active), host = att.filter((f) => f.active);
-    const lost = left.length > 0 && left.length <= Math.max(2, def.length * 0.2) && left.every((f) => f.onWall && !f.isPlayer)
+    const lost = left.length > 0 && !waitingOf(this.fight, this.defenderSide) && left.length <= Math.max(2, def.length * 0.2) && left.every((f) => f.onWall && !f.isPlayer)
       && host.length >= left.length * 3 && host.some((f) => !f.onWall && this.inside(f));
     this.lastT = lost ? this.lastT + ROLE_PERIOD : 0;
     if (this.lastT < 6) return;

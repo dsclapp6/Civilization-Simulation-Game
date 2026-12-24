@@ -16,15 +16,16 @@ const SUBS = CHUNK_SIZE / SUB;
 /** Collision radius at scale 1 of the scatter kinds that block people. */
 const SOLID_RADIUS: Partial<Record<ScatterKind, number>> = {
   oak: 0.45, beech: 0.36, ash: 0.38, birch: 0.2, willow: 0.4, pine: 0.3, spruce: 0.28, apple: 0.25, deadtree: 0.2,
-  rock_large: 0.7, boulder: 1.3,
+  rock_large: 0.95, boulder: 2.05, crag: 1.6, slab: 2.2,
 };
 export const SOLID_SCATTER = SOLID_RADIUS;
-const MAX_SOLID_R = 1.3 * 1.6;
+const MAX_SCALE = 2.1;
+const MAX_SOLID_R = 2.2 * MAX_SCALE;
 
 export function isSolidScatter(kind: ScatterKind): boolean { return SOLID_RADIUS[kind] !== undefined; }
 export function scatterRadius(kind: ScatterKind, scale: number): number {
   const base = SOLID_RADIUS[kind] ?? 0;
-  return base * Math.min(1.6, Math.max(0.7, scale));
+  return base * Math.min(MAX_SCALE, Math.max(0.7, scale));
 }
 
 export interface ChunkSolids {
@@ -43,7 +44,7 @@ export interface ChunkSolids {
 
 const KIND_INDEX: ScatterKind[] = [
   'oak', 'beech', 'birch', 'ash', 'willow', 'pine', 'spruce', 'apple', 'bush', 'bramble', 'reeds', 'fern', 'grass_tuft', 'flowers',
-  'rock_small', 'rock_large', 'boulder', 'stump', 'log', 'deadtree',
+  'rock_small', 'rock_large', 'boulder', 'stump', 'log', 'deadtree', 'crag', 'slab',
 ];
 const KIND_CODE = new Map<ScatterKind, number>(KIND_INDEX.map((k, i) => [k, i]));
 export function scatterKindOf(code: number): ScatterKind { return KIND_INDEX[code]; }

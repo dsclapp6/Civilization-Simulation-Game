@@ -76,6 +76,29 @@ what the player sold, or the want left by what a household bought).
 * `quote`/`trade` take any lines (positive: you receive); tolls, weight limits and opening hours apply. Markets are
   open by day and closed on the holy day; market day is weekly (`marketDayOf`).
 
+## Trading with people (`folktrade.ts`)
+
+Markets and shops are not the only ones who deal. Any grown person may, if they have a use for what you carry. Hold **E** on them and choose
+*Buy, sell or barter with …*.
+
+* **What they want** follows from their household's stores, their trade, the season and what is rare in the district: a house short of bread, a
+  guard who wants a better knife, a priest out of candles. The panel marks what they want and says why.
+* **What they can spare** comes out of their own household: eggs, cheese, a hide, a few arrows.
+* **They pay from their own purse**, which is not deep. When the coin runs out they barter: put goods on both sides until the two are worth
+  about the same.
+* **Need is remembered.** Bring a hungry house food and they think better of you.
+* **People call out** what they are after, or have to sell, as you pass.
+* What each will take is counted by the week, so one villager is not a bottomless market. `EconSave.folk` keeps the count.
+
+## Regions (`region.ts`)
+
+A district has plenty of some things and lacks others, by its land: fish and salt by the sea; wool, cheese and stone in the high country; timber,
+honey and hides in the woods; corn in open fields; iron near the seams; and the one thing each place is known for. Plenty moves the price (staple
+food a little, trade goods a great deal) and how much the stalls hold. The trade panel marks a good *common here* or *rare here*, and a place's card on
+the map says what it has *Plenty of* and what it is *Short of*. Nothing of it is saved: it follows from the world and its seed.
+
+Tests: `tests/sim/economy/folktrade.test.ts`.
+
 ## Households (macro, `macro.ts`)
 
 Every household is settled every 4 days (staggered by id): rations from the stores (bread, then its own grain, then

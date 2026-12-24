@@ -658,8 +658,8 @@ const GLSL_VEG_VERTEX = /* glsl */ `
 }
 `;
 
-/** Bark on trunks and branches, rock on stones (non-foliage faces, told apart by their colour); a leaf-litter grain on foliage. */
-const GLSL_VEG_SURF_VERT = glslSurfVert(`(aLeaf < 0.0 ? (color.r > color.b * 1.3 ? ${SURF.bark + 1}.0 : ${SURF.rock + 1}.0) : aLeaf < 2.0 ? ${SURF.forest + 1}.0 : 0.0)`);
+/** Bark on trunks and branches (aLeaf −1), rock on stones (−2: a grey beech is not a pillar of masonry); a leaf-litter grain on foliage. */
+const GLSL_VEG_SURF_VERT = glslSurfVert(`(aLeaf < -1.5 ? ${SURF.rock + 1}.0 : aLeaf < 0.0 ? ${SURF.bark + 1}.0 : aLeaf < 2.0 ? ${SURF.forest + 1}.0 : 0.0)`);
 
 function bindVegUniforms(s: THREE.WebGLProgramParametersWithUniforms, u: SharedUniforms, f: FoliageUniforms): void {
   s.uniforms.uTime = u.uTime;

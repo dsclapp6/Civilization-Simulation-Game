@@ -5,8 +5,9 @@ import { clamp } from '../core/math';
 import { newProfile, type Profile } from '../sim/legacy';
 import { MemorySaveStore } from '../sim/save-memory';
 import { hasSavedRun, saveProfile, type SaveStore } from '../sim/save';
+import { SideSaveStore } from '../sim/save-side';
 import type { Simulation } from '../sim/sim';
-import type { CameraPose, GameServices, GameUI, Settings, UiHost, UiRendererControls, UiScreen } from '../ui/types';
+import type { CameraPose, GameServices, GameUI, LoadEntry, Settings, UiHost, UiRendererControls, UiScreen } from '../ui/types';
 import { setKeybinds } from '../player/keybinds';
 import { qualityParam, readSettings, writeSettings } from './settings';
 import type { Session } from './session';
@@ -16,6 +17,8 @@ export interface HostEnv {
   profile: Profile;
   params: URLSearchParams;
   viewport: HTMLElement;
+  /** Where the ready-made castle assault is kept, apart from the player's own run (absent: in memory). */
+  assaultStore?: SaveStore;
 }
 
 /** Lets the browser paint (a loading screen update) before a long synchronous step. */
@@ -62,6 +65,37 @@ export class AppHost implements UiHost {
   // ---------------------------------------------------------------------------------------------
 
   profile(): Profile { return this.profileObj; }
+
+  /** The games on the Load game page: the player's own, and the storming of the castle (assault.ts), which is always there to be begun. */
+  async loadGames(): Promise<LoadEntry[]> {
+    const [own, assault] = await Promise.all([this.hasSavedRun(), hasSavedRun(this.sideStore()).catch(() => false)]);
+    return [
+      ...(own ? [{ id: 'own', title: 'Your game', about: 'Where you left it.', saved: true, starts: [] }] : []),
+      {
+        id: 'assault', title: 'The storming of the castle', saved: assault,
+        about: 'You are a seasoned soldier in a host of more than three hundred, camped before a castle of stone with a hundred and sixty men behind its walls. It is almost first light, and the trumpets are about to sound. Kept apart from your own game.',
+        starts: [{ id: 'knight', label: assault ? 'Start again: sword and shield' : 'Fight with sword and shield', icon: 'swords' as const }, { id: 'archer', label: assault ? 'Start again: with the bow' : 'Fight with the bow', icon: 'archery' as const }],
+      },
+    ];
+  }
+
+  async loadGame(id: string, start?: string): Promise<void> {
+    if (id === 'own') return this.continueRun();
+    if (id !== 'assault') return;
+    if (!start) return this.continueRun(this.sideStore());
+    const cls = start === 'archer' ? 'archer' : 'knight';
+    const { ASSAULT_SEED, assaultGame, assaultWords } = await import('./assault');
+    await this.startNewRun({ difficulty: 'knight', statUpgrades: {}, start: 'hero', heroClass: cls, story: false, seed: ASSAULT_SEED, store: this.sideStore() });
+    const s = this.session;
+    if (!s) return;
+    const r = assaultGame(s, cls);
+    if (!r.ok || r.target === undefined) { s.sim.events.emit('notify', { kind: 'warn', text: `The host could not be drawn up: ${r.reason}` }); return; }
+    s.sim.events.emit('ui', { panel: 'message', ...assaultWords(s.sim, r.target, cls) });
+    void this.flush();
+  }
+
+  private side: SaveStore | null = null;
+  private sideStore(): SaveStore { return (this.side ??= this.env.assaultStore ?? new SideSaveStore(this.env.store, new MemorySaveStore())); }
 
   hasSavedRun(): Promise<boolean> {
     return hasSavedRun(this.env.store).catch(() => false);
@@ -113,14 +147,14 @@ export class AppHost implements UiHost {
   }
 
   /** `practice`: a scenario's throwaway run, kept in memory only (the saved run and the records are untouched). */
-  async startNewRun(opts: Parameters<UiHost['startNewRun']>[0] & { practice?: boolean }): Promise<void> {
+  async startNewRun(opts: Parameters<UiHost['startNewRun']>[0] & { practice?: boolean; /** The land, and where the run is kept, of a ready-made game. */ seed?: string; store?: SaveStore }): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     try {
       await this.endSession();
       this.setScreen('loading', { progress: 0.02, label: 'Raising the continent…' });
       await paint();
-      const seed = this.env.params.get('seed') ?? randomSeed();
+      const seed = opts.seed ?? this.env.params.get('seed') ?? randomSeed();
       const t0 = performance.now();
       // new games have the hero pass's highland villages; the option is saved, so the world regenerates the same on load
       const worldOptions = { highland: true, moreVillages: true, greatCastles: true, famedCities: true, closedWalls: true, greatCities: true };
@@ -132,7 +166,7 @@ export class AppHost implements UiHost {
       const t2 = performance.now();
       const sim = Simulation.newGame({
         seed, difficulty: opts.difficulty, statUpgrades: opts.statUpgrades, start: opts.start, heroClass: opts.heroClass, story: opts.story, generateWorld: () => world, worldOptions,
-        store: opts.practice ? new MemorySaveStore() : this.env.store, profile: opts.practice ? newProfile() : this.profileObj,
+        store: opts.practice ? new MemorySaveStore() : opts.store ?? this.env.store, profile: opts.practice ? newProfile() : this.profileObj,
       });
       this.practice = opts.practice === true;
       const t3 = performance.now();
@@ -148,7 +182,7 @@ export class AppHost implements UiHost {
     }
   }
 
-  async continueRun(): Promise<void> {
+  async continueRun(store: SaveStore = this.env.store): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     try {
@@ -157,7 +191,7 @@ export class AppHost implements UiHost {
       await paint();
       const t0 = performance.now();
       const [{ backgroundWorld }, { Simulation }] = await Promise.all([import('../world/background'), import('../sim/sim')]);
-      const sim = await Simulation.load(this.env.store, backgroundWorld);
+      const sim = await Simulation.load(store, backgroundWorld);
       const t1 = performance.now();
       if (!sim) {
         this.setScreen('menu');

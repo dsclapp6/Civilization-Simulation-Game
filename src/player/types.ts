@@ -223,6 +223,10 @@ export interface PlayerApi {
   placeAt(x: number, z: number, yaw?: number, walkY?: number): void;
 
   // ---- additive (player module); all optional so UI mocks and tests need not implement them ----
+  /** Is he in the saddle, and how fast is he going (m/s)? Those who would stop him on the road want to know. */
+  pace?(): { mounted: boolean; speed: number };
+  /** He has chosen to be off rather than fight: his weapon stays where it is while he makes ground (until he strikes, guards or stops). */
+  breakAway?(): void;
   /** Every frame after `sim.step` and before the renderer: smooths the draw position between 20 Hz steps, advances animation clocks. */
   frame?(dt: number): void;
   /** Where the map camera should be centred while the player module drives it (travel, character switch), else null. */

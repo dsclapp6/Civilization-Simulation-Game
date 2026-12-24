@@ -51,7 +51,9 @@ export function quickList(H: Hero): QuickItem[] {
   for (const i of arms) { const k = kindOf(itemDef(i.def)!.base); if (!kinds.has(k)) kinds.set(k, i); }
   // with room to spare, the second best of a kind (a man with three swords and no axe)
   for (const i of arms) { if (kinds.size >= WEAPONS) break; if (![...kinds.values()].includes(i)) kinds.set(`${i.uid}`, i); }
-  for (const i of [...kinds.values()].slice(0, WEAPONS)) {
+  // (a wall within arm's reach that would burn takes one of the nine places)
+  const wall = H.burnable();
+  for (const i of [...kinds.values()].slice(0, wall ? WEAPONS - 1 : WEAPONS)) {
     const def = itemDef(i.def)!;
     const side = H.sideArm(i);
     out.push({ id: `arm:${i.uid}`, group: 'weapon', label: itemName(i), note: [side ? 'a side arm' : '', wearOf(i) < 0.95 ? wearWord(i) : ''].filter(Boolean).join(', '), icon: iconOf(def.base), on: i === held });
@@ -66,6 +68,7 @@ export function quickList(H: Hero): QuickItem[] {
   // ---- fire: his torch, and arrows to light when there is a fire within reach ----
   const torches = H.countGood('torch'), burns = H.torchLit();
   if (torches >= 1 || burns) out.push({ id: 'fire:torch', group: 'fire', label: burns ? 'Put the torch out' : 'Light a torch', note: burns ? 'it is burning' : '', icon: 'flame', on: burns, n: Math.floor(torches) });
+  if (wall) out.push({ id: `fire:burn:${wall.id}`, group: 'fire', label: `Set fire to the ${wall.name}`, note: burns ? 'with the torch in your hand' : 'lights a torch', icon: 'flame', on: false });
   if (H.bowed() && (H.litArrows() > 0 || H.flameByHim())) {
     const n = H.litArrows();
     out.push({ id: 'fire:arrows', group: 'fire', label: 'Light your arrows', note: n ? `${n} burning` : 'at the fire beside you', icon: 'flame', on: n > 0, why: H.flameByHim() ? undefined : 'No fire within reach' });
@@ -103,6 +106,7 @@ export function quickUse(H: Hero, id: string): Result {
     if (r.ok && what === 'arm') H.deps.player?.setDrawn?.(true);
     return r;
   }
+  if (what === 'fire' && ref.startsWith('burn:')) return H.kindle(Number(ref.slice(5)));
   if (what === 'fire') return ref === 'torch' ? H.lightTorch() : H.lightArrows();
   if (what === 'heal') return H.remedy(ref);
   if (what === 'eat') {

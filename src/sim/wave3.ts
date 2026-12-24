@@ -58,6 +58,8 @@ export interface FightResult {
   fled: PersonId[];
   /** Additive: the besiegers took the place in the fight itself (the garrison broken, or its lord beaten): docs/WAR.md §Taking a place. */
   taken?: 'garrison' | 'lord';
+  /** Additive: the player got clear of them (rode or ran off), and they let him go: nobody won. */
+  escaped?: boolean;
 }
 
 /** Civilization pass (CIV §4): 'subdue' — the side that engages strikes to wound and takes the downed and the yielding

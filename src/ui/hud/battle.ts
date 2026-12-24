@@ -146,7 +146,7 @@ const CSS = `
 .mu-bt-storm .gbar { width: 70px; height: 7px; border-radius: 4px; background: rgba(246, 234, 208, 0.25); overflow: hidden; }
 .mu-bt-storm .gbar i { display: block; height: 100%; background: #b0541c; }
 .mu-bt-storm .gbar.broken i { background: #6a3b1c; }
-.mu-bt-storm.held { flex-wrap: wrap; justify-content: center; max-width: 620px; }
+.mu-bt-storm.held { flex-wrap: wrap; justify-content: center; width: max-content; max-width: min(760px, 94vw); }
 .mu-bt-hold { flex-basis: 100%; display: flex; align-items: center; gap: 10px; justify-content: center; white-space: nowrap; }
 .mu-bt-hold .tbar { position: relative; width: 190px; height: 10px; border-radius: 5px; background: rgba(246, 234, 208, 0.22); }
 .mu-bt-hold .tbar i { display: block; height: 100%; border-radius: 5px; background: linear-gradient(90deg, #c49a35, #f2d27a); }
@@ -389,6 +389,9 @@ export class BattleHud implements HudPart {
     if (this.told || !this.leads || this.view.own.length === 0 || this.view.enemy.length === 0) return;
     this.told = true;
     const men = this.view.own.find((g) => g.key === 'all')?.count ?? 0, foes = this.view.enemy.reduce((n, g) => n + g.count, 0);
+    // (a few men given him in another man's host are no command to look down on a field for: he fights where he stands, and C is there)
+    const g = this.ctx.game();
+    if (g?.sim.services.hero?.active() && !leadsHost(g) && (g.sim.services.military as { commandLevel?(): string } | undefined)?.commandLevel?.() === 'squad') return;
     if (men + foes >= MAJOR) this.ctx.open({ panel: 'ext', name: 'battle' });
   }
 

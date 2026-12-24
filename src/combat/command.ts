@@ -43,6 +43,8 @@ export interface Group {
   then: 'charge' | 'loose' | 'hold' | null;
   /** The formation anchor and the way it faces. */
   ax: number; az: number; yaw: number;
+  /** How fast the spot they keep is moving after a captain who runs (m/s). */
+  pace?: number;
   /** The men in the group, the best-armed first (they take the front). */
   members: Fighter[];
   cx: number; cz: number;
@@ -266,7 +268,9 @@ export class FightCommand {
         if (!L) break;
         const bx = L.x - Math.sin(L.yaw) * 4.5, bz = L.z - Math.cos(L.yaw) * 4.5;
         const dx = bx - g.ax, dz = bz - g.az, d = Math.hypot(dx, dz);
-        const step = Math.min(d, (d > 12 ? 4 : speed * 1.4) * dt);
+        // (the spot keeps up with him whatever his pace, within what men can do)
+        const step = Math.min(d, clamp(d * 2, speed * 1.4, g.gk === 2 ? 8 : 5) * dt);
+        g.pace = dt > 0 ? step / dt : 0;
         if (d > 0.05) { g.ax += (dx / d) * step; g.az += (dz / d) * step; }
         g.yaw = turn(g.yaw, L.yaw, 2.2 * dt);
         break;
@@ -322,7 +326,7 @@ export class FightCommand {
         f.dEngage = g.order === 'move' ? 1.6 : g.order === 'hold' ? (wall ? 3.0 : 4.2) : g.order === 'follow' ? 5.5 : (wall ? 3.5 : 7);
         if (g.gk === 1) f.dEngage = 14;
         f.dLeash = g.order === 'move' ? 2.5 : g.order === 'hold' ? (wall ? 4 : 7) : g.order === 'follow' ? 9 : (wall ? 5 : 10);
-        f.dSpeed = wall ? speed * 0.85 : speed;
+        f.dSpeed = g.order === 'follow' && (g.pace ?? 0) > speed ? g.pace! * 1.12 : wall ? speed * 0.85 : speed;
         f.dGuard = wall && g.order !== 'move';
         const sd = Math.hypot(f.dx - f.x, f.dz - f.z);
         f.dHurry = sd > 6;

@@ -7,11 +7,13 @@ import type { PriceTip, SocialApi } from '../social/types';
 import { Econ } from './core';
 import { edgeProvider } from '../edge';
 import { shieldProvider } from '../shield';
-import { PERK_BY_ID, GOODS, GOOD_LIST, ENTRY_TESTS, MACRO_INDEX, basePriceOf, describeItem } from './data';
+import { PERK_BY_ID, GOODS, GOOD_LIST, ENTRY_TESTS, MACRO_INDEX, basePriceOf, describeItem, pd } from './data';
 import { holdingsDaily, holding, householdPlan, ledger, listingsAt, buyOrRent, setTask, hire, dismiss, stackList } from './holdings';
 import { applyForJob, careerPaths, employmentDaily, employmentOf, jobsAt, quitJob, workSpot } from './jobs';
 import { bagWeight, bagTake, bagAdd, bagGet } from './items';
-import { apiPrice, doTrade, marketView, partnerLines, quoteTrade } from './market';
+import { apiPrice, doTrade, folkView, marketView, partnerLines, quoteTrade } from './market';
+import { hawkLine, type FolkLine } from './folktrade';
+import { districtOf } from './region';
 import { clothingStatus, consume, playerHour, seasonalNeeds } from './needs';
 import { attachObligationEvents, obligationsDaily, obligationsOf } from './obligations';
 import { addOwned, capacityOf, ownedQty, takeOwned, weightOf, canCarry } from './own';
@@ -214,6 +216,13 @@ export function installEconomy(sim: Simulation, deps: EconomyDeps): EconomyRunti
     market: (settlement) => marketView(E, settlement, E.person(E.playerId) ?? null),
     price: (settlement, key, side) => apiPrice(E, settlement, key, side),
     partnerStock: (partner, actor) => partnerLines(E, partner, E.person(actor) ?? null),
+    folk: (person) => {
+      const f = folkView(E, person);
+      if (!f) return null;
+      const top = (m: ReadonlyMap<string, FolkLine>): string[] => [...m.values()].sort((a, b) => b.factor - a.factor || (a.good < b.good ? -1 : 1)).map((l) => l.good);
+      return { budget: f.budget, wants: top(f.wants), spares: top(f.spares), hungry: f.hungry };
+    },
+    district: (settlement) => { const d = districtOf(E, settlement), name = (g: string): string => GOODS[g].name.toLowerCase(); return { plenty: d.plenty.map(name), scarce: d.scarce.map(name) }; },
     quote: (actor, partner, lines) => quoteTrade(E, actor, partner, lines),
     trade: (actor, partner, lines) => doTrade(E, actor, partner, lines),
 
@@ -258,6 +267,11 @@ export function installEconomy(sim: Simulation, deps: EconomyDeps): EconomyRunti
       if (key === 'money') return { name: 'coin', value: 1 };
       const g = goodOf(key);
       return g ? { name: describeItem(key), value: basePriceOf(key) } : null;
+    },
+    offerHook: (speaker, listener) => { const p = E.person(speaker), q = E.person(listener); 
+      if (!p || !q || !E.isPlayer(listener) || E.social.opinion(speaker, listener) <= -20) return null;
+      const lines = new Map(partnerLines(E, { kind: 'person', id: speaker }, q).map((l) => [l.key, l]));
+      return hawkLine(E, p, q, (good, side) => { const l = lines.get(good) ?? lines.get(`${good}#1`); return l ? l[side] : 0; }, pd);
     },
     priceTipsHook: (settlement) => {
       const mid = E.marketFor(settlement);

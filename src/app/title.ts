@@ -11,6 +11,7 @@ import { MenuLayer, type MenuDeps } from '../ui/screens/menu';
 import '../ui/styles';
 import { MemorySaveStore } from '../sim/save-memory';
 import { IdbSaveStore } from '../sim/save-idb';
+import { SideSaveStore } from '../sim/save-side';
 import { loadProfile, type SaveStore } from '../sim/save';
 
 async function openStore(): Promise<SaveStore> {
@@ -29,8 +30,8 @@ export async function start(root: AppRoot): Promise<void> {
   const params = root.params;
   const store = await openStore();
   const profile = await loadProfile(store);
-  const host = new AppHost({ store, profile, params, viewport: root.viewport });
-  if (params.has('autostart') || params.has('scenario') || params.has('debug') || params.has('hud')) {
+  const host = new AppHost({ store, profile, params, viewport: root.viewport, assaultStore: store instanceof IdbSaveStore ? new SideSaveStore(store, new IdbSaveStore('millennia-assault')) : undefined });
+  if (params.has('autostart') || params.has('scenario') || params.has('load') || params.has('debug') || params.has('hud')) {
     return (await import('./game')).start(root, host);
   }
 
@@ -46,7 +47,7 @@ export async function start(root: AppRoot): Promise<void> {
   const back = (event: KeyboardEvent) => {
     if (!loading.visible && event.key === 'Escape' && menu.back()) event.preventDefault();
   };
-  const play = async (request: 'continue' | Parameters<MenuDeps['startRun']>[0]) => {
+  const play = async (request: 'continue' | { load: string; start?: string } | Parameters<MenuDeps['startRun']>[0]) => {
     if (loading.visible) return;
     menu.hide();
     loading.show({ label: 'Loading…' });
@@ -70,7 +71,7 @@ export async function start(root: AppRoot): Promise<void> {
     }
   };
   const menu = new MenuLayer({
-    host, startRun: play, continueRun: () => { void play('continue'); }, onSettingsChanged: resize,
+    host, startRun: play, continueRun: () => { void play('continue'); }, loadGame: (id, start) => { void play({ load: id, start }); }, onSettingsChanged: resize,
   });
   layer.append(goldDefs(), menu.el, loading.el, tips);
   root.ui.append(layer);

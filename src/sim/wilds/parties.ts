@@ -91,6 +91,13 @@ export interface Meeting {
   options: Array<{ id: string; label: string; detail?: string; enabled: boolean; reason?: string; tone?: 'primary' | 'danger' }>;
 }
 
+/** The answer that is no answer: off, at the best pace he has (a movement key says it as well). */
+export function away(mounted: boolean): Meeting['options'][number] {
+  return mounted
+    ? { id: 'ride', label: 'Ride for it', detail: 'Or only press a movement key. Hold Shift: no man on foot catches a horse.', enabled: true, tone: 'primary' }
+    : { id: 'ride', label: 'Run for it', detail: 'Or only press a movement key. Hold Shift, and do not look back: fifty paces and they give up.', enabled: true, tone: 'primary' };
+}
+
 const WAGON_ID = 31_000_000, HORSE_ID = 32_000_000, COACH_BOX_Y = 1.18, WAGON_BOX_Y = 1.02;
 /** How far ahead a party comes onto the road, and how far off it is forgotten (m). */
 const NEAR_MIN = 120, NEAR_MAX = 210, FORGET = 420;
@@ -419,7 +426,8 @@ export class Roads {
           if (d > 26 || p.st > 40) { const v = judge(this.sim, this.asker(p), footing(this.sim, p.way.from) === 'stranger' ? 'honest' : 'fight', 0); this.asked = null; if (v.end === 'fight') this.attack(p); else this.go(p, 'travel'); }
           break;
         }
-        if (d > 46) { this.asked = null; this.go(p, 'leaving'); } else if (p.st > 20 || d > 34) this.attack(p);
+        // he has walked or ridden off from them: they shout after him, and look for an easier purse
+        if (d > 34) { this.asked = null; if (p.robbers[0]) this.deps.zone?.say(p.robbers[0].id, 'Run, then! We will know you again!', 3); this.go(p, 'leaving'); } else if (p.st > 20) this.attack(p);
         break;
       case 'leaving':
         for (const m of p.robbers) {
@@ -525,6 +533,13 @@ export class Roads {
     for (const m of p.robbers) this.face(m, b, dt);
     const me = this.me();
     if (d > 26 || !me || this.combat()?.isFighting(me.id)) return;
+    // a rider at a trot or better is not to be talked to: they run at him, and he rides on or turns and fights
+    const pace = this.deps.player?.pace?.();
+    if (pace?.mounted && pace.speed > 5) {
+      this.attack(p, 'Stop that horse!');
+      if (this.sim.clock.speed > 1) this.sim.dispatch({ type: 'setSpeed', speed: 1 });
+      return;
+    }
     this.go(p, 'demand');
     this.asked = p;
     p.demand = Math.max(6, Math.round(me.money * 0.35));
@@ -549,7 +564,7 @@ export class Roads {
     this.sim.events.emit('ui', { panel: 'ext', name: 'meet' });
   }
 
-  private attack(p: Party): void {
+  private attack(p: Party, line?: string): void {
     const combat = this.combat();
     const patrol = p.kind === 'patrol';
     const men = this.able(patrol ? p.members : p.robbers);
@@ -561,7 +576,7 @@ export class Roads {
     if (!id) { this.go(p, patrol ? 'travel' : 'leaving'); return; }
     p.fight = id;
     this.go(p, 'fight');
-    this.deps.zone?.say(men[0].id, p.hunt ? 'There he is! Take him!' : patrol ? 'Take him! In our lord\'s name!' : 'Then we take it off your corpse!', 3);
+    this.deps.zone?.say(men[0].id, line ?? (p.hunt ? 'There he is! Take him!' : patrol ? 'Take him! In our lord\'s name!' : 'Then we take it off your corpse!'), 3);
   }
 
   /** The fight is over: who is left, and what follows. */
@@ -576,11 +591,13 @@ export class Roads {
       zone.command(m.id, { kind: 'perform', anim: 'idle', seconds: 1e7 });
     }
     p.v = 0;
+    // he got clear of them: whoever was after him has lost him
+    if (d > 36 && this.me() && p.hunt) p.hunt = false;
     if (p.robbers.length) {
       if (this.able(p.robbers).length) {
         const me = this.me();
         // beaten, not talked out of it: they take what they came for
-        if (p.kind === 'highwaymen' && me && me.health.hp < 0.35 && me.money > 0) {
+        if (p.kind === 'highwaymen' && me && me.health.hp < 0.35 && me.money > 0 && d < 30) {
           const took = Math.min(me.money, Math.max(p.demand, Math.round(me.money * 0.5)));
           me.money -= took;
           this.sim.state.touch(me);
@@ -826,6 +843,7 @@ export class Roads {
       options: [
         { id: 'fight', label: 'Draw your sword', detail: `${n} against you. Beat them and the road is safe again, and the land grateful.`, enabled: true, tone: 'danger' },
         { id: 'pay', label: pay > 0 ? `Throw them ${formatMoney(pay)}` : 'Show them your empty purse', detail: 'They take it and go.', enabled: true },
+        away(this.deps.player?.pace?.().mounted ?? false),
         { id: 'scare', label: 'Stare them down', detail: feared ? 'They have heard of you. One is already backing away.' : 'They do not know you. It may go badly.', enabled: true },
       ],
     };
@@ -864,6 +882,11 @@ export class Roads {
       }
       this.attack(p);
       return { ok: true, message: 'They laugh, and come at you.' };
+    }
+    if (id === 'ride') {
+      this.deps.player?.breakAway?.();
+      this.attack(p, 'After him! Do not let him go!');
+      return { ok: true, message: this.deps.player?.pace?.().mounted ? 'You put your heels in.' : 'You take to your heels.' };
     }
     this.attack(p);
     return { ok: true, message: 'You draw.' };

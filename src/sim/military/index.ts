@@ -11,7 +11,7 @@ import type { Simulation } from '../sim';
 import {
   addMan, armiesOf, detailOf, disband, giveOrder, nearestSettlementId, raise, removeMen, settlementPoint, upkeepDay, viewOf,
 } from './armies';
-import { battleInfo, checkContacts, defendersOf, onFightEnded, retaskStorm, fallBack, soundRetreat, stepBattles } from './battle';
+import { battleInfo, checkContacts, defendersOf, onFightEnded, retaskStorm, fallBack, soundRetreat, stepBattles, takeUp } from './battle';
 import { defaultPlan, planEffect } from './plan';
 import { fortBonus } from './siege';
 import { dailyCampaign, defendHour, hourlyArmies, queueHour, thinkHour } from './campaign';
@@ -206,6 +206,7 @@ export function installMilitary(sim: Simulation, deps: Wave3Deps): MilitaryRunti
       M.sieges.assault(rec, a);
       return { ok: true };
     },
+    takeUp: (armyId) => takeUp(M, armyId),
     assaultPlan(armyId) {
       const a = M.army(armyId);
       if (!a) return null;

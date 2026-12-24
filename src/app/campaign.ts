@@ -67,6 +67,9 @@ export class CampaignMode {
   private campT = 0;
   private readonly props: WorldPropView[] = [];
 
+  /** Set by the session: the camera looks the way he faces (he has been set down somewhere). */
+  placed?: () => void;
+
   constructor(private readonly sim: Simulation, private readonly zone: ZoneApi, private readonly player: PlayerApi) {
     // camp fires join the world's props (the economy's feed stays as it was)
     const view = this.sim.view as unknown as { sources: { worldProps?: () => readonly WorldPropView[]; worldPropsVersion?: () => number } };
@@ -77,6 +80,8 @@ export class CampaignMode {
     });
     this.sim.view.setSource('worldPropsVersion', () => (prevVer ? prevVer() : 0) * 1000 + this.propVer);
     this.rebuildProps();
+    const s = this.save();
+    if (s?.phase === 'storm' && this.mil()?.takeUp?.(s.army)) { s.phase = 'before'; this.again = 1.5; }
   }
 
   private save(): CampaignSave | null { return (this.sim.state.ext[CAMPAIGN_KEY] as CampaignSave | undefined) ?? null; }
@@ -89,6 +94,9 @@ export class CampaignMode {
   }
   get army(): number { return this.save()?.army ?? 0; }
   get target(): number { return this.save()?.target ?? -1; }
+
+  /** Seconds until a storm that was under way when the game was put away is gone at again (0: there is none). */
+  private again = 0;
 
   /** The player rides with this army against this place (it has its orders already). */
   begin(army: number, target: number): void {
@@ -163,6 +171,7 @@ export class CampaignMode {
         return;
       }
       case 'camp': case 'before':
+        if (this.again > 0) { if ((this.again -= dt) <= 0) this.goAgain(); return; }
         if (!this.night()) { this.strikeCamp(); return; }
         this.campLife(dt);
         return;
@@ -247,6 +256,7 @@ export class CampaignMode {
     a.x = mouth.x + (dx / d) * (reach + 44); a.z = mouth.z + (dz / d) * (reach + 44); a.px = a.x; a.pz = a.z;
     const at = { x: mouth.x + (dx / d) * reach, z: mouth.z + (dz / d) * reach };
     this.player.placeAt(at.x, at.z, Math.atan2(-dx, -dz));
+    this.placed?.();
     s.phase = 'storm';
     s.stormDay = this.sim.absDay;
     s.had = a.men.length;
@@ -569,6 +579,13 @@ export class CampaignMode {
     return { ok: true };
   }
 
+  /** The storm he left in the middle: those who are left of both sides, the gate and the walls as they were, and at it again. */
+  private goAgain(): void {
+    this.again = 0;
+    this.say('It is not over: those who are left go at the walls again, and you with them.', 'danger');
+    this.storm();
+  }
+
   private strikeCamp(): void {
     const s = this.save();
     if (!s) return;
@@ -636,6 +653,7 @@ export class CampaignMode {
       const me = this.player.body() ?? { x: a?.x ?? t.x, z: a?.z ?? t.z };
       const dx = me.x - t.x, dz = me.z - t.z, d = Math.hypot(dx, dz) || 1;
       this.player.placeAt(t.x + (dx / d) * (d + 160), t.z + (dz / d) * (d + 160), Math.atan2(dx, dz));
+      this.placed?.();
     }
     this.end(s.phase === 'march' ? 'The host turns back for home.' : 'We fall back from the walls. Another day.');
     return { ok: true };

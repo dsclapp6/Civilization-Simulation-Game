@@ -106,7 +106,7 @@ describe('camps by the road', () => {
     r.player!.placeAt(rc.x + 6, rc.z);
     for (let i = 0; i < 20; i++) r.sim.step(1 / 20);
     const m = r.wilds.meeting!()!;
-    expect(m.options.map((o) => o.id)).toEqual(['fight', 'pay', 'share']);
+    expect(m.options.map((o) => o.id)).toEqual(['fight', 'pay', 'ride', 'share']);
     expect(r.wilds.answer!('pay').ok).toBe(true);
     expect(r.me.money).toBeLessThan(100);
     expect(r.wilds.meeting!()).toBeNull();

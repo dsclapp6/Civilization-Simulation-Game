@@ -42,7 +42,7 @@ const VERGE = new Set<number>([Ground.Road, Ground.Path, Ground.Cobbles, Ground.
 const FOOT: Partial<Record<ScatterKind, readonly [number, number, number]>> = {
   oak: [6, 0.7, 2.4], beech: [6, 0.7, 2.4], ash: [5, 0.6, 2.0], birch: [4, 0.5, 1.6], willow: [6, 0.8, 2.4],
   pine: [5, 0.6, 2.0], spruce: [5, 0.7, 2.2], apple: [4, 0.5, 1.6], deadtree: [4, 0.5, 1.6],
-  boulder: [7, 2.4, 3.2], rock_large: [5, 1.2, 1.8], rock_small: [3, 0.4, 0.7], stump: [3, 0.4, 0.8], log: [4, 0.4, 1.4],
+  boulder: [7, 2.4, 3.2], crag: [7, 1.8, 2.8], slab: [8, 2.6, 3.9], rock_large: [5, 1.2, 1.8], rock_small: [3, 0.4, 0.7], stump: [3, 0.4, 0.8], log: [4, 0.4, 1.4],
   bush: [3, 0.8, 1.4], bramble: [3, 0.9, 1.5],
 };
 const TREE = new Set<ScatterKind>(['oak', 'beech', 'ash', 'birch', 'willow', 'pine', 'spruce', 'apple', 'deadtree']);

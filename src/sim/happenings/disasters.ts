@@ -295,7 +295,10 @@ export function startFire(H: Hap, sid: number): HappeningRec | null {
 }
 
 /** Timber walls do not catch from a spark (FIREPROOF), but a man with a torch and the time for it burns them. */
-const BY_HAND: ReadonlySet<string> = new Set(['palisade', 'tent']);
+const BY_HAND: ReadonlySet<string> = new Set(['palisade', 'tent', 'tower', 'gatehouse', 'keep_stone']);
+/** Stone that stands when all within it has burnt: the floors, the stair, the hoarding and the roof go, the walls do not. */
+const SHELL: ReadonlySet<string> = new Set(['tower', 'gatehouse', 'keep_stone']);
+const GUTTED = 0.5;
 
 /** Why this building would not burn, or null. */
 export function wouldBurn(H: Hap, id: number): string | null {
@@ -303,7 +306,7 @@ export function wouldBurn(H: Hap, id: number): string | null {
   if (!b) return 'There is nothing here';
   if (b.onFire) return 'It is burning already';
   if (FIREPROOF.has(b.kind) && !BY_HAND.has(b.kind)) return 'Stone and earth do not burn';
-  if (b.damage >= 0.85) return 'There is nothing left to burn';
+  if (b.damage >= (SHELL.has(b.kind) ? GUTTED - 0.01 : 0.85)) return 'There is nothing left to burn';
   if (b.construction < 0.3) return 'There is nothing to burn yet';
   return null;
 }
@@ -346,7 +349,7 @@ export function fireHourly(H: Hap, _info: HourInfo): void {
       if (dist2(n.x, n.z, b.x, b.z) > 15 * 15) continue;
       if (rng.chance(spread)) ignite(H, n);
     }
-    if (b.damage >= 0.95) burntOut(H, b, hour < 6 || hour > 20);
+    if (b.damage >= (SHELL.has(b.kind) ? GUTTED : 0.95)) burntOut(H, b, hour < 6 || hour > 20);
   }
   // an event ends when its last fire is out
   for (const rec of H.activeOf('fire')) {
@@ -368,9 +371,10 @@ export function quench(H: Hap, id: number): boolean {
 }
 
 function burntOut(H: Hap, b: BuildingState, night: boolean): void {
-  if (b.construction >= 1) H.sim.services.mishaps?.building(b.id, 'fire');
+  const shell = SHELL.has(b.kind);
+  if (b.construction >= 1 && !shell) H.sim.services.mishaps?.building(b.id, 'fire');
   b.onFire = false;
-  b.damage = 0.95;
+  b.damage = shell ? Math.max(GUTTED, Math.min(b.damage, 0.6)) : 0.95;
   H.state.touchBuilding(b);
   delete H.save.fires[String(b.id)];
   markRepair(H, b.id);

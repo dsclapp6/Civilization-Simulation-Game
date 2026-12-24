@@ -7,6 +7,7 @@ import { dist } from '../core/math';
 import type { HoldStatus } from '../sim/military/war';
 import type { Arena, Fight } from './arena';
 import { D, R, S, gapOf, type Fighter } from './fighter';
+import { waitingOf } from './reserves';
 
 /** Share of the garrison that must be out of the fight to take the place by numbers… */
 export const TAKE_SHARE = 0.9;
@@ -40,7 +41,10 @@ export function holdStatus(fight: Fight): HoldStatus | null {
   let mine = 0, theirs = 0;
   for (const f of fight.sides[h.attackers].members) if (f.active) mine++;
   for (const f of def) if (f.active) theirs++;
-  const down = def.length ? 1 - theirs / def.length : 1;
+  // (those who still stand behind the fight count with those in it: reserves.ts)
+  const within = waitingOf(fight, h.defenders);
+  mine += waitingOf(fight, h.attackers); theirs += within;
+  const down = def.length ? 1 - theirs / (def.length + within) : 1;
   const lord = !h.lord ? 'none' : beaten(h.lord) ? 'beaten' : 'holds';
   return { down, need: lord === 'beaten' ? TAKE_WITH_LORD : TAKE_SHARE, needWithLord: TAKE_WITH_LORD, mine, theirs, lord, lordName: h.lordName, x: h.x, z: h.z };
 }
@@ -65,6 +69,18 @@ export function checkHold(a: Arena, fight: Fight): boolean {
       ? `${h.lordName} is beaten, and the heart goes out of the garrison. They throw down their arms.`
       : 'The garrison is broken. Those who are left throw down their arms.', me.personId);
   }
+  return true;
+}
+
+/** A great storm with this small a share of its men left (nobody stands behind them), and more than twice as many still within, is beaten off. */
+const SPENT = 0.13;
+export function beatenOff(a: Arena, fight: Fight): boolean {
+  const h = fight.hold;
+  if (!h || !fight.fresh || waitingOf(fight, h.attackers) > 0) return false;
+  const s = holdStatus(fight)!;
+  if (s.mine > fight.sides[h.attackers].members.length * SPENT || s.mine * 2 > s.theirs) return false;
+  const me = a.player;
+  if (me && me.fight === fight.id) a.env.notify(me.side === h.attackers ? 'loss' : 'gain', me.side === h.attackers ? 'The storm is beaten off. What is left of the host gives back from the walls.' : 'The storm is beaten off! What is left of them gives back from the walls.', me.personId);
   return true;
 }
 

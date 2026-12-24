@@ -38,6 +38,7 @@ import { bodyKind, rollSpoils, type BodyKind } from './spoils';
 import * as MO from './mounts';
 import * as TR from './treaties';
 import { Below, newWeapon, WIELD } from './below';
+import { BUILDINGS } from '../../content/types';
 import { CRAFT_WORD, craftLine, craftOf } from '../../world/crafts';
 import { FAMED_REFORGE, TOP_LEVEL, craftOfItem, madeLine, makerOf, shieldStands } from './makers';
 import { fitFor, type Fit } from './fit';
@@ -52,7 +53,7 @@ import { heroVisual } from './visual';
 /** What another calling's weapon is worth in his hand, and what he learned with his own that does nothing for it (§Side arms). */
 const SIDE_ARM = 0.5;
 /** How many arrows are lit at once, how long the pitch burns (s), and how long a torch does (days). */
-const LIT_ARROWS = 10, LIT_SECONDS = 150, TORCH_DAYS = 0.3;
+const LIT_ARROWS = 10, LIT_SECONDS = 150, TORCH_DAYS = 0.3, KIT_TORCHES = 3;
 const ARMS_STATS = ['attack', 'crit', 'critDmg', 'accuracy', 'backstab', 'multishot', 'lifesteal', 'holy', 'dread'] as const;
 
 const d0cls = (d: HeroSave | null): HeroClass => d?.cls ?? 'knight';
@@ -282,6 +283,9 @@ export class Hero implements C.HeroCore {
     p.trained.str += def.stats.str; p.trained.agi += def.stats.agi; p.trained.end += def.stats.end; p.trained.per += def.stats.per;
     p.money = Math.max(p.money, 24);
     p.inventory[itemKey('bread')] = (p.inventory[itemKey('bread')] ?? 0) + 3;
+    // torches in every man's pack: light on a dark road, and fire where fire is wanted (docs/HERO.md §Fire and light)
+    p.inventory[itemKey('torch')] = (p.inventory[itemKey('torch')] ?? 0) + KIT_TORCHES;
+    save.torches = 1;
     if (cls === 'archer') p.inventory[itemKey('arrow', 1)] = (p.inventory[itemKey('arrow', 1)] ?? 0) + 40;
     this.state.touch(p);
     // everybody has a horse, of a sort; in the tale the captain gives him her (script.ts 'dapple')
@@ -422,6 +426,41 @@ export class Hero implements C.HeroCore {
     d.torch = this.day + TORCH_DAYS;
     this.touch();
     return { ok: true, message: 'Your torch is lit.' };
+  }
+
+  /** A game begun before every man had torches in his pack: he finds some there now, once. */
+  private packTorches(d: HeroSave): void {
+    if (d.torches) return;
+    d.torches = 1;
+    const p = this.me();
+    if (p && this.countGood('torch') < KIT_TORCHES) {
+      p.inventory[itemKey('torch')] = KIT_TORCHES;
+      this.state.touch(p);
+      this.notify('info', `There are ${KIT_TORCHES} torches in your pack: U lights one, or sets fire to a house or a tower beside you.`);
+    }
+    this.touch();
+  }
+
+  /** The house or tower he stands against that would burn, if he has fire or a torch to make it with. */
+  burnable(): { id: number; name: string } | null {
+    const at = this.at();
+    if (!at || (!this.torchLit() && this.countGood('torch') < 1) || this.sim.services.below?.inside?.()) return null;
+    let best: { id: number; name: string } | null = null, bd = 5;
+    for (const s of this.sim.world.settlements) if (Math.hypot(s.x - at.x, s.z - at.z) < s.radius + 250) for (const b of this.state.buildingsAt.get(s.id) ?? []) {
+      if (Math.abs(b.x - at.x) > 24 || Math.abs(b.z - at.z) > 24) continue;
+      const def = BUILDINGS[b.kind], c = Math.cos(b.rot), n = Math.sin(b.rot), dx = at.x - b.x, dz = at.z - b.z;
+      const away = Math.hypot(Math.max(0, Math.abs(dx * c - dz * n) - def.w / 2), Math.max(0, Math.abs(dx * n + dz * c) - def.d / 2));
+      if (away < bd && !this.burnWhy(b.id)) { bd = away; best = { id: b.id, name: def.name.toLowerCase() }; }
+    }
+    return best;
+  }
+
+  /** Fire to a building with his own hand: he lights a torch first if none is burning. */
+  kindle(bid: number): Result {
+    const why = this.burnWhy(bid);
+    if (why) return { ok: false, reason: why };
+    if (!this.torchLit()) { const r = this.lightTorch(); if (!r.ok) return r; }
+    return this.arson(bid);
   }
 
   /** Why he cannot (or null): his own roof, stone, or a wet heap of ashes. */
@@ -2094,6 +2133,7 @@ export class Hero implements C.HeroCore {
       any = true;
     }
     if (this.lit && (this.litFor -= dt) <= 0) { this.lit = 0; this.notify('info', 'The last of your lit arrows has gone out.'); }
+    if (!d.torches) this.packTorches(d);
     if (d.torch && d.torch <= this.day) { d.torch = undefined; any = true; this.notify('info', 'Your torch has burned down.'); }
     if (d.remedyIn) { d.remedyIn = d.remedyIn > dt ? d.remedyIn - dt : undefined; any = true; }
     if (any) this.rev++;
@@ -2233,10 +2273,10 @@ function provider(H: Hero): ActionProvider {
         if (racks) out.push(opt({ id: 'hero.raid', label: 'Break open the armoury', category: 'use', target, seconds: 4.5, anim: 'kneel', range: 14, priority: 58, enabled: racks.ready, reason: racks.why, preview: H.sim.services.combat?.isFighting(d.person) ? 'Nobody has time to stop you' : 'A new weapon, and somebody will hear it' }));
         const site = d.sites.find((s) => s.kind === 'armoury' && !s.done && s.settlement === b.settlement);
         if (site && ARMOURY_KINDS.has(b.kind)) out.push(opt({ id: 'hero.armoury', label: `Search the armoury`, category: 'use', target, seconds: 8, anim: 'kneel', range: 14, priority: 85, preview: `Arms and armour, level ${site.level}`, data: { site: site.id } }));
-        // a torch in his hand: anything of wood and thatch
-        if (H.torchLit()) {
+        // a torch in his hand, or in his pack: anything of wood and thatch, and the floors and roofs of a tower
+        if (H.torchLit() || H.countGood('torch') >= 1) {
           const why = H.burnWhy(b.id);
-          if (why !== 'Stone and earth do not burn') out.push(opt({ id: 'hero.burn', label: 'Put fire to it', category: 'use', target, seconds: 3, anim: 'kneel', range: 10, priority: 40, enabled: !why, reason: why ?? undefined,
+          if (why !== 'Stone and earth do not burn') out.push(opt({ id: 'hero.burn', label: H.torchLit() ? 'Put fire to it' : 'Light a torch and set fire to it', category: 'use', target, seconds: 3, anim: 'kneel', range: 10, priority: H.torchLit() ? 40 : 2, enabled: !why, reason: why ?? undefined,
             preview: 'It burns for hours, and the next roof may catch. Seen at it, you are an enemy here; in a storm it takes the heart out of them.' }));
         }
         // the lord's men and the free companies drink at the taverns and alehouses (companions.ts, company.ts)
@@ -2374,7 +2414,7 @@ function provider(H: Hero): ActionProvider {
         case 'hero.man.stay': r = CM.stay(H, option.target.kind === 'person' ? option.target.id : 0, H.at(), H.zoneOf()); break;
         case 'hero.man.follow': r = CM.follow(H, option.target.kind === 'person' ? option.target.id : 0, H.at(), H.zoneOf()); break;
         case 'hero.men': return { ok: true, ui: { panel: 'ext', name: 'hero', data: { tab: 'men' } } };
-        case 'hero.burn': r = H.arson(option.target.kind === 'building' ? option.target.id : -1); break;
+        case 'hero.burn': r = H.kindle(option.target.kind === 'building' ? option.target.id : -1); break;
         case 'hero.standdown': r = CO.standDown(H, H.deps.zone); break;
         case 'hero.extend': r = CO.extendCompany(H); break;
         case 'hero.payoff': C.dismissRetinue(H); r = { ok: true, message: 'Your men are paid off.' }; break;

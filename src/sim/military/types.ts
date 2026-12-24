@@ -101,6 +101,8 @@ export interface BattleRec {
   result: '' | 'a' | 'd' | 'draw';
   /** The place was taken in the detail fight: its garrison broken, or its lord beaten (docs/WAR.md §Taking a place). */
   taken?: 'garrison' | 'lord';
+  /** Both hosts were in it, those behind coming up as men fell (docs/WAR.md §Fresh men): the fight itself decides the day. */
+  whole?: boolean;
   /** Defence multiplier of the ground (walls and keeps in an assault, 1 in the open). */
   fort: number;
   /** Settlement whose siege this assault belongs to (−1 = a field battle). */
@@ -342,6 +344,8 @@ export interface MilitaryRuntime extends MilitaryApi {
   // ---- additive: campaigns the player plans and rides with ----
   /** Storms the place the army is before now (begins the siege first when it has only just arrived). */
   stormNow?(army: number): Result;
+  /** A storm that was under way when the game was put away: its battle is laid aside so that it can be gone at again (else the macro model settles it). */
+  takeUp?(army: number): boolean;
   /** Sound the retreat: break off the battle (an orderly withdrawal), lift the siege, turn the host for home. */
   retreat?(army: number): Result & { lost?: number };
   /** Fall back out of bowshot and keep the siege: the storm is broken off, the place stays shut in and loses heart. */

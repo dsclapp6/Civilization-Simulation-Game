@@ -145,6 +145,7 @@ export class UiApp implements GameUIExt {
       host,
       startRun: (opts) => this.startRun(opts),
       continueRun: () => { void this.continueRun(); },
+      loadGame: (id, start) => { void this.host.loadGame?.(id, start).catch((err) => console.error(err)); },
       onSettingsChanged: () => this.onSettingsChanged(),
     });
     this.stack = new PanelStack<UiPanel>({
@@ -240,6 +241,7 @@ export class UiApp implements GameUIExt {
       this.unbind();
       this.loading.hide();
       this.hud.setVisible(false);
+      this.crosshair.update(null, false);
       this.pendingBirth = false;
       this.pendingGameOver = null;
       this.menu.open(this.afterMenu ?? 'main');

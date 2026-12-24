@@ -378,3 +378,12 @@
 .mu-bind-key.ask { background: #2a1b0f; color: #f6ead0; font-weight: 400; font-style: italic; }
 .mu-binds-foot { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 6px; }
 @media (max-width: 720px) { .mu-binds { grid-template-columns: 1fr; } }
+/* what the district has plenty of or lacks, and what this person wants (trade panel) */
+.mu-plenty { display: inline-block; margin-left: 7px; padding: 0 6px; border-radius: 8px; font-size: 11.5px; font-style: italic; line-height: 17px; vertical-align: 1px; background: var(--rule-soft); color: var(--ink-2, inherit); }
+.mu-plenty.common { color: #2f5d34; background: rgba(66, 122, 72, 0.16); }
+.mu-plenty.rare { color: #8a3b1e; background: rgba(168, 76, 36, 0.15); }
+.mu-plenty.want { color: #234a7c; background: rgba(44, 88, 148, 0.15); }
+.mu-plenty.need { color: #fff; background: #9c3a26; font-style: normal; }
+/* the Load game page */
+.mu-load { margin-bottom: 14px; }
+.mu-load p { margin: 8px 0 12px; }

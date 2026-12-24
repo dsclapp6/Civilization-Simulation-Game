@@ -11,20 +11,22 @@ import { corners } from '../core/ornament';
 import { DIFFICULTIES, DIFFICULTY_NOTE, STAT_INFO } from '../core/text';
 import { button, chip, heading, pips } from '../components/widgets';
 import type { StatUpgrades } from '../../sim/legacy';
-import type { UiHost } from '../types';
+import type { LoadEntry, UiHost } from '../types';
 import { MAX_RANKS_PER_STAT, SHOP_BASE_STAT, StatShop } from './shop';
 import { settingsBody } from './settings';
 import { CLASSES } from '../../sim/hero/progress';
 import { pathsOf } from '../../sim/hero/skills';
 import type { HeroClass } from '../../sim/hero/types';
 
-export type MenuView = 'main' | 'difficulty' | 'shop' | 'class' | 'records' | 'settings';
+export type MenuView = 'main' | 'load' | 'difficulty' | 'shop' | 'class' | 'records' | 'settings';
 
 export interface MenuDeps {
   host: UiHost;
   /** Start a run (the controller shows loading and the birth reveal). */
   startRun(opts: { difficulty: Difficulty; statUpgrades: StatUpgrades; start?: 'birth' | 'lord' | 'hero'; heroClass?: HeroClass; story?: boolean }): Promise<void>;
   continueRun(): void;
+  /** Loads a game from the Load game page (or begins a ready-made one). */
+  loadGame?(id: string, start?: string): void;
   onSettingsChanged(): void;
 }
 
@@ -41,6 +43,8 @@ export class MenuLayer {
   private story = true;
   private shop: StatShop;
   private saved = false;
+  /** What the Load game page lists. */
+  private games: LoadEntry[] = [];
   private starting = false;
   private error = '';
 
@@ -105,6 +109,7 @@ export class MenuLayer {
   private build(view: MenuView): HTMLElement {
     switch (view) {
       case 'main': return this.mainView();
+      case 'load': return this.loadView();
       case 'difficulty': return this.difficultyView();
       case 'shop': return this.shopView();
       case 'class': return this.classView();
@@ -145,9 +150,34 @@ export class MenuLayer {
         h('div.mu-filigree', { 'aria-hidden': 'true' }, h('i'))),
       h('nav.mu-menu-card', { 'aria-label': 'Main menu' },
         this.saved ? button('Continue', { variant: 'primary', icon: 'play', onClick: () => this.deps.continueRun() }) : null,
+        host.loadGames && this.deps.loadGame ? button('Load Game', { icon: 'book', onClick: () => this.openLoad() }) : null,
         button('New Game', { variant: this.saved ? '' : 'primary', icon: 'swords', onClick: () => { this.startKind = 'hero'; this.go('class'); } }),
         button('Settings', { icon: 'cog', onClick: () => this.go('settings') })),
       h('div.mu-utilities', null, sound, document.fullscreenEnabled ? expand : null));
+  }
+
+  // ---- load a game ----
+
+  private openLoad(): void {
+    void this.deps.host.loadGames?.().then((l) => { this.games = l; this.go('load'); }).catch(() => undefined);
+  }
+
+  private loadView(): HTMLElement {
+    const load = (id: string, start?: string): void => { if (this.starting) return; this.starting = true; this.deps.loadGame?.(id, start); };
+    const rows = this.games.map((g) => h('div.mu-card.mu-load', { 'data-game': g.id },
+      h('div.mu-tier-top', null,
+        h('span.mu-tier-ico', null, icon(g.id === 'assault' ? 'castle' : 'book', 24)),
+        h('div', null, h('h4', null, g.title), g.starts.length ? h('div.mu-dim.mu-ital.mu-small', null, 'A game made ready for you') : null)),
+      h('p.mu-small.mu-ink2', null, g.about),
+      h('div.mu-row.mu-wrap.mu-gap-6', null,
+        g.saved ? button('Continue', { variant: 'primary', icon: 'play', onClick: () => load(g.id) }) : null,
+        g.starts.map((s, i) => button(s.label, { variant: !g.saved && i === 0 ? 'primary' : '', icon: s.icon, onClick: () => load(g.id, s.id) })))));
+    const win = h('section.mu-win.md', null, corners(),
+      h('header.mu-win-head', null, h('span.mu-win-ico', null, icon('book', 22)), h('h2', null, 'Load a game')),
+      h('div.mu-win-body', null, rows),
+      h('footer.mu-win-foot', null, button('Back', { icon: 'chev_left', onClick: () => this.go('main') })),
+    );
+    return h('div.mu-menu-single', null, win);
   }
 
   // ---- records ----
