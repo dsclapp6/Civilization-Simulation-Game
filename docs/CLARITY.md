@@ -97,7 +97,8 @@ under the tracked steps, dangers first, each opening the page where it is decide
 > around" takes the mouse back; **Esc** frees it; opening a page frees it and closing it takes it back. In look mode a crosshair marks
 > the middle and what is under it is the target (outlined, named, with what **E** does; a left tap acts, holding **E** opens the wheel);
 > **LMB** strikes and **RMB** guards with the weapon drawn. The wheel steps first person, over the shoulder, farther out, the map. Buildings
-> never shove the camera. The text below still describes the free-cursor behaviour, which is what **Alt** gives.
+> never shove the camera. **Click to walk is gone (Dec 25 2026)**: the left button strikes, in look mode always; with the cursor freed a click only
+> presses what is on the screen. The text below still describes the free-cursor behaviour, which is what **Alt** gives.
 
 - **Exploring (default): a free, visible cursor.** Hold the **right mouse button** and drag to turn the camera
   (pointer lock only while held, so the cursor stays where it was); wheel zooms; WASD moves as before.
@@ -140,6 +141,13 @@ under the tracked steps, dangers first, each opening the page where it is decide
   right button and a Mac ctrl-click is read as one; a wheel anywhere that is not a list that scrolls by itself is swallowed, so the page
   never scrolls or swipes back.
 - **Inside buildings the mouse keeps looking** (the old `inRoom` host hook is gone; interiors are walked into without a cut).
+
+### The way to go (Dec 25 2026)
+
+The task at the top of the screen (with none, the mark you set on the map, or the person or place you asked to find) lays a trail of gold marks on the ground from your feet along the road to it
+(`src/player/lead.ts` finds the way, `src/render/feedback/trail.ts` draws it): twenty-odd marks ahead of you, running the way you should go, by
+the roads when they are the sensible way and straight over the grass when it is near. It is gone within a few steps of the place, indoors and in a
+fight. Settings: *Marks to your task*.
 
 ## 6. First minutes
 

@@ -37,6 +37,7 @@ import { Minimap } from './minimap';
 import { NavState } from './navstate';
 import { Tracker } from './tracker';
 import { WhatNow } from './whatnow';
+import { GAME_SECONDS } from '../../sim/actions';
 import { MiniGameView } from './minigame';
 
 export interface HudDeps {
@@ -275,7 +276,7 @@ export class Hud {
     this.leftCol.append(this.plate, this.arrival.el, this.tracker.el, this.whatNow.el, this.deps.guide.el);
     this.rightCol.append(this.clockPlate, this.minimap.el);
     this.el.append(
-      this.leftCol, this.rightCol, this.compass.el, this.banner.el, this.dangerEl, this.deps.toasts.el, this.travelEl, this.edge.el, this.dest.el,
+      this.leftCol, this.rightCol, this.compass.el, this.breathEl, this.banner.el, this.dangerEl, this.deps.toasts.el, this.travelEl, this.edge.el, this.dest.el,
       this.gainsEl, this.mini.el, this.actionEl, this.promptEl, this.feedEl, this.dockEl, this.savedEl, this.reticle, this.hitFlash, this.downEl,
       this.hoverCard.el, this.sleepEl, this.mountEl,
     );
@@ -511,10 +512,13 @@ export class Hud {
     // (work pass) a new bout is a new game, and so is a step of it that plays another (the cheese's stirring, then its
     // pressing); with steel drawn J and K are the weapon's, and Settings can switch the games off
     const run = hud?.action ? sim.actions.active(sim.state.run.playerId) : null;
-    const games = this.deps.host.settings().workGames !== false && !hud?.drawn;
+    // (a thing done in a moment has no game; one that has a game has to be won: sim/actions.ts `demand`)
+    const games = this.deps.host.settings().workGames !== false && !hud?.drawn && (run?.option.seconds ?? 0) >= GAME_SECONDS;
     this.mini.update(run && games ? { id: run.option.id, anim: hud?.action?.anim ?? run.option.anim ?? '', label: run.option.label, step: hud?.action?.step, serial: run.serial, seconds: run.option.seconds } : null, sim.clock.paused ? 0 : dt, sim.clock.paused);
+    if (run && this.mini.demands) sim.actions.demand(run.actor);
     this.updateTravel(hud);
     this.updateMountTry(hud);
+    this.updateBreath(hud);
     this.updateCombat(game, hud);
     this.updateOverlays(clock, hud);
     this.updateFeed(now);
@@ -606,7 +610,7 @@ export class Hud {
     if (hud.hp !== this.lastHp || hud.maxHp !== this.lastHpMax) {
       this.lastHp = hud.hp; this.lastHpMax = hud.maxHp;
       this.hpBar.set(hud.hp, hud.maxHp);
-      this.setHpNum(`${Math.ceil(hud.hp)}`);
+      this.setHpNum(`${Math.ceil(hud.hp)}/${Math.round(hud.maxHp)}`);
       const lvl = healthLevel(hud.hp, hud.maxHp);
       this.plate.classList.toggle('hurt', lvl !== 'ok');
       this.plate.classList.toggle('critical', lvl === 'critical');
@@ -646,6 +650,19 @@ export class Hud {
   }
 
   /** The reticle, the hit flash, "you are down", the blood row and the stance chip. */
+  /** The breath held under water, under the compass: there while it is less than full. */
+  private updateBreath(hud: ReturnType<GameServices['player']['hud']>): void {
+    const v = hud?.breath;
+    const on = v !== undefined && v < 0.995;
+    if (on !== this.breathOn) { this.breathOn = on; this.breathEl.classList.toggle('on', on); }
+    if (!on || v === undefined) return;
+    this.breathFill.style.width = `${Math.round(v * 1000) / 10}%`;
+    this.breathEl.classList.toggle('low', v < 0.3);
+  }
+  private breathOn = false;
+  private readonly breathFill = h('i');
+  private readonly breathEl = h('div.mu-breath', { role: 'meter', 'aria-label': 'Breath' }, icon('drop', 14), h('span.mu-breath-bar', null, this.breathFill));
+
   private updateCombat(game: GameServices, hud: ReturnType<GameServices['player']['hud']>): void {
     const c = hud?.combat;
     const state = c?.state ?? 'ready';

@@ -89,7 +89,7 @@ export function testRequirements(E: Econ, p: Person, test: (typeof ENTRY_TESTS)[
   for (const [skill, v] of Object.entries(test.skills)) out.push(req(`${skill[0].toUpperCase()}${skill.slice(1)} ${v}`, skillLevel(p.skills[skill as keyof typeof p.skills]) >= (v as number)));
   for (const k of test.kit) {
     if (k === 'bow') out.push(req('A bow of your own', countGoodOf(p, 'longbow') + countGoodOf(p, 'shortbow') > 0));
-    else if (k === 'armour') out.push(req('Armour (own or issued)', true));
+    else if (k === 'armour') out.push(req('Armor (own or issued)', true));
     else if (k === 'horse') {
       const hh = E.hhOf(p);
       out.push(req('A horse of your own', !!hh && (bagGet(hh.stores, 'horse#1') + bagGet(hh.stores, 'horse#2') + bagGet(hh.stores, 'horse#0') + bagGet(hh.stores, 'horse#3') > 0)));

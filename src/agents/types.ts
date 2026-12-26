@@ -121,10 +121,18 @@ export interface MoveResult {
 export interface NavApi {
   /** Ground height where feet stand (terrain, bridges, building floors). */
   groundY(x: number, z: number): number;
+  /** Additive: is this point on the deck of a bridge? */
+  deckAt?(x: number, z: number): boolean;
+  /** Additive (swimming): the water at a point — its surface and the bed under it — or null on dry land. */
+  waterAt?(x: number, z: number): { surface: number; bed: number } | null;
+  /** Additive (swimming): set while a swimmer's step is taken: `move` then lets him into deep water. */
+  swimmer?: boolean;
   /** Can a person stand here (not inside a building, deep water or a cliff)? */
   walkable(x: number, z: number): boolean;
   /** Speed multiplier at a point (roads faster, mud/marsh/shallows slower). */
   speedFactor(x: number, z: number): number;
+  /** Additive (player): the same for a body that reckons with the slope itself: what is underfoot alone, and a bridge is a floor. */
+  footing?(x: number, z: number): number;
   /**
    * Move a circle of `radius` by (dx, dz), sliding along buildings, trees, rocks, walls and water. Additive (interiors,
    * docs/INTERIORS.md): with the height of its feet `y`, the body moves through the insides near it — their walls with the gaps
@@ -151,8 +159,23 @@ export interface NavApi {
   lineClear?(x0: number, z0: number, x1: number, z1: number): boolean;
   /** Additive (the wall-walk): one step of a body standing on a wall-walk or a tower top, at height `y`; it keeps to the floors. */
   walkMove?(x: number, z: number, dx: number, dz: number, y: number, out: { x: number; z: number; y: number; blocked: boolean; fell: boolean }): { x: number; z: number; y: number; blocked: boolean; fell: boolean };
+  /** Additive: the wall beyond a tower for a guard who goes straight through it, or null. */
+  beyondTower?(x: number, z: number, y: number, dx: number, dz: number): { x: number; z: number; y: number } | null;
+  /** Additive: along the wall-walk through a tower by its doors there: where a body walking at one comes to stand, or null. */
+  /** Additive (docs/WAR.md §Cities at war): works set across a road, solid to moving bodies; the wilds system sets them. */
+  works?: ReadonlyArray<{ x: number; z: number; rot: number; hw: number; hd: number }>;
+  throughTower?(x: number, z: number, y: number, dx: number, dz: number, onWalk: boolean): { x: number; z: number; y: number; onWalk: boolean } | null;
   /** Additive: the height of the wall-walk floor under (x, z) for a body at height `y`, or NaN when there is none. */
   walkTopAt?(x: number, z: number, y: number): number;
+  /** Additive: the ladder up a wall or a tower whose foot is within `reach` of (x, z): the way one faces to climb it, or null. */
+  ladderFoot?(x: number, z: number, reach: number): number | null;
+  /** Additive: is a body at (x, z, y) on the rungs of a ladder inside a building? The way one faces on it, or null. */
+  onLadder?(x: number, z: number, y: number): number | null;
+  /** Additive (docs/INTERIORS.md §Ladders): the ladder inside a building whose foot or head is within `reach` of a body at (x, z, y), or null. */
+  rungNear?(x: number, z: number, y: number, reach: number): {
+    building: number; atFoot: boolean; yaw: number; foot: { x: number; y: number; z: number }; head: { x: number; y: number; z: number };
+    offFoot: { x: number; y: number; z: number }; offHead: { x: number; y: number; z: number };
+  } | null;
   /** Additive: is this the navigation of a place under the ground just now (docs/INTERIORS.md §Below)? */
   beneath?(): boolean;
   /** Additive: the nearest standing place on the ground when (x, z) lies within a wall or a building (true and written to `out`), or false. */

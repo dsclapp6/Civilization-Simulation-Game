@@ -2,7 +2,7 @@
   "_doc": "House trees (SPEC §17): four branches of techniques that live in people. A tech is learned by DOING the activity (learn.* are the qualifications and yearly chances for NPCs; learn.player is the practice the player's own actions count towards), is held by the people who know it and taught by masters to apprentices and children (teach.*), is preserved by scribes in books (writable) and is lost when its last holder dies unrecorded. `requires` are techs the learner must already know (the player's House counts its members). `start` is the share of qualified people who already know it when a run begins (0 = undiscovered). `effects` is a vocabulary other modules read through advancement.bonus()/settlementBonus(); the keys are listed in docs of src/sim/advancement/types.ts. `year` gates the tech until that game year (late techs). `research` (civilization pass, docs/CIV.md §6.4) is what a ruler pays to commission the technique (src/sim/realm): goods in its branch's currencies (Economy: timber, planks, stone, bricks; Military: iron, horses, stone; Kinship: cloth, ale; Knowledge: vellum, candles) plus pence, the days of a capable researcher's work (a game year is 16 days) and the building kinds the work is done in.",
   "branches": [
     { "id": "economy", "name": "Economy", "blurb": "Ploughs and mills, charters and credit: how the land and the market pay." },
-    { "id": "military", "name": "Military", "blurb": "Bows, armour, castles and siege engines: how a House holds what it has." },
+    { "id": "military", "name": "Military", "blurb": "Bows, armor, castles and siege engines: how a House holds what it has." },
     { "id": "kinship", "name": "Kinship & Diplomacy", "blurb": "Marriage, oaths and treaties: how Houses bind each other." },
     { "id": "knowledge", "name": "Knowledge & Belief", "blurb": "Letters, learning and healing: what the Church and the schools keep alive." }
   ],
@@ -126,7 +126,7 @@
       "research": { "goods": { "iron": 40 }, "pence": 480, "days": 12, "place": ["smithy", "library"] }
     },
     {
-      "id": "plate_armour", "branch": "military", "name": "Plate armour", "points": 40, "year": 6,
+      "id": "plate_armour", "branch": "military", "name": "Plate armor", "points": 40, "year": 6,
       "desc": "A full harness of fitted steel from crown to heel. Slow to forge, ruinous to buy, and a knight in it is nearly proof against arrows.",
       "requires": ["coat_of_plates"], "start": 0,
       "learn": { "careers": ["smith"], "skill": "smithing", "minSkill": 10, "rate": 0.01, "player": { "actions": ["craft.forge_plates"], "need": 10 } },

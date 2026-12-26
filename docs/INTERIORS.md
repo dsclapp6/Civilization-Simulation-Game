@@ -139,6 +139,35 @@ that room. By day he sits there and his guards keep the room. Nobody but the rul
 in a house its people run out of it (`src/agents/indoors.ts`). The errand of docs/WAR.md §The king in his hall is fought there, and those who fight
 keep to its floor.
 
+## Locks
+
+Doors are locked (`src/sim/burglary.ts`, `src/agents/doors.ts`). Your own house, your employer's, shops and inns in their hours, churches by day,
+guard towers and byres are not; everything else is, and in the evening nearly everything.
+
+- **Five grades**, from a latch on a thong (a hovel) to a master's lock (a keep, a palace, a cathedral, the gaol).
+- **At a locked door** E offers what you can do: knock, pick it, or force it. Picking takes a **lockpick** (sold at markets and by pedlars; a thief starts with six, others with two). You set
+  the pins by timing; a try that fails snaps the pick. A steadier hand or more **Stealth** opens it; some grades are beyond a beginner, and the prompt says so.
+- **The lord's men** pass the doors of their own post (the keep, the barracks). A soldier's or a knight's rank is no key to a cottage.
+- **E never does a grave thing by itself**: breaking a door in, or setting a fire with no torch lit, waits on the wheel (`grave` in `src/player/interaction.ts`).
+- **Every lock teaches**, opened or not.
+- **Being seen**: how near somebody must be depends on the light, your skill and the noise (`noticeRange`). It is a crime as docs/LAW.md has it.
+- **Inside** the household keeps a chest with its own lock. What you take is gone from their goods, and they find out.
+
+## Who is within
+
+A church has its clergy, a barracks its men off duty, a manor its guard at the door (`src/sim/wilds/folk.ts`, `guards.ts`). They are there when you come near. Walk into a barracks that is not your
+lord's and you are told so; the first man who sees you calls the others.
+
+## Stairs and ladders of the walls
+
+- One length of curtain wall in four has **two broad flights** (1.75 m) with a landing between them, straight up to the wall-walk (`WALL_STAIR` in
+  `recipes/defence.ts`). You walk up; no key.
+- **Ladders** (palisades, towers, watchtowers, siege ladders, lofts): walk into the foot and keep going, or press E: you climb by yourself. A climb broken off slides you back to the foot.
+- `src/sim/wallStairs.ts` sees to it that every ring of wall has a stair within reach, in old saves too.
+
+**The towers on the wall** have doors on both sides and a chamber between them: walk in from the wall-walk and out on the other side (`NavApi.throughTower`). In a place that is not your lord's the men
+up there tell you once to go down; then they come, and the bowmen shoot.
+
 ## Below
 
 Under every castle with a stone keep or a royal hall lies a **dungeon**, and under the wall of every city runs a **sewer** (`src/assets/interiors/below.ts` the
@@ -197,3 +226,15 @@ a little nearer to the eye than it is (a polygon offset on the first interior me
 ## Open points
 
 None. (People walk about the rooms that are drawn — the one the player is in and up to two near ones with a door open — and are put in their places when a room first comes into view, as nobody saw them come; they are not simulated in rooms nobody looks into, which is how the zone keeps its budget.)
+
+## Ransom or oath
+
+A man behind bars can ask the gaoler what the lord of the place wants for him. It is silver, out of the purse they took from him: more for a
+higher level and a greater name, and an eighth more for every level by which that country is above him. Or it is his oath, which costs nothing
+on the day. Either way he leaves by the front door with his arms on.
+
+The oath changes his lord and his home. The tasks of the old lord are over, the land he held goes over with him, and the tale goes on at the
+new lord's seat, with the captain and the friends come after him and the old lord as its rival. That lord is his enemy from then on
+(`HeroSave.nemesis`): his lands are closed to him, and riders come after him every few days until that lord is dead or has lost his hall to him.
+The new lord may send him to do just that. A man who serves nobody pays double and has nobody to swear to; a lord he once left will not have
+him. (`src/sim/hero/turncoat.ts`, `bound.ts`; tests: `tests/sim/hero/below.test.ts`)

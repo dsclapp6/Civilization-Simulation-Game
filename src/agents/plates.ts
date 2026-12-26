@@ -135,7 +135,7 @@ export function makePlate(c: PlateContext, viewer: Person | null, p: Person, que
   else if (personal) sub = rel;
   else {
     const what = job || commoner(c, p);
-    sub = away ? `${what} · from ${away}` : what;
+    sub = p.mask ? 'of no lord' : away ? `${what} · from ${away}` : what;
   }
 
   const warm = tone === 'kin' || tone === 'household';

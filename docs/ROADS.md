@@ -123,6 +123,18 @@ People who live there, its lord, and captives led in pay nothing. (`src/sim/wild
 wicket, the small door in the gate. You can ask too: **E** at the gate, *Call to the watch to open*. They refuse a man who is
 hated there or whose House is at war with theirs, and anybody while there is fighting. From inside they always let you out in quiet times.
 
+**Horses.** A city wants to know what you bring in. At the gate you may buy a permit for the horse (ninety days), bribe the guard to look away once, or leave it outside and go in on foot. A free city (docs/HERO.md
+§The two houses) asks for nothing.
+
+## The garrison
+
+In a walled place men and bowmen stand on the walls and pairs walk the streets (`src/sim/wilds/guards.ts`). A guard who has you before his eyes while you force a door, break a chest, strike somebody or
+walk into a barracks runs at you and calls those round him. With his back turned, or a house between you, he sees nothing. Beaten there, you wake in the dungeon.
+
+## Inns
+
+On the long roads between towns stand inns with a stable, a well and pigeons. A bed costs 3d and mends you wholly.
+
 ## Patrols in a hero run
 
 A lord's patrol still rides at a man on land where he should not be (docs/LAW.md). In a hero run none is sent within 220 m of the
@@ -172,6 +184,49 @@ Chests stand in people's rooms (`src/sim/wilds/chests.ts`). A cottager's holds p
 fourteen shillings and more in a great city. The good ones are locked. They fill again in a fortnight. They belong to somebody: be seen at one and you are a thief, and
 an armed man near by comes at the cry.
 
+## Signposts
+
+`src/world/signs.ts` (which place, which way, how far) and `src/render/vegetation/signLetters.ts` (the painted names). A post stands at a fork, where a village's road
+begins and at town gates. Each arm **points along the road that leads to the place it names**, by the shortest way over the roads, and says the
+distance. At the edge of a place one arm points back into it.
+
 ## Tests
 
 `tests/sim/wilds.test.ts`, `tests/sim/camps.test.ts`, `tests/combat/freestrike.test.ts`, `tests/sim/law/watch.test.ts`, `tests/player/movement.test.ts`.
+
+## Tents
+
+A tent is 7 metres across and its canvas stops a man everywhere but at the door. Anybody may walk into one; one may sleep in his own, or
+in one that nobody is left to guard. His own is bought as a good (`tent`), carried rolled up, goes up wherever the ground allows, and comes
+down again. (`src/sim/wilds/tents.ts`; tests: `tests/sim/camps.test.ts`)
+
+## The horse's load
+
+One action beside his horse ties on what is heavy: the tent, bags, sacks, spare harness. One horse carries it, and it is seen on her
+back, with the reins knotted on her neck when nobody is up. It costs her pace, up to 95 kg; the armor on her rider's own back does so
+too, and he feels it on foot. (`src/sim/wilds/packs.ts`, `src/assets/animals/quadruped.ts` `buildLoad`)
+
+## Forage
+
+Berries, windfall apples, mushrooms, nuts, herbs and the vegetables at the edge of a garden can be picked up off the ground with **E**.
+Arrows that have been shot and lie or stick within reach are picked up in passing. (`src/sim/wilds/things.ts`)
+
+## At a castle's gate
+
+Four of the garrison stand at a castle's gate by day and by night. The lord's own people go through with a nod, and a friend of his, or
+anybody of renown 35, is let by until tomorrow. A stranger is asked his business: he may give his name, make something up, pay, turn about,
+or draw. Whoever is seen inside without leave is told so, and five seconds later they are on him. An enemy is not told. Archers stand on the
+walls, and pairs of men walk the yard. While the errand of docs/WAR.md §From under the floor is going on nobody stops to ask.
+(`src/sim/wilds/wards.ts`, `guards.ts`)
+
+## The peace of a town
+
+City gates have four men and town gates three. A bare blade within the walls is given six seconds to go away. A stranger met on the street
+between ten at night and half past four pays sixpence. An enemy, or a man wanted there, has the watch on him in about a second.
+(`src/sim/wilds/guards.ts` `orders`)
+
+## Those who pass by
+
+When highwaymen fall on the hero and a merchant's guards, a patrol or two or three knights are near enough to see it, they make up their
+minds: they come in on his side, or put their heads down and spur away. Sometimes such knights are on the road when it begins. When it is
+over they say a word and ride on. (`src/sim/wilds/parties.ts` `witness`, `aid`)

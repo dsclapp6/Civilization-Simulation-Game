@@ -136,6 +136,8 @@ export interface TackOpts {
   war?: boolean;
   /** Steel over the cloth: a chanfron and a crinet. */
   plate?: boolean;
+  /** What is tied on behind the saddle (sim/wilds/packs.ts LOAD): 2 a rolled tent, 4 saddlebags, 8 sacks, 16 spare arms. */
+  load?: number;
 }
 
 /** Build the quadruped mesh in bind pose. */
@@ -588,6 +590,47 @@ function caparison(b: MeshBuilder, q: QuadDims, t: TackOpts): void {
   }
 }
 
+/** A horse's load: the tent rolled behind the cantle, a bag at each flank, sacks over them, a spare shield and a bundle of mail. */
+function buildLoad(b: MeshBuilder, q: QuadDims, load: number): void {
+  const s = q.s, k = q.scale, bh = s.barrelH * k, bw = s.barrelW * k, len = q.len, top = q.bodyY + bh * 0.52;
+  const strap = 0x3a2618, canvas = 0xb8a47a;
+  b.bind(QB.body);
+  if (load & 2) {
+    const y = top + 0.15 * k, z = -len * 0.17, w = bw * 0.86, r = 0.135 * k;
+    b.color(canvas).flag(MAT.cloth);
+    b.tube(-w, y, z, w, y, z, r, r, 9, true);
+    b.color(shade(canvas, 0.78)); b.tube(-w - 0.006, y, z, -w + 0.02, y, z, r * 0.62, r * 0.62, 7, true); b.tube(w - 0.02, y, z, w + 0.006, y, z, r * 0.62, r * 0.62, 7, true);
+    b.color(strap).flag(MAT.leather);
+    for (const x of [-w * 0.5, w * 0.5]) b.tube(x - 0.018, y, z, x + 0.018, y, z, r * 1.07, r * 1.07, 9, false);
+    b.color(0x6a4a2c); for (const dx of [-0.05, 0.05]) b.tube(-w * 1.02, y + r * 0.7, z + dx, w * 1.02, y + r * 0.7, z + dx, 0.016, 0.016, 4, true); // its poles
+  }
+  if (load & 4) {
+    for (const sd of [1, -1]) {
+      const x = sd * bw * 0.6, y = top - bh * 0.3, z = -len * 0.13;
+      b.color(0x6a452a).flag(MAT.leather).box(x, y, z, 0.15 * k, 0.32 * k, 0.36 * k, 0.8, 0.92);
+      b.color(0x55371f).box(x + sd * 0.03, y + 0.1 * k, z, 0.12 * k, 0.15 * k, 0.375 * k, 0.9, 0.95);
+      b.color(0xb08a3a).flag(MAT.steel).box(x + sd * 0.095 * k, y + 0.03 * k, z, 0.012, 0.03, 0.03).flag(MAT.leather);
+    }
+    b.color(strap).box(0, top + 0.012, -len * 0.13, bw * 1.06, 0.018, 0.07, 1, 1);
+  }
+  if (load & 8) {
+    for (const sd of [1, -1]) {
+      b.color(sd > 0 ? 0xa8936a : 0x9b875f).flag(MAT.cloth);
+      b.push().translate(sd * bw * 0.5, top + 0.07 * k, -len * 0.31).rotate(Math.PI / 2, 0, 0);
+      b.loft([{ y: -0.22 * k, rx: 0.05, rz: 0.05 }, { y: -0.16 * k, rx: 0.13 * k, rz: 0.14 * k }, { y: 0.08 * k, rx: 0.15 * k, rz: 0.16 * k }, { y: 0.18 * k, rx: 0.07 * k, rz: 0.07 * k }, { y: 0.24 * k, rx: 0.09 * k, rz: 0.09 * k }], { seg: 8, capStart: true, capEnd: true });
+      b.pop();
+    }
+  }
+  if (load & 16) {
+    // a round shield flat against her near flank, and the mail rolled in a hide on the other
+    const x = bw * 0.78, y = top - bh * 0.18, z = -len * 0.02;
+    b.color(0x6a3a26).flag(MAT.leather).tube(x, y, z, x + 0.03, y, z, 0.27 * k, 0.26 * k, 14, true);
+    b.color(0x9aa0a8).flag(MAT.steel).tube(x + 0.028, y, z, x + 0.07, y, z, 0.07 * k, 0.035 * k, 8, true);
+    b.color(0x8c939c).tube(-x + 0.02, y - 0.02, z - 0.24 * k, -x + 0.02, y - 0.02, z + 0.16 * k, 0.1 * k, 0.1 * k, 8, true);
+    b.color(strap).flag(MAT.leather); for (const dz of [-0.14, 0.06]) b.tube(-x + 0.02, y - 0.02, z + dz * k, -x + 0.02, y - 0.02, z + (dz + 0.035) * k, 0.107 * k, 0.107 * k, 8, false);
+  }
+}
+
 /** Saddle, saddle cloth, bridle, reins, stirrups; optional cloth barding (caparison). */
 function buildTack(b: MeshBuilder, q: QuadDims, t: TackOpts): void {
   const s = q.s, k = q.scale;
@@ -644,6 +687,7 @@ function buildTack(b: MeshBuilder, q: QuadDims, t: TackOpts): void {
       b.quad(lv0, lv1, lv3, lv2);
     }
   }
+  if (t.load) buildLoad(b, q, t.load);
   if (t.bridle) {
     const hd = QB.head;
     const hy = q.bind[hd * 3 + 1], hz = q.bind[hd * 3 + 2];

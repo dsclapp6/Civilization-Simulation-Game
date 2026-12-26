@@ -82,7 +82,7 @@ export function createAnimalLayer(palette: Palette): AnimalLayer {
 
   function keyOf(item: AnimalDrawItem, seed: number): string {
     const m = modelOf(item, seed);
-    return `${item.kind}:${item.coat}:${item.young ? 1 : 0}:${maleOf(item, seed) ? 1 : 0}:${Math.round(item.scale * 20)}${m ? `:${m.path}` : ''}`;
+    return `${item.kind}:${item.coat}:${item.young ? 1 : 0}:${maleOf(item, seed) ? 1 : 0}:${Math.round(item.scale * 20)}${item.tack ? `:t${item.tack}` : ''}${m ? `:${m.path}` : ''}`;
   }
 
   function build(st: AnimalState, item: AnimalDrawItem): void {
@@ -106,7 +106,8 @@ export function createAnimalLayer(palette: Palette): AnimalLayer {
     if (!g) {
       const model = st.bird ? null : modelOf(item, st.seed);
       const body = model ? glbQuadBody(model, st.qd!) : null;
-      g = st.bird ? buildBird(st.bd!, !!item.young) : body ? buildQuadrupedFrom(st.qd!, body) : buildQuadruped(st.qd!);
+      const tack = item.tack ? { saddle: true, bridle: true, load: item.tack } : undefined;
+      g = st.bird ? buildBird(st.bd!, !!item.young) : body ? buildQuadrupedFrom(st.qd!, body, tack) : buildQuadruped(st.qd!, tack);
       if (cache.size > 300) cache.clear();
       cache.set(key, g);
     }
@@ -131,7 +132,18 @@ export function createAnimalLayer(palette: Palette): AnimalLayer {
       quadEvaluate(qs, qd, toQuadAnim(item.anim), item.animTime, item.moveSpeed, dt);
       quadFK(qs, qd, _place, dt);
       const W = qs.world;
-      setZero(W, QB.reins * 12); setZero(W, QB.stirL * 12); setZero(W, QB.stirR * 12); setZero(W, QB.cloth * 12);
+      // nobody in the saddle: the reins lie knotted on the neck before it, and the stirrups hang down her sides
+      const hangAt = (bone: number, x: number, y: number, z: number): void => {
+        const q = bone * 12, o = QB.body * 12;
+        copy12(W, q, W, o);
+        for (let r = 0; r < 12; r += 4) W[q + r + 3] = W[o + r + 3] + W[o + r] * x + W[o + r + 1] * y + W[o + r + 2] * z;
+      };
+      if (item.tack) {
+        const bh = qd.s.barrelH * qd.scale, bw = qd.s.barrelW * qd.scale;
+        hangAt(QB.reins, 0, bh * 0.6, qd.len * 0.36);
+        hangAt(QB.stirL, bw * 0.56, -bh * 0.22, qd.len * 0.115); hangAt(QB.stirR, -bw * 0.56, -bh * 0.22, qd.len * 0.115);
+      } else { setZero(W, QB.reins * 12); setZero(W, QB.stirL * 12); setZero(W, QB.stirR * 12); }
+      setZero(W, QB.cloth * 12);
       if (item.highlight >= 2) { copy12(W, QB.ring * 12, _place, 0); W[QB.ring * 12 + 7] += 0.02; scaleRot(W, QB.ring * 12, Math.max(0.3, qd.len * 0.75)); }
       else setZero(W, QB.ring * 12);
       writeBones(qd.bind, W, Q_BONES, crowd.bones, crowd.boneOffset(st.slot, 0));

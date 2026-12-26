@@ -58,6 +58,8 @@ export const F = {
   Dressed: 512,
   /** Bare living rock: wears the rock face, not the masonry its grey would be taken for. */
   Crag: 1024,
+  /** Daub, render or limewash, whatever its shade: wears plaster (a shaded white is not pale ashlar). */
+  Plaster: 2048,
 } as const;
 
 export type Col = number;
@@ -111,9 +113,19 @@ export function posHash(x: number, y: number, z: number, salt = 0): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-/** Leaf atlas layout (core/leafAtlas.ts): u from LEAF_U0 to 1 is the leaf cluster; NO_CARD_UV an opaque white texel. */
-export const LEAF_U0 = 0.125;
-export const NO_CARD_UV: readonly [number, number] = [0.0625, 0.5];
+/** Leaf atlas layout (core/leafAtlas.ts): four quarters (column = i % 2, row = i >> 1), each one sort of leaf. */
+export const LEAF_TILES = { broad: 0, small: 1, long: 2, needle: 3 } as const;
+export type LeafTile = keyof typeof LEAF_TILES;
+/** An opaque white texel of the atlas, for every face that is not a card. */
+export const NO_CARD_UV: readonly [number, number] = [4 / 1024, 4 / 1024];
+/** The part of an atlas a card shows: u0, v0, u1, v1. */
+export type CardRect = readonly [number, number, number, number];
+/** A quarter of the leaf atlas (a hair inside its edges, so its neighbours never bleed in). */
+export function leafRect(tile: LeafTile): CardRect {
+  const i = LEAF_TILES[tile], e = 0.004;
+  const u = (i % 2) * 0.5, v = Math.floor(i / 2) * 0.5;
+  return [u + e, v + e, u + 0.5 - e, v + 0.5 - e];
+}
 
 export interface GeometryOptions {
   /** Which material channel to emit. */
@@ -244,17 +256,29 @@ export class MeshBuilder {
   }
 
   /**
-   * A leaf card (the targeted visual upgrade): a quad c ± u ± v, two triangles carrying the leaf atlas's cluster in their
+   * A leaf card (the targeted visual upgrade): a quad c ± u ± v, two triangles carrying a piece of the atlas in their
    * UVs (alpha-tested by the cards material), the `bottom` colour along its lower edge and `top` along the upper.
    */
-  card(c: V3, u: V3, v: V3, bottom: Col, top: Col): this {
+  card(c: V3, u: V3, v: V3, bottom: Col, top: Col, rect: CardRect = leafRect('broad')): this {
     const k = 1 + (this.rand() - 0.5) * 2 * this.jitter;
     const f = (h: Col): number[] => { const l = lin(h); return [l[0] * k, l[1] * k, l[2] * k]; };
     const B = f(bottom), T = f(top);
     const p = (su: number, sv: number): V3 => [c[0] + u[0] * su + v[0] * sv, c[1] + u[1] * su + v[1] * sv, c[2] + u[2] * su + v[2] * sv];
     const p00 = p(-1, -1), p10 = p(1, -1), p11 = p(1, 1), p01 = p(-1, 1);
-    this.cardTri(p00, p10, p11, B, B, T, [LEAF_U0, 0, 1, 0, 1, 1]);
-    this.cardTri(p00, p11, p01, B, T, T, [LEAF_U0, 0, 1, 1, LEAF_U0, 1]);
+    const [u0, v0, u1, v1] = rect;
+    this.cardTri(p00, p10, p11, B, B, T, [u0, v0, u1, v0, u1, v1]);
+    this.cardTri(p00, p11, p01, B, T, T, [u0, v0, u1, v1, u0, v1]);
+    return this;
+  }
+
+  /** A card quad by its corners (a, b along the bottom; c, d along the top): bent boughs and grass blades' arcs. */
+  cardQuad(a: V3, b: V3, c: V3, d: V3, bottom: Col, top: Col, rect: CardRect): this {
+    const k = 1 + (this.rand() - 0.5) * 2 * this.jitter;
+    const f = (h: Col): number[] => { const l = lin(h); return [l[0] * k, l[1] * k, l[2] * k]; };
+    const B = f(bottom), T = f(top);
+    const [u0, v0, u1, v1] = rect;
+    this.cardTri(a, b, c, B, B, T, [u0, v0, u1, v0, u1, v1]);
+    this.cardTri(a, c, d, B, T, T, [u0, v0, u1, v1, u0, v1]);
     return this;
   }
 
@@ -587,7 +611,7 @@ export class MeshBuilder {
       nx /= nl; ny /= nl; nz /= nl;
       const fl = this.tFlags[t];
       // (cloth is woven whatever its dye: a yellow flag is not thatch)
-      const tex = T && fl & F.Dressed ? SURF.ashlar + 1 : T && fl & F.Crag ? SURF.rock + 1 : T && !(fl & F.Plain) ? opts.mat === Mat.Cloth ? SURF.linen + 1 : surfaceFor((this.col[o] + this.col[o + 3] + this.col[o + 6]) / 3, (this.col[o + 1] + this.col[o + 4] + this.col[o + 7]) / 3, (this.col[o + 2] + this.col[o + 5] + this.col[o + 8]) / 3, this.tLayer[t]) : 0;
+      const tex = T && fl & F.Dressed ? SURF.ashlar + 1 : T && fl & F.Crag ? SURF.rock + 1 : T && fl & F.Plaster ? SURF.plaster + 1 : T && !(fl & F.Plain) ? opts.mat === Mat.Cloth ? SURF.linen + 1 : surfaceFor((this.col[o] + this.col[o + 3] + this.col[o + 6]) / 3, (this.col[o + 1] + this.col[o + 4] + this.col[o + 7]) / 3, (this.col[o + 2] + this.col[o + 5] + this.col[o + 8]) / 3, this.tLayer[t]) : 0;
       for (let v = 0; v < 3; v++) {
         const pi = o + v * 3, wi = (w + v) * 3;
         P[wi] = this.pos[pi]; P[wi + 1] = this.pos[pi + 1]; P[wi + 2] = this.pos[pi + 2];

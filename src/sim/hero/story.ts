@@ -20,6 +20,7 @@ import { formatMoney } from '../money';
 import type { AnimalKind } from '../../core/domain';
 import type { HeroCore } from './campaign';
 import * as C from './campaign';
+import { HIRE_OPENS } from './progress';
 import { aliveCompany, followers } from './company';
 import { escortDest } from './scenarios';
 import {
@@ -70,6 +71,8 @@ export interface StoryPorts {
   lordOf(sid: number): PersonId;
   addItem(def: string, level: number, why: string): number;
   giveLoot(src: LootSource, level: number, why: string): void;
+  /** Once in a great while somebody from round here will not go home again (companions.ts rareFriend). */
+  friend?(): void;
   owned(): Set<string>;
   recompute(): void;
   /** The liege's host marches on a place, the hero with it (no renown asked: the tale sends him). */
@@ -117,7 +120,18 @@ export interface StoryPorts {
   hall?(sid: number): { x: number; z: number } | null;
   crown?(court: number): void;
   /** The dungeons (below.ts): carried off to one of that place (or the nearest that will do); how far he has got with leaving it (null: he is no prisoner). */
-  below?: { take(sid: number, key: string): boolean; stage(): 'cell' | 'gear' | 'out' | null };
+  below?: {
+    take(sid: number, key: string): boolean; stage(): 'cell' | 'gear' | 'out' | null;
+    /** Where he is under the ground; people let out of cells so far; has the place a sewer, a dungeon; the way down to either; the nearest dungeon of others. */
+    where?(): { kind: 'dungeon' | 'sewer'; sid: number } | null; freed?(): number; drained?(sid: number): boolean; gaol?(sid: number): boolean;
+    mouth?(sid: number, kind: 'sewer' | 'dungeon'): { x: number; z: number } | null; nearest?(): number;
+  };
+  /** The first city, from under its floor (stroke.ts). */
+  stroke?: { start(sid: number): boolean; on(sid: number): boolean; taken(sid: number): boolean; spot(sid: number): { x: number; z: number; label: string } | null; hint(sid: number): string | undefined };
+  /** The noble houses of a city (wilds/nobles.ts): has it two; how many errands he has done for such; the one in hand. */
+  houses?: { of(sid: number): boolean; served(): number; errand(): { x: number; z: number; label: string } | null };
+  /** The lord is dead by his hand: his lands, his men and his wars are the hero's (usurp.ts). */
+  highSeat?(): void;
 }
 
 type Result = { ok: boolean; reason?: string; message?: string };
@@ -155,10 +169,13 @@ export function storyNeeds(S: StorySave, id: PersonId): boolean {
   const roles = (Object.keys(S.cast) as Role[]).filter((r) => S.cast[r] === id);
   if (!roles.length) return false;
   if (roles.some((r) => BAND.has(r))) return true; // a companion, for good or ill
-  const speaks = (steps: readonly Step[], from: number): boolean => steps.some((st, i) => i >= from && st.k === 'talk' && roles.includes(st.who));
+  const speaks = (steps: readonly Step[], from: number): boolean => steps.some((st, i) => i >= from && (st.k === 'talk' || st.k === 'duel') && !!st.who && roles.includes(st.who));
   for (let c = S.ch; c < CHAPTERS.length; c++) if (speaks(CHAPTERS[c].steps, c === S.ch ? S.step : 0)) return true;
   return Object.entries(S.side).some(([q, s]) => s.state === 'active' && speaks(SIDE_BY_ID.get(q)?.steps ?? [], s.step));
 }
+
+/** The first act is behind him: the world may come to him. */
+export function pastFirstWork(S: StorySave): boolean { return S.ch > chapterIndex('oath'); }
 
 /** The chapters of the first script, in its order: a save from before `chId` was kept is read by it. */
 export const CHAPTER_ORDER_V1: readonly string[] = [
@@ -309,6 +326,18 @@ export function placeOf(P: StoryPorts, S: StorySave, id: PlaceId): number {
   if (have !== undefined && have >= 0 && ((id !== 'rivalSeat' && id !== 'city') || foreign(have) || S.ownTarget === have)) return have;
   let sid = -1;
   switch (id) {
+    case 'drain': {
+      // a wall with a drain under it, and a dungeon behind it if there is one; not his own lord's
+      const all = byDistance(P, home.x, home.z, (s) => s.id !== S.places.seat && !!P.below?.drained?.(s.id));
+      sid = all.find((x) => !!P.below?.gaol?.(x) && lordly(x)) ?? all.find((x) => !!P.below?.gaol?.(x)) ?? all[0] ?? -1;
+      break;
+    }
+    case 'prize': {
+      // a city of others with a drain under its wall and a dungeon over that; not the king's own, nor the rival's (their turn comes)
+      const court = placeOf(P, S, 'court'), all = byDistance(P, home.x, home.z, (s) => s.kind === 'city' && s.id !== S.places.seat && s.id !== court && foreign(s.id) && !!P.below?.drained?.(s.id) && !!P.below?.gaol?.(s.id));
+      sid = all.find((x) => x !== S.places.rivalSeat && x === S.places.drain) ?? all.find((x) => x !== S.places.rivalSeat) ?? all[0] ?? -1;
+      break;
+    }
     case 'dest': sid = byDistance(P, home.x, home.z, (s) => s.id !== S.places.seat && s.id !== S.places.rivalSeat && s.id !== S.places.court && s.id !== S.places.town && !RELIGIOUS.has(s.kind) && Math.hypot(world.settlements[s.id].x - home.x, world.settlements[s.id].z - home.z) > 500)[0] ?? -1;
       if (sid >= 0) break;
       sid = escortDest(P.H.sim, S.places.seat ?? 0); if (sid < 0) sid = byDistance(P, home.x, home.z, (s) => s.id !== S.places.seat && !RELIGIOUS.has(s.kind))[0] ?? -1; break;
@@ -370,10 +399,27 @@ function make(P: StoryPorts, S: StorySave, role: Band | 'captain'): Person {
   return p;
 }
 
+/** He serves another lord now (turncoat.ts): the tale's seat is that lord's, its own people come after him there, and the lord he left is its enemy. */
+export function newService(H: StoryPorts['H'], S: StorySave, home: number, oldHome: number, lord: PersonId, old: PersonId): void {
+  const st = H.sim.state;
+  S.places.seat = home;
+  delete S.cast.lord; delete S.cast.priest;
+  for (const k of Object.keys(S.places)) if (k !== 'seat' && S.places[k as PlaceId] === home) delete S.places[k as PlaceId];
+  if (!S.flags.rivalFallen && old && S.places.rivalSeat !== oldHome) { S.places.rivalSeat = oldHome; S.cast.rival = old; }
+  else if (S.cast.rival === lord) delete S.cast.rival;
+  // the ground of the tale is found anew about the new seat
+  S.spots = {};
+  for (const role of ['captain', 'perrin', 'maud', 'cuddy'] as const) {
+    const p = st.persons.get(S.cast[role] ?? 0);
+    if (p && !p.death && p.flags.tale && p.settlement === oldHome) st.setSettlement(p, home);
+  }
+  S.flags.turncoat = 1;
+}
+
 /** A person of the tale: found once, found again if he has died. */
 export function castOf(P: StoryPorts, S: StorySave, role: Role): Person | undefined {
   const have = alive(P, S.cast[role]);
-  if (have && (role !== 'lord' || have.id === P.H.data()?.liege)) return have;
+  if (have && (role !== 'lord' || have.id === P.H.data()?.liege || (P.H.data()?.liege === P.H.data()?.person && have.id === S.cast.captain))) return have;
   const d = P.H.data();
   if (!d) return undefined;
   const seat = S.places.seat ?? d.home;
@@ -385,7 +431,8 @@ export function castOf(P: StoryPorts, S: StorySave, role: Role): Person | undefi
   };
   let p: Person | undefined;
   switch (role) {
-    case 'lord': p = alive(P, d.liege); break;
+    // (once the high seat is the hero's own, the captain hears what the lord used to)
+    case 'lord': p = d.liege === d.person ? make(P, S, 'captain') : alive(P, d.liege); break;
     case 'captain': {
       // the captain of the garrison: the tale's own man, who stands on the green whatever the hour
       p = make(P, S, 'captain');
@@ -630,6 +677,8 @@ export function fill(P: StoryPorts, S: StorySave, text: string): string {
       case 'dest': return sname(placeOf(P, S, 'dest'), 'the next town');
       case 'town': return sname(placeOf(P, S, 'town'), 'the town');
       case 'city': return sname(placeOf(P, S, 'city'), 'the city');
+      case 'drain': return sname(placeOf(P, S, 'drain'), 'the city');
+      case 'prize': return sname(placeOf(P, S, 'prize'), 'the city');
       case 'shieldCity': return sname(placeOf(P, S, 'shields'), 'the great city');
       // what a beginner is given to begin with, by his calling
       case 'wood': return P.H.data()?.cls === 'archer' ? 'an old hunting bow with a mended string' : P.H.data()?.cls === 'thief' ? 'a knife of ash wood' : 'a wooden sword';
@@ -749,6 +798,7 @@ function gain(P: StoryPorts, S: StorySave, q: Q, g: NonNullable<Step['gain']>): 
   const def = g.items?.[d.cls] ?? g.items?.any;
   if (def) P.addItem(def, Math.min(MAX_LEVEL, d.level + 1), fill(P, S, titleOf(q)));
   if (g.side?.[d.cls]) P.addItem(g.side[d.cls]!, Math.max(1, d.level), 'A side arm');
+  if (g.highSeat) P.highSeat?.();
   if (g.goods) P.gain?.(g.goods);
   if (g.horse !== undefined) P.horse?.(g.horse);
   if (g.pence) { me.money += g.pence; P.H.sim.state.touch(me); P.H.notify('gain', `${formatMoney(g.pence)}: ${fill(P, S, titleOf(q))}.`); }
@@ -785,7 +835,10 @@ function finish(P: StoryPorts, S: StorySave, q: Q): void {
   if (q.side) {
     S.side[q.side.id].state = 'done';
     if (S.follow === q.side.id) delete S.follow;
-    reward(P, S, q.side.reward, q.side.title);
+    // a side quest always leaves him something to wear or to fight with; and once in a great while, somebody who will not go home again
+    const rw = q.side.reward;
+    reward(P, S, rw.loot || rw.items ? rw : { ...rw, loot: 'quest' }, q.side.title);
+    P.friend?.();
     for (const [flag, r] of Object.entries(q.side.choiceRewards ?? {})) if (S.flags[flag]) reward(P, S, r, q.side.title);
     queueScene(S, resolveScene(S, q.side.end));
     chronicle(P, S, `Done: ${q.side.title}.`);
@@ -882,12 +935,19 @@ export function targetOf(P: StoryPorts, S: StorySave, q: Q): { x: number; z: num
       return at ? { ...at, label: fullName(p), person: p.id } : null;
     }
     case 'reach': {
-      const places: readonly string[] = ['dest', 'town', 'abbey', 'court', 'rivalSeat', 'city', 'held', 'seat', 'shields'];
+      const places: readonly string[] = ['dest', 'town', 'abbey', 'court', 'rivalSeat', 'city', 'held', 'seat', 'shields', 'drain'];
       if (places.includes(st.at)) return place(placeOf(P, S, st.at as PlaceId));
       const s = spotOf(P, S, st.at as SpotId);
       return { ...s, label: SPOT_LABEL[st.at as SpotId] ?? 'the place', r: 30 };
     }
     case 'taken': return { ...spotOf(P, S, st.at), label: SPOT_LABEL[st.at] ?? 'the place', r: 40 };
+    case 'under': {
+      if (P.below?.where?.()) return null; // (down there the way is the way)
+      const sid = st.at ? placeOf(P, S, st.at) : P.below?.nearest?.() ?? -1, m = sid >= 0 ? P.below?.mouth?.(sid, st.how === 'drain' ? 'sewer' : 'dungeon') : null;
+      return m ? { ...m, label: st.how === 'drain' ? 'the grating in the bank' : 'the hatch in the castle yard', r: 4 } : place(sid);
+    }
+    case 'stroke': { const sid = placeOf(P, S, st.at), at = P.stroke?.spot(sid); return at ? { ...at, r: 4 } : place(sid); }
+    case 'favour': { const e = P.houses?.errand(); return e ? { ...e, r: 5 } : null; }
     case 'shoot': {
       const m = S.match?.key === q.key ? S.match : undefined;
       if (m) return m.on ? { ...strawOf(m), label: 'your straw', r: 1 } : { x: m.x, z: m.z, label: 'the mark', r: 2.5 };
@@ -1010,6 +1070,9 @@ function once(P: StoryPorts, key: string, seconds: number, kind: 'warn' | 'info'
   P.H.notify(kind, text);
 }
 
+/** The men a step asks for: no more than will follow a man of his level. */
+const menWanted = (P: StoryPorts, n: number): number => Math.min(n, C.retinueCap(P.H));
+
 /** Each half-second: the steps that finish by themselves (places reached, foes dead, levels won), the marker. */
 export function storyTick(P: StoryPorts): void {
   const d = P.H.data();
@@ -1085,11 +1148,25 @@ function tickStep(P: StoryPorts, S: StorySave, q: Q, st: Step, d: HeroSave): boo
     case 'fight': return fightTick(P, S, q, st, b);
     case 'taken': return takenTick(P, S, q, st, b);
     case 'escape': return !P.below || P.below.stage() === null;
+    case 'under': return underTick(P, S, q, st, b);
+    case 'stroke': {
+      const sid = placeOf(P, S, st.at);
+      if (!P.stroke || sid < 0 || P.stroke.taken(sid)) return true;
+      if (!P.stroke.on(sid) && !P.stroke.start(sid)) return true;
+      return false;
+    }
+    case 'favour': {
+      // (a city without two houses to quarrel has nothing to ask of him)
+      if (!P.houses?.of(placeOf(P, S, st.at))) return true;
+      const c = (S.count ??= {}), had = c[q.key];
+      if (had === undefined) { c[q.key] = P.houses.served(); P.H.touch(); return false; }
+      return P.houses.served() - had >= st.n;
+    }
     case 'duel': return duelTick(P, S, q, st, b);
     case 'shoot': return shootTick(P, S, q, st, b);
     case 'clear': { const s = boundSite(P, S); return !s || s.done || s.guards <= 0; }
     case 'march': return (d.conquests ?? 0) >= st.n;
-    case 'retinue': return menOf(P.H) >= st.n;
+    case 'retinue': return d.level < HIRE_OPENS.levy || menOf(P.H) >= menWanted(P, st.n);
     case 'level': return d.level >= st.n;
     case 'wait': return P.H.day >= q.at + st.days;
     case 'work': return (S.count?.[q.key] ?? 0) >= st.n;
@@ -1415,7 +1492,7 @@ function takenTick(P: StoryPorts, S: StorySave, q: Q, st: Extract<Step, { k: 'ta
   // the letter said alone
   if (d.retinue?.length && !d.waiting) { d.waiting = true; P.H.notify('info', 'Your company stays at home: the letter said alone.'); }
   const won = fightTick(P, S, q, { ...st, k: 'fight', faction: 'bandits' }, b);
-  held = me && P.combat?.isFighting(me.id) ? held + 1 : 0;
+  held = me && P.combat?.isFighting(me.id) ? held + 1 : Math.max(0, held - 1); // (a moment on his back does not begin it anew)
   const long = held > OVERRUN;
   if (!won && !long) return false;
   return carryOff(P, S, q) || won;
@@ -1447,6 +1524,25 @@ function takenHere(P: StoryPorts): Q | null {
 export function storyFell(P: StoryPorts): boolean {
   const q = takenHere(P);
   return !!q && carryOff(P, storyOf(P.H.data())!, q);
+}
+
+/** Down the drain and up on the other side of the wall; or a cell opened that somebody was sitting in. */
+function underTick(P: StoryPorts, S: StorySave, q: Q, st: Extract<Step, { k: 'under' }>, b: { x: number; z: number } | null): boolean {
+  const U = P.below, sid = st.at ? placeOf(P, S, st.at) : -1;
+  if (!U?.where || (st.at && sid < 0)) return true;
+  const at = U.where(), c = (S.count ??= {});
+  if (st.how === 'free') {
+    if (!U.gaol?.(sid)) return true; // nobody keeps a dungeon there
+    const n = U.freed?.() ?? 0;
+    if (c[q.key] === undefined) { c[q.key] = n; P.H.touch(); return false; }
+    return n > c[q.key];
+  }
+  if (at?.kind === 'sewer' && at.sid === sid) { if (!c[q.key]) { c[q.key] = 1; P.H.touch(); } return false; }
+  if (!c[q.key]) return false;
+  // up through the castle, or into the street
+  if (at?.kind === 'dungeon') return true;
+  const s = P.H.sim.world.settlements[sid];
+  return !!b && !!s && (s.walls ? pointInPolygon(b.x, b.z, s.walls) : true);
 }
 
 /** What Perrin has in his hand in the yard, against each calling: a long stave has no business with a wooden knife. */
@@ -1559,6 +1655,12 @@ function duelTick(P: StoryPorts, S: StorySave, q: Q, st: Extract<Step, { k: 'due
     const back = bow && dry(P, at.x + Math.sin(a) * 15, at.z + Math.cos(a) * 15) ? 15 : 7;
     P.zone.summon(champ, at.x + Math.sin(a) * back, at.z + Math.cos(a) * back, a + Math.PI);
   }
+  if (st.who === 'lord' && P.zone?.summon && dist < 130 && !P.combat?.isFighting(champ)) {
+    // the lord comes down from his hall to the green, and waits there
+    const a = P.zone.agent(champ), off = a ? Math.hypot(a.x - at.x, a.z - at.z) : Infinity;
+    if (off > 40 && (!a || Math.hypot(a.x - b.x, a.z - b.z) > 35)) P.zone.summon(champ, at.x + 3, at.z + 3, Math.atan2(b.x - at.x, b.z - at.z));
+    else if (off > 7 && Math.floor(now) % 4 === 0) P.zone.command?.(champ, { kind: 'goto', x: at.x + 3, z: at.z + 3 });
+  }
   // a man he knows waits for him to walk up; a champion comes to meet him
   const him = st.who ? P.zone?.agent(champ) : null;
   if (st.who && !him && P.zone?.summon) return false; // he is on his way (bandStep)
@@ -1627,7 +1729,7 @@ export function storySiegeFell(P: StoryPorts, sid: number, besieger: number): vo
   if (!d || !S || !me || !S.flags.house || besieger !== me.house) return;
   const t = C.titleOfPlace(P.H.sim, sid);
   const pol = P.H.sim.services.politics as { bestow?(title: number, to: PersonId, liege: PersonId, why: string): { ok: boolean } } | undefined;
-  if (t && pol?.bestow) pol.bestow(t.id, me.id, d.liege, 'taken under his own banner');
+  if (t && pol?.bestow) pol.bestow(t.id, me.id, d.liege === me.id ? 0 : d.liege, 'taken under his own banner');
   d.held = [...new Set([...(d.held ?? []), sid])];
   d.conquests = (d.conquests ?? 0) + 1;
   S.flags[`own:${sid}`] = 1;
@@ -1945,7 +2047,7 @@ function tally(P: StoryPorts, S: StorySave, q: Q, st: Step, d: HeroSave): [numbe
   switch (st.k) {
     case 'work': return [Math.min(st.n, S.count?.[q.key] ?? 0), st.n];
     case 'bring': return [Math.min(st.n, P.count?.(st.goods) ?? 0), st.n];
-    case 'retinue': return [Math.min(st.n, menOf(P.H)), st.n];
+    case 'retinue': return [Math.min(menWanted(P, st.n), menOf(P.H)), menWanted(P, st.n)];
     case 'treaty': return [Math.min(st.n, d.treaties?.length ?? 0), st.n];
     case 'march': return [Math.min(st.n, d.conquests ?? 0), st.n];
     case 'shoot': return S.match?.key === q.key && S.match.on ? [Math.min(S.match.n, S.match.mine.length), S.match.n] : null;
@@ -1986,6 +2088,7 @@ function hintOf(P: StoryPorts, S: StorySave, q: Q, st: Step): string | undefined
     return escapeHint(P.below?.stage() ?? null);
   }
   if (st.k === 'shoot') return matchHint(S.match, q.key, rivalOf(P, S, q, st)?.first ?? 'The other', P.weapon?.out() ?? true);
+  if (st.k === 'stroke') return P.stroke?.hint(placeOf(P, S, st.at));
   if (st.hint) return fill(P, S, st.hint);
   switch (st.k) {
     case 'talk': return 'Press E when you stand before them.';
@@ -2120,7 +2223,7 @@ export function storyView(P: StoryPorts): StoryView | null {
 function stepLine(P: StoryPorts, S: StorySave, st: Step, d: HeroSave): string {
   switch (st.k) {
     case 'level': return `${st.text} (you are level ${d.level})`;
-    case 'retinue': return `${st.text} (${menOf(P.H)} of ${st.n})`;
+    case 'retinue': return `${st.text} (${menOf(P.H)} of ${menWanted(P, st.n)})`;
     case 'march': return `${st.text} (${d.conquests ?? 0} of ${st.n} taken)`;
     case 'wait': return st.text;
     default: return st.text;

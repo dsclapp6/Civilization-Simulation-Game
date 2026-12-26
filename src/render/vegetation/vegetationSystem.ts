@@ -15,7 +15,7 @@ import { GroundCover } from './groundCover';
 import { VillageClutter } from './villageClutter';
 
 /** Dense ground cover (groundCover.ts) inside most of the grass radius; off on low quality, where that radius is small. */
-function coverRadius(s: VegetationSettings): number {
+export function coverRadius(s: Pick<VegetationSettings, 'grass'>): number {
   return s.grass >= 20 ? Math.min(42, s.grass * 0.8) : 0;
 }
 

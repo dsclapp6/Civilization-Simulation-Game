@@ -3,7 +3,8 @@
 // by every asset; per-frame state lives in SharedUniforms, pushed by AssetLibrary.setEnvironment.
 import { GLSL_SEE, GLSL_SEE_PARS, seeUniforms } from './seeThrough';
 import { GLSL_SURF_PARS, SURF, SURFACE_TEX } from './surfaceTextures';
-import { leafAtlas } from './leafAtlas';
+import { grassAtlas, leafAtlas } from './leafAtlas';
+import { GLSL_MASONRY_FRAG, GLSL_MASONRY_PARS } from './masonry';
 
 /** Leaf cards' alpha test (the targeted visual upgrade): texels of the leaf atlas below this are holes between leaves. */
 export const LEAF_ALPHA_TEST = 0.45;
@@ -168,6 +169,11 @@ if (vTex > 0.5) {
       diffuseColor.rgb *= mix(vec3(1.0), vec3(0.6, 0.56, 0.48), g * gk * vTexWall * uSurfGrime);
     }
   }
+  #ifdef ML_MASONRY
+  ${GLSL_MASONRY_FRAG}
+  #else
+  {
+  #endif
   float sf = surfFadeAt(length(vViewPosition));
   if (sf > 0.0) {
     int sl = int(vTex - 0.5);
@@ -181,6 +187,7 @@ if (vTex > 0.5) {
     float sr = sl == ${SURF.slate} ? 0.55 : sl == ${SURF.tiles} ? 0.62 : sl == ${SURF.metal} ? 0.38 : sl == ${SURF.leather} ? 0.6 : sl == ${SURF.timber} ? 0.78 : roughnessFactor;
     roughnessFactor = mix(roughnessFactor, sr, sf);
     #endif
+  }
   }
 }`;
 
@@ -207,6 +214,7 @@ attribute vec2 aSurf;
 attribute float aTex;
 varying vec2 vSurf;
 varying vec3 vWPos;
+varying float vPlace;
 ${GLSL_SURF_VERT_PARS}`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
 vSurf = aSurf;
@@ -217,6 +225,12 @@ ${GLSL_SURF_VERT}
   mlW = instanceMatrix * mlW;
   #endif
   vWPos = (modelMatrix * mlW).xyz;
+  // where the building stands: its own wash, wear and moss (assets/core/masonry.ts)
+  vec4 mlO = vec4(0.0, 0.0, 0.0, 1.0);
+  #ifdef USE_INSTANCING
+  mlO = instanceMatrix * mlO;
+  #endif
+  vPlace = fract(sin(dot(floor((modelMatrix * mlO).xz * 4.0 + 0.5), vec2(12.9898, 78.233))) * 4375.85453);
 }`);
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>
@@ -232,7 +246,8 @@ ${GLSL_INDOOR}
 ${GLSL_NOISE}
 ${GLSL_SNOW}
 ${GLSL_SURF_PARS}
-${GLSL_SURF_FRAG_PARS}`)
+${GLSL_SURF_FRAG_PARS}
+${GLSL_MASONRY_PARS}`)
     .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 #ifndef ML_SOLID
 ${GLSL_CUT}
@@ -683,13 +698,15 @@ function bindVegUniforms(s: THREE.WebGLProgramParametersWithUniforms, u: SharedU
  * leaf fall, blossom, fruit and snow. Faces with aLeaf ≥ 0 are foliage: their vertex colour
  * is a shade multiplier on the seasonal tint; other faces (bark, rock) keep their colour.
  */
-export function createVegetationMaterial(u: SharedUniforms, f: FoliageUniforms, doubleSided = false, soft = false, cards = false): THREE.MeshLambertMaterial {
+export function createVegetationMaterial(u: SharedUniforms, f: FoliageUniforms, doubleSided = false, soft = false, cards: boolean | 'grass' = false, onWall = false): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !soft, side: doubleSided || cards ? THREE.DoubleSide : THREE.FrontSide });
-  m.name = soft ? 'ml-vegetation-soft' : cards ? 'ml-vegetation-cards' : 'ml-vegetation';
+  const key = `ml-vegetation${soft ? '-soft' : ''}${cards ? '-cards' : ''}${onWall ? '-wall' : ''}`;
+  m.name = key;
   if (cards) {
-    // leaf-cluster cards: the atlas's leaves cut out by an alpha test (no blending, no sorting), crisp texels up close
-    m.map = leafAtlas();
+    // cards: the atlas's leaves cut out by an alpha test (no blending, no sorting); the picture's own samples smooth the cut
+    m.map = cards === 'grass' ? grassAtlas() : leafAtlas();
     m.alphaTest = LEAF_ALPHA_TEST;
+    m.alphaToCoverage = true;
   }
   // Distance cross-fade window (x..y fades in, z..w fades out, metres from the camera, per
   // instance) for LOD bands: the renderer sets it per draw (onBeforeRender) and resets it after.
@@ -700,6 +717,13 @@ export function createVegetationMaterial(u: SharedUniforms, f: FoliageUniforms, 
     s.uniforms.uLodFade = lodFade;
     Object.assign(s.uniforms, SURFACE_TEX);
     bindFireLight(s);
+    if (onWall) {
+      // ivy goes with the wall it grows on: cut away with it, and thinned where the wall stands before the player
+      cutUniforms(s);
+      seeUniforms(s);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${GLSL_CUT_PARS}\n${GLSL_SEE_PARS}`)
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${GLSL_CUT}\n${GLSL_SEE}`);
+    }
     if (cards && !soft) {
       // cards keep their normals (bent out from the canopy's heart) on both sides: a card seen from behind is not dark
       s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
@@ -781,7 +805,7 @@ ${GLSL_INDOOR}`)
 ${GLSL_SURF_FRAG}
 diffuseColor.rgb = mix(diffuseColor.rgb, uSnowColor, mlSnowMask(normal, vWPos, uSnow, vLeaf >= 0.0 ? uSnowHold : 0.85));`);
   };
-  m.customProgramCacheKey = () => (soft ? 'ml-vegetation-soft' : cards ? 'ml-vegetation-cards' : 'ml-vegetation');
+  m.customProgramCacheKey = () => key;
   return m;
 }
 
@@ -789,11 +813,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uSnowColor, mlSnowMask(normal, vWPos, u
 export const LOD_FADE_NONE: [number, number, number, number] = [-2, -1, 1e9, 2e9];
 
 /** Depth material for vegetation shadows that follows sway and leaf fall. */
-export function createVegetationDepthMaterial(u: SharedUniforms, f: FoliageUniforms, doubleSided = false, cards = false): THREE.MeshDepthMaterial {
+export function createVegetationDepthMaterial(u: SharedUniforms, f: FoliageUniforms, doubleSided = false, cards: boolean | 'grass' = false): THREE.MeshDepthMaterial {
   const m = new THREE.MeshDepthMaterial({ side: doubleSided || cards ? THREE.DoubleSide : THREE.FrontSide });
   if (cards) {
     // dappled shade: the holes between the leaves let the light through
-    m.map = leafAtlas();
+    m.map = cards === 'grass' ? grassAtlas() : leafAtlas();
     m.alphaTest = LEAF_ALPHA_TEST;
   }
   m.onBeforeCompile = (s) => {

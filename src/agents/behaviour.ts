@@ -81,7 +81,7 @@ export function replan(z: Zone, a: Agent, spawning: boolean): void {
   const hadSpot = a.sig !== 0;
   a.sig = sig;
   a.activity = I.away || I.leaving ? 'travel' : I.activity;
-  a.intentLabel = I.label;
+  a.intentLabel = I.label; a.baseLabel = I.label;
   a.mode = I.mode;
   a.hitched = false;
   a.group = I.group;
@@ -318,6 +318,7 @@ export function updateAgent(z: Zone, a: Agent, dt: number): void {
   else if (a.control === 'script') script(z, a, dt);
   else {
     if (z.now >= a.replanAt) replan(z, a, false);
+    if (d.badge?.hp !== undefined) { d.badge.hp = undefined; z.showPlate(a); } // (the fight is over)
     switch (a.st) {
       case St.Wait: waiting(z, a, dt); break;
       case St.Walk: walk(z, a, dt); break;
@@ -566,6 +567,7 @@ function atSpot(z: Zone, a: Agent, dt: number): void {
   // turn to the facing
   const f = Number.isFinite(a.facing) ? a.facing : a.tyaw;
   if (a.mode !== Mode.Play || a.ph !== Ph.Run) a.yaw = turnToward(a.yaw, f, TURN_RATE * 0.6 * dt);
+  if (a.control === 'ai' && a.elev <= 0.5 && a.st === St.Idle && a.mode !== Mode.Plough && a.mode !== Mode.Play && !a.mounted) apart(z, a);
   // drift back to the spot when jostled
   if (a.mode === Mode.Stay || a.mode === Mode.Furrow) {
     const ex = a.tx - a.x, ez = a.tz - a.z;
@@ -594,6 +596,61 @@ function stay(z: Zone, a: Agent, dt: number): void {
 
 const so = { index: 0, into: 0 };
 
+/** What he waits for at this stop is being handed him now (the yard he stands before has come to that point of its round). */
+function waited(z: Zone, a: Agent, s: YardStop | undefined): boolean {
+  if (!s?.wait || a.st !== St.Idle || Math.hypot(a.tx - a.x, a.tz - a.z) > 0.5) return false;
+  const w = s.wait, t = ((z.zoneT + ((w.b * 7.3) % 60)) % w.total + w.total) % w.total;
+  return t >= w.at && t < w.at + 4;
+}
+
+/** A word to the one he serves, when somebody stands before him. */
+function handOver(z: Zone, a: Agent, s: YardStop): void {
+  if (!s.say || a.speech !== null || a.distFocus > 40) return;
+  const hx = a.x + Math.sin(s.yaw) * 1.05, hz = a.z + Math.cos(s.yaw) * 1.05;
+  const n = z.grid.query(hx, hz, 1.1, z.nbuf);
+  for (let k = 0; k < n; k++) {
+    const b = z.agentsArr[z.nbuf[k]];
+    if (b === a || b.dead || b.st !== St.Idle) continue;
+    z.say(a.personId, s.say[Math.floor(hash01(a.personId, a.counter, 5) * s.say.length) % s.say.length], 3.2);
+    return;
+  }
+}
+
+/** How near two people stand to one another at the least (m). */
+const APART = 0.62;
+
+/**
+ * Nobody stands where somebody stands: whoever comes to a place that is taken (or finds the player in it) goes to the nearest free ground
+ * beside it. The one who has it by his work, or was the first of the two on the parish roll, keeps it.
+ */
+function apart(z: Zone, a: Agent): void {
+  if (z.zoneT < a.apartT) return;
+  a.apartT = z.zoneT + 0.45 + 0.2 * hash01(a.personId, 9);
+  if (a.distFocus > 90) return;
+  const fixed = (b: Agent): boolean => b.mode === Mode.Rounds && b.roundS > 0;
+  const p = z.player;
+  const taken = (x: number, y: number, all: boolean): boolean => {
+    if (p && Math.hypot(p.x - x, p.z - y) < APART) return true;
+    const n = z.grid.query(x, y, APART + 0.3, z.nbuf);
+    for (let k = 0; k < n; k++) {
+      const b = z.agentsArr[z.nbuf[k]];
+      if (b === a || b.dead || b.elev > 0.5 !== a.elev > 0.5) continue;
+      if (!all && (b.st !== St.Idle || (fixed(b) ? false : fixed(a) || b.personId > a.personId))) continue;
+      if (Math.hypot(b.x - x, b.z - y) < APART) return true;
+    }
+    return false;
+  };
+  if (!taken(a.x, a.z, false)) return;
+  const k0 = Math.floor(hash01(a.personId, 21) * 8);
+  for (const r of [0.8, 1.2, 1.7, 2.4]) for (let k = 0; k < 8; k++) {
+    const t = ((k + k0) / 8) * Math.PI * 2, x = a.x + Math.sin(t) * r, y = a.z + Math.cos(t) * r;
+    if (!z.nav.walkable(x, y) || !z.nav.finder.lineClear(a.x, a.z, x, y) || taken(x, y, true)) continue;
+    a.tx = x; a.tz = y;
+    a.setDirect(x, y); a.st = St.Walk; a.paceScale = 0.7;
+    return;
+  }
+}
+
 /**
  * A round of stops (sim/workyards.ts): the smith from the hearth to the anvil to the slack tub, the striker across from him on the same
  * clock; a man at the pell or facing his partner; a patrol from point to point. He stands exactly where the work is, faces it, and his
@@ -609,12 +666,15 @@ function rounds(z: Zone, a: Agent, dt: number): void {
     stopAt(R, a.roundS, z.zoneT + ((a.building * 7.3) % 60), so);
     i = so.index;
   } else if (i < 0) i = 0;
-  else if (a.timer <= 0) i = (i + 1) % R.length;
+  else if (waited(z, a, R[i]) || a.timer <= 0) i = R.length > 1 ? (i + 1) % R.length : i;
   if (i !== a.stop) {
     a.stop = i;
     const s = R[i];
     a.timer = s.seconds;
     a.tx = s.x; a.tz = s.z; a.tyaw = s.yaw;
+    a.intentLabel = s.label ?? a.baseLabel;
+    a.seat = s.seat ?? 0; d.seatHeight = 0;
+    a.said = false;
     // (nobody walks about pouring)
     d.mainHand = s.main === 'crucible_pour' ? 'crucible' : s.main; d.offHand = s.off; d.carry = s.carry;
     if (a.mounted) a.rideTo = horseSpeed(s.gait ?? 'walk');
@@ -630,6 +690,8 @@ function rounds(z: Zone, a: Agent, dt: number): void {
   a.facing = NaN;
   if (Math.abs(angleDiff(a.yaw, s.yaw)) > 0.5) { setAnim(a, 'idle'); return; }
   d.mainHand = s.main; d.offHand = s.off; d.carry = s.carry;
+  d.seatHeight = s.anim === 'sit' ? s.seat ?? 0 : 0;
+  if (s.say && !a.said) { a.said = true; handOver(z, a, s); }
   if (s.bout) { bout(z, a, s, dt); return; }
   if (d.anim !== s.anim) {
     setAnim(a, s.anim);

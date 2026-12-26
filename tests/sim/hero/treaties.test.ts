@@ -88,7 +88,7 @@ describe('treaties', () => {
 });
 
 describe('his own horse', () => {
-  it('a slow one for nothing, and faster, better armoured ones for money, where they are to be had', () => {
+  it('a slow one for nothing, and faster, better armored ones for money, where they are to be had', () => {
     const t = rig('horse-a', 25);
     const village = t.sim.world.settlements.find((q) => q.kind === 'village')!, town = t.sim.world.settlements.find((q) => q.kind === 'town')!, city = t.sim.world.settlements.find((q) => q.kind === 'city')!;
     expect(MO.giveHorse(t.H, 0)!.name).toBe('Old Dapple');

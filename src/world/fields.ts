@@ -4,12 +4,14 @@ import type { P2 } from '../core/math';
 import { smoothstep as _smoothstep } from '../core/noise';
 import { Biome as _Biome, type Strip } from './types';
 import * as G from './grid';
+import { onWorldSize } from './types';
 import { bilerp as _bilerp } from './grid';
 import { ccwFromAbove, localToWorld, polyArea } from './geom';
 import { LayoutCtx, TAG } from './layout/common';
 import { lap, lapReset } from './state';
 
-const { CELL, N, NN } = G;
+let { CELL, N, NN } = G;
+onWorldSize(() => { ({ CELL, N, NN } = G); });
 const smoothstep = _smoothstep, Biome = _Biome, bilerp = _bilerp;
 export const TAG_STRIP = 5;
 /** Furlongs lie within this distance (m) beyond the edge of the built-up area (plus the first ring's offset): the owner chose
@@ -36,6 +38,7 @@ export function generateFields(ctx: LayoutCtx): void {
       case 'city': farms.push({ id: st.id, x: st.x, z: st.z, R: 460, maxStrips: 200, blockN: [8, 18] }); break;
       case 'abbey': farms.push({ id: st.id, x: st.x, z: st.z, R: 540, maxStrips: 240, blockN: [8, 20] }); break;
       case 'priory': case 'nunnery': farms.push({ id: st.id, x: st.x, z: st.z, R: 420, maxStrips: 150, blockN: [8, 16] }); break;
+      case 'castle': if (s.opts.castleLands) farms.push({ id: st.id, x: st.x, z: st.z, R: 480, maxStrips: 90, blockN: [6, 12] }); break;
       default: break;
     }
   }

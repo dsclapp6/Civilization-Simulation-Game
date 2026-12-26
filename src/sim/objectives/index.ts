@@ -72,6 +72,7 @@ export function installObjectives(sim: Simulation, deps: Wave3Deps): ObjectivesR
   const offs: Array<() => void> = [];
 
   // ---- starting (or carrying on) ----
+  let begun = false;
   /** Sets up for the player: the first day's tutorial for a new run, plain goals and chores for a switch. */
   const begin = (newRun: boolean): void => {
     const me = O.me;
@@ -126,7 +127,7 @@ export function installObjectives(sim: Simulation, deps: Wave3Deps): ObjectivesR
     O.touch();
   }
   if (O.me) {
-    if (O.save.person === 0) begin(O.day < 1.5);
+    if (O.save.person === 0) { begun = true; begin(O.day < 1.5); }
     else if (O.save.person !== O.playerId) { O.reset(); begin(false); }
   }
 
@@ -226,9 +227,11 @@ export function installObjectives(sim: Simulation, deps: Wave3Deps): ObjectivesR
     round(O, { t: 'poll', slow });
     markers.refresh();
   };
+  let fresh = begun;
   offs.push(sim.registerSystem({
     name: 'objectives.poll', phase: 'perStep', order: 90,
-    run: safe((_ctx, info) => { if (info.step % POLL_STEPS === 0) poll(++polls % SLOW_EVERY === 0); }),
+    // (what he begins with — a hero's purse and strength are put in his hands after this is set up — is not earned)
+    run: safe((_ctx, info) => { if (fresh) { fresh = false; if (heroRun() && O.me) startLog(O); } if (info.step % POLL_STEPS === 0) poll(++polls % SLOW_EVERY === 0); }),
   }));
 
   // ---- what the world and the HUD read ----

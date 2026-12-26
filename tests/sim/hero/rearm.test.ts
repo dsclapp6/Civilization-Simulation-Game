@@ -76,7 +76,7 @@ describe('whoever hears the lock', () => {
     } as never;
     const raid = (id: number) => r.sim.actions.list(r.me, { kind: 'building', id }).find((q) => q.id === 'hero.raid');
     const b = [...S.buildings.values()].filter((q) => ['barracks', 'keep_stone', 'palace', 'castle_keep', 'motte_keep'].includes(q.kind) && q.construction >= 1).find((q) => raid(q.id));
-    expect(b, 'an armoury').toBeTruthy();
+    expect(b, 'an armory').toBeTruthy();
     // (on firm ground beside it: a man who slides has stopped working at the lock)
     let still = false;
     for (let k = 0; k < 12 && !still; k++) {

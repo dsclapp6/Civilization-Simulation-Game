@@ -52,6 +52,8 @@ export interface BuildingAsset {
   firePoints?: THREE.Vector3[];
   /** Triangle count of this asset (all meshes). */
   triangles?: number;
+  /** Ivy on its walls (additive): drawn by the caller at the object's place, near the camera only. */
+  ivy?: InstancedKit;
   /** Interiors (additive): the doorways (local; threshold centre on the outer wall plane, outward normal, size, leaf colour). */
   doorways?: ReadonlyArray<{ x: number; y: number; z: number; nx: number; nz: number; w: number; h: number; shape: 'flat' | 'round' | 'pointed' | 'tudor'; kind: 'door' | 'wide'; open: boolean; color: number; stone: boolean }>;
 }
@@ -77,7 +79,7 @@ export type PropKind =
   | 'cart' | 'wagon' | 'barrel' | 'crate' | 'sack_pile' | 'haystack' | 'woodpile' | 'stone_pile' | 'plank_pile'
   | 'fence_wattle' | 'fence_rail' | 'gate' | 'trough' | 'bench' | 'table' | 'anvil' | 'grindstone' | 'loom'
   | 'market_goods' | 'banner_pole' | 'wayside_cross' | 'gravestone' | 'scarecrow' | 'beehive' | 'archery_target'
-  | 'pell' | 'campfire' | 'cauldron' | 'plough' | 'harrow' | 'boat' | 'signpost' | 'washing_line' | 'dung_heap'
+  | 'pell' | 'campfire' | 'cauldron' | 'plough' | 'harrow' | 'boat' | 'signpost' | 'sign_arm' | 'washing_line' | 'dung_heap'
   | 'well_bucket' | 'lantern_post'
   // results of work (clarity pass): a stook of sheaves, a single sheaf, a hay cock, a felled tree's stump and logs
   | 'stook' | 'sheaf' | 'hay_cock' | 'stump' | 'logs'
@@ -89,6 +91,8 @@ export type PropKind =
   | 'cloth_bolts' | 'anvil_work' | 'dish_pot' | 'pot_rows' | 'leather_rail' | 'target_arrows'
   /** Owner's pass (Dec 2026): a berry bush by its stage (1 bare, 2 leaf, 3 spring, 4 summer, 5 autumn fruit). */
   | 'berry_bush'
+  /** What lies for the taking, by its number: 1 windfall apples, 2 wild roots, 3 mushrooms, 4 hazelnuts. */
+  | 'forage'
   /** Targeted visual upgrade (Dec 2026): road life and field edges, laid by render/vegetation/villageClutter.ts. */
   | 'milestone' | 'shrine' | 'fence_broken' | 'hedgerow' | 'field_wall'
   /** Ways under the ground (docs/INTERIORS.md §Below): a castle's dungeon stair, a sewer's outfall in a bank, its grating in a street. */
@@ -97,7 +101,9 @@ export type PropKind =
   | 'torch_post' | 'torch_wall' | 'torch_basket'
   /** Working world pass (docs/WORKSHOPS.md): what stands in the yards where people work, and what is left of a building that came down (assets/props/yardProps.ts). */
   | 'forge_hearth' | 'mould_bench' | 'quench_tub' | 'saw_horse' | 'hewn_beam' | 'cask_work' | 'wheel_work' | 'stone_banker' | 'hide_beam' | 'tan_vat'
-  | 'dough_trough' | 'mash_tun' | 'chop_block' | 'potters_wheel' | 'work_bench' | 'candle_vat' | 'quintain' | 'rubble_heap' | 'charred_heap';
+  | 'dough_trough' | 'mash_tun' | 'chop_block' | 'potters_wheel' | 'work_bench' | 'candle_vat' | 'quintain' | 'rubble_heap' | 'charred_heap'
+  /** A traveller's bed of bracken and boughs (sim/wilds/nights.ts). */
+  | 'brush_bed' | 'mask_pole' | 'barricade';
 
 /** Shared colour palette so terrain, models and UI agree. Values are 0xRRGGBB. */
 export interface Palette {

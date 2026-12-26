@@ -19,6 +19,14 @@ export interface YardStop {
   fx?: YardFx;
   /** A bout of blows at a dummy or a partner: 'pell' strikes at every beat; 'spar' strikes and guards in turn with the one across. */
   bout?: 'pell' | 'spar0' | 'spar1';
+  /** What he is seen to be about at this stop (its round's label when left out). */
+  label?: string;
+  /** Sitting: the height of the seat (m). */
+  seat?: number;
+  /** Said to whoever stands before him when he comes to this stop (nothing when nobody does). */
+  say?: readonly string[];
+  /** Stays until the yard of building `b` comes to second `at` of its round (what he waits for is handed him), but no longer than `seconds`. */
+  wait?: { b: number; total: number; at: number };
   /** On horseback, at this gait on the way here. */
   gait?: 'walk' | 'trot' | 'canter' | 'gallop';
 }
@@ -26,7 +34,13 @@ export type YardFx = 'forge' | 'cold' | 'quench' | 'pour' | 'grind' | 'chips' | 
 
 export interface YardRound { id: string; label: string; stops: readonly YardStop[]; seconds: number }
 export interface YardProp { kind: string; x: number; z: number; rot: number; count: number }
-export interface Yard { building: number; props: readonly YardProp[]; rounds: readonly YardRound[] }
+export interface Yard {
+  building: number; props: readonly YardProp[]; rounds: readonly YardRound[];
+  /** Where people sit (the benches before an alehouse), and where they stand to be served, with the second of the yard's round at which they are. */
+  seats: readonly YardStop[];
+  counter: YardCounter | null;
+}
+export interface YardCounter { stand: YardStop; total: number; at: number; /** what is handed over */ main: HeldItem; carry: CarryLook; what: string }
 
 /** A run for riders with a quintain beside the middle of it. */
 export interface Lane { x0: number; z0: number; x1: number; z1: number; qx: number; qz: number; yaw: number }
@@ -35,10 +49,10 @@ export interface Lane { x0: number; z0: number; x1: number; z1: number; qx: numb
 // Layouts, in the building's own frame: x along the front, z out of the front door; hw, hd half its size
 // ---------------------------------------------------------------------------------------------
 
-interface P { k: string; x: number; z: number; r?: number; n?: number; /** the thing stands there already in the building's model */ built?: boolean; /** least level */ lv?: number }
-interface T { /** index of the prop it is at (left out when that is); −1 = open ground */ at: number; x: number; z: number; y: number; a: AnimState; s: number; m?: HeldItem; o?: HeldItem; c?: CarryLook; fx?: YardFx; b?: YardStop['bout'] }
+interface P { k: string; x: number; z: number; r?: number; n?: number; /** the building's ground was laid out for it: no question whether there is room */ sure?: boolean; /** least level */ lv?: number }
+interface T { /** index of the prop it is at (left out when that is); −1 = open ground */ at: number; x: number; z: number; y: number; a: AnimState; s: number; m?: HeldItem; o?: HeldItem; c?: CarryLook; fx?: YardFx; b?: YardStop['bout']; l?: string; seat?: number; say?: readonly string[] }
 interface R { id: string; label: string; t: T[] }
-interface Layout { props: P[]; rounds: R[] }
+interface Layout { props: P[]; rounds: R[]; seats?: T[]; /** where a buyer stands; the round and the stop of it at which he is served */ counter?: { at: T; round: string; stop: number; main?: HeldItem; carry?: CarryLook; what: string } }
 
 const PI = Math.PI;
 
@@ -52,6 +66,8 @@ function smithy(_hw: number, hd: number): Layout {
   const bellows = (s: number): T => ({ at: 0, x: H.x - 0.16, z: H.z + 1.74, y: -PI / 2, a: 'work_bellows', s, fx: 'coals' });
   const mould = (dx: number, a: AnimState, s: number, m: HeldItem, fx?: YardFx): T => ({ at: 3, x: M.x - 0.66, z: M.z + dx, y: PI / 2, a, s, m, fx });
   const quench: T = { at: 2, x: Q.x, z: Q.z + 0.72, y: PI, a: 'work_stir', s: 5, m: 'tongs', fx: 'quench' };
+  // the finished blade goes to the one who ordered it, who waits in front of the yard
+  const hand: T = { at: -1, x: G.x + 1.1, z: G.z + 0.9, y: 0, a: 'talk', s: 8, m: 'sword', l: 'Handing over the finished blade', say: ['There. She will take an edge and keep it.', 'Your blade, ground and oiled.', 'Mind the edge. It is sharper than you left it.', 'Good steel, that. See you keep it dry.'] };
   const grind = (s: number): T => ({ at: 5, x: G.x, z: G.z + 0.52, y: PI, a: 'work_grind', s, m: 'sword', fx: 'grind' });
   return {
     props: [
@@ -59,12 +75,13 @@ function smithy(_hw: number, hd: number): Layout {
       { k: 'mould_bench', x: M.x, z: M.z, r: -PI / 2 }, { k: 'anvil', x: B.x, z: B.z, r: 0, lv: 2 }, { k: 'grindstone', x: G.x, z: G.z, r: 0 },
     ],
     rounds: [
-      { id: 'smith', label: 'Forging a blade', t: [hearth(-0.35, 'work_stir', 7, 'tongs', 'coals'), smith(20), hearth(-0.35, 'work_stir', 5, 'tongs', 'coals'), smith(16), quench, mould(-0.35, 'work_pour', 9, 'crucible_pour', 'pour'), mould(-0.35, 'work_hammer', 7, 'hammer', 'cold'), grind(12)] },
-      { id: 'striker', label: 'Striking for the smith', t: [bellows(7), strike(20), bellows(5), strike(16), { ...strike(5), a: 'idle', fx: undefined }, bellows(16), { ...strike(12), a: 'idle', fx: undefined }] },
+      { id: 'smith', label: 'Forging a blade', t: [hearth(-0.35, 'work_stir', 7, 'tongs', 'coals'), smith(20), hearth(-0.35, 'work_stir', 5, 'tongs', 'coals'), smith(16), quench, mould(-0.35, 'work_pour', 9, 'crucible_pour', 'pour'), mould(-0.35, 'work_hammer', 7, 'hammer', 'cold'), grind(12), hand] },
+      { id: 'striker', label: 'Striking for the smith', t: [bellows(7), strike(20), bellows(5), strike(16), { ...strike(5), a: 'idle', fx: undefined }, bellows(16), { ...strike(20), a: 'idle', fx: undefined }] },
       { id: 'founder', label: 'Casting pommels and buckles', t: [hearth(0.35, 'work_stir', 12, 'ladle', 'coals'), mould(0.3, 'work_pour', 11, 'crucible_pour', 'pour'), mould(0.3, 'idle', 5, 'crucible'), mould(0.3, 'work_hammer', 9, 'hammer', 'cold'), hearth(0.35, 'work_stir', 8, 'tongs', 'coals')] },
       { id: 'bladesmith', label: 'Hammering out a sword', t: [{ at: 4, x: B.x - 0.05, z: B.z - 0.6, y: 0, a: 'work_hammer', s: 28, m: 'hammer', o: 'tongs', fx: 'forge' }, { ...quench, x: Q.x + 0.7, z: Q.z, y: -PI / 2 }, { at: 4, x: B.x - 0.05, z: B.z - 0.6, y: 0, a: 'work_hammer', s: 18, m: 'hammer', fx: 'cold' }] },
       { id: 'grinder', label: 'Grinding an edge', t: [grind(30), { ...quench, x: Q.x - 0.7, z: Q.z + 0.1, y: PI / 2, s: 4 }] },
     ],
+    counter: { at: { at: -1, x: G.x + 1.1, z: G.z + 1.95, y: PI, a: 'idle', s: 100 }, round: 'smith', stop: 8, main: 'sword', what: 'his blade' },
   };
 }
 
@@ -82,10 +99,28 @@ function carpenter(hw: number, hd: number): Layout {
   };
 }
 
+/** The miller's yard: the meal spout and its bin by the door, where the sacks are filled; the heap of full ones; the scales. */
+function millYard(_hw: number, hd: number): Layout {
+  const S = { x: 1.9, z: hd + 1.3 }, H = { x: -2.3, z: hd + 2.0 }, B = { x: 3.4, z: hd + 3.3 };
+  return {
+    props: [{ k: 'barrel', x: S.x, z: S.z }, { k: 'sack_pile', x: H.x, z: H.z, n: 6 }, { k: 'work_bench', x: B.x, z: B.z, r: -PI / 2 }],
+    rounds: [
+      { id: 'miller', label: 'Filling sacks with flour', t: [
+        { at: 0, x: S.x, z: S.z + 0.8, y: PI, a: 'work_dig', s: 12, m: 'spade', l: 'Filling a sack with flour' }, { at: 0, x: S.x - 0.5, z: S.z + 0.75, y: PI * 0.85, a: 'work_knead', s: 4, l: 'Tying the sack' },
+        { at: 1, x: H.x + 0.95, z: H.z + 0.3, y: -PI / 2, a: 'work_lift', s: 4, c: 'sack', l: 'Carrying flour to the heap' }] },
+      { id: 'helper', label: 'Bringing wheat to the mill', t: [
+        { at: 2, x: B.x - 0.75, z: B.z, y: PI / 2, a: 'work_knead', s: 9, l: 'Sorting the wheat' }, { at: -1, x: 0.2, z: hd + 0.9, y: PI, a: 'work_lift', s: 4, c: 'sack', l: 'Carrying wheat to the stones' },
+        { at: 1, x: H.x, z: H.z + 0.95, y: PI, a: 'work_lift', s: 6, l: 'Stacking the sacks' }] },
+    ],
+  };
+}
+
 const LAYOUTS: Partial<Record<BuildingKind, (hw: number, hd: number) => Layout>> = {
   smithy,
   carpenter,
   sawpit: carpenter,
+  windmill: millYard,
+  watermill: millYard,
   bloomery: (_hw, hd) => {
     const H = { x: -2.4, z: hd + 2.2 }, A = { x: 0.6, z: hd + 2.1 };
     return {
@@ -128,10 +163,12 @@ const LAYOUTS: Partial<Record<BuildingKind, (hw: number, hd: number) => Layout>>
   },
   bakehouse: (_hw, hd) => {
     const D = { x: 1.5, z: hd + 1.7 };
+    // kneaded, set in the oven inside, drawn out, and sold over the front of the yard to whoever waits
+    const door = (a: AnimState, s: number, l: string, c?: CarryLook): T => ({ at: -1, x: 0, z: hd + 0.55, y: PI, a, s, l, c });
     return { props: [{ k: 'dough_trough', x: D.x, z: D.z }], rounds: [
-      { id: 'baker', label: 'Kneading the dough', t: [{ at: 0, x: D.x - 0.2, z: D.z - 0.62, y: 0, a: 'work_knead', s: 26 }] },
+      { id: 'baker', label: 'Kneading the dough', t: [{ at: 0, x: D.x - 0.2, z: D.z - 0.62, y: 0, a: 'work_knead', s: 26 }, door('work_lift', 6, 'Setting the loaves in the oven', 'basket'), { at: 0, x: D.x - 0.2, z: D.z - 0.62, y: 0, a: 'work_knead', s: 18 }, door('work_lift', 6, 'Drawing the bread'), { at: -1, x: -1.2, z: hd + 2.0, y: 0, a: 'talk', s: 10, c: 'basket', l: 'Selling the bread', say: ['Hot from the oven. A farthing the loaf.', 'One loaf, and one for the children.', 'Careful, it is hot yet.'] }] },
       { id: 'helper', label: 'Shaping loaves', t: [{ at: 0, x: D.x + 0.35, z: D.z + 0.62, y: PI, a: 'work_knead', s: 22 }] },
-    ] };
+    ], counter: { at: { at: -1, x: -1.2, z: hd + 3.05, y: PI, a: 'idle', s: 80 }, round: 'baker', stop: 4, carry: 'basket', what: 'the bread' } };
   },
   brewhouse: brewer,
   alehouse: brewer,
@@ -142,15 +179,15 @@ const LAYOUTS: Partial<Record<BuildingKind, (hw: number, hd: number) => Layout>>
   },
   training_yard: (hw, hd) => {
     const w = hw - 0.35, d = hd - 0.35;
-    // the three pells and the straw man are part of the yard's model (assets/buildings/recipes/defence.ts trainingYard)
-    const pell = (i: number): P => ({ k: 'pell', x: -w + 1.6 + i * 1.8, z: -d + 1.8, built: true });
+    // the yard was made for them: they stand whatever is near (and are things of their own, which rock when they are hit: combat/dummies.ts)
+    const pell = (i: number): P => ({ k: 'pell', x: -w + 1.6 + i * 1.8, z: -d + 1.8, sure: true });
     const at = (i: number, main: HeldItem, off?: HeldItem): T => ({ at: i, x: -w + 1.6 + i * 1.8, z: -d + 1.8 + 1.12, y: PI, a: 'attack_slash', s: 26, m: main, o: off, b: 'pell' });
     const pair = (id: string, x: number, z: number): R[] => [
       { id: `${id}a`, label: 'Sword practice, man to man', t: [{ at: -1, x, z: z - 0.82, y: 0, a: 'attack_slash', s: 30, m: 'sword', o: 'shield_round', b: 'spar0' }] },
       { id: `${id}b`, label: 'Sword practice, man to man', t: [{ at: -1, x, z: z + 0.82, y: PI, a: 'attack_slash', s: 30, m: 'sword', o: 'shield_round', b: 'spar1' }] },
     ];
     return {
-      props: [pell(0), pell(1), pell(2), { k: 'scarecrow', x: w - 4, z: 1, built: true }],
+      props: [pell(0), pell(1), pell(2), { k: 'scarecrow', x: w - 4, z: 1, sure: true }, { k: 'archery_target', x: w - 2, z: -d + 1.6, sure: true }],
       rounds: [
         { id: 'pell0', label: 'Sword practice at the pell', t: [at(0, 'sword')] },
         { id: 'pell1', label: 'Sword practice at the pell', t: [at(1, 'sword', 'shield_round')] },
@@ -161,6 +198,7 @@ const LAYOUTS: Partial<Record<BuildingKind, (hw: number, hd: number) => Layout>>
       ],
     };
   },
+  archery_butts: (hw, hd) => ({ props: [-1, 1].map((k): P => ({ k: 'archery_target', x: (k * (hw - 0.4)) / 2, z: -(hd - 0.4) + 2.6, sure: true })), rounds: [] }),
   barracks: drillGround,
   manor_house: drillGround,
   great_hall: drillGround,
@@ -171,11 +209,21 @@ const LAYOUTS: Partial<Record<BuildingKind, (hw: number, hd: number) => Layout>>
 };
 
 function brewer(hw: number, hd: number): Layout {
-  const M = { x: hw - 1.3, z: hd + 1.6 };
-  return { props: [{ k: 'mash_tun', x: M.x, z: M.z }], rounds: [
-    { id: 'alewife', label: 'Stirring the mash', t: [{ at: 0, x: M.x, z: M.z + 0.86, y: PI, a: 'work_stir', s: 26, m: 'ladle' }] },
-    { id: 'helper', label: 'Stirring the mash', t: [{ at: 0, x: M.x - 0.86, z: M.z, y: PI / 2, a: 'work_stir', s: 22, m: 'ladle' }] },
-  ] };
+  // the mash tun on one side of the door; on the other the pot over its fire and the tables people are served at
+  const M = { x: hw - 1.3, z: hd + 1.6 }, A = { x: -hw + 0.6, z: hd + 2.3 }, B = { x: -hw + 0.6, z: hd + 5.0 }, C = { x: hw + 0.3, z: hd + 4.2 };
+  const sit = (at: number, t: { x: number; z: number }, dx: number, dz: number): T => ({ at, x: t.x + dx, z: t.z + dz, y: dz > 0 ? PI : 0, a: 'sit', s: 60, m: 'cup', seat: 0.45 });
+  const serve = (at: number, t: { x: number; z: number }, l: string): T => ({ at, x: t.x + 1.42, z: t.z, y: -PI / 2, a: 'work_lift', s: 5, m: 'cup', l, say: ['There you are. Drink up.', 'Pottage, hot. Mind the bowl.', 'That will be a halfpenny.', 'More where that came from.'] });
+  const pot: T = { at: 5, x: C.x - 0.8, z: C.z, y: PI / 2, a: 'work_stir', s: 24, m: 'ladle', l: 'Stirring the pottage' };
+  const jug = (s: number): T => ({ at: -1, x: 0.9, z: hd + 0.6, y: PI, a: 'work_lift', s, l: 'Drawing ale', m: 'none' });
+  return {
+    props: [{ k: 'mash_tun', x: M.x, z: M.z }, { k: 'table', x: A.x, z: A.z }, { k: 'bench', x: A.x, z: A.z + 0.78 }, { k: 'bench', x: A.x, z: A.z - 0.78 }, { k: 'table', x: B.x, z: B.z }, { k: 'cauldron', x: C.x, z: C.z }, { k: 'bench', x: B.x, z: B.z + 0.78 }, { k: 'bench', x: B.x, z: B.z - 0.78 }],
+    rounds: [
+      { id: 'alewife', label: 'Stirring the mash', t: [{ at: 0, x: M.x, z: M.z + 0.86, y: PI, a: 'work_stir', s: 26, m: 'ladle' }, jug(5), serve(1, A, 'Serving the tables'), jug(5), serve(4, B, 'Serving the tables')] },
+      { id: 'cook', label: 'Cooking', t: [pot, serve(4, B, 'Serving the pottage'), { ...pot, s: 14 }, serve(1, A, 'Serving the pottage')] },
+      { id: 'helper', label: 'Stirring the mash', t: [{ at: 0, x: M.x - 0.86, z: M.z, y: PI / 2, a: 'work_stir', s: 22, m: 'ladle' }] },
+    ],
+    seats: [sit(2, A, -0.4, 0.78), sit(3, A, 0.4, -0.78), sit(6, B, 0.4, 0.78), sit(7, B, -0.4, -0.78), sit(2, A, 0.4, 0.78), sit(3, A, -0.4, -0.78), sit(6, B, -0.4, 0.78), sit(7, B, 0.4, -0.78)],
+  };
 }
 
 /** Where there is no yard: two pells at the end of the house and room for two pairs. */
@@ -275,24 +323,32 @@ export class WorkYards {
     const stands: boolean[] = [];
     for (const p of L.props) {
       const x = wx(p.x, p.z), z = wz(p.x, p.z);
-      const ok = (p.lv ?? 1) <= b.level && (p.built || this.clear(x, z, ROOM[p.k] ?? 0.55, b));
+      const ok = (p.lv ?? 1) <= b.level && (p.sure || this.clear(x, z, ROOM[p.k] ?? 0.55, b));
       stands.push(ok);
-      if (ok && !p.built) props.push({ kind: p.k, x, z, rot: b.rot + (p.r ?? 0), count: p.n ?? 1 });
+      if (ok) props.push({ kind: p.k, x, z, rot: b.rot + (p.r ?? 0), count: p.n ?? 1 });
     }
+    const stopOf = (t: T): YardStop => ({
+      x: wx(t.x, t.z), z: wz(t.x, t.z), yaw: b.rot + t.y, anim: t.a, main: t.m ?? 'none', off: t.o ?? 'none', carry: t.c ?? 'none', seconds: t.s,
+      ...(t.fx ? { fx: t.fx } : {}), ...(t.b ? { bout: t.b } : {}), ...(t.l ? { label: t.l } : {}), ...(t.seat ? { seat: t.seat } : {}), ...(t.say ? { say: t.say } : {}),
+    });
     const rounds: YardRound[] = [];
+    let counter: YardCounter | null = null;
     for (const r of L.rounds) {
       const stops: YardStop[] = [];
       let seconds = 0;
-      for (const t of r.t) {
+      for (const [k, t] of r.t.entries()) {
+        if (L.counter && L.counter.round === r.id && L.counter.stop === k) counter = { stand: stopOf(L.counter.at), total: 0, at: seconds, main: L.counter.main ?? 'none', carry: L.counter.carry ?? 'none', what: L.counter.what };
         // a stop at a thing there was no room for keeps its time on the clock (the others wait for nobody), spent at the stop before
         const here = t.at < 0 || stands[t.at];
         if (!here) { const last = stops[stops.length - 1]; if (last) { last.seconds += t.s; seconds += t.s; } continue; }
-        stops.push({ x: wx(t.x, t.z), z: wz(t.x, t.z), yaw: b.rot + t.y, anim: t.a, main: t.m ?? 'none', off: t.o ?? 'none', carry: t.c ?? 'none', seconds: t.s, ...(t.fx ? { fx: t.fx } : {}), ...(t.b ? { bout: t.b } : {}) });
+        stops.push(stopOf(t));
         seconds += t.s;
       }
+      if (counter && L.counter?.round === r.id) counter.total = seconds;
       if (stops.length > 0) rounds.push({ id: r.id, label: r.label, stops, seconds });
     }
-    return rounds.length > 0 ? { building: b.id, props, rounds } : null;
+    const seats = (L.seats ?? []).filter((t) => t.at < 0 || stands[t.at]).map(stopOf);
+    return rounds.length > 0 || props.length > 0 && L.rounds.length === 0 ? { building: b.id, props, rounds, seats, counter } : null;
   }
 
   /** Where the men of a place train: its yard, else before the barracks, else by the lord's seat (null: nowhere). */

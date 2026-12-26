@@ -128,10 +128,13 @@ varying vec2 vFlow;
 varying float vSpeed;
 varying float vWidth;
 uniform float uPixel;
+uniform float uWaveAmp;
 #include <common>
 #include <fog_pars_fragment>
 #include <logdepthbuf_pars_fragment>
-float wHash(vec2 p) { p = fract(p * vec2(443.897, 441.423)); p += dot(p, p + 19.19); return fract(p.x * p.y); }
+// (kept small before it is multiplied: far from the map's corner the old one lost its digits, neighbouring cells no longer agreed on the
+// corner they share, and the lakes lay in big squares)
+float wHash(vec2 p) { p = mod(p, 289.0); vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float wNoise(vec2 p) {
   vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
   return mix(mix(wHash(i), wHash(i + vec2(1.0, 0.0)), u.x), mix(wHash(i + vec2(0.0, 1.0)), wHash(i + vec2(1.0, 1.0)), u.x), u.y);
@@ -147,6 +150,12 @@ void main() {
   float depth = max(vDepth, 0.0);
   vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
   if (n.y < 0.0) n = -n;
+  if (uPixel < 0.5) {
+    // the photo look: the slope of the very waves the vertices ride (above), not the flat facets between them, which lay as big squares
+    float amp = uWaveAmp * smoothstep(0.0, 2.0, vDepth) * (1.0 - smoothstep(120.0, 700.0, distance(vWorld, cameraPosition)));
+    float a = cos(vWorld.x * 0.13 + uTime * 1.15) * 0.065, b = cos(vWorld.z * 0.097 - uTime * 0.93 + vWorld.x * 0.031) * 0.35, c = cos((vWorld.x - vWorld.z) * 0.27 + uTime * 1.9) * 0.0405;
+    n = normalize(vec3(-(a + b * 0.031 + c) * amp, 1.0, -(b * 0.097 - c) * amp));
+  }
 #endif
   float camDist = distance(cameraPosition, vWorld);
   // fine ripples (rain makes them busier), faded out before they alias into sparkle
@@ -236,6 +245,7 @@ export function createWaterMaterial(kind: WaterKind, shared: WaterShared): THREE
     defines,
     transparent: true,
     depthWrite: true,
+    side: THREE.DoubleSide, // (seen from below by one who dives)
     fog: true,
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
       uWaveAmp: { value: kind === 'sea' ? 0.22 : kind === 'lake' ? 0.07 : kind === 'river' ? 0.04 : 0 },

@@ -16,13 +16,15 @@ import { hashString } from '../core/rng';
 import { smoothstep } from '../core/noise';
 import { TAG_STRIP } from './fields';
 import * as G from './grid';
+import { onWorldSize } from './types';
 import type { LandsIndex } from './lands';
 import { TAG, type LayoutCtx } from './layout/common';
 import { lap, lapReset, type GenState } from './state';
 import type { TerrainModel } from './terrainmodel';
 import { Biome, WORLD_SIZE, type Deposit, type Plot, type ResourceKind } from './types';
 
-const { N, NN } = G;
+let { N, NN } = G;
+onWorldSize(() => { ({ N, NN } = G); });
 
 /** Which deposits a working of this kind can stand on (a mine digs iron, silver or gold). */
 export const DEPOSIT_FOR_BUILDING: Readonly<Partial<Record<BuildingKind, readonly ResourceKind[]>>> = {
@@ -103,12 +105,12 @@ class Candidates {
   get size(): number { return this.n; }
   add(k: number, score: number): void {
     if (this.n === this.keys.length) { const g = new Float64Array(this.keys.length * 2); g.set(this.keys); this.keys = g; }
-    this.keys[this.n++] = Math.floor(score * 1e6) * 262144 + k;
+    this.keys[this.n++] = Math.floor(score * 1e6) * 1048576 + k;
   }
   /** Best first; decoded lazily. */
   *best(): Generator<{ k: number; score: number }> {
     const arr = this.keys.slice(0, this.n).sort();
-    for (let i = arr.length - 1; i >= 0; i--) { const key = arr[i]; const k = key % 262144; yield { k, score: (key - k) / 262144 / 1e6 }; }
+    for (let i = arr.length - 1; i >= 0; i--) { const key = arr[i]; const k = key % 1048576; yield { k, score: (key - k) / 1048576 / 1e6 }; }
   }
 }
 

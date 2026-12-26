@@ -9,6 +9,7 @@ import type { ActionOption, ActionOutcome, ActionProvider, TargetRef } from '../
 import type { SimContext } from '../sim/context';
 import { TRAIN_SCALE, trainStat } from '../sim/skills';
 import type { PersonId } from '../sim/state';
+import type { EngineAim } from './engines';
 import { R } from './fighter';
 import type { Fighter } from './fighter';
 import type { SiegeScene, Station, Work } from './scene';
@@ -20,10 +21,21 @@ export const WAR_PROVIDER_ID = 'war';
 const RAM_REACH = 4.8;
 const LADDER_REACH = 3.6;
 const STATION_REACH = 14;
-const CLIMB_SPEED = 0.8;
+const CLIMB_SPEED = 1.15;
+const ENGINE_REACH_BY = 5;
 
 function opt(p: Pick<ActionOption, 'id' | 'label' | 'target' | 'priority' | 'seconds'> & Partial<ActionOption>): ActionOption {
   return { provider: WAR_PROVIDER_ID, enabled: true, category: 'combat', range: 999, ...p };
+}
+
+/** The rungs of a planted ladder, foot to the parapet (the same line the men climb: scene.ts). */
+function ladderPath(w: Work, ground: (x: number, z: number) => number): ActionOption['along'] {
+  const st = w.station;
+  if (!st) return undefined;
+  return {
+    x0: w.footX, y0: ground(w.footX, w.footZ), z0: w.footZ, x1: w.footX + (st.x - w.footX) * 0.86, y1: st.y, z1: w.footZ + (st.z - w.footZ) * 0.86,
+    yaw: Math.atan2(st.x - w.footX, st.z - w.footZ),
+  };
 }
 
 export function createWarProvider(sv: Services): ActionProvider {
@@ -48,6 +60,24 @@ export function createWarProvider(sv: Services): ActionProvider {
       const s = stormOf(actor);
       if (!s) return;
       const { pf, scene } = s;
+      const mine = scene.engines.near(pf.x, pf.z, pf.side, ENGINE_REACH_BY);
+      if (mine && !pf.onWall) {
+        const lay = (id: string, label: string, aim: EngineAim, priority: number, preview: string): void => {
+          if (scene.engines.mark(mine, aim)) out.push(opt({ id, label, target: SELF, priority, seconds: 4.5, anim: 'work_lift', repeat: true, preview, data: mine.id }));
+        };
+        lay('throw.men', 'Throw at the thick of them', 'men', 47, 'You lay it yourself: whoever is under the stone is dead');
+        if (pf.side === scene.attackerSide) { lay('throw.wall', 'Throw at the wall', 'wall', 45, 'A length of it comes down after enough of them'); lay('throw.gate', 'Throw at the gate', 'gate', 44, 'And at whoever stands in it'); }
+        lay('throw.engine', 'Throw at their engine', 'engine', 46, 'One that meets it breaks it');
+      }
+      const theirs = scene.engines.near(pf.x, pf.z, pf.side === scene.attackerSide ? scene.defenderSide : scene.attackerSide, ENGINE_REACH_BY);
+      if (theirs && !pf.onWall) out.push(opt({ id: 'wreck', label: 'Cut the ropes of their engine', target: SELF, priority: 48, seconds: 3.5, anim: 'work_axe', preview: 'It will not throw again', data: theirs.id }));
+      if (pf.side === scene.defenderSide && scene.events.brew() !== 'none') {
+        const g = scene.gateBack(0);
+        if (dist(pf.x, pf.z, g.x, g.z) < 13) {
+          const ready = scene.events.potReady();
+          out.push(opt({ id: 'tip', label: `Tip the cauldron over the gate`, target: SELF, priority: 43, seconds: 1.2, anim: 'push', enabled: ready, reason: scene.events.pot.left <= 0 ? 'There is nothing left to fill it with.' : 'It is not hot yet.', preview: scene.events.brew() === 'oil' ? 'Boiling oil, and it burns where it lies' : scene.events.brew() === 'sand' ? 'Red-hot sand, that gets in under mail' : 'Boiling water on whoever is below' }));
+        }
+      }
       if (pf.side === scene.attackerSide) {
         const ram = scene.ramNear(pf.x, pf.z, RAM_REACH);
         if (ram && scene.ramBlowsLeft(ram) > 0) {
@@ -62,7 +92,7 @@ export function createWarProvider(sv: Services): ActionProvider {
         const lad = scene.ladderNear(pf.x, pf.z, LADDER_REACH);
         if (lad) {
           out.push(opt({
-            id: 'climb', label: 'Climb the ladder', target: SELF, priority: 46, seconds: Math.max(4, lad.length / CLIMB_SPEED), anim: 'climb',
+            id: 'climb', label: 'Climb the ladder', target: SELF, priority: 46, seconds: Math.max(4, lad.length / CLIMB_SPEED), anim: 'climb', along: ladderPath(lad, (x, z) => sv.zone?.nav.groundY(x, z) ?? 0),
             preview: 'Up to the wall-walk, into the defenders', data: lad.id,
           }));
         }
@@ -81,12 +111,17 @@ export function createWarProvider(sv: Services): ActionProvider {
       const s = stormOf(actor);
       if (!s) return 'The fight is over.';
       const { pf, scene } = s;
+      if (option.id.startsWith('throw.') || option.id === 'wreck') {
+        const w = scene.workById(Number(option.data));
+        return w && w.state !== 'broken' && dist(w.x, w.z, pf.x, pf.z) < ENGINE_REACH_BY + 1.5 ? null : 'You are away from the engine.';
+      }
       if (option.id === 'push') {
         const ram = scene.ramNear(pf.x, pf.z, RAM_REACH + 1.5);
         return ram ? null : 'You are away from the ram.';
       }
       if (option.id === 'climb') {
         const lad = scene.workById(Number(option.data));
+        if (lad?.playerBusy) return lad.phase === 'up' ? null : 'The ladder is thrown down!';
         if (!lad || lad.phase !== 'up') return 'The ladder is down.';
         return dist(pf.x, pf.z, lad.footX, lad.footZ) < LADDER_REACH + 1.5 ? null : 'You are away from the ladder.';
       }
@@ -101,14 +136,14 @@ export function createWarProvider(sv: Services): ActionProvider {
       const s = stormOf(actor);
       if (!s) return;
       if (option.id === 'push') s.scene.pushers.add(s.pf);
-      if (option.id === 'climb') { const w = s.scene.workById(Number(option.data)); if (w) w.playerBusy = true; }
+      if (option.id === 'climb' || option.id.startsWith('throw.')) { const w = s.scene.workById(Number(option.data)); if (w) w.playerBusy = true; }
     },
 
     cancel(_ctx: SimContext, actor: PersonId, option: ActionOption): void {
       const s = stormOf(actor);
       if (!s) return;
       s.scene.pushers.delete(s.pf);
-      const w = option.id === 'climb' ? s.scene.workById(Number(option.data)) : null;
+      const w = option.id === 'climb' || option.id.startsWith('throw.') ? s.scene.workById(Number(option.data)) : null;
       if (w) w.playerBusy = false;
     },
 
@@ -118,6 +153,21 @@ export function createWarProvider(sv: Services): ActionProvider {
       const { pf, scene } = s;
       const me = ctx.state.persons.get(actor);
       switch (option.id) {
+        case 'throw.men': case 'throw.wall': case 'throw.gate': case 'throw.engine': {
+          const w = scene.workById(Number(option.data));
+          if (!w || w.state === 'broken') return { ok: false, message: 'It is broken.' };
+          w.playerBusy = false;
+          if (w.phase === 'batter') return { ok: true };
+          if (me) trainStat(sim, me, 'str', 0.003 * TRAIN_SCALE);
+          return scene.engines.loose(w, option.id.slice(6) as EngineAim, pf) ? { ok: true } : { ok: false, message: 'There is nothing in its reach now.' };
+        }
+        case 'wreck': {
+          const w = scene.workById(Number(option.data));
+          if (!w || w.state === 'broken') return { ok: false };
+          scene.engines.wreck(w);
+          return { ok: true, message: 'The ropes part, and the arm comes down.' };
+        }
+        case 'tip': return scene.events.tip(pf) ? { ok: true } : { ok: false, message: 'It is not hot yet.' };
         case 'push':
           // stays in the crew while the action repeats; leaves it when it is stopped (cancel)
           if (me) trainStat(sim, me, 'str', 0.003 * TRAIN_SCALE);

@@ -6,12 +6,13 @@
 // Origin at the base centre, front +z, like every prop. `size` (1..8) is the stage or the pile.
 import { F, shade, type MeshBuilder } from '../core/builder';
 import { COL } from '../buildings/style';
+import { archLeaf, leafShell } from './leaves';
 
 type Fn = (b: MeshBuilder, r: () => number, lod: 0 | 1 | 2, meta: { emitters: { kind: 'smoke' | 'fire' | 'sparks' | 'hearth_smoke'; pos: [number, number, number]; rate: number }[] }, size: number) => void;
 
 const SOIL = 0x3b2918, SOIL_L = 0x4e3722, SOIL_D = 0x2c1e12, SOD = 0x5d7436, SOD_D = 0x4a5e2a, PEG = 0x8a6a44, TWINE = 0xd8c79a;
 const WOOD = 0x7a5a3a, WOOD_D = 0x5a412b, WICKER = 0xa9804a, WICKER_D = 0x82602f;
-const LEAF = 0x5f9a3c, LEAF_D = 0x447a2c, LEAF_L = 0x86b852, CABBAGE = 0x8fbf6a, CABBAGE_D = 0x6a9e4c, ONION = 0xd9b26a, ONION_SKIN = 0xb7803e;
+const LEAF = 0x5a8238, LEAF_D = 0x43692b, LEAF_L = 0x7a9a48, CABBAGE = 0x86a868, CABBAGE_D = 0x62854a, ONION = 0xd9b26a, ONION_SKIN = 0xb7803e;
 const LEEK = 0xe8edd2, LEEK_TOP = 0x3f6e3a, TURNIP = 0xe9e0d6, TURNIP_TOP = 0x9a5aa0, WEED = 0x6f8f3a;
 
 /** A bed's size (m): across (x) and along (z). */
@@ -74,10 +75,8 @@ function plant(b: MeshBuilder, crop: string, x: number, z: number, g: number, lo
     case 'cabbage': {
       const R = 0.06 + 0.2 * g;
       b.blob(x, y + R * 0.6, z, R, R * (g > 0.7 ? 0.9 : 0.6), R, (nx, ny) => (ny > 0.4 ? CABBAGE : ny < -0.3 ? CABBAGE_D : LEAF), 0.25, 0, Math.floor(r() * 100));
-      if (g > 0.5 && lod === 0) for (let k = 0; k < 3; k++) {
-        const a = (k / 3) * Math.PI * 2 + r();
-        b.beam([x, y + 0.03, z], [x + Math.cos(a) * R * 1.5, y + 0.02 + R * 0.3, z + Math.sin(a) * R * 1.5], R * 0.9, 0.02, LEAF_D);
-      }
+      // the loose leaves round the head, broad and blue-green, bent out and down
+      if (lod === 0) { const n = g > 0.5 ? 7 : 4; for (let k = 0; k < n; k++) archLeaf(b, x, y + 0.01, z, (k / n) * Math.PI * 2 + r(), R * (1.35 + r() * 0.35), R * (0.55 + r() * 0.4), R * 0.55, k % 2 ? CABBAGE_D : LEAF); }
       break;
     }
     case 'onions': {
@@ -93,17 +92,17 @@ function plant(b: MeshBuilder, crop: string, x: number, z: number, g: number, lo
     case 'leeks': {
       const h = 0.1 + 0.45 * g;
       b.cyl(x, z, y, y + h * 0.55, 0.012 + 0.025 * g, 0.012 + 0.022 * g, sides, LEEK, { bottom: false });
-      for (const s of [-1, 1]) b.beam([x, y + h * 0.5, z], [x + s * 0.09 * g, y + h, z + s * 0.03], 0.05 * g + 0.015, 0.012, LEEK_TOP);
+      for (let k = 0; k < (lod === 0 ? 4 : 2); k++) archLeaf(b, x, y + h * 0.45, z, k * 1.7 + r(), 0.12 * g + 0.03, h * 0.6, 0.02 * g + 0.008, k % 2 ? LEEK_TOP : shade(LEEK_TOP, 1.2));
       break;
     }
     default: {
       // turnips: a rosette of rough leaves; the root's purple shoulder shows as it swells
       if (g > 0.55) b.blob(x, y + 0.02, z, 0.04 + 0.05 * g, 0.05 * g, 0.04 + 0.05 * g, (nx, ny) => (ny > 0.35 ? TURNIP_TOP : TURNIP), 0.12, 0, 5);
-      const n = g < 0.3 || lod > 0 ? 2 : 3;
+      const n = g < 0.3 || lod > 0 ? 3 : 5;
       for (let k = 0; k < n; k++) {
-        const a = (k / n) * Math.PI * 2 + 0.4;
+        const a = (k / n) * Math.PI * 2 + 0.4 + r() * 0.5;
         const L = 0.06 + 0.2 * g;
-        b.beam([x, y + 0.03, z], [x + Math.cos(a) * L, y + 0.05 + L * 0.7, z + Math.sin(a) * L], 0.05 + 0.06 * g, 0.015, k % 2 ? LEAF_L : LEAF);
+        archLeaf(b, x, y + 0.02, z, a, L, L * 0.95, 0.03 + 0.045 * g, k % 2 ? LEAF_L : LEAF);
       }
     }
   }
@@ -146,10 +145,13 @@ function berryBush(b: MeshBuilder, r: () => number, lod: 0 | 1 | 2, _meta: unkno
   if (st === 1) return;
   // the greens of the hedges and undergrowth round it (brighter ones read as a plastic slab in a field)
   const leafA = st === 5 ? 0x566430 : st === 3 ? 0x44702c : 0x3b6828, leafB = st === 5 ? 0x86552e : st === 3 ? 0x5c8a38 : 0x4f7f34;
-  const lobes = lod === 0 ? 7 : lod === 1 ? 6 : 4;
+  const lobes = lod === 0 ? 7 : lod === 1 ? 6 : 4, heart = lod === 0 ? 0.52 : 1;
   for (let i = 0; i < lobes; i++) {
     const a = (i / lobes) * Math.PI * 2 + 0.4, d = i === 0 ? 0 : R * 0.48;
-    b.blob(Math.cos(a) * d, H * (0.46 + (i % 3) * 0.17), Math.sin(a) * d, R * (0.4 + (i % 2) * 0.12), H * (0.42 + (i % 3) * 0.08), R * (0.4 + (i % 2) * 0.12), (nx, ny) => (ny > 0.35 || nx > 0.6 ? leafB : leafA), 0.22, 0, i * 7 + Math.floor(r() * 40));
+    const lc: [number, number, number] = [Math.cos(a) * d, H * (0.46 + (i % 3) * 0.17), Math.sin(a) * d], lr: [number, number, number] = [R * (0.4 + (i % 2) * 0.12), H * (0.42 + (i % 3) * 0.08), R * (0.4 + (i % 2) * 0.12)];
+    // near by a dark heart under a shell of real leaves; farther off the lobes themselves
+    b.blob(Math.cos(a) * d, H * (0.46 + (i % 3) * 0.17), Math.sin(a) * d, R * (0.4 + (i % 2) * 0.12), H * (0.42 + (i % 3) * 0.08), R * (0.4 + (i % 2) * 0.12), (nx, ny) => heart < 1 ? shade(leafA, heart) : (ny > 0.35 || nx > 0.6 ? leafB : leafA), 0.22, 0, i * 7 + Math.floor(r() * 40));
+    if (lod === 0) leafShell(b, lc, lr, 46, 0.11, leafB, leafA, r);
   }
   if (st === 2 || lod === 2) return;
   const fruit = st === 3 ? 0xd0202c : st === 4 ? 0xc2183a : 0x2a1838;
@@ -163,8 +165,39 @@ function berryBush(b: MeshBuilder, r: () => number, lod: 0 | 1 | 2, _meta: unkno
   }
 }
 
+/** What lies or grows for the taking: 1 windfall apples, 2 wild roots, 3 mushrooms, 4 hazelnuts under their leaves. */
+function forage(b: MeshBuilder, r: () => number, lod: 0 | 1 | 2, _meta: unknown, size: number): void {
+  const kind = Math.max(1, Math.min(4, size || 1)), seg = lod === 0 ? 7 : 5;
+  const spot = (i: number, n: number, R: number): [number, number] => { const a = (i / n) * Math.PI * 2 + r() * 0.9, d = R * (0.35 + 0.65 * r()); return [Math.cos(a) * d, Math.sin(a) * d]; };
+  if (kind === 1) {
+    for (let i = 0; i < 9; i++) {
+      const [x, z] = spot(i, 9, 0.62), s = 0.05 + r() * 0.012, c = i % 3 === 0 ? 0xa8b02e : i % 3 === 1 ? 0xb5241c : 0xcf4a22;
+      b.blob(x, s * 0.85, z, s, s * 0.92, s, () => c, 0.08, 0, seg);
+      if (lod === 0) b.beam([x, s * 1.6, z], [x + 0.012, s * 1.6 + 0.03, z], 0.008, 0.008, 0x4a3620);
+    }
+    if (lod < 2) for (let i = 0; i < 5; i++) { const [x, z] = spot(i, 5, 0.7); archLeaf(b, x, 0.012, z, r() * 6.28, 0.09, 0.03, 0.05, i % 2 ? 0x7c8a34 : 0x9a7a30); }
+  } else if (kind === 2) {
+    for (let i = 0; i < 4; i++) {
+      const [x, z] = spot(i, 4, 0.42);
+      b.blob(x, 0.03, z, 0.05, 0.055, 0.05, (_nx, ny) => (ny > 0.3 ? TURNIP_TOP : TURNIP), 0.1, 0, seg);
+      const n = lod === 0 ? 6 : 4;
+      for (let k = 0; k < n; k++) archLeaf(b, x, 0.06, z, (k / n) * Math.PI * 2 + r(), 0.2, 0.2, 0.06, k % 2 ? LEAF_L : LEAF);
+    }
+  } else if (kind === 3) {
+    for (let i = 0; i < 8; i++) {
+      const [x, z] = spot(i, 8, 0.34), h = 0.05 + r() * 0.06, s = 0.035 + r() * 0.03;
+      b.beam([x, 0, z], [x + (r() - 0.5) * 0.02, h, z], 0.022, 0.022, 0xe6dcc4);
+      b.blob(x, h + 0.008, z, s, s * 0.55, s, (_nx, ny) => (ny > -0.1 ? 0x9a6a3c : 0xe0d2b4), 0.06, 0, seg);
+    }
+  } else {
+    for (let i = 0; i < 6; i++) { const [x, z] = spot(i, 6, 0.42); archLeaf(b, x, 0.012, z, r() * 6.28, 0.13, 0.03, 0.09, i % 2 ? 0x8a7a34 : 0x7a5a2a); }
+    for (let i = 0; i < 12; i++) { const [x, z] = spot(i, 12, 0.4), s = 0.022 + r() * 0.006; b.blob(x, 0.035, z, s, s, s, () => (i % 3 ? 0x8f5f30 : 0xa87a42), 0.05, 0, 5); }
+  }
+}
+
 export const WORK_PROPS: Record<string, Fn> = {
   berry_bush: berryBush,
+  forage,
   /**
    * The soil stages of a garden bed: 1..3 being dug (a quarter, half, three quarters turned; pegs and line mark it out
    * and the spade stands in it), 4 dug: dark turned soil the whole length, 5 sown: drills with seed, 6 cleared after

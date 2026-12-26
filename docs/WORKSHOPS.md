@@ -26,6 +26,20 @@ stands across the anvil exactly while the smith holds the bar on it.
 **What a stroke throws up** (`src/agents/workfx.ts`): sparks, chips, stone dust, steam and glare, told from the phase of the animation, so
 the spark flies when the hammer is down. Seen within 48 m and heard within 30 m (the `noise` event).
 
+**One thing, one person.** The bar lies on the anvil before the hammer falls, and tongs hold it. Nobody stands where somebody else is standing: every stop of a yard is taken by the one who comes to it
+first (`src/sim/workyards.ts`). A finished blade is carried to the man who ordered it, a cooked meal is ladled out and handed over.
+
+**A day of small jobs.** Between their work people fetch water, feed hens, sweep, buy bread, have a word with a neighbour and go on (`src/agents/itinerary.ts`). Each has an order of his own, new each
+day. At night they go to bed.
+
+## The mill
+
+Somebody works at every windmill: fills sacks, ties them and carries them to the cart.
+
+## The town's stores
+
+Each place has a store of its main goods with a bar for how long it lasts (E at a granary or the market). Hunters go out with bows in the morning and carry deer home; what they bring is counted in.
+
 ## The plough team
 
 `src/sim/ploughing.ts` (the way over a strip and the hours), `src/agents/ploughteams.ts` (the teams), `src/assets/ploughWorks.ts` (plough and yoke), `src/render/fields.ts` (the soil).

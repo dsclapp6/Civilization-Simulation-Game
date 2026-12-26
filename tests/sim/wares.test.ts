@@ -50,7 +50,7 @@ describe('the stall on the green', () => {
 describe('chests', () => {
   it('hold most where a lord sleeps', () => {
     expect(chestKind('palace', 'the royal chamber')).toBe('rich');
-    expect(chestKind('palace', 'the armoury')).toBe('arms');
+    expect(chestKind('palace', 'the armory')).toBe('arms');
     expect(chestKind('guildhall', 'the guild hall')).toBe('good');
     expect(chestKind('cottage', 'the room')).toBe('poor');
   });

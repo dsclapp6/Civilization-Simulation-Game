@@ -4,14 +4,17 @@ import { cutHeight } from './greatsites';
 import { Simplex2, smoothstep as _smoothstep } from '../core/noise';
 import { Biome as _Biome, SEA_LEVEL, WORLD_SIZE } from './types';
 import * as G from './grid';
+import { onWorldSize } from './types';
 import { distanceTransform } from './grid';
 import type { GenState } from './state';
 
-const { CELL, N, NN } = G;
+let { CELL, N, NN } = G;
+onWorldSize(() => { ({ CELL, N, NN } = G); });
 const smoothstep = _smoothstep, Biome = _Biome;
-const PAD = N + 3;
+let PAD = N + 3;
 export const BUCKET = 32;
-export const BCOLS = Math.ceil(WORLD_SIZE / BUCKET);
+export let BCOLS = Math.ceil(WORLD_SIZE / BUCKET);
+onWorldSize(() => { PAD = N + 3; BCOLS = Math.ceil(WORLD_SIZE / BUCKET); });
 
 /** CSR spatial hash: bucket -> list of item ids. */
 export class Csr {

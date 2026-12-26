@@ -11,6 +11,8 @@ import type { InteriorPlan, PBox, PDoor, PRect, PStair } from '../../assets/inte
 
 /** Up a step without a stair (m). */
 export const STEP_UP = 0.55;
+/** ... and onto the lowest treads of a stair in the open, which stands level while the ground under its foot may not. */
+const FOOT_UP = 1.4;
 /** A doorway's threshold is stepped onto from the ground whatever the ground does (the stone step at the door). */
 const SILL_UP = 1.25;
 /** The most a body drops inside a building in one go (it does not fall down a stairwell). */
@@ -219,10 +221,12 @@ export class Interiors {
       for (const st of l.plan.stairs) {
         if (p.x < st.x0 || p.x > st.x1 || p.z < st.z0 || p.z > st.z1) continue;
         const h = rampAt(st, p.x, p.z);
-        if (h > ly + STEP_UP) continue;
+        // (where the ground falls away under the foot of an outside stair, the first treads are a scramble up)
+        const foot = st.kind === 'steps' && st.y0 <= 0.05 && h < st.y0 + 0.7;
+        if (h > ly + (foot ? FOOT_UP : STEP_UP)) continue;
         if (st.kind !== 'steps') inside = true;
         const wy = h + l.y;
-        if (!(best >= wy)) { best = wy; bestB = l.id; bestL = st.to; sill = false; }
+        if (!(best >= wy)) { best = wy; bestB = l.id; bestL = st.to; sill = foot; }
       }
     }
     if (out) { out.building = bestB; out.level = bestL; out.inside = inside; out.sill = sill; }
@@ -252,13 +256,100 @@ export class Interiors {
     return -1;
   }
 
-  /** May a body step from height y to a floor at y2 here (no drop down a stairwell, off a flight or a loft)? */
+  /** The ladder a body at (x, z, y) stands on the rungs of: the way one faces going up it (world yaw), or null. */
+  ladderAt(x: number, z: number, y: number): number | null {
+    const p = this.lp;
+    for (const l of this.list) {
+      this.toLocal(l, x, z, p);
+      const ly = y - l.y;
+      for (const st of l.plan.stairs) {
+        if (st.kind !== 'ladder' || p.x < st.x0 || p.x > st.x1 || p.z < st.z0 || p.z > st.z1) continue;
+        if (ly < st.y0 + 0.15 || ly > st.y1 - 0.1 || Math.abs(rampAt(st, p.x, p.z) - ly) > 0.35) continue;
+        return l.rot + (st.axis === 'x' ? (st.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : st.dir > 0 ? 0 : Math.PI);
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The ladder inside a building a body at (x, z, y) can take hold of, from its foot or its head within `reach`, or null: its two ends and
+   * where one steps off it. A body on the rungs is held to them (player/body.ts), so a ladder is climbed however tight its corner is.
+   */
+  rungNear(x: number, z: number, y: number, reach: number): Rung | null {
+    let best: Rung | null = null, bd = reach;
+    const p = this.lp;
+    for (const l of this.list) {
+      this.toLocal(l, x, z, p);
+      const px = p.x, pz = p.z, b = l.plan.bounds;
+      if (px < b.x0 - 1 || px > b.x1 + 1 || pz < b.z0 - 1 || pz > b.z1 + 1) continue;
+      for (const st of l.plan.stairs) {
+        if (st.kind !== 'ladder') continue;
+        const h = y - l.y, on = h > st.y0 && h < st.y1 && contains(st, px, pz, 0.12);
+        const low = Math.abs(h - st.y0) < 0.8 || (on && h - st.y0 < st.y1 - h), high = Math.abs(h - st.y1) < 0.8 || on;
+        if (!low && !high) continue;
+        const e = ladderEnds(st), q = low ? e.foot : e.head;
+        // (from the foot, anywhere along the lower half of its slope will do)
+        // (one who stands on the slope of it already has it at hand, wherever that is)
+        const d = on ? 0 : Math.hypot(q.x - px, q.z - pz);
+        if (d >= bd) continue;
+        bd = d;
+        best = this.rung(l, st, low);
+      }
+    }
+    return best;
+  }
+
+  private rung(l: Loaded, st: PStair, atFoot: boolean): Rung {
+    const e = ladderEnds(st), ux = st.axis === 'x' ? st.dir : 0, uz = st.axis === 'z' ? st.dir : 0;
+    const w = (x: number, z: number): { x: number; z: number } => this.toWorld(l, x, z, { x: 0, z: 0 });
+    const off = (end: { x: number; z: number }, s: number, ly: number): { x: number; z: number; y: number } => {
+      let found: { x: number; z: number; y: number } | null = null, least = Infinity;
+      const at = { x: 0, z: 0 }, fl = { building: -1, level: -1, inside: false };
+      for (const d of [0.4, 0.55, 0.75, 1, 0.2, 1.3]) for (const side of [0, 0.35, -0.35, 0.65, -0.65, 0.95, -0.95]) {
+        const lx = end.x + ux * s * d + uz * side, lz = end.z + uz * s * d + ux * side;
+        if (contains(st, lx, lz, 0.02)) continue;
+        this.toWorld(l, lx, lz, at);
+        const x0 = at.x, z0 = at.z;
+        this.push(at, INSIDE_RADIUS, l.y + ly);
+        const f = this.floorAt(at.x, at.z, l.y + ly + 0.1, fl);
+        if (!(Math.abs(f - l.y - ly) < 0.25)) continue;
+        const cost = Math.hypot(at.x - x0, at.z - z0) * 4 + Math.abs(d - 0.45) + Math.abs(side) * 0.6;
+        if (cost < least) { least = cost; found = { x: at.x, z: at.z, y: f }; }
+      }
+      const q = w(end.x, end.z);
+      return found ?? { x: q.x, z: q.z, y: l.y + ly };
+    };
+    const f = w(e.foot.x, e.foot.z), h = w(e.head.x, e.head.z);
+    return {
+      building: l.id, atFoot, yaw: l.rot + Math.atan2(ux, uz),
+      foot: { ...f, y: l.y + st.y0 }, head: { ...h, y: l.y + st.y1 }, offFoot: off(e.foot, -1, st.y0), offHead: off(e.head, 1, st.y1),
+    };
+  }
+
   /** May a body step from height y to a floor at y2 here? Off a floor, a stair or steps it drops no more than a step (off a door's
    *  threshold onto the ground below it, the height of the door's steps). */
   dropOk(y: number, y2: number, fromPlan: boolean, fromSill: boolean): boolean {
     if (!fromPlan) return true;
-    return y2 >= y - (fromSill ? SILL_UP : DROP);
+    return y2 >= y - (fromSill ? Math.max(SILL_UP, FOOT_UP) : DROP);
   }
+}
+
+/** A ladder inside a building, in the world: its two ends, the way one faces going up it, and where one steps off at each end. */
+export interface Rung {
+  building: number;
+  /** Taken hold of from its foot (else from its head). */
+  atFoot: boolean;
+  yaw: number;
+  foot: { x: number; y: number; z: number };
+  head: { x: number; y: number; z: number };
+  offFoot: { x: number; y: number; z: number };
+  offHead: { x: number; y: number; z: number };
+}
+
+function ladderEnds(st: PStair): { foot: { x: number; z: number }; head: { x: number; z: number } } {
+  const mx = (st.x0 + st.x1) / 2, mz = (st.z0 + st.z1) / 2;
+  const a = st.axis === 'x' ? { x: st.x0, z: mz } : { x: mx, z: st.z0 }, b = st.axis === 'x' ? { x: st.x1, z: mz } : { x: mx, z: st.z1 };
+  return st.dir > 0 ? { foot: a, head: b } : { foot: b, head: a };
 }
 
 /** Does a solid stand in the way of a body whose feet are at ly (local)? Shins to head: 0.25 – 1.5 m above the feet. */

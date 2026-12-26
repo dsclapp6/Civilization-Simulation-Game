@@ -65,6 +65,8 @@ export class Mil {
   alertStamp = 0;
   /** The storm about to begin forms up first (app/campaign.ts): taken by the detail battle that begins with it. */
   muster: import('./war').MusterPlan | null = null;
+  /** Asked before a battle in the open that the player would be in (app/campaign.ts). */
+  meet: ((army: number, foe: number) => boolean) | null = null;
 
   constructor(readonly sim: Simulation, deps: MilDeps) {
     this.state = sim.state;

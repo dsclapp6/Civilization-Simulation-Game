@@ -4,6 +4,21 @@ Authoritative art direction for everything rendered (supersedes ARCHITECTURE §1
 Implementation: `src/assets/**` (library), reviewed in the gallery (`npm run dev` → `?mode=gallery`),
 screenshots in `docs/art/` (`node tools/gallery-shots.mjs`).
 
+## 0. The realistic look (Dec 25 2026, the default)
+
+What follows was written for the flat, untextured look; its shapes, palette and budgets still hold. Since then the surfaces are laid piece by piece
+(Settings: *Pixel textures* gives the older look back):
+
+- **Walls and roofs** (`src/assets/core/masonry.ts`): every block, field stone, brick, slate and tile is its own piece in the shader, with its own size, tone,
+  tilt and grain, set in mortar; no two metres alike and no triangles spent. Weather on top: rain streaks, moss at the foot, a stone gone, plaster
+  fallen from its bricks, patched thatch. Each quarter of the land has its own stone, each house its own wash.
+- **Variety** (`localLook` in `vernacular.ts`): the four models of a kind differ in walling, framing and roof within what their people build with.
+- **Ivy** (`src/assets/buildings/ivy.ts`): vines of leaf cards on some old walls, drawn within 90 m, clear of doors and windows.
+- **Leaves** (`src/assets/core/leafAtlas.ts`): a 1024² sheet of four sprays (broad, small, long, needles), each leaf painted singly; the mip levels keep their cover, so
+  trees do not go bare with distance. Bushes, hedges and garden plants are of small real leaves (`src/assets/props/leaves.ts`).
+- **Grass** (`groundCover.ts`): cards of painted blades, more than two plants to the square metre, lying along the slope; the ground under them is
+  mixed from several photographs with worn patches of earth.
+
 ## 1. The look in one paragraph
 
 Stylized low-poly, **flat-shaded, vertex-coloured, no textures**. Chunky, slightly organic forms:
@@ -179,8 +194,9 @@ smoke drift and windmill speed.
 | Any building | ≤ 3 000 | average 1 339; largest ordinary (manor L3) ≤ 2 908 |
 | Abbey church, cloister (monumental) | ≤ 6 500 | ≤ 6 400 / ≤ 5 900 |
 | Cathedral | ≤ 12 000 | 6 094–7 826 |
+| Stone keep, gatehouse | ≤ 3 800 | ≤ 3 544 |
 | Royal castle (`palace`) | ≤ 10 500 | checked by `tests/assets/assets.test.ts` |
-| Tree LOD 0/1/2 | ≤ 300 / 60 / 12 | oak 234/48/11, spruce 96/38/11 |
+| Tree LOD 0/1/2 | ≤ 360 / 110 / 12 | checked by `tests/assets/assets.test.ts` |
 | Crop clump | ≤ 120 | 5–104 |
 | Draw calls per building | 1 body + windows (+ glow/cloth/water/animated parts/flags) | 2–4 typical |
 | New works (slaughterhouse, clay pit, salt pans, lumber camp, gaol) | ≤ 2 600 | 877–2 182 |
@@ -290,3 +306,12 @@ together when idle or showing a village's marks, orders, deposits and ten siege 
 tint < 0.001, deposits ≈ 0.03, siege ≈ 0.02 ms) and ~0.3 ms while a ghost is dragged (it re-drapes its outline).
 Draw calls only while something is shown: the marks 2 in all, a deposit in view ≤ 3, a siege work 1–2, the ghost 2 per
 mesh of its model plus 2, the orders 3.
+
+## Water and bridges (Dec 25 2026)
+
+- **Bridges and fords** (`src/render/water/bridgeMaterial.ts`): courses, single blocks, joints, cobbles under mud, planks and a damp green foot, all
+  drawn in the shader from metres along the face (`aFace`); four stones of the country, no pictures loaded.
+- **Lakes** (`WaterSystem.buildLake`): level, but at the lip the sheet goes down with the stream that leaves it and under dry ground, so it no longer
+  hangs over the bank or through a bridge. The shallows are cut fine, the deep coarse.
+- **Noise in shaders takes world metres**: keep the cell small (`mod 289`) before it is hashed. The old water hash lost its digits thousands of
+  metres from the map's corner, and the lakes lay in big squares.

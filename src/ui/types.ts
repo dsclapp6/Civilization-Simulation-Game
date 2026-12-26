@@ -82,6 +82,8 @@ export interface Settings {
   headBob?: boolean;
   /** A little chart of the ground in the corner, over the one map (M). Off unless asked for (owner's pass, Dec 2026). */
   cornerMap?: boolean;
+  /** Gold marks on the ground along the way to the followed task. Default true. */
+  trail?: boolean;
   /** Work pass (docs/WORK.md): the hands-on mini-games over the action bar (J/K). Off, the work runs on its own as before. Default true. */
   workGames?: boolean;
   /** Civilization pass (CIV §2): ask for confirmation before living as someone else (V, the action wheel, the lists). Default true. */
@@ -92,8 +94,10 @@ export interface Settings {
   hudScale?: number;
   /** A and D turn the view (instead of stepping aside), except with the weapon drawn on foot; ← and → always turn. Default true. */
   keysTurn?: boolean;
-  /** The pixel look: crisp pixel textures and a warmer light (Settings → Pixel textures); off, the photo detail. Default true. */
+  /** The pixel look: crisp pixel textures and a warmer light (Settings → Pixel textures); off, the realistic surfaces. Default false. */
   pixelTextures?: boolean;
+  /** Set once a profile has been moved to the realistic look (Dec 2026), so an old stored `pixelTextures: true` is not kept. */
+  realisticDefault?: boolean;
   /** Keys moved off their defaults: the action's default code → the key it sits on (player/keybinds.ts). */
   keys?: Record<string, string>;
 }
@@ -104,7 +108,7 @@ export const THIRD_PERSON_DISTANCE = 5.5;
 export const DEFAULT_SETTINGS: Settings = {
   quality: 'medium', adaptiveResolution: true, mouseSensitivity: 1, invertY: false, volume: 0.7, labels: true, uiScale: 1, pauseInMenus: true, hints: true,
   alwaysLook: false, viewDistance: THIRD_PERSON_DISTANCE, thirdPersonDefault: true, headBob: true, cornerMap: false, askBeforeLiveAs: false,
-  compactHud: true, hudScale: 0.78, keysTurn: true, pixelTextures: true, keys: {},
+  compactHud: true, hudScale: 0.78, keysTurn: true, pixelTextures: false, realisticDefault: true, keys: {},
 };
 
 /** Renderer controls the UI may use (map panel, settings). */

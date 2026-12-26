@@ -540,7 +540,10 @@ export class Territory implements TerritoryRuntime {
         }
       }
     }
-    const lordHouse = this.lordHouseAt(p.settlement);
+    // a hero stands where his oath stands, wherever he was born (hero/turncoat.ts)
+    const sworn = this.state.run.hero && p.id === this.state.run.playerId ? this.state.persons.get(this.sim.services.hero?.save?.()?.liege ?? 0)?.house ?? 0 : 0;
+    if (sworn && sworn === owner.house) return null;
+    const lordHouse = sworn || this.lordHouseAt(p.settlement);
     const ties: HouseId[] = [p.house];
     if (lordHouse && lordHouse !== p.house) ties.push(lordHouse);
     const mil = this.sim.services.military, pol = this.sim.services.politics;

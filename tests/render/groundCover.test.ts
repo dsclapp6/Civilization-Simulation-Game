@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { createAssetLibrary } from '../../src/assets/library';
 import { buildCoverGeometry } from '../../src/assets/vegetation/index';
 import { createStubWorld } from '../../src/render/dev/stubWorld';
-import { COVER_CELL, COVER_KINDS, GroundCover, coverCell } from '../../src/render/vegetation/groundCover';
+import { COVER_CELL, COVER_KINDS, COVER_STRIDE, GroundCover, coverCell } from '../../src/render/vegetation/groundCover';
 import { CHUNK_SIZE, Ground, type ScatterItem } from '../../src/world/types';
 
 const world = createStubWorld('cover-test');
@@ -34,13 +34,13 @@ function feetIn(cx: number, cz: number): ScatterItem[] {
 }
 
 describe('ground cover', () => {
-  it('kits are small swaying plants (real blades and leaves: the alpha cards are the trees\' crowns)', () => {
+  it('kits are small swaying plants (turf and ferns on cards of painted blades, the rest real leaves)', () => {
     for (const k of COVER_KINDS) {
       const g = buildCoverGeometry(k);
       const n = g.getAttribute('position').count / 3;
       expect(n, k).toBeGreaterThan(0);
-      expect(n, k).toBeLessThanOrEqual(k === 'flowers' || k === 'tallgrass' ? 36 : 28);
-      expect(g.getAttribute('uv'), k).toBeUndefined();
+      expect(n, k).toBeLessThanOrEqual(k === 'flowers' ? 48 : 28);
+      expect(!!g.getAttribute('uv'), k).toBe(k === 'grass' || k === 'tallgrass' || k === 'fern');
       expect(g.getAttribute('aSway'), k).toBeTruthy();
       expect(g.getAttribute('aLeaf'), k).toBeTruthy();
       g.dispose();
@@ -62,7 +62,7 @@ describe('ground cover', () => {
         const g0 = world.groundAt((cx + 0.5) * COVER_CELL, (cz + 0.5) * COVER_CELL);
         if (g0 === Ground.Grass || g0 === Ground.Meadow) grassy++;
         a.forEach((arr, k) => {
-          for (let i = 0; i < arr.length; i += 5) {
+          for (let i = 0; i < arr.length; i += COVER_STRIDE) {
             const x = arr[i], y = arr[i + 1], z = arr[i + 2];
             const g = world.groundAt(x, z);
             if (BARE.includes(g)) bad.push(`${COVER_KINDS[k]} on ground ${g} at ${x.toFixed(1)},${z.toFixed(1)}`);
@@ -77,7 +77,7 @@ describe('ground cover', () => {
     expect(bad.slice(0, 5)).toEqual([]);
     expect(grassy).toBeGreaterThan(20);
     // a grassy 8 m cell holds dozens of plants (the world scatter has about one tuft in it)
-    expect(plants / grassy).toBeGreaterThan(25);
+    expect(plants / grassy).toBeGreaterThan(80);
   });
 
   it('fills its radius round the camera, fades out at the edge and lets buildings clear it', () => {

@@ -18,7 +18,8 @@ export type SpotId = 'den' | 'green' | 'chapel' | 'boar' | 'lake' | 'stone' | 'b
   | 'beacon' | 'ford' | 'bridge' | 'raid' | 'field' | 'fountain' | 'isle' | 'beast' | 'wash' | 'commons' | 'fen'
   | 'fold' | 'barley' | 'chase' | 'ditch' | 'lists' | 'kingswood' | 'kingsway' | 'hostfield' | 'crossing';
 /** Settlements the story names. */
-export type PlaceId = 'dest' | 'town' | 'abbey' | 'court' | 'rivalSeat' | 'city' | 'held' | 'seat' | 'shields';
+/** `drain`: the nearest walled city of others with a sewer under its wall (and, where there is one, a dungeon). */
+export type PlaceId = 'dest' | 'town' | 'abbey' | 'court' | 'rivalSeat' | 'city' | 'held' | 'seat' | 'shields' | 'drain' | 'prize';
 
 /** `by`: how it goes when the hero is of that calling (an archer was never asked to cross staves). */
 export interface Line { who: Role | 'narrator' | 'you' | string; text: string; by?: Partial<Record<HeroClass, string>> }
@@ -49,7 +50,7 @@ interface StepBase {
   /** Shown when the step is done. */
   scene?: SceneRef;
   /** What is put into his hands when the step is done: a piece by class (at his own level), goods into the bag, a horse of at least this kind (mounts.ts). */
-  gain?: { items?: Partial<Record<HeroClass | 'any', string>>; /** A plain weapon of another calling, beside it. */ side?: Partial<Record<HeroClass, string>>; goods?: Record<string, number>; horse?: number; pence?: number };
+  gain?: { items?: Partial<Record<HeroClass | 'any', string>>; /** A plain weapon of another calling, beside it. */ side?: Partial<Record<HeroClass, string>>; goods?: Record<string, number>; horse?: number; pence?: number; /** The lord is dead by his hand, and what was his is the hero's (usurp.ts). */ highSeat?: boolean };
   /** Only when a choice was made ("robin.fight"), or not made (`not`). */
   when?: { flag: string; not?: boolean };
   /** How the step goes for a hero of that calling: what is written here takes the place of the step's own (story.ts stepsFor). */
@@ -93,6 +94,12 @@ export type Step = StepBase & (
   /** So many treaties with other places (treaties.ts). */
   | { k: 'treaty'; n: number }
   | { k: 'own'; target: 'rivalSeat' | 'city' | 'court' }
+  /** Under the ground (below.ts): in by the drain of {drain} and up on the inside of its wall; or somebody let out of a cell, there or anywhere. */
+  | { k: 'under'; how: 'drain' | 'free'; at?: 'drain' }
+  /** The first city taken for his lord, from under its floor (stroke.ts). */
+  | { k: 'stroke'; at: 'prize' }
+  /** So many errands done for the noble houses of a city (wilds/nobles.ts), in that place. */
+  | { k: 'favour'; at: PlaceId; n: number }
 );
 
 export interface Reward {
@@ -177,7 +184,7 @@ const SCENE_LIST: Scene[] = [
     { who: 'you', text: 'Agreed.' },
     { who: 'Old Cuddy', text: 'I have one eye, and I saw that. I have seen it before, too.' },
   ] },
-  { id: 'armoury', title: 'The Armoury', lines: [
+  { id: 'armoury', title: 'The Armory', lines: [
     { who: 'smith', text: 'So you are the one who sat Perrin down. The captain says you may have steel. He says it as if it were his.', by: { archer: 'So you are the one who out-shot Perrin. The captain says you may have a bow with some life left in it. He says it as if it were his.' } },
     { who: 'narrator', text: '{smith} goes along the rack with a finger, past the good ones, past the fair ones, and stops at the end.' },
     { who: 'smith', text: 'This. It is plain, it is straight, and it has never belonged to anybody important. Bring it back when it is dull and I will put the edge on again. Bring it back in two pieces and I will put you on again.', by: { archer: 'This. It is plain, it is straight, and it has never belonged to anybody important. Keep the string dry and it will do as it is told. Bring it back in two pieces and I will string you in its place.' } },
@@ -538,7 +545,7 @@ const SCENE_LIST: Scene[] = [
     { who: 'narrator', text: 'You had forgotten how much sky there is.' },
   ] },
   { id: 'laneBack', title: 'Four People', lines: [
-    { who: 'narrator', text: 'They have been laying your place at the table. {captain} has a sheet of paper in front of him, with your armour on it in a list, and he turns it over when you come in.' },
+    { who: 'narrator', text: 'They have been laying your place at the table. {captain} has a sheet of paper in front of him, with your armor on it in a list, and he turns it over when you come in.' },
     { who: 'captain', text: 'Your horse came home by itself. One has to write these things down. Sit. Eat something. Do not tell me about it yet.' },
     { who: 'you', text: 'They were waiting in the lane before I was. They knew the day. Four people knew the day.' },
     { who: 'captain', text: 'I can count, {hero}. I have been trying not to.' },
@@ -649,6 +656,81 @@ const SCENE_LIST: Scene[] = [
     ] },
   ] },
   // ---- Act VI: The Crown ----
+  { id: 'wallAsk', title: 'Somebody Is Eating', lines: [
+    { who: 'captain', text: 'Wat Sedge has not come back from {drain}. He went in with a load of onions to count their garrison.' },
+    { who: 'you', text: 'Dead?' },
+    { who: 'captain', text: 'There is a man on the gate there who likes our ale. He says that the kitchen sends down one bowl more than it did. They do not feed the dead.' },
+    { who: 'narrator', text: 'You have some experience of that bowl.' },
+    { who: 'captain', text: 'They watch the gates. Nobody watches the drain. Nobody with a nose. You go in by the bank outside the wall, and you come up in the street like a turnip.' },
+  ] },
+  { id: 'wallUp', title: 'Like a Turnip', lines: [
+    { who: 'narrator', text: 'The grating lifts. A woman with a basket looks at you, and at the grating, and at you, and decides that she has seen nothing at all.' },
+  ] },
+  { id: 'wallOut', title: 'One Bowl Fewer', lines: [
+    { who: 'narrator', text: 'He has been scratching days into the wall. He got as far as nineteen and lost his place, and began again.' },
+    { who: 'you', text: 'Can you walk?' },
+    { who: 'narrator', text: 'He says that he can run, if somebody will point him at it.' },
+  ] },
+  { id: 'wallBack', title: 'Onions', lines: [
+    { who: 'narrator', text: 'Wat Sedge has got home before you, by the road, asleep in the back of somebody\'s cart. He counted forty-one men, and two of them are cousins of his.' },
+    { who: 'captain', text: 'You went into that place a second time. On purpose. For Wat.' },
+    { who: 'you', text: 'He would have done it for the onions.' },
+  ] },
+  { id: 'floorAsk', title: 'A Map of {prize}', lines: [
+    { who: 'lord', text: 'Every lord I ever envied had a city. {prize} has walls that nobody has got over since my grandfather\'s time, and he only got over them because he was drunk, and he fell off on the inside.' },
+    { who: 'captain', text: 'We have the men to stand outside and shout, my lord.' },
+    { who: 'you', text: 'I have been under a wall. The drain comes up in their dungeon.' },
+    { who: 'captain', text: 'And who is in their dungeon? Ours, half of them. Taken on the road, waiting for somebody to pay. Put a blade in every hand down there and you have a garrison, on the wrong side of the door.' },
+    { who: 'lord', text: 'Then open the cells, find where they keep the arms, and go up the stairs. Bring me the man in the chair. Alive, if he will allow it.' },
+  ] },
+  { id: 'floorTaken', title: 'Up the Stairs', lines: [
+    { who: 'narrator', text: 'They come up into the hall behind you, blinking, in other men\'s helmets. One of them sits down in the great chair to see what it is like. He says that it is not as comfortable as you would think.' },
+    { who: 'narrator', text: 'Down in the streets of {prize} people are opening their shutters to find out who they belong to this morning.' },
+  ] },
+  { id: 'floorDone', title: 'The Keys of {prize}', lines: [
+    { who: 'lord', text: 'It is heavier than I thought it would be.' },
+    { who: 'captain', text: 'There are nineteen keys on it, my lord. One is for a pantry.' },
+    { who: 'lord', text: 'You went in with what you stood up in, and came out with a city and an army. I shall have to be careful how I thank you. The next place we take is going to be yours.' },
+  ] },
+  { id: 'housesAsk', title: 'Two Tables', lines: [
+    { who: 'herald', text: 'You have land now, so you will want to know how a city is run. It is quite simple. {city} has a council, and the council has two ends, and at each end there is a family.' },
+    { who: 'herald', text: 'They have not agreed since the year of the great wind. They cannot fight each other in the open, because of the peace. So they need people who are nobody in particular.' },
+    { who: 'you', text: 'I am getting tired of being nobody in particular.' },
+    { who: 'herald', text: 'Then do one of them a service, and be somebody. Walk about. They have very young men who stand at corners and look for swords.' },
+  ] },
+  { id: 'housesDone', title: 'One End of the Table', lines: [
+    { who: 'herald', text: 'I hear that you were seen in {city}, and by whom, and what they said about it at the other end of the table.' },
+    { who: 'you', text: 'Is that good?' },
+    { who: 'herald', text: 'It is a city. It is Tuesday. Next week the other end will want you, and pay better. When you go to war one day, remember which of them opened a gate, and why.' },
+  ] },
+  { id: 'highSeat', title: 'The High Seat', lines: [
+    { who: 'narrator', text: '{lord} sends the others out of the hall. The letters are on the table, under his hand.' },
+    { who: 'lord', text: 'If you go to {court} you go with my men behind you, or you go alone and are hanged. And I cannot give you my men. I swore. So here we are.' },
+    { who: 'captain', text: 'He has won you every yard you have, my lord. They would follow him. I only say what they say.' },
+    { who: 'lord', text: 'I know what they say. I am old, not deaf.' },
+  ], choices: [
+    { id: 'kneel', text: 'Leave him his chair, and ask him for his blessing', reply: [
+      { who: 'lord', text: 'Then I shall look out of the window for a month, and if some of my men should happen to be somewhere else, I shall not have counted them.' },
+      { who: 'narrator', text: 'He looks out of the window. It is the bravest thing that you ever saw him do.' },
+    ] },
+    { id: 'challenge', text: 'Tell him that the chair is yours, and that he knows it', reply: [
+      { who: 'narrator', text: 'Nobody in the hall breathes. The old man looks at you for a long time, and the odd thing is that he seems relieved.' },
+      { who: 'lord', text: 'I took it from a man too. He was asleep. You might at least let me get my sword.' },
+      { who: 'captain', text: 'On the green, then. In the daylight, where they can all see it.' },
+    ] },
+  ] },
+  { id: 'seatWon', title: 'His Chair', lines: [
+    { who: 'narrator', text: 'He does not yield. You had thought that he might. He gets up twice, and the second time he has forgotten the sword.' },
+    { who: 'The old lord', text: 'Wolves. Mind the... two packs. Tell him that I...' },
+    { who: 'narrator', text: 'Then he is only an old man lying on the grass at {seat}, and there is nobody to report to.' },
+    { who: 'captain', text: 'Somebody has to say it. The lord is dead. Long live... You will want to sit down, my lord. It is that one. The one with the arms.' },
+  ] },
+  { id: 'seatMen', title: 'The Household', lines: [
+    { who: 'narrator', text: 'Four of them had eaten at his table for twenty years, and could not have done anything else. You have them buried beside him.' },
+    { who: 'Maud', text: 'You could have asked him again.' },
+    { who: 'you', text: 'I did ask him.' },
+    { who: 'narrator', text: 'The host is yours: every spear of it. In the morning they are drawn up in the yard, and it is very quiet, and they are all looking at you to find out what happens next.' },
+  ] },
   { id: 'question', title: 'The Question', lines: [
     { who: 'king', text: 'You have read my letters. I did tell you that they were dull.' },
     { who: 'you', text: 'Forty pence a month.' },
@@ -738,6 +820,20 @@ const SCENE_LIST: Scene[] = [
     { id: 'trust', text: 'Leave it on the chair, and rule until the lords can choose', reply: [
       { who: 'you', text: 'I will sit next to it. When there is nobody left who is hungry on somebody\'s orders, you can decide who wears it.' },
       { who: 'herald', text: 'The ninth lord says that he knew you would say that. He says that this is why it will be you.' },
+      { who: 'narrator', text: 'It stays on the chair for a year, and then one morning they put it on you while you are busy with the accounts.' },
+    ] },
+  ] },
+  { id: 'crownAlone', title: 'The Crown', lines: [
+    { who: 'narrator', text: 'The doors are open. Nine lords are in the hall, and the towns, and the abbey, and a woman from {rivalSeat} who has brought her hay fork. They are all looking at you. There is a gap where one of them ought to be.' },
+  ], choices: [
+    { id: 'take', text: 'Put it on', reply: [
+      { who: 'narrator', text: 'It is heavier than the box was. {captain} comes up the hall in his good coat and begins, with some difficulty, to kneel.' },
+      { who: 'you', text: 'He would have made a joke about the floor.' },
+      { who: 'captain', text: 'He would, my lord. It is dry, at least.' },
+    ] },
+    { id: 'trust', text: 'Leave it on the chair, and rule until the lords can choose', reply: [
+      { who: 'you', text: 'I have taken one chair already, and I have not had a night\'s sleep in it. You can decide who wears that.' },
+      { who: 'herald', text: 'The ninth lord says that this is why it will be you.' },
       { who: 'narrator', text: 'It stays on the chair for a year, and then one morning they put it on you while you are busy with the accounts.' },
     ] },
   ] },
@@ -855,6 +951,16 @@ const SCENE_LIST: Scene[] = [
       { who: 'narrator', text: 'The procession passes and the hall goes dark. In the morning the castle is gone, and you are alone by the river.' },
       { who: 'narrator', text: 'Some questions have to be asked while they can be.' },
     ] },
+  ] },
+  { id: 'debtorOffer', title: 'Eleven Pence', lines: [
+    { who: 'lady', text: 'He owed eleven pence for a pig. He paid it. Then he owed eleven pence for the straw that he lay on while they found out that he had paid it.' },
+    { who: 'lady', text: 'I have been to the clerk. The clerk says there is no such prisoner. I took him a loaf this morning, so there is.' },
+    { who: 'you', text: 'Which lord?' },
+    { who: 'lady', text: 'Does it matter, dear? They all buy the same locks.' },
+  ] },
+  { id: 'debtorDone', title: 'And a Pig', lines: [
+    { who: 'lady', text: 'He came in at the door and asked what there was to eat. I hit him with the ladle. Then I cried a good deal.' },
+    { who: 'lady', text: 'Here. It is eleven pence. I want it to go to somebody who earned it, for once. And this was his grandfather\'s, and he is not to have it, he would only owe somebody for it.' },
   ] },
   { id: 'waylandOffer', title: 'Wayland\'s Smithy', lines: [
     { who: 'smith', text: 'You know the old long barrow out on the down? Folk call it Wayland\'s Smithy, after the smith of the old gods.' },
@@ -1188,7 +1294,7 @@ export const CHAPTERS: readonly Chapter[] = [
     steps: [
       { k: 'talk', who: 'tavern', label: 'Sit down by the fire', text: 'Find {tavern}, who keeps the tavern', scene: 'tavernFirst', gain: { goods: { meat: 3, firewood: 2 } } },
       { k: 'work', n: 1, acts: ['wilds.fire'], text: 'Make a campfire in the open', hint: 'Go a few steps clear of the houses, hold E on nothing in particular, and choose Make a campfire.' },
-      { k: 'work', n: 1, acts: ['wilds.cook'], text: 'Roast the meat over it', hint: 'Press E on the fire. The raw meat in your bag (I) is what goes over it. If you have none left, {tavern} will cut you more: E on them.' },
+      { k: 'work', n: 1, acts: ['wilds.cook'], text: 'Roast the meat over it', hint: 'Press E on the fire. The raw meat in your bag (U) is what goes over it. If you have none left, {tavern} will cut you more: E on them.' },
       { k: 'talk', who: 'tavern', label: 'Show what you have made of it', text: 'Go back to {tavern}', scene: 'tavernFed' },
     ],
     reward: { xp: 60, pence: 8 } },
@@ -1339,7 +1445,7 @@ export const CHAPTERS: readonly Chapter[] = [
   { id: 'company', act: 4, title: 'A Company of Lances', blurb: 'You are to raise and pay your own men.',
     steps: [
       { k: 'talk', who: 'lord', label: 'Sign the indenture', text: 'Sign {lord}\'s indenture', scene: 'indenture' },
-      { k: 'retinue', n: 3, text: 'Hire at least three men', hint: 'Press E on a tavern or an alehouse.' },
+      { k: 'retinue', n: 3, text: 'Hire men of your own', hint: 'Press E on a tavern or an alehouse.' },
       { k: 'talk', who: 'maud', label: 'Show her the company', text: 'Show Maud the company on the green', scene: 'companyDone' },
     ],
     reward: { xp: 500, renown: 8, pence: 60 } },
@@ -1373,6 +1479,14 @@ export const CHAPTERS: readonly Chapter[] = [
       { k: 'talk', who: 'captain', label: 'Come in and sit down', text: 'Go home to {captain} at {seat}', scene: 'laneBack' },
     ],
     reward: { xp: 900, renown: 10, pence: 60 } },
+  { id: 'underwall', act: 4, title: 'Under the Wall', blurb: 'One bowl more than there was.',
+    steps: [
+      { k: 'talk', who: 'captain', label: 'Ask who is missing', text: 'See {captain}: a man has not come back', scene: 'wallAsk' },
+      { k: 'under', how: 'drain', at: 'drain', text: 'Go in by the drain under the wall of {drain}', hint: 'The grating is in the bank outside the wall: press E there. Then along the channel to the far end, and up the ladder. Some people live down in the middle of it.', scene: 'wallUp' },
+      { k: 'under', how: 'free', at: 'drain', text: 'Let a prisoner out of the dungeon of {drain}', hint: 'The hatch is by the great door in the castle yard. The gaoler has the keys.', scene: 'wallOut' },
+      { k: 'talk', who: 'captain', label: 'Tell him about the bowl', text: 'Go home to {captain} at {seat}', scene: 'wallBack' },
+    ],
+    reward: { xp: 900, renown: 10, pence: 70 } },
   { id: 'opengate', act: 4, title: 'The Open Gate', blurb: 'Somebody has been going over the wall at night.',
     steps: [
       { k: 'talk', who: 'captain', label: 'Ask what is wrong', text: 'Ask {captain} what is wrong', scene: 'gateAsk' },
@@ -1386,6 +1500,13 @@ export const CHAPTERS: readonly Chapter[] = [
       { k: 'fight', at: 'ford', foes: [{ career: 'soldier', n: 4, lvl: 0 }, { career: 'man_at_arms', n: 3, lvl: 1 }, { career: 'archer', n: 2, lvl: 0 }, { career: 'knight', n: 1, lvl: 2 }], allies: [{ career: 'soldier', n: 5, lvl: 0 }, { career: 'archer', n: 3, lvl: 0 }], band: ['maud'], faction: 'bandits', warn: 'They are in the water. Now!', text: 'Hold the ford with {lord}\'s men', scene: 'fordWon' },
     ],
     reward: { pence: 150, xp: 1000, renown: 20 } },
+  { id: 'floorboards', act: 4, title: 'From Under the Floor', blurb: '{lord} wants a city. He has not got a host that could take one.',
+    steps: [
+      { k: 'talk', who: 'lord', label: 'Ask about {prize}', text: 'Go to {lord}: he has been looking at a map', scene: 'floorAsk' },
+      { k: 'stroke', at: 'prize', text: 'Take {prize} from beneath: the drain, the cells, the armory, the hall', scene: 'floorTaken' },
+      { k: 'talk', who: 'lord', label: 'Give him the keys', text: 'Bring {lord} the keys of {prize}', scene: 'floorDone' },
+    ],
+    reward: { xp: 1400, renown: 25, pence: 200, points: 1 } },
   { id: 'lands', act: 4, title: 'Homage', blurb: 'The third place you take is to be yours.',
     steps: [
       { k: 'march', n: 3, text: 'Take a third place with {lord}\'s host: it will be yours', hint: 'Tell {lord} you are ready (E), or open your story (U).' },
@@ -1404,10 +1525,18 @@ export const CHAPTERS: readonly Chapter[] = [
     ],
     reward: { xp: 600 },
     choiceRewards: { 'charter.grant': { renown: 20, pence: 120, standing: { at: 'held', by: 25, why: 'you gave them their charter' } }, 'charter.tallage': { pence: 450, standing: { at: 'held', by: -25, why: 'you taxed them and gave nothing' } } } },
+  { id: 'twohouses', act: 5, title: 'Two Tables', blurb: '{city} has a council, and the council has two ends.',
+    steps: [
+      { k: 'talk', who: 'herald', label: 'Ask how a city is run', text: 'Ask {herald} how a city is run', scene: 'housesAsk' },
+      { k: 'reach', at: 'city', inside: true, text: 'Walk the streets of {city}', hint: 'A place at war asks questions at its gate: give your word, pay, or stand with its men.' },
+      { k: 'favour', at: 'city', n: 1, text: 'Do a service for one of the noble houses of {city}', hint: 'Go about on foot. Their page will find you.' },
+      { k: 'talk', who: 'herald', label: 'Tell him which end you took', text: 'Go back to {herald}', scene: 'housesDone' },
+    ],
+    reward: { xp: 900, renown: 10, pence: 60 } },
   { id: 'captain', act: 5, title: 'Captain of the March', blurb: 'Nine lords, and not one will follow any of the others.',
     steps: [
       { k: 'talk', who: 'lord', label: 'Hear the nine letters', text: 'Go to {lord}: he has had letters', scene: 'hostLord' },
-      { k: 'retinue', n: 6, text: 'Bring your own company up to six', hint: 'Press E on a tavern or an alehouse.' },
+      { k: 'retinue', n: 6, text: 'Fill up your own company', hint: 'Press E on a tavern or an alehouse.' },
       { k: 'talk', who: 'captain', label: 'Inspect the host', text: 'Inspect the host with {captain}', scene: 'hostReady' },
     ],
     reward: { xp: 900, renown: 20, pence: 100 } },
@@ -1424,6 +1553,14 @@ export const CHAPTERS: readonly Chapter[] = [
       { k: 'choice', scene: 'answer', text: 'Decide what to do about the king' },
     ],
     reward: { xp: 700, renown: 5 } },
+  { id: 'highseat', act: 5, title: 'The High Seat', blurb: 'The host is his. The men are yours.',
+    steps: [
+      { k: 'choice', scene: 'highSeat', text: 'Settle it with {lord}: whose host is it?' },
+      { k: 'duel', at: 'green', who: 'lord', warn: 'He salutes, the way they used to, and comes on!', text: 'Fight {lord} for his chair', hint: 'On the green of {seat}. It is to the death, and he knows it.', when: { flag: 'highSeat.challenge' }, scene: 'seatWon', gain: { highSeat: true } },
+      { k: 'fight', at: 'green', foes: [{ career: 'knight', n: 1, lvl: 1 }, { career: 'man_at_arms', n: 3, lvl: 0 }], band: ['maud'], faction: 'bandits', warn: 'Four of his household come down the steps with their swords out!', text: 'His household will not have it', when: { flag: 'highSeat.challenge' }, scene: 'seatMen' },
+    ],
+    reward: { xp: 900, renown: 10 },
+    choiceRewards: { 'highSeat.challenge': { points: 1 } } },
   // ---- Act VI: The Crown ----
   { id: 'question', act: 6, title: 'The Question', blurb: 'The king would be glad of a word.',
     steps: [
@@ -1437,7 +1574,7 @@ export const CHAPTERS: readonly Chapter[] = [
       { k: 'talk', who: 'merchant', label: 'Ask the towns for help', text: 'Ask the towns for help: {merchant}', scene: 'friendsTowns' },
       { k: 'talk', who: 'hermit', label: 'Ask the Church for help', text: 'Ask the Church for help: {hermit}', scene: 'friendsChurch' },
       { k: 'talk', who: 'herald', label: 'Hear what the lords say', text: 'Hear from {herald} what the lords say', scene: 'friendsLords' },
-      { k: 'retinue', n: 8, text: 'Bring your own company up to eight', hint: 'Press E on a tavern or an alehouse.' },
+      { k: 'retinue', n: 8, text: 'Fill up your own company again', hint: 'Press E on a tavern or an alehouse.' },
       { k: 'talk', who: 'captain', label: 'Count heads', text: 'Count heads with {captain}', scene: 'hostGrown' },
     ],
     reward: { xp: 1300, renown: 20, pence: 260 } },
@@ -1471,7 +1608,8 @@ export const CHAPTERS: readonly Chapter[] = [
   { id: 'crown', act: 6, title: 'The Crown', blurb: 'A small room, a fire, and a chessboard.',
     steps: [
       { k: 'reach', at: 'court', band: ['maud'], text: 'Find {king} in {court}', scene: 'chess' },
-      { k: 'choice', scene: 'crown', text: 'The crown' },
+      { k: 'choice', scene: 'crown', text: 'The crown', when: { flag: 'highSeat.challenge', not: true } },
+      { k: 'choice', scene: 'crownAlone', text: 'The crown', when: { flag: 'highSeat.challenge' } },
     ],
     reward: { xp: 2000, renown: 60, crown: true } },
   // ---- Epilogue ----
@@ -1515,6 +1653,12 @@ export const SIDE_QUESTS: readonly SideQuest[] = [
       { k: 'reach', at: 'abbey', text: 'See the road clear to {abbey}', scene: 'pilgrimsDone' },
     ],
     reward: { pence: 30, xp: 240, renown: 5 } },
+  { id: 'debtor', title: 'Eleven Pence', blurb: 'An old woman\'s son is in the cells for a debt he has paid twice.', giver: 'lady', gate: { level: 5 }, offer: 'debtorOffer',
+    steps: [
+      { k: 'under', how: 'free', text: 'Let somebody out of a lord\'s dungeon', hint: 'The hatch is by the great door in the castle yard. Pay the fine, take the gaoler\'s keys, or pick the lock.' },
+      { k: 'talk', who: 'lady', label: 'Tell her that he is out', text: 'Tell {lady} that he is out', scene: 'debtorDone' },
+    ],
+    reward: { pence: 11, xp: 420, renown: 6, loot: 'great-quest' }, source: 'Gaol delivery rolls: many a prisoner stayed in for the gaoler\'s fees after the debt was paid.' },
   { id: 'wayland', title: 'Wayland\'s Smithy', blurb: 'A penny on the capstone of the old barrow, and a better blade by morning.', giver: 'smith', gate: { level: 3 }, offer: 'waylandOffer',
     source: 'Wayland\'s Smithy, a long barrow on the Ridgeway, Oxfordshire',
     steps: [

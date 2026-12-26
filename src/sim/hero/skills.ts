@@ -4,6 +4,7 @@
 //   Knight: Templar (holy light, healing, protection) · Dark Knight (lifesteal, dread) · Warlord (shield wall, charge)
 //   Archer: Marksman (the one great arrow) · Volley (many arrows) · Ranger (on the move, close quarters)
 //   Thief:  Assassin (the killing blow from hiding) · Shadow (unseen, untouchable) · Duelist (blades, bleeding, ripostes)
+import { tierLevel } from './progress';
 import type { HeroClass, PathDef, SkillNode, Stats } from './types';
 
 const N = (cls: HeroClass, path: string, tier: number, id: string, name: string, ranks: number, per: Stats, desc: string, extra: Partial<SkillNode> = {}): SkillNode => ({
@@ -26,23 +27,23 @@ const NODES: SkillNode[] = [
   // ======================= knight =======================
   N('knight', '', 0, 'vigour', 'Vigour', 5, { hp: 4 }, 'Hardened by drill: more health.'),
   N('knight', '', 0, 'swordwork', 'Swordwork', 5, { attack: 4, crit: 1 }, 'Cleaner cuts.'),
-  N('knight', '', 0, 'harness', 'Wearing Harness', 5, { armour: 5, stamina: 2 }, 'Armour sits easier.'),
+  N('knight', '', 0, 'harness', 'Wearing Harness', 5, { armour: 5, stamina: 2 }, 'Armor sits easier.'),
   N('knight', '', 0, 'bash', 'Shield Bash', 1, {}, 'Q: drive the shield into the man in front, staggering him.', { ability: 'bash' }),
   // Templar
   N('knight', 'templar', 1, 'faith', 'Faith', 3, { holy: 5, hp: 2 }, 'Your blows burn the wicked.'),
   N('knight', 'templar', 2, 'lay_hands', 'Laying On of Hands', 3, { regen: 1.5 }, 'Wounds close as you rest between blows.'),
   N('knight', 'templar', 3, 'aegis', 'Aegis', 3, { armour: 10, block: 5 }, 'The shield of faith.'),
-  N('knight', 'templar', 4, 'holy_light', 'Holy Light', 1, { holy: 10 }, 'R: a burst of light that heals you by a third and dazzles those near.', { ability: 'holy_light' }),
+  N('knight', 'templar', 4, 'holy_light', 'Holy Light', 1, { holy: 10 }, 'V: a burst of light that heals you by a third and dazzles those near.', { ability: 'holy_light' }),
   // Dark Knight
   N('knight', 'dark', 1, 'dread', 'Dread', 3, { dread: 4 }, 'Your blows strike fear.'),
   N('knight', 'dark', 2, 'blood_price', 'Blood Price', 3, { lifesteal: 3 }, 'You drink a little of the life you take.'),
   N('knight', 'dark', 3, 'unbroken', 'Unbroken', 3, { hp: 6, critDmg: 8 }, 'You fight on past wounds that fell others.'),
-  N('knight', 'dark', 4, 'soul_rend', 'Soul Rend', 1, { lifesteal: 4 }, 'R: your next blows drain half the harm they do.', { ability: 'soul_rend' }),
+  N('knight', 'dark', 4, 'soul_rend', 'Soul Rend', 1, { lifesteal: 4 }, 'V: your next blows drain half the harm they do.', { ability: 'soul_rend' }),
   // Warlord
   N('knight', 'warlord', 1, 'shield_wall', 'Shield Wall', 3, { block: 5, armour: 3 }, 'The shield takes more.'),
   N('knight', 'warlord', 2, 'charge', 'Thunder of Hooves', 3, { attack: 4, speed: 2 }, 'Harder blows from the saddle and on the run.'),
   N('knight', 'warlord', 3, 'iron_will', 'Iron Will', 3, { stamina: 8, armour: 6 }, 'You do not tire.'),
-  N('knight', 'warlord', 4, 'war_cry', 'War Cry', 1, { dread: 6 }, 'R: a roar that breaks the courage of every foe around you.', { ability: 'war_cry' }),
+  N('knight', 'warlord', 4, 'war_cry', 'War Cry', 1, { dread: 6 }, 'V: a roar that breaks the courage of every foe around you.', { ability: 'war_cry' }),
 
   // ======================= archer =======================
   N('archer', '', 0, 'draw', 'Strong Draw', 5, { attack: 4 }, 'A heavier bow, a harder arrow.'),
@@ -53,17 +54,17 @@ const NODES: SkillNode[] = [
   N('archer', 'marksman', 1, 'steady', 'Steady Hands', 3, { accuracy: 6 }, 'The bow does not shake.'),
   N('archer', 'marksman', 2, 'vital', 'Vital Spot', 3, { crit: 4, critDmg: 10 }, 'You find the gap in the mail.'),
   N('archer', 'marksman', 3, 'bodkin', 'Bodkin Points', 3, { attack: 8 }, 'Needle points that go through plate.'),
-  N('archer', 'marksman', 4, 'piercing', 'Piercing Shot', 1, { critDmg: 15 }, 'R: an arrow at triple force that no armour stops.', { ability: 'piercing' }),
+  N('archer', 'marksman', 4, 'piercing', 'Piercing Shot', 1, { critDmg: 15 }, 'V: an arrow at triple force that no armor stops.', { ability: 'piercing' }),
   // Volley
   N('archer', 'volley', 1, 'quick_nock', 'Quick Nock', 3, { stamina: 5, attack: 2 }, 'Arrows to the string faster.'),
   N('archer', 'volley', 2, 'sheaf', 'Sheaf of Arrows', 2, { multishot: 1 }, 'One more arrow in every volley.'),
   N('archer', 'volley', 3, 'hail', 'Hail of Shafts', 3, { attack: 4, crit: 2 }, 'Every arrow of the volley strikes harder.'),
-  N('archer', 'volley', 4, 'arrow_storm', 'Arrow Storm', 1, { multishot: 1 }, 'R: a storm of a dozen arrows on the ground you aim at.', { ability: 'arrow_storm' }),
+  N('archer', 'volley', 4, 'arrow_storm', 'Arrow Storm', 1, { multishot: 1 }, 'V: a storm of a dozen arrows on the ground you aim at.', { ability: 'arrow_storm' }),
   // Ranger
   N('archer', 'ranger', 1, 'fleet', 'Fleet of Foot', 3, { speed: 3, dodge: 2 }, 'Hard to catch.'),
   N('archer', 'ranger', 2, 'knife', 'Knife Work', 3, { attack: 3, crit: 2 }, 'When they close, the knife.'),
   N('archer', 'ranger', 3, 'woodcraft', 'Woodcraft', 3, { stealth: 6, dodge: 3 }, 'You vanish among trees.'),
-  N('archer', 'ranger', 4, 'hunters_mark', 'Hunter\'s Mark', 1, { crit: 5 }, 'R: mark the nearest foe: he takes half again from everything you do.', { ability: 'hunters_mark' }),
+  N('archer', 'ranger', 4, 'hunters_mark', 'Hunter\'s Mark', 1, { crit: 5 }, 'V: mark the nearest foe: he takes half again from everything you do.', { ability: 'hunters_mark' }),
 
   // ======================= thief =======================
   N('thief', '', 0, 'quick_hands', 'Quick Hands', 5, { attack: 3, crit: 2 }, 'Faster, surer cuts.'),
@@ -74,17 +75,17 @@ const NODES: SkillNode[] = [
   N('thief', 'assassin', 1, 'from_behind', 'From Behind', 3, { backstab: 20 }, 'A blow from the back does far more.'),
   N('thief', 'assassin', 2, 'poison', 'Poisoned Edge', 3, { critDmg: 12, crit: 2 }, 'The blade is never clean.'),
   N('thief', 'assassin', 3, 'silent', 'Silent Kill', 3, { backstab: 30, stealth: 4 }, 'They die without a sound.'),
-  N('thief', 'assassin', 4, 'death_mark', 'Death Mark', 1, { backstab: 30 }, 'R: your next blow is certain death to anyone not in plate.', { ability: 'death_mark' }),
+  N('thief', 'assassin', 4, 'death_mark', 'Death Mark', 1, { backstab: 30 }, 'V: your next blow is certain death to anyone not in plate.', { ability: 'death_mark' }),
   // Shadow
   N('thief', 'shadow', 1, 'dark_step', 'Dark Step', 3, { stealth: 6 }, 'Hide longer, closer.'),
   N('thief', 'shadow', 2, 'tumble', 'Tumble', 3, { dodge: 4, speed: 2 }, 'Roll away from anything.'),
   N('thief', 'shadow', 3, 'ghost', 'Ghost', 3, { dodge: 4, stealth: 6 }, 'Blows pass through where you were.'),
-  N('thief', 'shadow', 4, 'smoke', 'Smoke Bomb', 1, { dodge: 4 }, 'R: smoke: everyone near is blinded and stunned, and you vanish.', { ability: 'smoke' }),
+  N('thief', 'shadow', 4, 'smoke', 'Smoke Bomb', 1, { dodge: 4 }, 'V: smoke: everyone near is blinded and stunned, and you vanish.', { ability: 'smoke' }),
   // Duelist
   N('thief', 'duelist', 1, 'two_blades', 'Two Blades', 3, { attack: 4, block: 3 }, 'The off-hand blade parries and stabs.'),
   N('thief', 'duelist', 2, 'bleed', 'Open Veins', 3, { critDmg: 10, lifesteal: 1 }, 'Cuts that keep bleeding.'),
   N('thief', 'duelist', 3, 'riposte', 'Riposte', 3, { crit: 4, block: 4 }, 'A parry is half a kill.'),
-  N('thief', 'duelist', 4, 'flurry', 'Flurry', 1, { crit: 5 }, 'R: three blows in the time of one.', { ability: 'flurry' }),
+  N('thief', 'duelist', 4, 'flurry', 'Flurry', 1, { crit: 5 }, 'V: three blows in the time of one.', { ability: 'flurry' }),
 ];
 
 // Second round (docs/HERO.md §Skills): a deeper tree. Two more trunk skills per class, a second skill at tier 2 of every path,
@@ -149,13 +150,12 @@ export function cannotTake(h: SkillHolder, id: string): string | null {
   if (h.points <= 0) return 'No skill points left (one each level).';
   if (n.tier === 0) return null;
   const trunk = sumIn(h, n.cls, '');
-  if (n.tier >= 1 && trunk < 2) return 'Put 2 points into the trunk first.';
+  if (h.level < tierLevel(n.tier)) return `Opens at level ${tierLevel(n.tier)}.`;
+  if (n.tier >= 1 && trunk < 2) return 'Put 2 points into the roots first.';
   const inPath = sumIn(h, n.cls, n.path);
   const need = pointsToOpen(n.tier) - 2;
   if (inPath < need) return `Needs ${need} points in ${pathDef(n.path)?.name ?? n.path} first.`;
   if (n.tier >= 3 && h.peak && h.peak !== n.path) return `You climbed the ${pathDef(h.peak)?.name} peak: the others are closed.`;
-  const opensAt = n.tier === 3 ? 12 : n.tier === 4 ? 20 : n.tier === 5 ? 28 : n.tier >= 6 ? 35 : 0;
-  if (h.level < opensAt) return `Opens at level ${opensAt}.`;
   if (n.tier >= 5 && h.peak !== n.path) return `Only for the path whose peak you climbed.`;
   return null;
 }

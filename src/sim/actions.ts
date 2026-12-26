@@ -39,6 +39,8 @@ export interface ActionOption {
   enabled: boolean;
   /** Why it is disabled ("Needs a sickle", "Not your strip"). */
   reason?: string;
+  /** Additive: it is only off because he does not stand at the thing (a pell, a target): the work is to be had there. */
+  there?: boolean;
   /** Simulated seconds this actor needs (0 = instant). */
   seconds: number;
   /** Animation and props while performing a timed action. */
@@ -73,7 +75,12 @@ export interface ActionOption {
    * item and the sound cue the UI plays; the outcome still comes once, at the end. Absent = one `anim` for the whole bout.
    */
   steps?: ReadonlyArray<ActionStep>;
+  /** A ladder: over the action's seconds the body goes from the one end to the other, facing `yaw`. Walking on does not stop it; stepping back does. */
+  along?: ClimbPath;
 }
+
+/** The two ends of a ladder as the feet go (m, absolute heights), and the way the climber faces. */
+export interface ClimbPath { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; yaw: number }
 
 export interface ActionStep {
   /** Share of the bout (the shares sum to 1). */
@@ -155,6 +162,8 @@ export interface ActiveAction {
   perf: number;
   /** Strokes played in the mini-game. */
   hits: number;
+  /** The bout's mini-game is on the screen and must be won for the work to come to anything (`demand`). */
+  must?: boolean;
   /** The job this bout belongs to (one action the player chose; docs/WORK.md). */
   readonly job: JobState;
   /** Counts every bout started (a new bout = a new number: the mini-game resets on it). */
@@ -207,6 +216,9 @@ export type ActionEvent =
   | { type: 'cancelled'; actor: PersonId; option: ActionOption; reason: string };
 
 const CHECK_INTERVAL = 1;
+/** The mean hand a bout asked for by its mini-game must reach, and the shortest bout that has one (s). */
+export const WIN_HAND = 0.4;
+export const GAME_SECONDS = 2.5;
 
 /** Provider registry + runner for timed actions. One instance per Simulation (`sim.actions`). */
 export class ActionRegistry {
@@ -312,6 +324,9 @@ export class ActionRegistry {
     a.progress = Math.min(1, a.elapsed / a.option.seconds);
   }
 
+  /** The HUD has put this bout's mini-game before the player: without a fair hand at it (`WIN_HAND`) the bout comes to nothing. */
+  demand(actor: PersonId): void { const a = this.running.get(actor); if (a) a.must = true; }
+
   /** The worker's hand in the bout being finished (or running): 0..1, −1 when no mini-game was played. */
   performance(actor: PersonId): number {
     if (this.finishing && this.finishing.actor === actor) return this.finishing.perf;
@@ -350,15 +365,19 @@ export class ActionRegistry {
       }
       if (a.progress >= 1) {
         this.running.delete(a.actor);
-        this.finish(a.actor, a.option, p, 1, a.perf, a.job);
+        this.finish(a.actor, a.option, p, 1, a.perf, a.job, !!a.must && a.perf < WIN_HAND);
       }
     }
   }
 
-  private finish(actor: PersonId, option: ActionOption, p: ActionProvider, fraction: number, perf: number, job: JobState): ActionOutcome {
+  private finish(actor: PersonId, option: ActionOption, p: ActionProvider, fraction: number, perf: number, job: JobState, botched = false): ActionOutcome {
     this.finishing = { actor, perf };
     let outcome: ActionOutcome;
-    try { outcome = this.safeComplete(p, actor, option, fraction); } finally { this.finishing = null; }
+    if (botched) {
+      this.finishing = null;
+      p.cancel?.(this.ctx, actor, option, 1);
+      outcome = { ok: false, message: perf < 0 ? 'Nothing done: the work wants your hand (play it, above the bar).' : 'Botched. Nothing came of it: try again.' };
+    } else try { outcome = this.safeComplete(p, actor, option, fraction); } finally { this.finishing = null; }
     if (perf >= 0 && outcome.ok && outcome.message) outcome.message = `${outcome.message} ${perf >= 0.85 ? '(Masterly work.)' : perf >= 0.6 ? '(Good work.)' : perf >= 0.35 ? '' : '(Clumsy work.)'}`.trim();
     // one action is one job (docs/WORK.md): the next bout starts only while the job lasts — its counted bouts, or until
     // stopped when it is open-ended — and is re-listed so it reflects the new state (strip progress, tool wear…)

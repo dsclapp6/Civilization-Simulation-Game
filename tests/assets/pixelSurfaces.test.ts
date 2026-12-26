@@ -141,14 +141,16 @@ describe('the pixel look\'s light', () => {
 });
 
 describe('look settings', () => {
-  it('pixel textures are on by default, and switching them (or A and D turning) off is kept', () => {
+  it('the realistic look is the default, an old profile is moved to it once, and a choice after that is kept', () => {
     const fresh = readSettings(newProfile());
-    expect(fresh.pixelTextures).toBe(true);
+    expect(fresh.pixelTextures).toBe(false);
     expect(fresh.keysTurn).toBe(true);
     const p = newProfile();
-    p.settings = { pixelTextures: false, keysTurn: false, thirdPersonDefault: true };
+    p.settings = { pixelTextures: true, keysTurn: false, thirdPersonDefault: true };
+    expect(readSettings(p).pixelTextures).toBe(false);
+    p.settings = { ...p.settings, realisticDefault: true };
     const s = readSettings(p);
-    expect(s.pixelTextures).toBe(false);
+    expect(s.pixelTextures).toBe(true);
     expect(s.keysTurn).toBe(false);
   });
 });

@@ -1,4 +1,5 @@
 // Castles (motte-and-bailey and stone keeps) and monastic compounds, placed atomically as designed groups.
+import { cellOf, N } from '../grid';
 import { BUILDINGS, type BuildingKind } from '../../content/types';
 import { dist, type P2 } from '../../core/math';
 import { localToWorld, makeObb, normAngle } from '../geom';
@@ -48,8 +49,36 @@ function closedRun(specs: Spec[], kind: 'wall' | 'palisade', a: number, b: numbe
   }
 }
 
+/** How far the outer wall of a castle of two rings stands before the inner one (m, between their middles). */
+export const WARD = 14;
+
+/**
+ * Walls within walls (WorldGenOptions.concentric): the ring the great castles of the age were built on. A second, lower wall all round, a bowshot's
+ * width from the first so that the men on both can shoot at once, with round towers at its corners and along its sides, and
+ * its own twin-towered gatehouse square before the inner one. The inner wall gets towers between its corners and its gate.
+ */
+export function ringed(d: { specs: Spec[]; gate: { lx: number; lz: number } }, W: number, D: number): { specs: Spec[]; gate: { lx: number; lz: number } } {
+  const hx = W / 2 + WARD, hz = D / 2 + WARD, ix = W / 2, iz = D / 2;
+  const specs = d.specs.map((s) => (s.outside ? { ...s, lx: s.lx + WARD, lz: s.lz + WARD } : s));
+  const tower = (lx: number, lz: number, level: number, optional = true): void => { specs.push({ kind: 'tower', lx, lz, dr: 0, role: 'defence', level, optional }); };
+  // towers along the inner front and back: the walls run on behind them
+  for (const sx of [-1, 1]) { tower(sx * ix * 0.52, iz + 1.4, 2); tower(sx * ix * 0.5, -iz - 1.4, 2); }
+  specs.push({ kind: 'gatehouse', lx: 0, lz: hz, dr: 0, role: 'gate', level: 2 });
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) tower(sx * hx, sz * hz, 1, false);
+  const side: Array<[number, number]> = [[-hx + 3, -hx * 0.5 - 3], [-hx * 0.5 + 3, -5], [5, hx * 0.5 - 3], [hx * 0.5 + 3, hx - 3]];
+  for (const sx of [-1, 1]) tower(sx * hx * 0.5, hz, 1);
+  for (const [a, b] of side) closedRun(specs, 'wall', a, b, hz, true);
+  for (const sx of [-1, 0, 1]) tower(sx * hx * 0.5, -hz, 1);
+  for (const [a, b] of [[-hx + 3, -hx * 0.5 - 3], [-hx * 0.5 + 3, -3], [3, hx * 0.5 - 3], [hx * 0.5 + 3, hx - 3]]) closedRun(specs, 'wall', a, b, -hz, true);
+  for (const x of [-hx, hx]) {
+    for (const sz of [-1, 1]) tower(x, (sz * hz) / 3, 1);
+    for (const [a, b] of [[-hz + 3, -hz / 3 - 3], [-hz / 3 + 3, hz / 3 - 3], [hz / 3 + 3, hz - 3]]) closedRun(specs, 'wall', a, b, x, false);
+  }
+  return { specs, gate: { lx: 0, lz: hz + 9 } };
+}
+
 /** Design of a castle in the compound frame (+z = gate side). `closed`: the walls meet the gate and the towers. */
-export function castleSpecs(wooden: boolean, W: number, D: number, withHall = true, closed = false): { specs: Spec[]; gate: { lx: number; lz: number } } {
+export function castleSpecs(wooden: boolean, W: number, D: number, withHall = true, closed = false, lands = false): { specs: Spec[]; gate: { lx: number; lz: number } } {
   const specs: Spec[] = [];
   const wallKind: 'wall' | 'palisade' = wooden ? 'palisade' : 'wall';
   const hx = W / 2, hz = D / 2;
@@ -89,6 +118,11 @@ export function castleSpecs(wooden: boolean, W: number, D: number, withHall = tr
   specs.push({ kind: 'well', lx: 0, lz: hz * 0.2, dr: 0, role: 'well', level: 1, optional: true });
   specs.push({ kind: 'training_yard', lx: hx * 0.05, lz: hz * 0.28, dr: 0, role: 'garrison', level: 1, optional: true, gap: 0.5 });
   if (!wooden) specs.push({ kind: 'chapel', lx: hx * 0.45, lz: -hz * 0.05 - 2, dr: 0, role: 'chapel', level: 1, optional: true });
+  if (lands) {
+    // the kitchen and the store by the hall, where a household of sixty is fed from
+    specs.push({ kind: 'bakehouse', lx: hx * 0.42, lz: hz * 0.66, dr: Math.PI, role: 'workshop', level: 1, optional: true });
+    specs.push({ kind: 'granary', lx: -hx + 5, lz: -hz * 0.02, dr: Math.PI / 2, role: 'storage', level: 1, optional: true });
+  }
   specs.push({ kind: 'archery_butts', lx: hx + 22, lz: hz + 6, dr: -Math.PI / 2, role: 'garrison', level: 1, optional: true, outside: true });
   return { specs, gate: { lx: 0, lz: hz + 9 } };
 }
@@ -100,7 +134,7 @@ export const PALACE_BAILEY = { W: 100, D: 82, min: 0.94 } as const;
  * Design of a great castle: the royal castle (kind `palace`) across the back of the bailey, the stone keep at its shoulder, the
  * garrison and the craftsmen along the sides, and an open court between the gate and the great door.
  */
-export function palaceSpecs(W: number, D: number, closed = false): { specs: Spec[]; gate: { lx: number; lz: number } } {
+export function palaceSpecs(W: number, D: number, closed = false, lands = false): { specs: Spec[]; gate: { lx: number; lz: number } } {
   const hx = W / 2, hz = D / 2;
   // the walls, towers and gate are any stone castle's; what stands inside them is not
   const { specs, gate } = castleSpecs(false, W, D, false, closed);
@@ -114,6 +148,10 @@ export function palaceSpecs(W: number, D: number, closed = false): { specs: Spec
   ring.push({ kind: 'well', lx: -9, lz: hz * 0.36, dr: 0, role: 'well', level: 1, optional: true });
   ring.push({ kind: 'training_yard', lx: -hx * 0.4, lz: hz * 0.7, dr: 0, role: 'garrison', level: 2, optional: true, gap: 0.5 });
   ring.push({ kind: 'chapel', lx: hx * 0.44, lz: hz * 0.72, dr: 0, role: 'chapel', level: 1, optional: true });
+  if (lands) {
+    ring.push({ kind: 'bakehouse', lx: -12, lz: -hz + 8, dr: 0, role: 'workshop', level: 1, optional: true });
+    ring.push({ kind: 'granary', lx: -12, lz: -hz + 19, dr: 0, role: 'storage', level: 1, optional: true });
+  }
   return { specs: ring, gate };
 }
 
@@ -356,8 +394,8 @@ function turnDeg(a: P2, b: P2, c: P2): number {
 
 /** A compound may be shifted a little, but never across its kingdom or county border. */
 function sameKingdom(ctx: LayoutCtx, id: number, x: number, z: number): boolean {
-  const g = ctx.s.kingdomGrid[Math.min(511, Math.max(0, Math.floor(z / 31.25))) * 512 + Math.min(511, Math.max(0, Math.floor(x / 31.25)))];
-  const c = ctx.s.countyGrid[Math.min(511, Math.max(0, Math.floor(z / 31.25))) * 512 + Math.min(511, Math.max(0, Math.floor(x / 31.25)))];
+  const g = ctx.s.kingdomGrid[cellOf(z) * N + cellOf(x)];
+  const c = ctx.s.countyGrid[cellOf(z) * N + cellOf(x)];
   return g === ctx.s.sites[id].kingdom + 1 && c === ctx.s.settlements[id].county + 1;
 }
 
@@ -385,7 +423,9 @@ export function layoutCastle(ctx: LayoutCtx, id: number): void {
   ctx.ignoreRoads = new Set(s.roads.filter((r) => r.from === id || r.to === id).map((r) => r.id));
   // the full plan first; on cramped or rough ground a smaller bailey with a wider search
   const great = !wooden && ctx.s.opts.greatCastles === true && site.tags.includes('seat');
-  const tiers: Array<{ k: number; ranges: number[]; offs: number[]; great?: boolean }> = [
+  const tiers: Array<{ k: number; ranges: number[]; offs: number[]; great?: boolean; ring?: boolean }> = [
+    // ... within two rings of walls, where there is room for them
+    ...(great && ctx.s.opts.concentric === true ? [{ k: 1, ranges: [7, 10, 14], offs: [0, 30, 60, 100, 150], great: true, ring: true }] : []),
     // a great lord's stone castle is built round a royal hall, if the ground will have it
     ...(great ? [{ k: 1, ranges: [6, 9, 13], offs: [0, 30, 60, 100, 150], great: true }] : []),
     { k: 1, ranges: [4.5, 7.5, 11], offs: [0, 30, 60, 100] },
@@ -395,7 +435,8 @@ export function layoutCastle(ctx: LayoutCtx, id: number): void {
   for (let ti = 0; ti < tiers.length; ti++) {
     const T = tiers[ti];
     const tw = T.great ? PALACE_BAILEY.W : W0 * T.k, td = T.great ? PALACE_BAILEY.D : D0 * T.k;
-    const cs = T.great ? palaceSpecs(tw, td, ctx.s.opts.closedWalls) : castleSpecs(wooden, tw, td, true, ctx.s.opts.closedWalls);
+    const one = T.great ? palaceSpecs(tw, td, ctx.s.opts.closedWalls, ctx.s.opts.castleLands) : castleSpecs(wooden, tw, td, true, ctx.s.opts.closedWalls, ctx.s.opts.castleLands);
+    const cs = T.ring ? ringed(one, tw, td) : one, out = T.ring ? WARD : 0;
     for (const range of T.ranges) {
       for (const off of T.offs) {
         for (let a = 0; a < (off === 0 ? 1 : 8); a++) {
@@ -404,8 +445,8 @@ export function layoutCastle(ctx: LayoutCtx, id: number): void {
           if (!sameKingdom(ctx, id, cx, cz)) continue;
           for (const dbase of [0, 0.35, -0.35, 0.8, -0.8, Math.PI]) {
             const base = normAngle(base0 + dbase);
-            placed = tryCompound(ctx, id, cs.specs, cx, cz, base, { hw: tw / 2 + 6, hd: td / 2 + 6 }, range);
-            if (placed) { used = { cx, cz, base }; W = tw; D = td; gate = cs.gate; if (ti > (great ? 1 : 0)) ctx.bump('castle.reduced'); if (T.great) ctx.bump('castle.great'); break outer; }
+            placed = tryCompound(ctx, id, cs.specs, cx, cz, base, { hw: tw / 2 + 6 + out, hd: td / 2 + 6 + out }, range);
+            if (placed) { used = { cx, cz, base }; W = tw + out * 2; D = td + out * 2; gate = cs.gate; if (T.ring) ctx.bump('castle.ringed'); if (T.k < 1) ctx.bump('castle.reduced'); if (T.great) ctx.bump('castle.great'); break outer; }
           }
         }
       }
@@ -453,6 +494,28 @@ export function layoutCastle(ctx: LayoutCtx, id: number): void {
   st.gates = [{ x: gatePt.x, z: gatePt.z }];
   st.x = used.cx; st.z = used.cz;
   s.sites[id].x = used.cx; s.sites[id].z = used.cz;
+  if (ctx.s.opts.castleLands) homeFarm(ctx, id, frame, W, D);
+}
+
+/** The home farm outside the gate: a few cottages along the way in, a barn, a byre and a well, each where the ground lets it stand. */
+function homeFarm(ctx: LayoutCtx, id: number, frame: { x: number; z: number; rot: number }, W: number, D: number): void {
+  const st = ctx.s.settlements[id], p = { x: 0, z: 0 };
+  const at = (kind: BuildingKind, role: string, spots: ReadonlyArray<readonly [number, number]>, turn: number): boolean => {
+    for (const [lx, lz] of spots) for (const jog of [0, 5, -5]) {
+      localToWorld(frame, lx + jog, lz, p);
+      if (ctx.place(id, kind, p.x, p.z, normAngle(frame.rot + (lx < 0 ? turn : -turn)), { role, level: 1, gap: 2, maxRange: 5 })) return true;
+    }
+    return false;
+  };
+  const z0 = D / 2 + 34;
+  let homes = 0;
+  // on both sides of the way in, their doors to it
+  for (const side of [-1, 1]) for (let k = 0; k < 3; k++) if (at('cottage', 'house', [[side * 19, z0 + k * 17], [side * 27, z0 + k * 17 + 4], [side * (W / 2 + 26), D * 0.3 - k * 18]], Math.PI / 2)) homes++;
+  at('barn', 'storage', [[-42, z0 + 8], [42, z0 + 8], [-W / 2 - 30, -D * 0.2], [W / 2 + 30, -D * 0.2]], Math.PI / 2);
+  at('cowshed', 'lord_farm', [[44, z0 + 30], [-44, z0 + 30], [-W / 2 - 28, D * 0.1], [W / 2 + 28, D * 0.1]], Math.PI / 2);
+  at('henhouse', 'lord_farm', [[31, z0 + 14], [-31, z0 + 14], [31, z0 + 30]], 0);
+  at('well', 'well', [[-10, z0 + 24], [10, z0 + 24], [-10, z0 + 42]], 0);
+  if (homes) { st.population += homes * 4; ctx.bump('castle.farm'); }
 }
 
 /** Monastic compound: church, cloister, infirmary, outbuildings, gatehouse. */

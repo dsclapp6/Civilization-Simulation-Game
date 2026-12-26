@@ -3,7 +3,7 @@
 // Fenchester are dearer to you, or shut. A pure record kept in `state.ext.standing`; it fades slowly towards nothing.
 //   −100 … −55 hated (the gates are barred till amends are made) · −55 … −15 distrusted (double toll) · −15 … 15 unknown ·
 //   15 … 50 liked (half toll) · 50 … 100 honoured (no toll)
-import { clamp } from '../../core/math';
+import { clamp, hash01 } from '../../core/math';
 import type { Simulation } from '../sim';
 import type { StandingApi } from '../wave3';
 
@@ -17,6 +17,8 @@ interface Save {
   land: Record<number, number>;
   /** By settlement: the day its gate toll was last paid. */
   toll: Record<number, number>;
+  /** The day a permit for his horse runs to, by place. */
+  horse?: Record<number, number>;
 }
 
 export const HATED = -55, DISTRUSTED = -15, LIKED = 15, HONOURED = 50;
@@ -44,6 +46,9 @@ export function amendsFor(standing: number): number { return Math.round(40 + Mat
 export interface StandingRuntime extends StandingApi {
   /** Pays the day's toll (the caller takes the money). */
   payToll(settlement: number): void;
+  /** Additive: may his horse go in there with him? 'city' = the city lets no strange horse in without a permit; a year's permit is written. */
+  horse(settlement: number): { needed: boolean; held: boolean; permit: number; bribe: number };
+  permitHorse(settlement: number, days: number): void;
   /** Sets it outright (the story: a city that honours its champion). */
   atLeast(settlement: number, value: number, why: string): void;
   dispose(): void;
@@ -103,6 +108,13 @@ export function installStanding(sim: Simulation, env: { mounted?: () => boolean 
       return { pence: t.pence, barred: t.barred, paid: paid || (!t.barred && t.pence === 0) };
     },
     payToll(s) { read().toll[s] = Math.floor(sim.absDay); touch(); },
+    horse(s) {
+      const set = sim.world.settlements[s], t = api.toll(s), d = read();
+      const needed = !!t && !!set && (set.kind === 'city' || hash01(s, 4711) < 0.5);
+      const word = of(s), k = word >= 25 ? 0.6 : word <= -15 ? 1.6 : 1, big = set?.kind === 'city' ? 1 : 0.6;
+      return { needed, held: !needed || (d.horse?.[s] ?? -1) >= Math.floor(sim.absDay), permit: Math.round(48 * k * big), bribe: Math.round(30 * k * big) };
+    },
+    permitHorse(s, days) { (read().horse ??= {})[s] = Math.floor(sim.absDay) + days; touch(); },
     version: () => rev,
     dispose() { for (const off of offs.splice(0)) off(); if (sim.services.standing === api) sim.services.standing = undefined; },
   };

@@ -53,7 +53,7 @@ export const GOOD_ICON: Record<GoodCategory, IconName> = {
 
 export const GOOD_CATEGORY_LABEL: Record<GoodCategory, string> = {
   grain: 'Grain', food: 'Food', drink: 'Drink', produce: 'Produce', material: 'Materials', textile: 'Cloth',
-  fuel: 'Fuel', metal: 'Metal', tool: 'Tools', weapon: 'Weapons', armour: 'Armour', clothing: 'Clothing',
+  fuel: 'Fuel', metal: 'Metal', tool: 'Tools', weapon: 'Weapons', armour: 'Armor', clothing: 'Clothing',
   livestock: 'Livestock', misc: 'Other',
 };
 
@@ -62,7 +62,7 @@ export const SLOT_ICON: Record<EquipSlot, IconName> = {
 };
 
 export const SLOT_LABEL: Record<EquipSlot, string> = {
-  main: 'Main hand', off: 'Off hand', body: 'Clothing', armour: 'Armour', helmet: 'Head', back: 'Back', mount: 'Mount',
+  main: 'Main hand', off: 'Off hand', body: 'Clothing', armour: 'Armor', helmet: 'Head', back: 'Back', mount: 'Mount',
 };
 
 export const SLOT_ORDER: readonly EquipSlot[] = ['helmet', 'body', 'armour', 'main', 'off', 'back', 'mount'];

@@ -61,13 +61,18 @@ describe('plague', () => {
       noPlayer(a.sim);
       const origin = hub(a);
       a.adv.happenings.trigger!('plague', origin);
-      const plagues = (): number => a.adv.happenings.active().filter((r) => r.kind === 'plague').length;
+      const of = (r: { data?: Record<string, number> }): number => r.data?.wave ?? -1;
+      const first = of(a.adv.happenings.active().find((r) => r.kind === 'plague') as never);
+      // (this one: the land may be struck by another of its own in the month that follows, which is no return of it)
+      const plagues = (): number => a.adv.happenings.active().filter((r) => r.kind === 'plague' && of(r as never) === first).length;
+      const other = new Set<number>();
+      a.sim.events.on('happening', (e) => { if (e.phase === 'start' && e.kind === 'plague' && a.adv.happenings.active().some((r) => r.kind === 'plague' && r.settlement === e.settlement && of(r as never) !== first)) other.add(e.settlement); });
       // the wave runs as long as it runs (it hops along the roads); then the epidemic needs time to fade from its peak (x0.86 a day)
       for (let d = 0; d < 120 && (d < 2 || plagues() > 0); d++) a.sim.advanceDays(1);
       expect(plagues(), `${seed}: the wave ends`).toBe(0);
       a.sim.advanceDays(32);
       expect(plagues(), `${seed}: and does not come back`).toBe(0);
-      for (const ss of a.sim.state.settlements.values()) expect(ss.epidemic, `${seed}: settlement ${ss.id}`).toBeLessThan(0.05);
+      for (const ss of a.sim.state.settlements.values()) if (!other.has(ss.id)) expect(ss.epidemic, `${seed}: settlement ${ss.id}`).toBeLessThan(0.05);
       expect(a.sim.state.chronicle.some((c) => /plague/i.test(c.text))).toBe(true);
     }
   });

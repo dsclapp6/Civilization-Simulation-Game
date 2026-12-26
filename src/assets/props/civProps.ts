@@ -167,6 +167,48 @@ export const CIV_PROPS: Record<string, Fn> = {
     }
     void lod;
   },
+  mask_pole(b, r, lod) {
+    // what the wild tribes set round a hearth: a crooked pole, a beast's skull on it, rags and bones hanging
+    const lean = (r() - 0.5) * 0.3, h = 2.1 + r() * 0.5;
+    b.beam([0, -0.2, 0], [lean, h, 0], 0.09, 0.09, WOOD_D);
+    b.beam([lean * 0.8 - 0.42, h - 0.45, 0], [lean * 0.8 + 0.42, h - 0.38, 0], 0.05, 0.05, WOOD);
+    b.blob(lean, h + 0.12, 0.03, 0.14, 0.15, 0.17, 0xddd2b8, 0.08, lod === 0 ? 1 : 0, 5);
+    b.box(lean - 0.07, h - 0.08, 0.1, lean + 0.07, h + 0.04, 0.3, 0xd2c5a6);
+    for (const s of [-1, 1]) {
+      b.box(lean + s * 0.07 - 0.03, h + 0.12, 0.17, lean + s * 0.07 + 0.03, h + 0.18, 0.21, 0x14100c);
+      b.beam([lean + s * 0.1, h + 0.2, 0], [lean + s * 0.34, h + 0.36, -0.02], 0.045, 0.045, 0xb8a684);
+      b.beam([lean + s * 0.34, h + 0.36, -0.02], [lean + s * 0.38, h + 0.62, 0.02], 0.03, 0.03, 0xcabb98);
+      const x = lean * 0.8 + s * 0.34;
+      b.box(x - 0.09, h - 1.05, -0.012, x + 0.09, h - 0.42, 0.012, s < 0 ? 0x6c2a22 : 0x3a3630);
+      if (lod === 0) b.beam([x - s * 0.17, h - 0.42, 0], [x - s * 0.17, h - 0.8, 0.02], 0.025, 0.025, 0xe0d6bc);
+    }
+  },
+  barricade(b, r, lod) {
+    // stakes for keeping horse and cart out of a road: a trunk with sharpened poles through it both ways, lashed, a board nailed across
+    const L = 1.3, y = 0.62;
+    b.tube([-L, y, 0], [L, y + (r() - 0.5) * 0.08, 0], 0.11, 0.095, lod === 0 ? 7 : 5, { side: BARK, top: LOG_END, bottom: LOG_END });
+    const n = lod === 0 ? 6 : 4;
+    for (let i = 0; i < n; i++) {
+      const x = -L + 0.2 + ((2 * L - 0.4) * i) / (n - 1), s = i % 2 ? 1 : -1, j = (r() - 0.5) * 0.1, h = 1.28 + r() * 0.2;
+      const top: [number, number, number] = [x + j, h, s * (0.72 + r() * 0.08)];
+      b.tube([x, -0.12, -s * 0.8], top, 0.055, 0.05, 5, WOOD);
+      b.tube(top, [top[0] + j * 0.2, top[1] + 0.17, top[2] + s * 0.19], 0.05, 0.004, 5, LOG_END);
+      if (lod === 0) b.tube([x - 0.07, y, 0], [x + 0.07, y, 0], 0.125, 0.125, 7, COL.rope, { caps: false });
+    }
+    if (lod === 0) b.beam([-L * 0.8, 0.34, 0.42], [L * 0.75, 0.46, 0.4], 0.03, 0.17, WOOD_D);
+  },
+  brush_bed(b, r, lod) {
+    // a long low heap of bracken, trodden to a man's length, with cut boughs round its edge
+    const GREEN = [0x5c6b34, 0x6d7a3c, 0x7c7040, 0x4e5c2c];
+    b.box(-0.5, 0, -1.0, 0.5, 0.14, 1.0, { side: 0x5a5a30, top: 0x72743e });
+    const n = lod === 0 ? 34 : 14;
+    for (let i = 0; i < n; i++) {
+      const a = r() * Math.PI * 2, e = i % 3 ? 1 : 0.55, x = Math.sin(a) * 0.52 * e, z = Math.cos(a) * 1.02 * e, t = a + (r() - 0.5) * 1.6, l = 0.28 + r() * 0.26;
+      const c = GREEN[i % 4], y = 0.09 + r() * 0.1;
+      b.tube([x - Math.sin(t) * l * 0.5, y, z - Math.cos(t) * l * 0.5], [x + Math.sin(t) * l * 0.5, y + (r() - 0.3) * 0.12, z + Math.cos(t) * l * 0.5], 0.045, 0.012, 3, { side: c, top: c, bottom: c });
+    }
+    b.box(-0.3, 0.13, 0.6, 0.3, 0.26, 0.92, { side: 0x6b6a3a, top: 0x83803f });
+  },
   straw_bundles(b, r, lod, _meta, size) {
     // bundles ("bottles") of thatching straw, tied twice, stacked in a heap
     const n = size > 0 ? Math.max(1, Math.min(8, size)) : 3;

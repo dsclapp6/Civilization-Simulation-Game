@@ -19,7 +19,7 @@ describe('road life and field edges (the targeted visual upgrade)', () => {
         count[it.kind] = (count[it.kind] ?? 0) + 1;
         if (OFF.has(world.groundAt(it.x, it.z))) bad.push(`${it.kind} on ground ${world.groundAt(it.x, it.z)}`);
         if (world.waterSurfaceAt(it.x, it.z) !== null) bad.push(`${it.kind} in water`);
-        if (Math.abs(it.y + 0.02 - world.heightAt(it.x, it.z)) > 1e-4) bad.push(`${it.kind} off the ground`);
+        if (it.kind !== 'sign_arm' && Math.abs(it.y + 0.02 - world.heightAt(it.x, it.z)) > 1e-4) bad.push(`${it.kind} off the ground`);
       }
     }
     expect(bad.slice(0, 5)).toEqual([]);

@@ -75,6 +75,11 @@ export function createAssetLibrary(): MillenniaAssetLibrary {
   let vegKits: VegetationKits | null = null;
   let cropKits: CropKits | null = null;
 
+  function veg(): VegetationKits {
+    if (!vegKits) { vegKits = createVegetationKits(u); vegKits.update(env); }
+    return vegKits;
+  }
+
   function getEntry(key: string, make: () => BuiltBuilding): CacheEntry {
     let e = cache.get(key);
     if (!e) {
@@ -95,6 +100,7 @@ export function createAssetLibrary(): MillenniaAssetLibrary {
     for (let i = 0; i < unused.length - MAX_UNUSED; i++) {
       const x = unused[i];
       for (const g of x.built.geos) g?.dispose();
+      x.built.ivy?.dispose();
       const disposeAnim = (a: BuiltAnim) => { a.geo?.dispose(); a.children.forEach(disposeAnim); };
       x.built.anims.forEach(disposeAnim);
       cache.delete(x.built.key);
@@ -153,6 +159,7 @@ export function createAssetLibrary(): MillenniaAssetLibrary {
         triangles += a.geo.getAttribute('position').count / 3;
       }
       parent.add(pivot);
+      if (a.kind === 'yawToWind') pivot.rotation.y = Math.PI;
       spinners.push({ obj: pivot, kind: a.kind, speed: a.speed, phase: (req.seed % 97) * 0.37 });
       for (const c of a.children) addAnim(c, pivot, a.pivot);
     };
@@ -186,6 +193,10 @@ export function createAssetLibrary(): MillenniaAssetLibrary {
       emitters: built.emitters.map((e) => ({ kind: e.kind as FxEvent['kind'], position: new THREE.Vector3(e.pos[0], e.pos[1], e.pos[2]), rate: e.rate })),
       firePoints: built.fire.map((p) => new THREE.Vector3(p[0], p[1], p[2])),
       triangles,
+      ivy: built.ivy ? {
+        geometry: built.ivy, material: veg().ivy(), radius: built.ivy.boundingSphere!.radius + built.ivy.boundingSphere!.center.length(),
+        triangles: built.ivy.getAttribute('position').count / 3,
+      } : undefined,
       update(t: number, dt: number): void {
         const windSpeed = Math.hypot(env.windX, env.windZ);
         // Wind in building-local space: flags stream downwind (+x towards it), mills face upwind (+z).
@@ -202,7 +213,8 @@ export function createAssetLibrary(): MillenniaAssetLibrary {
           else if (s.kind === 'swing') s.obj.rotation.z = Math.sin(t * 1.7 + s.phase) * s.speed * (0.3 + Math.min(1, windSpeed / 8));
           else if (s.kind === 'yawToWind') {
             // Turn the post-mill buck to face into the wind (its sails face local +z).
-            const target = upwindYaw;
+            // (never over the door on its +z side: with the wind from there it stands side on, and turns round by the back)
+            const target = Math.abs(upwindYaw) < 1.9 ? (upwindYaw < 0 ? -1.9 : 1.9) : upwindYaw;
             const d = Math.atan2(Math.sin(target - s.obj.rotation.y), Math.cos(target - s.obj.rotation.y));
             s.obj.rotation.y += d * Math.min(1, dt * 0.15);
           }
@@ -326,12 +338,10 @@ export function createAssetLibrary(): MillenniaAssetLibrary {
     },
     building,
     vegetation(kind: ScatterKind, lod: 0 | 1 | 2): InstancedKit {
-      if (!vegKits) { vegKits = createVegetationKits(u); vegKits.update(env); }
-      return vegKits.get(kind, lod);
+      return veg().get(kind, lod);
     },
     groundCover(kind: CoverKind): InstancedKit {
-      if (!vegKits) { vegKits = createVegetationKits(u); vegKits.update(env); }
-      return vegKits.cover(kind);
+      return veg().cover(kind);
     },
     crop(kind: CropKind, stage: 0 | 1 | 2 | 3): InstancedKit {
       if (!cropKits) { cropKits = createCropKits(u); cropKits.update(env); }

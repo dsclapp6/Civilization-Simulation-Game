@@ -6,8 +6,8 @@ import type { P2 } from '../core/math';
 import { yawTo } from '../core/math';
 import { DAY_SECONDS, isNight, toDate } from '../core/time';
 import type {
-  AnimalDrawItem, BannerView, TorchView, BuildingView, CharacterDrawItem, ClockView, FloatText, FallView, FortView, FxEvent, Heraldry, MapMarker, PlayerView, ProjectileDrawItem,
-  SiegeWorkDrawItem, PloughingView, SimView, StripTask, StripView, ViewMode, WeatherView, WorldMarker, WorldPropView,
+  AnimalDrawItem, BannerView, TorchView, BuildingView, CharacterDrawItem, ClockView, FloatText, FallView, FortView, FxEvent, Heraldry, MapMarker, PlayerView, FlyerView, SwimmerView, ProjectileDrawItem,
+  SiegeWorkDrawItem, PloughingView, SimView, StripTask, StripView, ViewMode, WeatherView, LeadView, WorldMarker, WorldPropView, PropKnock,
 } from '../core/view';
 import type { WorldModel } from '../world/types';
 import { AppearanceCache } from './appearance';
@@ -32,7 +32,13 @@ export interface ViewSources {
   worldProps?: () => readonly WorldPropView[];
   worldPropsVersion?: () => number;
   worldMarkers?: () => readonly WorldMarker[];
+  lead?: () => LeadView | null;
   drainFloaters?: () => readonly FloatText[];
+  /** The numbers of the player's fights (combat/arena.ts). */
+  drainNumbers?: () => readonly FloatText[];
+  drainKnocks?: () => readonly PropKnock[];
+  swimmers?: () => readonly SwimmerView[];
+  flyers?: () => readonly FlyerView[];
   /** Strips with a task under way and how far it has got (economy/stripfeed.ts); `stripWorkVersion` moves when that changes visibly. */
   stripWork?: () => ReadonlyArray<{ id: number; task: StripTask; work: number }>;
   stripWorkVersion?: () => number;
@@ -61,6 +67,9 @@ const EMPTY_FLOATERS: readonly FloatText[] = [];
 const NO_PLOUGHS: PloughingView = { gear: [], fronts: [] };
 const EMPTY_WORKS: readonly SiegeWorkDrawItem[] = [];
 const EMPTY_FORTS: readonly FortView[] = [];
+const NO_KNOCKS: readonly PropKnock[] = [];
+const NO_FLYERS: readonly FlyerView[] = [];
+const NO_SWIMMERS: readonly SwimmerView[] = [];
 const EMPTY_FALLS: readonly FallView[] = [];
 
 /** Buildings that fly a flag of their own: the lord's of the place where their owner bears no arms. */
@@ -458,10 +467,17 @@ export class SimViewImpl implements SimView {
   // ---- clarity & feedback sources (empty unless a module installs them) ----
   worldPropsVersion(): number { return this.sources.worldPropsVersion ? this.sources.worldPropsVersion() : 0; }
   worldProps(): readonly WorldPropView[] { return this.sources.worldProps ? this.sources.worldProps() : EMPTY_PROPS; }
+  lead(): LeadView | null { return this.sources.lead ? this.sources.lead() : null; }
   worldMarkers(): readonly WorldMarker[] { return this.sources.worldMarkers ? this.sources.worldMarkers() : EMPTY_MARKERS; }
-  drainFloaters(): readonly FloatText[] { return this.sources.drainFloaters ? this.sources.drainFloaters() : EMPTY_FLOATERS; }
+  drainFloaters(): readonly FloatText[] {
+    const a = this.sources.drainFloaters ? this.sources.drainFloaters() : EMPTY_FLOATERS, b = this.sources.drainNumbers ? this.sources.drainNumbers() : EMPTY_FLOATERS;
+    return b.length === 0 ? a : a.length === 0 ? b : [...a, ...b];
+  }
+  drainKnocks(): readonly PropKnock[] { return this.sources.drainKnocks ? this.sources.drainKnocks() : NO_KNOCKS; }
   ploughing(): PloughingView { return this.sources.ploughing ? this.sources.ploughing() : NO_PLOUGHS; }
   siegeWorks(): readonly SiegeWorkDrawItem[] { return this.sources.siegeWorks ? this.sources.siegeWorks() : EMPTY_WORKS; }
+  swimmers(): readonly SwimmerView[] { return this.sources.swimmers ? this.sources.swimmers() : NO_SWIMMERS; }
+  flyers(): readonly FlyerView[] { return this.sources.flyers ? this.sources.flyers() : NO_FLYERS; }
   falls(): readonly FallView[] { return this.sources.falls ? this.sources.falls() : EMPTY_FALLS; }
   forts(): readonly FortView[] { return this.sources.forts ? this.sources.forts() : EMPTY_FORTS; }
   fortsVersion(): number { return this.sources.fortsVersion ? this.sources.fortsVersion() : 0; }

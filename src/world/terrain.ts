@@ -2,10 +2,12 @@
 import { Simplex2, smoothstep as _smoothstep } from '../core/noise';
 import { WORLD_SIZE } from './types';
 import * as G from './grid';
+import { onWorldSize } from './types';
 import { boxBlur, distanceTransform, labelComponents, slopeField } from './grid';
 
 // Local copies: imported bindings are slow getters under some loaders, and this file has hot loops.
-const { CELL, N, NN } = G;
+let { CELL, N, NN } = G;
+onWorldSize(() => { ({ CELL, N, NN } = G); });
 const smoothstep = _smoothstep;
 import { lap, lapReset, type GenState } from './state';
 

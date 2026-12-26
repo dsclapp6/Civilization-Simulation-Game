@@ -15,7 +15,7 @@
 .mu-hud-bar .mu-bar { flex: 1; height: 11px; }
 .mu-hud-bar svg.hp { color: var(--vermilion); }
 .mu-hud-bar svg.sta { color: #4f7e24; }
-.mu-hud-num { flex: none; width: 26px; text-align: right; font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.mu-hud-num { flex: none; min-width: 26px; text-align: right; font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .mu-hud-player.hurt .mu-bar.hp { animation: mu-pulse 1.6s infinite; }
 .mu-hud-player.critical { box-shadow: 0 0 0 1px #1f1309, 0 0 0 2px rgba(190, 40, 24, 0.95), 0 0 0 3px #1f1309, 0 0 22px rgba(220, 40, 20, 0.55), inset 0 0 18px rgba(120, 78, 22, 0.26); }
 .mu-hud-lower { margin-top: 8px; min-height: 28px; }
@@ -285,7 +285,9 @@
 .mu-feed-bar:hover, .mu-feed.folded .mu-feed-bar { opacity: 1; }
 .mu-tracker.folded .mu-tracker-step, .mu-tracker.folded .mu-tracker-hint, .mu-tracker.folded .mu-tracker-prog,
 .mu-tracker.folded .mu-tracker-where, .mu-tracker.folded .mu-tracker-reward, .mu-tracker.folded .mu-tracker-foot,
-.mu-tracker.folded .mu-tracker-empty { display: none; }
+.mu-tracker.folded .mu-tracker-empty, .mu-tracker.folded .mu-tracker-tale { display: none; }
+.mu-tracker-tale { font-size: 13px; line-height: 1.35; color: var(--ink-2); margin: 0 0 6px; }
+.mu-tracker-key0 { height: 18px; min-width: 18px; font-size: 11px; }
 .mu-tracker.folded .mu-tracker-title { margin-bottom: 0; font-size: 15px; }
 .mu-guide.folded p, .mu-guide.folded .mu-guide-keys, .mu-guide.folded .mu-guide-foot { display: none; }
 .mu-hud-clockrow > .mu-fold { align-self: flex-start; }
@@ -348,7 +350,7 @@
 .mu-hud.mu-compact .mu-plate::before, .mu-hud.mu-compact .mu-plate::after { display: none; }
 .mu-hud.mu-compact .mu-hud-player { padding: 7px 11px 8px; }
 .mu-hud.mu-compact .mu-hud-name { font-size: 14.5px; }
-.mu-hud.mu-compact .mu-hud-meta, .mu-hud.mu-compact .mu-hud-num { display: none; }
+.mu-hud.mu-compact .mu-hud-meta { display: none; }
 .mu-hud.mu-compact .mu-hud-bar { margin-top: 4px; gap: 5px; }
 .mu-hud.mu-compact .mu-hud-bar .mu-bar { height: 5px; border-radius: 3px; }
 .mu-hud.mu-compact .mu-hud-bar svg { width: 12px; height: 12px; }
@@ -424,3 +426,13 @@ body.mu-looking .mu-hud-prompt { display: none; }
 .mu-hud-lvl { margin-left: 8px; padding: 0 6px; border: 1px solid currentColor; border-radius: 3px; font-size: 12px; opacity: .85; white-space: nowrap; }
 .mu-hud-lvl.hard { color: #e2b04a; opacity: 1; }
 .mu-hud-lvl.beyond { color: #e0705a; opacity: 1; }
+
+/* the breath held under water, under the compass */
+.mu-hud > .mu-breath { position: absolute; left: 50%; top: 84px; transform: translate(-50%, -6px); display: flex; align-items: center; gap: 7px; padding: 4px 9px 4px 7px; border-radius: 3px; background: rgba(12, 26, 34, 0.82); box-shadow: 0 0 0 1px rgba(160, 214, 224, 0.5); color: #d9f2f6; opacity: 0; transition: opacity 0.25s, transform 0.25s; pointer-events: none; }
+.mu-hud > .mu-breath.on { opacity: 1; transform: translate(-50%, 0); }
+.mu-breath-bar { display: block; width: 168px; height: 8px; border-radius: 2px; background: rgba(0, 0, 0, 0.55); overflow: hidden; }
+.mu-breath-bar > i { display: block; height: 100%; background: linear-gradient(#bfeaf2, #6fb9c9); }
+.mu-breath.low .mu-breath-bar > i { background: linear-gradient(#ff9a7a, #c8412a); }
+.mu-breath.low { animation: mu-breath-low 0.8s ease-in-out infinite alternate; }
+@keyframes mu-breath-low { to { box-shadow: 0 0 0 2px rgba(224, 88, 60, 0.95); } }
+@media (prefers-reduced-motion: reduce) { .mu-breath.low { animation: none; } }

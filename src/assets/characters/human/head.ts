@@ -460,6 +460,48 @@ function buildHoodShell(b: MeshBuilder, d: HumanDims, hf: HeadFrame, color: numb
   b.bind(HB.head).flag(MAT.cloth);
 }
 
+/** The masks of the wild tribes: a shell before the face from the brow to the chin, tied round the head, with what makes it theirs. */
+function buildMask(b: MeshBuilder, hf: HeadFrame, kind: string, look: CharacterLook): void {
+  const hh = hf.hh, bone = kind === 'mask_skull', crow = kind === 'mask_crow', horn = kind === 'mask_horn';
+  const c = bone ? 0xd9ceb4 : crow ? 0x24242a : horn ? 0x6b2f22 : 0x7a6242;
+  const ring = (f: number, add: number): Ring => { const r = hf.at(f); return { y: r.y, rx: r.rx + add * hh, rz: r.rz + (add + 0.02) * hh, z: r.z + 0.015 * hh }; };
+  b.color(c).flag(crow ? MAT.leather : MAT.wood);
+  // the shell, bulging at the cheeks; its edge a shade darker
+  b.loft([ring(0.02, 0.03), ring(0.2, 0.06), ring(0.42, 0.065), ring(0.62, 0.06), ring(0.8, 0.045)], { seg: 10, arc: [-1.25, 1.25] });
+  b.color(shade(c, 0.7)).loft([ring(0.76, 0.055), ring(0.83, 0.05)], { seg: 10, arc: [-1.3, 1.3] });
+  // the thong round the back of the head
+  b.color(0x3a2a1c).flag(MAT.leather).loft([ring(0.55, 0.03), ring(0.6, 0.03)], { seg: 10, arc: [1.1, TAU - 1.1] });
+  // eyes: two dark holes, the brow over them
+  const eye = hf.at(0.52), fz = eye.z + eye.rz + 0.075 * hh;
+  for (const s of [1, -1]) {
+    b.color(0x0c0a08).flag(MAT.cloth).sphere(s * eye.rx * 0.46, eye.y, fz - 0.05 * hh, 0.085 * hh, 0.07 * hh, 0.05 * hh, 7, 5);
+    if (!crow) b.color(shade(c, 0.82)).flag(MAT.wood).push().translate(s * eye.rx * 0.46, eye.y + 0.085 * hh, fz - 0.02 * hh).rotate(0, 0, -s * 0.28).box(0, 0, 0, 0.24 * hh, 0.045 * hh, 0.06 * hh).pop();
+  }
+  const mouth = hf.at(0.16), mz = mouth.z + mouth.rz + 0.075 * hh;
+  if (bone) {
+    // a wolf's upper jaw over his own, teeth down
+    b.color(shade(c, 0.94)).loft([{ y: hf.at(0.2).y, rx: 0.15 * hh, rz: 0.2 * hh, z: mz + 0.02 * hh }, { y: hf.at(0.42).y, rx: 0.13 * hh, rz: 0.12 * hh, z: mz - 0.01 * hh }], { seg: 8, capStart: true, capEnd: true });
+    for (let i = -2; i <= 2; i++) b.color(0xf0e8d2).tube(i * 0.055 * hh, hf.at(0.2).y, mz + (0.17 - Math.abs(i) * 0.03) * hh, i * 0.055 * hh, hf.at(0.2).y - (Math.abs(i) === 2 ? 0.13 : 0.07) * hh, mz + (0.17 - Math.abs(i) * 0.03) * hh, 0.018 * hh, 0.004 * hh, 4);
+  } else if (crow) {
+    const n = hf.at(0.4);
+    b.color(0x3b3428).flag(MAT.wood).tube(0, n.y, fz - 0.06 * hh, 0, n.y - 0.24 * hh, fz + 0.46 * hh, 0.1 * hh, 0.012 * hh, 7);
+    for (let i = -3; i <= 3; i++) { const t = hf.at(0.85); b.color(i % 2 ? 0x1b1b20 : 0x33343c).flag(MAT.cloth).push().translate(i * 0.12 * hh, t.y, t.z + 0.05 * hh).rotate(-0.55, 0, -i * 0.2).box(0, 0.22 * hh, 0, 0.09 * hh, 0.44 * hh, 0.015 * hh, 0.3, 1).pop(); }
+  } else if (horn) {
+    for (const s of [1, -1]) {
+      const t = hf.at(0.8), x0 = s * t.rx * 0.75, y0 = t.y, z0 = t.z + 0.12 * hh;
+      b.color(0xcdbf9f).flag(MAT.wood).tube(x0, y0, z0, x0 + s * 0.3 * hh, y0 + 0.2 * hh, z0 + 0.04 * hh, 0.07 * hh, 0.055 * hh, 6);
+      b.color(0xb5a27e).tube(x0 + s * 0.3 * hh, y0 + 0.2 * hh, z0 + 0.04 * hh, x0 + s * 0.4 * hh, y0 + 0.52 * hh, z0 + 0.02 * hh, 0.055 * hh, 0.01 * hh, 6);
+    }
+    b.color(0xd8cdb0).box(0, mouth.y + 0.02 * hh, mz, 0.26 * hh, 0.06 * hh, 0.03 * hh);
+  } else {
+    // bark: a long slab, moss on the brow and three strokes of white down each cheek
+    b.color(0x5a4630).box(0, hf.at(0.4).y, fz - 0.01 * hh, 0.1 * hh, 0.34 * hh, 0.07 * hh, 0.7, 0.6);
+    b.color(0x5f7038).flag(MAT.cloth); for (let i = -2; i <= 2; i++) { const t = hf.at(0.82); b.sphere(i * 0.13 * hh, t.y + 0.02 * hh, t.z + t.rz * (1 - Math.abs(i) * 0.12) + 0.03 * hh, 0.09 * hh, 0.06 * hh, 0.07 * hh, 6, 4); }
+    b.color(0xe6dfcc); for (const s of [1, -1]) for (let i = 0; i < 3; i++) b.box(s * (0.14 + i * 0.075) * hh, hf.at(0.26).y, mz - (0.0 + i * 0.045) * hh, 0.022 * hh, 0.16 * hh, 0.03 * hh);
+  }
+  void look;
+}
+
 function buildHeadwear(b: MeshBuilder, look: CharacterLook, d: HumanDims, hf: HeadFrame, hair: number): void {
   const hh = hf.hh;
   const hw = look.clothing.headwear;
@@ -535,6 +577,9 @@ function buildHeadwear(b: MeshBuilder, look: CharacterLook, d: HumanDims, hf: He
       }
       break;
     }
+    case 'mask_skull': case 'mask_crow': case 'mask_horn': case 'mask_bark':
+      buildMask(b, hf, hw, look);
+      break;
     case 'veil':
       buildVeil(b, d, hf, hc ?? 0xf0ebe0, false);
       break;

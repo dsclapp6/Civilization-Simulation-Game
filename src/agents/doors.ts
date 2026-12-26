@@ -1,9 +1,9 @@
 // Doors (docs/INTERIORS.md): every doorway of a plan has a leaf that is shut or open — a view of the zone, not saved. People
 // open and shut them as they go in and out (a pass opens a door for a moment and it swings to behind them), a workshop's,
-// an alehouse's, a barn's door stands open in working hours and a church's by day, a home's is shut. At night a home is
-// locked to anyone but its household and their servants, the invited and the law; a shut-up place (a workshop, a store, a
-// church, a hall) is locked too. A locked door can be forced (src/player: "Force the door"), which breaks it until the morning
-// and is a crime the law hears about.
+// a smithy's and an alehouse's stand open in working hours and a church's by day, every other is shut. A home and a store are
+// barred by day and by night to anyone but the household and their servants, those who work there, the invited and the law: knock,
+// and whoever is in may open. A workshop, a church, a hall is open in its hours and locked when it is shut up. A locked door
+// can be picked (sim/burglary.ts) or forced (app/interior.ts), either of which leaves it unlocked until the morning, and is a crime.
 import type { BuildingKind } from '../content/types';
 import type { BuildingState, GameState, Person, PersonId } from '../sim/state';
 import type { Interiors, Loaded } from './nav/interiors';
@@ -22,6 +22,9 @@ const WORK_OPEN = new Set<BuildingKind>([
   'smithy', 'carpenter', 'tannery', 'weaver', 'bakehouse', 'brewhouse', 'slaughterhouse', 'alehouse', 'tavern', 'watermill', 'fulling_mill',
   'barn', 'tithe_barn', 'stable', 'cowshed', 'warehouse', 'guildhall', 'market_hall', 'school', 'library', 'infirmary',
 ]);
+/** What is kept in them is somebody's: locked at any hour, like a home. */
+const STORES = new Set<BuildingKind>(['barn', 'tithe_barn', 'granary', 'warehouse', 'gaol', 'library', 'cloister']);
+const INNS = new Set<BuildingKind>(['alehouse', 'tavern']);
 const CHURCHES = new Set<BuildingKind>(['chapel', 'church', 'abbey_church', 'cathedral', 'cloister']);
 /** Open day and night (a garrison's tower, an alehouse at night is still kept open until late). */
 const NEVER_LOCKED = new Set<BuildingKind>(['tower', 'gatehouse', 'barracks', 'motte', 'infirmary', 'pigsty', 'henhouse', 'cowshed', 'stable', 'sheepfold']);
@@ -37,6 +40,9 @@ export class DoorBook {
   private t = 0;
   private dayFrac = 0.5;
   private absDay = 0;
+
+  /** Is this person looked for in there (a task takes him in)? Set by the game; nobody bars a door to one he sent for. */
+  expected: ((p: Person, b: BuildingState) => boolean) | null = null;
 
   constructor(private readonly state: GameState, private readonly interiors: Interiors) {}
 
@@ -63,7 +69,8 @@ export class DoorBook {
     if (!d.outer) return false;
     const h = this.dayFrac * 24;
     if (CHURCHES.has(b.kind)) return h >= 6.5 && h < 19 && d.kind !== 'small';
-    if (WORK_OPEN.has(b.kind)) return h >= 7 && h < 18.5 && (d.kind === 'wide' || b.kind === 'alehouse' || b.kind === 'tavern' || b.kind === 'smithy' || b.kind === 'bakehouse');
+    if (STORES.has(b.kind)) return false;
+    if (WORK_OPEN.has(b.kind)) return h >= 7 && h < 18.5 && (INNS.has(b.kind) || b.kind === 'smithy' || (d.kind === 'wide' && b.kind !== 'stable'));
     return false;
   }
 
@@ -121,27 +128,47 @@ export class DoorBook {
     r.hand = this.t + HAND_HOLD;
   }
 
+  /** The lock was picked, or the key turned: nobody finds it so before the morning. The leaf stays shut. */
+  unlock(building: number, door: number): void {
+    const r = this.rec(building, door);
+    r.forced = Math.floor(this.absDay) + (this.dayFrac > 0.5 ? 1.25 : 0.25 + (this.dayFrac > 0.25 ? 1 : 0));
+    r.target = 0; r.shutAt = this.t + 1;
+  }
+
   isOpen(building: number, door: number): boolean { return this.angle(building, door) > 0.6; }
 
   /** The household let someone in: they may pass its doors until `until` (absolute day). */
   invite(person: PersonId, building: number, until: number): void { this.invites.set(person, { building, until }); }
 
   /** Is this door locked to this person now, and why? */
+  /** Does a length of wall come to this door of a tower (agents/nav/walls.ts passesOf)? */
+  towerWay: ((building: number, l: Loaded, d: { x: number; z: number }) => boolean) | null = null;
+
   lockFor(p: Person, b: BuildingState, door: number): DoorLock {
     const l = this.interiors.loaded.get(b.id) ?? this.interiors.placed(b);
     const d = l?.plan.doors[door];
     const open: DoorLock = { locked: false, why: '' };
     if (!d || !d.outer || d.open || d.kind === 'arch') return open;
+    // a tower's doors at the height of the wall-walk: barred where no wall comes to them
+    if (b.kind === 'tower' && d.y > 5) return this.towerWay?.(b.id, l!, d) ? open : { locked: true, why: 'It is barred: there is nothing beyond it but the drop.' };
     const r = this.recs.get(DoorBook.key(b.id, door));
     if (r && r.forced >= this.absDay) return open;
     if (NEVER_LOCKED.has(b.kind)) return open;
     const h = this.dayFrac * 24;
     const night = h < 5.5 || h >= 21;
-    const shutUp = night || (!HOMES.has(b.kind) && !CHURCHES.has(b.kind) && (h < 6 || h >= 20));
+    const own = HOMES.has(b.kind) || STORES.has(b.kind);
+    const shutUp = own || (INNS.has(b.kind) ? h < 6 || h >= 23.5 : night || (!CHURCHES.has(b.kind) && (h < 6 || h >= 20)));
     if (!shutUp) return open;
-    if (this.mayPass(p, b)) return open;
-    const what = HOMES.has(b.kind) ? 'The door is barred for the night.' : CHURCHES.has(b.kind) ? 'The church is locked for the night.' : 'The place is shut up for the night.';
+    if (this.mayPass(p, b) || this.expected?.(p, b)) return open;
+    const what = own ? (night ? 'The door is barred for the night.' : HOMES.has(b.kind) ? 'The door is barred.' : 'It is locked.') : CHURCHES.has(b.kind) ? 'The church is locked for the night.' : 'The place is shut up for the night.';
     return { locked: true, why: what };
+  }
+
+  /** Is it his own (his household's, or the house he serves)? What is in it is then no theft. */
+  owns(p: Person, b: BuildingState): boolean {
+    if (b.household && p.household === b.household) return true;
+    for (const hh of this.state.households.values()) if (hh.home === b.id && hh.members.includes(p.id)) return true;
+    return !!b.owner && p.house === b.owner;
   }
 
   /** The owner, his household and their servants, the invited and the law may pass a locked door. */
@@ -152,7 +179,8 @@ export class DoorBook {
     if (b.owner && p.house === b.owner && p.house !== 0) return true;
     const inv = this.invites.get(p.id);
     if (inv && inv.building === b.id && inv.until > this.absDay) return true;
-    if (LAW.has(p.career) && p.settlement === b.settlement) return true;
+    // (the lord's men go in where they are sent; the player's rank opens his own post, not people's homes)
+    if (LAW.has(p.career) && p.settlement === b.settlement && (p.id !== st.run.playerId || !b.household)) return true;
     // the clergy have the keys of their church
     if (CHURCHES.has(b.kind) && (p.career === 'priest' || p.career === 'monk' || p.career === 'nun' || p.career === 'prior' || p.career === 'abbot' || p.career === 'bishop' || p.career === 'clerk')) return true;
     return false;

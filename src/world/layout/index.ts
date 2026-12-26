@@ -8,7 +8,7 @@ import { findCrossings } from '../roads';
 import { repairLayout } from '../validate';
 import { layoutAbbey, layoutCastle } from './castle';
 import { layoutTown } from './town';
-import { layoutHamlet, layoutVillage } from './village';
+import { layoutHamlet, layoutInn, layoutVillage } from './village';
 
 export interface LayoutResult { ctx: LayoutCtx; tm: TerrainModel; }
 
@@ -23,7 +23,7 @@ export function generateLayouts(s: GenState, tm: TerrainModel): LayoutResult {
     const t0 = performance.now();
     switch (st.kind) {
       case 'village': layoutVillage(ctx, id); break;
-      case 'hamlet': layoutHamlet(ctx, id); break;
+      case 'hamlet': if (s.sites[id].tags.includes('inn')) layoutInn(ctx, id); else layoutHamlet(ctx, id); break;
       case 'town': layoutTown(ctx, id, false); break;
       case 'city': layoutTown(ctx, id, true); break;
       case 'castle': layoutCastle(ctx, id); break;

@@ -73,16 +73,16 @@ export class MockObjectives implements ObjectivesApi {
     const headName = this.person ? (st.persons.get(this.person) ? fullName(st.persons.get(this.person)!) : 'your family') : 'your family';
     const first = headName.split(' ')[0];
     const steps: ObjectiveStep[] = [
-      { text: `Meet your family: speak to ${first}`, hint: 'Walk up to them and click, or press E. They are expecting you.', done: false, target: this.target('person') },
+      { text: `Meet your family: speak to ${first}`, hint: 'Walk up to them and press E. They are expecting you.', done: false, target: this.target('person') },
       { text: 'Fetch water from the well', hint: 'Stand at the well and press E, or click it.', done: false, target: this.target('well') },
-      { text: 'Help on the family’s strip', hint: 'Walk onto the strip and click it: the work repeats until you walk away.', done: false, progress: 0, goal: 4, target: this.target('strip') },
+      { text: 'Help on the family’s strip', hint: 'Walk onto the strip and press E: the work repeats until you walk away.', done: false, progress: 0, goal: 4, target: this.target('strip') },
       { text: 'Go home and sleep', hint: 'At your own door press E (or hold it) and choose Sleep until dawn.', done: false, target: this.target('home') },
     ];
     this.objs = [
       { id: this.seq++, source: 'tutorial', title: 'Your first day', giver: this.person || undefined, why: 'A household lives by everyone’s work. Learn how things are done here.', steps, reward: 'Your father’s thanks, and a little skill', state: 'active', tracked: true, dueDay: undefined },
       {
         id: this.seq++, source: 'chore', title: 'Gather firewood', giver: this.person || undefined, why: 'The hearth is low and the nights are cold.',
-        steps: [{ text: 'Cut or gather 2 loads of firewood', hint: 'Click a tree or a pile of branches.', done: false, progress: 0, goal: 2 }, { text: 'Bring it home', done: false, target: this.target('home') }],
+        steps: [{ text: 'Cut or gather 2 loads of firewood', hint: 'Press E at a tree or a pile of branches.', done: false, progress: 0, goal: 2 }, { text: 'Bring it home', done: false, target: this.target('home') }],
         reward: '2d and your mother’s thanks', state: 'active', tracked: false, dueDay: Math.floor(this.sim.absDay) + 1,
       },
       {

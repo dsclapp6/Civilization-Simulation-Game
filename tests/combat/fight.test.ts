@@ -39,7 +39,7 @@ describe('melee fights', () => {
     expect(JSON.stringify(one.results)).toBe(JSON.stringify(two.results));
   });
 
-  it('armour and a shield: fewer of the wearers die, and they win more of the fights', () => {
+  it('armor and a shield: fewer of the wearers die, and they win more of the fights', () => {
     // in a fight to the death a man beaten down is killed (arena.lethal), so the measure is who dies and who wins,
     // not the blood lost (a dead man counts the same in either kit)
     let armouredDead = 0, bareDead = 0, armouredWon = 0, bareWon = 0;

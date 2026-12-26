@@ -1,6 +1,6 @@
 // The mouse: it looks (pointer lock, first person); Alt / Option frees the cursor to point and click; Esc gives it back.
 import { describe, expect, it } from 'vitest';
-import { CLICK_SLOP, MouseModes, escapeFor, mouseLook, type MouseCtx } from '../../src/app/inputLogic';
+import { MouseModes, escapeFor, mouseLook, type MouseCtx } from '../../src/app/inputLogic';
 import { cursorCss, cursorSvg } from '../../src/ui/core/cursors';
 import type { CursorKind } from '../../src/player/types';
 
@@ -9,31 +9,25 @@ const armed: MouseCtx = { ...looking, drawn: true };
 const unlocked: MouseCtx = { ...looking, locked: false };
 
 describe('the mouse looks', () => {
-  it('starts waiting for the click the browser needs; that click takes the pointer and never acts', () => {
+  it('starts waiting for the click the browser needs; that click takes the pointer and never strikes', () => {
     const m = new MouseModes();
     expect(m.state).toBe('wait');
-    const d = m.down(0, 50, 50, unlocked, 0);
-    expect(d.lock).toBe(true);
-    expect(m.attack).toBe(false);
-    const u = m.up(0, 50, 50, unlocked, 0.1);
-    expect(u.act).toBe(false);
-    expect(u.click).toBeNull();
+    const o = m.down(0, { ...unlocked, drawn: true });
+    expect(o.lock).toBe(true);
+    expect(o.draw).toBe(false);
     m.gained();
     expect(m.state).toBe('look');
+    expect(m.attack).toBe(false);
   });
 
   it('a button let go where the page could not hear it does not hold the shield up for good', () => {
     const m = new MouseModes();
     m.gained();
-    m.down(2, 5, 5, armed, 0);
-    m.down(0, 5, 5, armed, 0.1);
-    expect([m.attack, m.block]).toEqual([true, true]);
-    m.held(3); // both still down: nothing changes
-    expect([m.attack, m.block]).toEqual([true, true]);
-    m.held(1); // the right button is up, whoever heard it
-    expect([m.attack, m.block]).toEqual([true, false]);
+    m.down(2, armed); m.down(0, armed);
+    m.held(3);
+    expect(m.block && m.attack).toBe(true);
     m.held(0);
-    expect(m.attack).toBe(false);
+    expect(m.block || m.attack).toBe(false);
   });
 
   it('turns the view whenever the pointer is locked, with no button held', () => {
@@ -43,38 +37,35 @@ describe('the mouse looks', () => {
     expect(m.orbiting({ ...looking, active: false })).toBe(false);
   });
 
-  it('a tap of the left button while looking is the same as E on what is under the crosshair', () => {
+  it('the left button strikes, and asks for the weapon when it is put away; the right guards only with it drawn', () => {
     const m = new MouseModes();
     m.gained();
-    m.down(0, 640, 360, looking, 0);
+    expect(m.down(0, armed).draw).toBe(false);
+    expect(m.attack).toBe(true);
+    m.up(0);
     expect(m.attack).toBe(false);
-    m.travel(40, 30, true); // a locked pointer travels freely: no drag
-    expect(m.up(0, 640, 360, looking, 0.15).act).toBe(true);
-    m.down(0, 640, 360, looking, 1);
-    expect(m.up(0, 640, 360, looking, 2.5).act).toBe(false); // a long press is not a tap
+    expect(m.down(0, looking).draw).toBe(true);
+    expect(m.attack).toBe(true);
+    m.up(0);
+    m.down(2, armed);
+    expect(m.block).toBe(true);
+    m.up(2);
+    m.down(2, looking);
+    expect(m.block).toBe(false);
   });
 
-  it('with the weapon drawn the left button strikes and the right guards, and a tap acts on nothing', () => {
+  it('strikes all the same where the browser will not hand over the pointer', () => {
     const m = new MouseModes();
-    m.gained();
-    m.down(0, 1, 1, armed, 0);
+    const o = m.down(0, { ...unlocked, drawn: true, denied: true });
     expect(m.attack).toBe(true);
-    expect(m.up(0, 1, 1, armed, 0.1).act).toBe(false);
-    expect(m.attack).toBe(false);
-    m.down(2, 1, 1, armed, 1);
-    expect(m.block).toBe(true);
-    m.up(2, 1, 1, armed, 1.3);
-    expect(m.block).toBe(false);
-    // unarmed, the right button does nothing
-    m.down(2, 1, 1, looking, 2);
-    expect(m.block).toBe(false);
+    expect(o.lock).toBe(true); // it is asked for again
   });
 
   it('forgets every button when cleared (a panel opened, the window lost the focus)', () => {
     const m = new MouseModes();
     m.gained();
-    m.down(0, 0, 0, armed, 0);
-    m.down(2, 0, 0, armed, 0);
+    m.down(0, armed);
+    m.down(2, armed);
     m.clear();
     expect(m.attack).toBe(false);
     expect(m.block).toBe(false);
@@ -83,10 +74,10 @@ describe('the mouse looks', () => {
   it('does nothing while a panel holds the focus or the map is open, or off the view', () => {
     const m = new MouseModes();
     m.gained();
-    expect(m.down(0, 1, 1, { ...looking, active: false }, 0).act).toBe(false);
-    expect(m.up(0, 1, 1, { ...looking, active: false }, 0.1).act).toBe(false);
-    m.down(0, 1, 1, { ...looking, onView: false }, 0);
-    expect(m.up(0, 1, 1, looking, 0.1).act).toBe(false);
+    for (const c of [{ ...looking, active: false }, { ...looking, onView: false }]) {
+      expect(m.down(0, c)).toEqual({ lock: false, draw: false });
+      expect(m.attack).toBe(false);
+    }
   });
 });
 
@@ -104,38 +95,14 @@ describe('Alt / Option frees the cursor', () => {
     expect(m.state).toBe('look');
   });
 
-  it('with the cursor free a left press and release on the spot is a click on the world', () => {
+  it('with the cursor free a click on the world takes the mouse back: no blow, and no walk', () => {
     const m = new MouseModes();
     m.gained();
     m.toggle();
-    expect(m.down(0, 300, 200, unlocked, 1).lock).toBe(false); // free: a click does not take the mouse
-    const up = m.up(0, 300, 200, unlocked, 1.2);
-    expect(up.click).toEqual({ x: 300, y: 200 });
-    expect(up.act).toBe(false);
+    const o = m.down(0, { ...unlocked, drawn: true });
+    expect(o).toEqual({ lock: true, draw: false });
     expect(m.attack).toBe(false);
-  });
-
-  it('does not click after a drag, a long press, or off the view', () => {
-    const m = new MouseModes();
-    m.gained();
-    m.toggle();
-    m.down(0, 300, 200, unlocked, 1);
-    m.travel(CLICK_SLOP, 3, false);
-    expect(m.up(0, 320, 210, unlocked, 1.1).click).toBeNull();
-    m.down(0, 300, 200, unlocked, 1);
-    expect(m.up(0, 300, 200, unlocked, 2.5).click).toBeNull();
-    m.down(0, 300, 200, { ...unlocked, onView: false }, 1);
-    expect(m.up(0, 300, 200, unlocked, 1.1).click).toBeNull(); // the press never began on the view
-  });
-
-  it('never strikes or guards: the buttons only point and click', () => {
-    const m = new MouseModes();
-    m.gained();
-    m.toggle();
-    m.down(0, 10, 10, { ...unlocked, drawn: true }, 0);
-    m.down(2, 10, 10, { ...unlocked, drawn: true }, 0);
-    expect(m.attack).toBe(false);
-    expect(m.block).toBe(false);
+    expect(m.state).toBe('wait');
   });
 });
 

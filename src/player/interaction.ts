@@ -15,6 +15,9 @@ const CANDIDATES_TRIED = 4;
 
 type Prompt = NonNullable<PlayerHud['prompt']>;
 
+/** Deeds never offered as the plain key: setting fire with no torch lit, or breaking a door in. They are picked from the wheel. */
+export function grave(o: ActionOption): boolean { return (o.id === 'hero.burn' && o.priority < 10) || o.id === 'door.force'; }
+
 export class Interaction {
   /** The current target (a stable object, mutated in place); null when nothing is in reach. */
   target: InteractCandidate | null = null;
@@ -98,9 +101,10 @@ export class Interaction {
     t.x = chosen.x; t.z = chosen.z; t.distance = chosen.distance; t.label = chosen.label;
     this.target = t;
     this.options = list;
-    const def = list.find((o) => o.enabled) ?? null;
+    const def = list.find((o) => o.enabled && !grave(o)) ?? null;
     this.defaultOption = def;
-    const shown = def ?? list[0] ?? null;
+    // (when nothing but a grave deed is left, the key does nothing here: the deed waits on the wheel)
+    const shown = def ?? list.find((o) => !grave(o)) ?? null;
     if (shown) {
       this.prompt.label = shown.label;
       this.prompt.targetLabel = chosen.label;

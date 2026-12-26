@@ -21,15 +21,10 @@ function mesh(g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0): 
 
 export function anvil(): THREE.Group {
   const g = new THREE.Group();
-  g.add(mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.5, 7), mat(0x6a4a30), 0, 0.25, 0));
-  g.add(mesh(new THREE.BoxGeometry(0.22, 0.12, 0.2), mat(0x3a3c40, 0, 0.45, 0.5), 0, 0.56, 0));
-  const top = mesh(new THREE.BoxGeometry(0.3, 0.08, 0.5), mat(0x45474c, 0, 0.35, 0.6), 0, 0.66, 0);
-  g.add(top);
-  const horn = mesh(new THREE.ConeGeometry(0.06, 0.22, 6), mat(0x45474c, 0, 0.35, 0.6), 0, 0.66, 0.34);
-  horn.rotation.x = Math.PI / 2;
-  g.add(horn);
-  // glowing work piece
-  g.add(mesh(new THREE.BoxGeometry(0.035, 0.03, 0.16), mat(0xff8a2a, 0xff6a10), 0.0, 0.715, -0.08));
+  // the measures of the game's own (assets/props/props.ts `anvil`): a block of 0.5 m, the face at 0.8
+  g.add(mesh(new THREE.CylinderGeometry(0.3, 0.32, 0.5, 7), mat(0x6a4a30), 0, 0.25, 0));
+  g.add(mesh(new THREE.BoxGeometry(0.45, 0.18, 0.2), mat(0x3a3c40, 0, 0.45, 0.5), 0, 0.59, 0));
+  g.add(mesh(new THREE.BoxGeometry(0.62, 0.12, 0.2), mat(0x45474c, 0, 0.35, 0.6), 0, 0.74, 0));
   return g;
 }
 

@@ -133,7 +133,7 @@ function dubCard(env: RulerEnv): HTMLElement {
   wrap.append(h('div.mu-list.mu-scroll', null, list.map((c) => h('div.mu-li', null,
     h('div.mu-grow', null, h('b', null, ctx.nameOf(c.person)), h('div.mu-tiny.mu-dim', null, `${c.career}, ${c.age} · ${c.why}${c.melee > 0 ? ` · melee ${c.melee}` : ''}`)),
     button('Dub a knight', { size: 'small', icon: 'sparkle', tip: 'The accolade: a vigil, a feast and the gift of a horse and arms', onClick: () => ctx.confirm({
-      title: `Knight ${ctx.nameOf(c.person)}?`, text: 'He keeps a vigil in the church and is dubbed. His horse and armour come from his own stores, then yours, else are bought, and the vigil and the feast cost 5s. He becomes a knight of your House for life.',
+      title: `Knight ${ctx.nameOf(c.person)}?`, text: 'He keeps a vigil in the church and is dubbed. His horse and armor come from his own stores, then yours, else are bought, and the vigil and the feast cost 5s. He becomes a knight of your House for life.',
       confirmLabel: 'Dub him', cancelLabel: 'Not yet', onConfirm: () => env.done(realm.dub(me, c.person), `${ctx.nameOf(c.person)} is knighted.`),
     }) })))));
   return wrap;
@@ -178,7 +178,7 @@ function troopRow(env: RulerEnv, t: RealmTroop): HTMLElement {
   return h('div.mu-li', null,
     h('div.mu-grow', null, h('b', null, ctx.nameOf(t.person)), h('div.mu-tiny.mu-dim', null, `${kindName(t.kind, 1)} · at ${ctx.placeName(t.settlement)} · ${money(t.wage)} a day`)),
     may.realm && dubbable(t) ? button('Dub a knight', { size: 'small', icon: 'sparkle', tip: 'The accolade: a vigil, a feast and the gift of a horse and arms', onClick: () => ctx.confirm({
-      title: `Knight ${ctx.nameOf(t.person)}?`, text: 'He keeps a vigil in the church and is dubbed. His horse and armour come from his own stores, then yours, else are bought, and the vigil and the feast cost 5s. He becomes a knight of your House for life.',
+      title: `Knight ${ctx.nameOf(t.person)}?`, text: 'He keeps a vigil in the church and is dubbed. His horse and armor come from his own stores, then yours, else are bought, and the vigil and the feast cost 5s. He becomes a knight of your House for life.',
       confirmLabel: 'Dub him', cancelLabel: 'Not yet', onConfirm: () => env.done(realm.dub(me, t.person), `${ctx.nameOf(t.person)} is knighted.`),
     }) }) : null,
     may.realm ? button('Discharge', { size: 'small', variant: 'danger', icon: 'door', onClick: () => ctx.confirm({

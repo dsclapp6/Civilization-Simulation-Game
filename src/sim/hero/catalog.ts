@@ -197,6 +197,13 @@ const MARKS: Mark[] = [
 // Named legendaries and mythic relics
 // ---------------------------------------------------------------------------------------------
 
+/** What a piece weighs (kg), by the harness it stands for; cloth, rings and small things next to nothing. */
+const KG: Record<string, number> = {
+  padded_armour: 4, mail_hauberk: 12, coat_of_plates: 14, plate_harness: 22, cap_helmet: 1.2, kettle_hat: 1.8, bascinet: 2.5, great_helm: 3.6,
+  shield: 4.5, shield_heater: 3.5, shield_kite: 4.8, longsword: 1.8, sword: 1.3, war_axe: 1.8, hammer: 1.9, mace: 1.7, lance: 4, crossbow: 3.5,
+};
+export function gearKg(def: string): number { const d = itemDef(def); return d ? KG[d.base] ?? (d.slot === 'ring' || d.slot === 'amulet' ? 0 : 0.7) : 0; }
+
 interface Named { name: string; slot: GearSlot; cls: HeroClass | 'any'; base: string; family: string; stats: Stats; lore: string; minLevel: number }
 const LEGENDARY: Named[] = [
   { name: 'Hauteclere', slot: 'main', cls: 'knight', base: 'longsword', family: 'Longsword', stats: { attack: 22, crit: 8, holy: 6 }, lore: 'Oliver\'s blade, crystal in its pommel, gold in its hilt.', minLevel: 8 },

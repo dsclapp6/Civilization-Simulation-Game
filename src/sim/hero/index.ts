@@ -9,6 +9,7 @@ import type { ActionGain, ActionOption, ActionOutcome, ActionProvider, TargetRef
 import type { CareerId } from '../careers';
 import { GOODS } from '../economy/data';
 import { itemKey } from '../economy/types';
+import { PICK } from '../burglary';
 import { militaryContext } from '../military';
 import { formatMoney } from '../money';
 import { createPerson } from '../people';
@@ -16,18 +17,22 @@ import type { Simulation } from '../sim';
 import type { Settlement } from '../../world/types';
 import { NONE, ageYears, fullName, type BuildingState, type Person, type PersonId } from '../state';
 import type { Wave3Deps } from '../wave3deps';
-import { RARITY_LABEL, RARITY_MULT, itemDef, itemName, itemScore, itemStats, itemValue } from './catalog';
+import { RARITY_LABEL, RARITY_MULT, gearKg, itemDef, itemName, itemScore, itemStats, itemValue } from './catalog';
 import { BEAST_DROPS, FOE_DROPS, foeKindOf, rollFoeDrop, rollLoot } from './loot';
 import { addStats, mightOfStats, type HeroKit, type Might } from './might';
-import { ABILITIES, abilityDef, classDef, levelStats, reforgeCost, upgradeCost, upgradeDef, UPGRADES, xpForKill, xpToNext } from './progress';
+import { ABILITIES, abilityDef, classDef, blessingStats, levelStats, opensAtLevel, reforgeCost, upgradeLevel, upgradeCost, upgradeDef, UPGRADES, xpForKill, xpToNext } from './progress';
 import { abilitiesOf, cannotTake, rankToLose, skillNode, skillStats } from './skills';
 import { abbeyOffers, canGiveJob, conquerTask, isAbbeyGiver, jobKindOf, jobOffer, liegeOffers, type TaskWorld } from './tasks';
 import * as C from './campaign';
 import * as CM from './companions';
 import * as T from './tide';
+import * as PO from './post';
+import * as US from './usurp';
 import * as CO from './company';
 import * as IN from './inside';
 import * as MI from './missions';
+import * as SK from './stroke';
+import * as TC from './turncoat';
 import * as SZ from './seize';
 import { findLane } from './butts';
 import * as ST from './story';
@@ -96,7 +101,7 @@ export interface HeroView {
   /** The price of falls: ranks lost so far, points owed, and what the last one took. */
   fall?: { lostRanks: number; debt: number; last?: { day: number; pence: number; rank: string } };
   /** Where the hero stands: a settlement (−1 = the wild) and what it offers (a smith to reforge, a market to sell). */
-  here: { settlement: number; name: string; smith: boolean; market: boolean; abbey: boolean };
+  here: { settlement: number; name: string; smith: boolean; market: boolean; abbey: boolean; /** The shop he stands in: a smith's yard, a town's bazaar, or none. */ shop?: 'smith' | 'bazaar' | '' };
   /** Second round (campaign.ts): war and lands. */
   war: {
     conquests: number; ownFrom: number; held: Array<{ sid: number; name: string; people: number }>; rentTotal: number;
@@ -147,6 +152,8 @@ export interface HeroRuntime extends HeroApi {
   throneStroke(sid: number): Result;
   /** Another: in by the drain, and a gate opened from inside (inside.ts). */
   gatesStroke(sid: number): Result;
+  /** He is up through the floor of a city with its prisoners at his back (stroke.ts): nobody there stops to ask him his business. */
+  onStroke?(): boolean;
   /** Sound the horn: the men who wait come to him; or send them off to wait (company.ts). */
   horn(): Result;
   standDown(): Result;
@@ -154,12 +161,19 @@ export interface HeroRuntime extends HeroApi {
   men(): CM.MenView;
   order(who: PersonId | 'all', what: 'stay' | 'follow' | 'part'): Result;
   pigeon(who: PersonId | 'all', dest: number | 'here'): Result;
+  /** The birds (post.ts): what has come, what he can send, the cage. */
+  post: { view(): PO.PostView; write(what: 'news' | 'ready' | 'pay', sid?: number): Result; buy(): Result; read(): void };
   hireMan(kind: C.HireKind, good: boolean): Result;
   /** A company of mercenaries drinking where he stands (company.ts), hired, or kept longer. */
   companies(): Array<CO.CompanyOffer & { why: string | null; about: string }>;
   engage(index: number): Result;
   /** Buy a piece or a book from the bazaar where the hero stands (an index of view().bazaar.wares). */
+  /** Experience for a deed no other system counts (a pike killed in the river). */
+  gainXp(n: number, why: string): void;
   buy(index: number): Result;
+  /** The building a town's bazaar is kept in; the shop the hero stands in now. */
+  bazaarOf(settlement: number): BuildingState | null;
+  shop(): { b: BuildingState; smith: boolean } | null;
   /** Has the smith here make a piece out of the hero's own iron, leather and cloth (an index of view().forge). */
   make(index: number): Result;
   /** The story (story.ts): put away the scene read, answer a choice, and the buttons its steps want. */
@@ -184,6 +198,8 @@ const ARMOURY_KINDS: ReadonlySet<string> = new Set(['barracks', 'keep_stone', 'g
 /** What a trainee of the tale has in the place of his calling's own weapon. */
 const YARD_ARMS: Record<string, string> = { 'knight_arming_sword.2': 'start.wooden_sword', 'archer_hunting_bow.2': 'start.old_bow', 'thief_dagger.2': 'start.wooden_knife' };
 const SMITH_KINDS: ReadonlySet<string> = new Set(['smithy', 'bloomery']);
+/** So near a smithy one is in its yard (m, from its middle). */
+const SMITH_REACH = 9;
 const MARKET_KINDS: ReadonlySet<string> = new Set(['market_stall', 'market_hall', 'market_cross', 'guildhall', 'warehouse']);
 /** Where the horse fair stands in a town (every town has a cross): not at each stall of the market. */
 const FAIR_KINDS: ReadonlySet<string> = new Set(['market_hall', 'market_cross']);
@@ -196,6 +212,8 @@ const LAIN_TAKEN = 2.2, LAIN_LONG = 6;
 const STOOD_LONG = 40;
 /** A foe nearer than this (m) leaves no time to change weapons. */
 const ARMS_LENGTH = 5;
+/** What a hero has in his purse on the first day (d). */
+export const START_PENCE = 24;
 /** How far (m) the breaking of an armoury's lock is heard. */
 const EARSHOT = 45;
 
@@ -221,6 +239,7 @@ export class Hero implements C.HeroCore {
 
   constructor(readonly sim: Simulation, readonly deps: Wave3Deps, readonly opts: HeroOptions) {
     this.below = new Below(this, sim);
+    this.below.cap = (sid) => this.strokeOn(sid)?.ms?.level ?? 40;
     this.below.tale = () => ST.heels();
   }
 
@@ -282,11 +301,14 @@ export class Hero implements C.HeroCore {
     }
     // the class's natural bent, once
     p.trained.str += def.stats.str; p.trained.agi += def.stats.agi; p.trained.end += def.stats.end; p.trained.per += def.stats.per;
-    p.money = Math.max(p.money, 24);
+    // two shillings and what he stands in: whatever the man had put by before the tale began is his family's now
+    p.money = START_PENCE;
     p.inventory[itemKey('bread')] = (p.inventory[itemKey('bread')] ?? 0) + 3;
     // torches in every man's pack: light on a dark road, and fire where fire is wanted (docs/HERO.md §Fire and light)
     p.inventory[itemKey('torch')] = (p.inventory[itemKey('torch')] ?? 0) + KIT_TORCHES;
     save.torches = 1;
+    // a few picks for the locks of the world, and a thief knows what they are for (docs/INTERIORS.md §Locks)
+    p.inventory[itemKey(PICK)] = (p.inventory[itemKey(PICK)] ?? 0) + (cls === 'thief' ? 6 : 2);
     if (cls === 'archer') p.inventory[itemKey('arrow', 1)] = (p.inventory[itemKey('arrow', 1)] ?? 0) + 40;
     this.state.touch(p);
     // everybody has a horse, of a sort; in the tale the captain gives him her (script.ts 'dapple')
@@ -301,7 +323,7 @@ export class Hero implements C.HeroCore {
   /** The liege is dead: whoever holds his lands after him has the hero's oath, and the missions he had given. */
   private newLiege(d: HeroSave): void {
     const old = d.liege ? this.state.persons.get(d.liege) : undefined;
-    if (!d.liege || (old && !old.death)) return;
+    if (!d.liege || (old && !old.death) || this.defied?.lord === d.liege) return; // (the man who slew him is not sworn to his heir)
     const next = this.state.persons.get(this.lordOf(d.home));
     if (!next || next.death || next.id === d.person) return;
     for (const t of d.tasks) if (t.state === 'active' && t.giver === d.liege) t.giver = next.id;
@@ -349,7 +371,16 @@ export class Hero implements C.HeroCore {
       if (!u || r <= 0) continue;
       for (const [k, v] of Object.entries(u.per) as Array<[keyof Stats, number]>) out[k] = (out[k] ?? 0) + v * r;
     }
+    if (d.blessed && d.blessed.until > this.day) addStats(out, blessingStats(d.blessed.what, d.level));
     return out;
+  }
+
+  /** A blessing for a day (wilds/folk.ts). */
+  bless(what: string): void {
+    const d = this.data();
+    if (!d) return;
+    d.blessed = { what, until: this.day + 1 };
+    this.recompute(); this.touch();
   }
 
   /** The combat kit the equipped items stand for. */
@@ -499,12 +530,86 @@ export class Hero implements C.HeroCore {
 
   level(): number { return this.data()?.level ?? 1; }
 
+  // ---- the birds (post.ts) ----
+
+  readonly post = new PO.Post(this, {
+    at: () => { const b = this.deps.player?.body(); return b && !this.data()?.below?.at ? { x: b.x, y: b.y ?? this.sim.world.heightAt(b.x, b.z), z: b.z, yaw: b.yaw } : null; },
+    shut: () => {
+      const b = this.deps.player?.body(), p = this.me(), nav = (this.deps.zone as { nav?: { interiorAt?(x: number, z: number, y: number): number } } | undefined)?.nav;
+      return !b || !p || !!p.flags.captive || !!this.data()?.below?.at || !!this.sim.clock.skip || !!underArms(this.sim) || !!this.sim.services.wilds?.meeting?.() || (nav?.interiorAt?.(b.x, b.z, b.y ?? 0) ?? -1) >= 0;
+    },
+    fighting: () => !!this.sim.services.combat?.isFighting(this.data()?.person ?? 0) || this.pendingFall,
+    begun: () => { const d = this.data(), s = ST.storyOf(d); return !!d && (s ? ST.pastFirstWork(s) : d.level >= 3); },
+    people: () => (this.deps.zone?.agents?.() ?? []) as Iterable<{ personId: PersonId; x: number; z: number }>,
+    standing: (sid, by, why) => this.sim.services.standing?.change(sid, by, why),
+    hunt: (sid, label) => {
+      if (!this.sim.services.wilds?.raise?.('patrol', { from: sid, label, hunt: true })) return false;
+      this.notify('danger', `Riders on the road: ${label}.`);
+      return true;
+    },
+    assault: (home, foe, gate, done) => this.sim.services.wilds?.assault?.(home.id, foe.id, gate, done) ?? false,
+    lord: () => { const d = this.data(); return d?.liege && !US.ownLord(this) ? this.lordName(d.liege) : `the reeve of ${this.sim.world.settlements[d?.home ?? -1]?.name ?? 'your town'}`; },
+  });
+
+  // ---- the high seat (usurp.ts) ----
+
+  private defied: { fight: number; lord: PersonId } | null = null;
+  /** Why he cannot say it to his lord's face, or null; undefined: there is nothing to say (he is his own lord, or the tale still wants the man). */
+  defyWhy(): string | null | undefined {
+    const d = this.data(), s = ST.storyOf(d);
+    if (!d || !d.liege || US.ownLord(this) || (s && ST.storyNeeds(s, d.liege))) return undefined;
+    return US.seatWhy(this);
+  }
+  defy(): Result {
+    const d = this.data(), me = this.me(), lord = d ? this.state.persons.get(d.liege) : undefined, C0 = this.sim.services.combat, b = this.deps.player?.body(), zone = this.deps.zone;
+    const why = this.defyWhy();
+    if (!d || !me || !lord || !C0 || !b || why === undefined) return { ok: false, reason: 'Not now.' };
+    if (why) return { ok: false, reason: why };
+    const near = (id: PersonId): boolean => { const a = zone?.agent(id); return !!a && Math.hypot(a.x - b.x, a.z - b.z) < 30; };
+    const mine = CO.followers(this, C.aliveRetinue(this)).map((q) => q.id).filter((id) => near(id) && !C0.isFighting(id));
+    // his household comes running: no more of them than would be about him
+    const his = US.household(this, lord, 3 + Math.min(4, Math.floor(mine.length / 2)));
+    lord.lvl = Math.max(lord.lvl ?? 1, d.level + 1);
+    lord.inventory.sword = lord.inventory.sword || 1;
+    his.forEach((id, i) => { if (near(id)) return; const a = b.yaw + (i - (his.length - 1) / 2) * 0.4, o = { x: b.x + Math.sin(a) * 9, z: b.z + Math.cos(a) * 9 }, n = { x: 0, z: 0 }; if (!zone?.nav?.walkable(o.x, o.z) && zone?.nav?.nearestWalkable(o.x, o.z, 8, n)) { o.x = n.x; o.z = n.z; } zone?.summon?.(id, o.x, o.z, a + Math.PI); });
+    zone?.say(lord.id, 'So. I wondered which year it would be. Come on, then.', 5);
+    const id = C0.engage([{ faction: 'player', people: [me.id, ...mine] }, { faction: `house:${lord.house}`, people: [lord.id, ...his] }], { at: { x: b.x, z: b.z }, reason: 'challenge', yieldAllowed: false });
+    if (!id) return { ok: false, reason: 'Not here.' };
+    US.noteLands(this);
+    this.defied = { fight: id, lord: lord.id };
+    return { ok: true, message: `${fullName(lord)} draws. Only one of you leaves this hall as its lord.` };
+  }
+  /** The lord is down: his lands, his men and his wars are the hero's. */
+  takeSeat(of?: PersonId): void {
+    const d = this.data(), lord = d ? this.state.persons.get(of ?? d.liege) : undefined;
+    if (!d || !lord || lord.id === d.person) return;
+    const was = fullName(lord), r = US.takeSeat(this, lord);
+    if (!r.ok) return;
+    const s = ST.storyOf(d);
+    if (s) { s.flags.overthrown = s.flags['highSeat.challenge'] = s.flags.house = 1; delete s.cast.lord; }
+    try { militaryContext(this.sim).realm.invalidate(); } catch { /* no military in this world */ }
+    this.notify('quest', `${was} is dead, and you are lord of ${this.sim.world.settlements[d.home]?.name ?? 'his lands'}. You serve nobody now. Where the host goes next is for you to say (U, War).`);
+    this.touch();
+    this.sim.requestSave('the high seat');
+  }
+  private seatFought(id: number, winner: string | null): void {
+    const f = this.defied, d = this.data();
+    if (!f || f.fight !== id || !d) return;
+    this.defied = null;
+    const lord = this.state.persons.get(f.lord);
+    if (winner === 'player' || !lord || lord.death) { this.takeSeat(f.lord); return; }
+    d.foes.push(f.lord); d.liege = 0; d.deserter = false;
+    this.notify('danger', `You drew on ${this.lordName(f.lord)} and did not finish it. You serve nobody now, and his men know your face.`);
+    this.touch();
+  }
+
   /** The kings' wars go on round him (tide.ts). */
   private tide(): void {
     const p = this.me(), wilds = this.sim.services.wilds;
     if (!p) return;
     const at = this.at();
     const busy = !!this.sim.services.combat?.isFighting(p.id) || !!p.flags.captive || !!wilds?.meeting?.() || !!this.sim.services.below?.inside?.();
+    TC.nemesisTick(this);
     T.tideHourly(this, {
       at, zone: this.zoneOf(), quiet: busy,
       hunt: (from, label) => {
@@ -568,9 +673,11 @@ export class Hero implements C.HeroCore {
     if (up) {
       p.health.hp = 1;
       this.recompute();
+      const opens = Array.from({ length: up }, (_, i) => opensAtLevel(d.level - i)).flat();
+      const also = opens.length ? ` Now ${opens.join('; ')}.` : '';
       this.notify('gain', paid >= up
-        ? `Level ${d.level}! More health and stamina; the skill point goes to pay for your fall.`
-        : `Level ${d.level}! More health and stamina, and a skill point to spend (the Hero page, U).`);
+        ? `Level ${d.level}! The skill point goes to pay for your fall.${also}`
+        : `Level ${d.level}! A skill point to spend (U).${also}`);
       this.state.log(this.day, 'deed', `${fullName(p)} reached level ${d.level}.`, [p.id]);
       this.sim.requestSave('level up');
     } else if (why) this.notify('gain', `+${got} experience · ${why}`);
@@ -692,9 +799,11 @@ export class Hero implements C.HeroCore {
     const d = this.data();
     const it = d?.bag.find((i) => i.uid === uid);
     if (!p || !d || !it) return { ok: false, reason: 'Not in your pack' };
-    const def = itemDef(it.def)!;
+    const def = itemDef(it.def)!, at = this.shop();
+    if (!at) return { ok: false, reason: 'Sell it in the bazaar of a town, or to a smith.' };
+    if (!BZ.shopOpen(this.day)) return { ok: false, reason: 'Shut until eight in the morning.' };
     if (def.rarity === 'mythic') return { ok: false, reason: 'Nobody here could pay what it is worth.' };
-    const v = Math.max(1, Math.round(itemValue(it) * (p.might?.sell ?? 1) * (here.market ? 1 : 0.75)));
+    const v = Math.max(1, Math.round(itemValue(it) * (p.might?.sell ?? 1) * (at.smith ? 0.75 : 1)));
     this.takeOut(uid);
     p.money += v;
     this.state.touch(p);
@@ -724,7 +833,7 @@ export class Hero implements C.HeroCore {
 
   reforge(uid: number): Result {
     const here = this.here();
-    if (!here.smith) return { ok: false, reason: 'You need a smithy (a forge in a village or a town).' };
+    if (!this.shop()?.smith) return { ok: false, reason: here.smith ? 'Take it to the smith, in his yard.' : 'You need a smithy (a forge in a village or a town).' };
     const p = this.me();
     const d = this.data();
     const it = d?.bag.find((i) => i.uid === uid);
@@ -766,19 +875,42 @@ export class Hero implements C.HeroCore {
     return { ok: true, message: msg };
   }
 
+  /** The building in which a town keeps its bazaar (bazaar.ts BAZAAR_HOMES), or null in a village. */
+  bazaarOf(sid: number): BuildingState | null {
+    const s = this.sim.world.settlements[sid];
+    if (!s || (s.kind !== 'town' && s.kind !== 'city')) return null;
+    const all = this.state.buildingsAt.get(sid) ?? [];
+    for (const k of BZ.BAZAAR_HOMES) { const b = all.find((x) => x.kind === k && x.construction >= 1); if (b) return b; }
+    return null;
+  }
+  /** The shop the hero is standing in: the bazaar of a town, once inside it, or a smith's yard. */
+  shop(): { b: BuildingState; smith: boolean } | null {
+    const at = this.deps.player?.body(), here = this.here();
+    if (!at || here.settlement < 0) return null;
+    const bz = this.bazaarOf(here.settlement);
+    const nav = (this.deps.zone as { nav?: { interiorAt?(x: number, z: number, y: number): number; interiors?: { loaded: Map<number, unknown> } } } | undefined)?.nav;
+    if (bz) {
+      const near = Math.hypot(bz.x - at.x, bz.z - at.z);
+      // a roof one can stand under is entered; a bare market cross is stood at
+      if (nav?.interiors?.loaded.has(bz.id) && bz.kind === 'guildhall' ? nav.interiorAt?.(at.x, at.z, at.y ?? 0) === bz.id : near < (bz.kind === 'guildhall' ? 9 : 8)) return { b: bz, smith: false };
+    }
+    for (const b of this.state.buildingsAt.get(here.settlement) ?? []) if (SMITH_KINDS.has(b.kind) && b.construction >= 1 && Math.hypot(b.x - at.x, b.z - at.z) < SMITH_REACH) return { b, smith: true };
+    return null;
+  }
+
   private bazaarHere(): { s: Settlement; tier: BZ.BazaarTier; week: number; wares: BZ.Ware[]; /** A smith's own rack, no market. */ rack: boolean } | null {
     const d = this.data();
     const p = this.me();
-    const here = this.here();
-    if (!d || !p || here.settlement < 0) return null;
-    const s = this.sim.world.settlements[here.settlement];
-    const market = s ? BZ.bazaarTier(s, here.market) : null;
-    const tier = market ?? (s && here.smith ? 'village' : null);
-    if (!s || !tier) return null;
+    const at = this.shop();
+    const s = at ? this.sim.world.settlements[at.b.settlement] : undefined;
+    if (!d || !p || !at || !s) return null;
+    // a smith sells his own plain work, in a city as in a village; the rest is in the bazaar
+    const tier = at.smith ? 'village' : BZ.bazaarTier(s, true);
+    if (!tier) return null;
     const week = Math.floor(this.day / 7);
-    const wares = BZ.bazaarStock(this.state.seed, s, tier, week, d.cls, d.level, this.owned(), p.might?.buy ?? 1, d.books ?? 0, BZ.boughtAt(d, s.id, week),
-      craftOf(this.sim.world, s.id), market ? undefined : BZ.RACK_SIZE);
-    return { s, tier, week, wares, rack: !market };
+    const wares = BZ.bazaarStock(this.state.seed, s, tier, week, d.cls, d.level, this.owned(), p.might?.buy ?? 1, d.books ?? 0, at.smith && s.kind !== 'village' ? BZ.boughtAt(d, -1 - s.id, week) : BZ.boughtAt(d, s.id, week),
+      craftOf(this.sim.world, s.id), at.smith ? BZ.RACK_SIZE : undefined);
+    return { s, tier, week, wares, rack: at.smith };
   }
 
   buy(index: number): Result {
@@ -786,14 +918,15 @@ export class Hero implements C.HeroCore {
     const p = this.me();
     const bz = this.bazaarHere();
     if (!d || !p) return { ok: false, reason: 'No hero' };
-    if (!bz) return { ok: false, reason: 'Nothing is for sale here: towns and cities have a bazaar, villages a market or a smith.' };
+    if (!bz) return { ok: false, reason: 'Nothing is for sale here. Go into the bazaar of a town, or to a smith.' };
+    if (!BZ.shopOpen(this.day)) return { ok: false, reason: 'Shut until eight in the morning.' };
     const w = bz.wares.find((x) => x.index === index);
     if (!w || w.sold) return { ok: false, reason: 'Already sold.' };
     if (p.money < w.price) return { ok: false, reason: `It costs ${formatMoney(w.price)}.` };
     if (w.kind === 'item' && d.bag.length >= this.bagCap()) return { ok: false, reason: 'Your pack is full.' };
     p.money -= w.price;
     this.state.touch(p);
-    BZ.boughtAt(d, bz.s.id, bz.week).push(index);
+    BZ.boughtAt(d, bz.rack && bz.s.kind !== 'village' ? -1 - bz.s.id : bz.s.id, bz.week).push(index);
     if (w.kind === 'book') {
       d.books = (d.books ?? 0) + 1;
       d.points++;
@@ -832,6 +965,7 @@ export class Hero implements C.HeroCore {
     if (this.here().settlement < 0) return { ok: false, reason: 'Teachers, smiths and physicians are found in villages and towns.' };
     const r = d.upgrades[id] ?? 0;
     if (r >= u.max) return { ok: false, reason: 'Mastered' };
+    if (d.level < upgradeLevel(r)) return { ok: false, reason: `The next rank is taught from level ${upgradeLevel(r)}` };
     const cost = Math.round(upgradeCost(u, r) * (p.might?.buy ?? 1));
     if (p.money < cost) return { ok: false, reason: `It costs ${formatMoney(cost)}` };
     p.money -= cost;
@@ -1201,7 +1335,7 @@ export class Hero implements C.HeroCore {
   /** What the smith here can make him out of his own stuff, and whether he has it. */
   patternsHere(): Array<CR.Pattern & { lacks: string }> {
     const d = this.data(), p = this.me(), here = this.here();
-    if (!d || !p || here.settlement < 0 || !here.smith) return [];
+    if (!d || !p || here.settlement < 0 || !this.shop()?.smith) return [];
     const craft = craftOf(this.sim.world, here.settlement), s = this.sim.world.settlements[here.settlement];
     const list = CR.patterns(d.cls, d.level, craft, Math.floor(this.day / 7), here.settlement, (def) => (craft && s ? makerOf(s.name, craft, def) : undefined), p.might?.buy ?? 1);
     return list.map((x) => ({
@@ -1379,7 +1513,19 @@ export class Hero implements C.HeroCore {
   /** Whose dungeon that would be: its place (-1 = nobody's). */
   private takenBy(d: HeroSave): number {
     const b = this.deps.player?.body(), by = this.sim.services.combat?.against?.(d.person)?.factions ?? this.bout?.against;
-    if (!b || !by || d.level < TAKEN_FROM) return -1;
+    if (!b || !by) return -1;
+    // he drew on his own lord and lost: there is a cell for that, wherever it is
+    if (this.bout?.reason === 'challenge') return this.below.nearestDungeon(b.x, b.z, Number(/^house:(\d+)$/.exec(by.find((f) => f.startsWith('house:')) ?? '')?.[1] ?? 0), 20000);
+    // struck down within or before a place that is no friend's, by its own men: they have him, whatever he is
+    if (by.some((f) => !/^(highwaymen|wolves|bandits|beasts|challenged|raiders|tribe|friends?)$/.test(f))) {
+      const s = this.sim.world.nearestSettlement(b.x, b.z);
+      if (Math.hypot(s.x - b.x, s.z - b.z) < s.radius + 110 && !this.below.friendly(s.id)) {
+        if (this.below.dungeonOf(s.id)) return s.id;
+        const own = this.sim.services.territory?.ownerOf?.(s.id)?.house ?? 0, at = this.below.nearestDungeon(b.x, b.z, own, 12000);
+        if (at >= 0) return at;
+      }
+    }
+    if (d.level < TAKEN_FROM) return -1;
     const house = by.map((f) => /^house:(\d+)$/.exec(f)?.[1]).map(Number).find((h) => h > 0) ?? 0;
     if (!house || house === this.houseOfPerson(d.liege)) return -1;
     return this.below.nearestDungeon(b.x, b.z, house, 9000);
@@ -1418,6 +1564,8 @@ export class Hero implements C.HeroCore {
     if (this.onTheTale()) {
       // the tale sends him all over the country: nobody calls him a deserter for it
       if (d.away || d.deserter) { d.away = false; d.deserter = false; this.touch(); }
+    } else if (US.ownLord(this)) {
+      if (d.away || d.deserter) { d.away = d.deserter = false; this.touch(); }
     } else if (d.liege && outside && !d.away) {
       d.away = true;
       this.touch();
@@ -1486,6 +1634,8 @@ export class Hero implements C.HeroCore {
     const d = this.data();
     const p = this.me();
     if (!d || !p) return;
+    this.post.ended(id, winner, dead);
+    this.seatFought(id, winner);
     this.siteFights.delete(id);
     if (this.bout?.id === id) this.bout.won = winner === 'player';
     const sp = this.storyPorts();
@@ -1507,6 +1657,7 @@ export class Hero implements C.HeroCore {
   askLeave(): Result {
     const d = this.data();
     if (!d || !d.liege) return { ok: false, reason: 'You serve no lord.' };
+    if (US.ownLord(this)) return { ok: false, reason: 'You are the lord here: you need nobody\'s leave.' };
     if (d.deserter) return { ok: false, reason: 'A deserter asks no leave: come back and take your punishment, or swear to another lord.' };
     d.permitTo = Math.floor(this.day) + PERMIT_DAYS;
     this.touch();
@@ -1517,6 +1668,7 @@ export class Hero implements C.HeroCore {
     const d = this.data();
     const lord = this.state.persons.get(lordId);
     if (!d || !lord || lord.death) return { ok: false, reason: 'No such lord' };
+    if (US.ownLord(this)) return { ok: false, reason: 'You kneel to nobody now.' };
     if (lordId === d.liege) return { ok: false, reason: 'You already serve him.' };
     if (d.foes.includes(lordId)) return { ok: false, reason: 'He remembers that you left him.' };
     if (!this.state.titlesHeldBy(lordId).size) return { ok: false, reason: 'He holds no lands to keep a knight on.' };
@@ -1584,11 +1736,26 @@ export class Hero implements C.HeroCore {
       at: { x: b.x, y: b.y ?? 0, z: b.z, yaw: b.yaw }, mounted: this.deps.player?.mounted?.() ?? false,
       band: CO.followers(this, C.aliveRetinue(this)).map((q) => q.id),
       standing: (sid, by, why) => this.sim.services.standing?.change(sid, by, why),
+      below: { where: () => { const at = this.data()?.below?.at; return at ? { kind: at.kind, sid: at.sid } : null; }, crowd: () => this.below.crowd(), held: () => this.below.heldLeft(), armed: () => !!this.below.gaol()?.arms, relief: (n) => this.below.relief(n) },
       castOut: (x, z, yaw) => this.deps.player?.placeAt(x, z, yaw),
       done: (t) => { if (!this.state.persons.get(t.giver) || t.giver === this.data()?.person) this.turnIn(t.id); },
       failed: (t, why) => { t.state = 'failed'; this.notify('loss', why); this.endScenario(t); this.touch(); },
     };
   }
+
+  /** His first city, for his lord: not with a host, but from under its floor (stroke.ts). */
+  firstStroke(sid: number): Result {
+    const d = this.data(), s = this.sim.world.settlements[sid];
+    if (!d || !s) return { ok: false, reason: 'No hero' };
+    if (this.strokeOn(sid)) return { ok: false, reason: 'You have that in hand already.' };
+    const t = SK.strokeTask(this, d.liege || d.person, s);
+    if (!t) return { ok: false, reason: `There is no way under ${s.name}.` };
+    t.id = d.nextTask++;
+    d.tasks.push(t);
+    this.touch();
+    return { ok: true, message: `No host will storm ${s.name}. There is a grating in the bank outside its wall, and a dungeon full of people who do not love its lord.` };
+  }
+  strokeOn(sid: number): HeroTask | undefined { return this.data()?.tasks.find((t) => t.state === 'active' && !!t.ms?.under && t.ms.sid === sid); }
 
   /** From the siege camp: go in by night after the lord of the place (app/campaign.ts). */
   throneStroke(sid: number): Result {
@@ -1620,12 +1787,12 @@ export class Hero implements C.HeroCore {
   raidArmoury(bid: number): Result {
     const d = this.data(), b = this.state.buildings.get(bid), me = this.me(), at = this.deps.player?.body();
     const r = b && d ? IN.rackState(this, b, d.raided) : null;
-    if (!d || !b || !me || !r?.ready) return { ok: false, reason: r?.why ?? 'There is no armoury here.' };
+    if (!d || !b || !me || !r?.ready) return { ok: false, reason: r?.why ?? 'There is no armory here.' };
     (d.raided ??= {})[b.settlement] = this.day;
     const s = this.sim.world.settlements[b.settlement], lv = Math.max(1, this.levelAt(s.x, s.z)), got = newWeapon(this, this.sim.rng('hero.raid'), lv);
-    this.giveLoot('armoury', lv, `From the armoury of ${s.name}`);
-    this.gainXp(25 + lv * 5, 'the armoury broken open');
-    this.sim.services.standing?.change(b.settlement, -8, 'their armoury was robbed');
+    this.giveLoot('armoury', lv, `From the armory of ${s.name}`);
+    this.gainXp(25 + lv * 5, 'the armory broken open');
+    this.sim.services.standing?.change(b.settlement, -8, 'their armory was robbed');
     const combat = this.sim.services.combat, zone = this.deps.zone;
     // with no fight to cover the noise, those whose arms they are come to see
     if (at && combat && zone?.summon && !combat.isFighting(me.id)) {
@@ -1700,6 +1867,7 @@ export class Hero implements C.HeroCore {
       lordOf: (sid) => this.lordOf(sid),
       addItem: (def, level, why) => this.addItem(def, level, why),
       giveLoot: (src, level, why) => this.giveLoot(src, level, why),
+      friend: () => { const at = this.at(); if (at) CM.rareFriend(this, this.sim.world.nearestSettlement(at.x, at.z).id, 0.05); },
       owned: () => this.owned(),
       recompute: () => this.recompute(),
       march: (sid) => this.marchStory(sid),
@@ -1726,7 +1894,22 @@ export class Hero implements C.HeroCore {
           return at >= 0 && this.below.capture(at, 'ambush', key);
         },
         stage: () => { const r = d.below?.bound; return !r ? null : r.got ? 'out' : r.loose ? 'gear' : 'cell'; },
+        where: () => d.below?.at ? { kind: d.below.at.kind, sid: d.below.at.sid } : null,
+        freed: () => d.below?.freed ?? 0,
+        drained: (sid) => this.below.hasSewer(sid),
+        gaol: (sid) => sid >= 0 ? !!this.below.dungeonOf(sid) : this.below.nearestDungeon(b?.x ?? 0, b?.z ?? 0, -1, Infinity) >= 0,
+        mouth: (sid, kind) => { if (kind === 'sewer') return this.below.gratings(sid)?.out ?? null; const k = this.below.dungeonOf(sid); return k ? this.below.head(k) ?? { x: k.x, z: k.z } : null; },
+        nearest: () => { const n = this.below.nearestDungeon(b?.x ?? 0, b?.z ?? 0, 0, Infinity); return n >= 0 ? n : this.below.nearestDungeon(b?.x ?? 0, b?.z ?? 0, -1, Infinity); },
       } : undefined,
+      houses: this.sim.services.wilds?.twoHouses ? {
+        of: (sid) => !!this.sim.services.wilds?.twoHouses?.(sid), served: () => this.sim.services.wilds?.served?.() ?? 0,
+        errand: () => { const e = this.sim.services.wilds?.errand?.(); return e ? { x: e.x, z: e.z, label: e.title } : null; },
+      } : undefined,
+      stroke: {
+        start: (sid) => this.firstStroke(sid).ok, on: (sid) => !!this.strokeOn(sid), taken: (sid) => d.firstCity !== undefined || !this.foreignHouseOf(sid),
+        spot: (sid) => { const t = this.strokeOn(sid); return t && b ? MI.missionSpot(this, t, b) : null; }, hint: (sid) => { const t = this.strokeOn(sid); return t ? MI.missionHint(this, t, b ?? null) : undefined; },
+      },
+      highSeat: () => this.takeSeat(),
       hall: (sid) => { const h = treatyHouse(this, sid); return h ? { x: h.x, z: h.z } : null; },
       gain: (goods, quiet) => {
         const me = this.me();
@@ -1822,6 +2005,16 @@ export class Hero implements C.HeroCore {
       return { key: `bound:${d.below.bound.bid}`, title: 'Taken', why: `You are under ${s?.name ?? 'a castle'}, and not as a guest.`, reward: 'your arms, and the sky', steps: [{ text: 'Get out of the dungeon, and not without your arms', done: false, hint: ST.escapeHint(sp?.below?.stage() ?? null) }] };
     }
     if (d.below?.bound) return null;
+    // his own town with the enemy at its gate, and what he has taken on for one of a city's great houses
+    const raid = d.post?.raid, home = this.sim.world.settlements[d.home];
+    if (raid && home) {
+      const foe = this.sim.world.settlements[raid.foe], late = this.day >= raid.day, near = Math.hypot(home.x - b.x, home.z - b.z) < home.radius + 260;
+      const g = late && near && foe ? this.post.gate(home, foe) : null;
+      if (late || this.day > raid.day - 0.25) return { key: `raid:${raid.foe}`, title: `${home.name} in danger`, why: `Men of ${foe?.name ?? 'the enemy'} are coming.`, reward: 'your own roof',
+        steps: [{ text: g ? 'To the gate, and throw them back' : `Be at ${home.name} when they come`, done: false, hint: g ? 'Go in among your own men.' : 'Any bird can take word to them to bar the gate.', target: { kind: 'place', id: -1, x: g?.x ?? home.x, z: g?.z ?? home.z, label: g ? 'the gate' : home.name } }] };
+    }
+    const er = this.sim.services.wilds?.errand?.();
+    if (er && Math.hypot(er.x - b.x, er.z - b.z) < 900) return { key: `errand:${er.sid}:${er.text}`, title: er.title, why: 'You gave your word.', steps: [{ text: er.text, hint: er.hint, done: false, target: { kind: 'place', id: -1, x: er.x, z: er.z, label: er.title } }] };
     const t = d.tasks.find((x) => { const s = x.ms && x.state === 'active' ? this.sim.world.settlements[x.ms.sid] : undefined; return !!s && Math.hypot(s.x - b.x, s.z - b.z) < s.radius + 650; });
     return t ? this.taskCard(t) : null;
   }
@@ -1868,6 +2061,7 @@ export class Hero implements C.HeroCore {
     const d = this.data();
     if (!d) return 'No hero';
     if (!d.liege) return 'You serve no lord.';
+    if (US.ownLord(this)) return d.tasks.some((t) => t.state === 'active' && t.what === 'conquer') ? 'Your host is in the field already.' : this.storyPorts()?.inHost() ? 'You are in the field already.' : null;
     if (d.level < 3) return 'Your lord does not take counsel from a green recruit: come back at level 3.';
     if (d.renown < C.urgeCost(d)) return `Renown ${d.renown} of ${C.urgeCost(d)}: do him more service first.`;
     if (d.tasks.some((t) => t.state === 'active' && t.what === 'conquer')) return 'He already has a war in hand.';
@@ -1881,6 +2075,20 @@ export class Hero implements C.HeroCore {
     const why = this.urgeWhy();
     if (why) return { ok: false, reason: why };
     if (!C.targets(this, 12).some((t) => t.sid === sid)) return { ok: false, reason: 'He will not march on that place.' };
+    if (SK.firstCity(this, sid)) return this.firstStroke(sid);
+    if (US.ownLord(this)) {
+      // his own host, out of his own places: nobody has to be asked
+      for (const h of C.heldPlaces(this)) C.stiffen(this.sim, h);
+      C.callIn(this.sim, d.home, 34);
+      C.stiffen(this.sim, sid);
+      const own = this.opts.marchOwn?.(d.person, sid, Math.min(110, 36 + 12 * C.heldPlaces(this).length + C.aliveRetinue(this).length)) ?? { ok: false, reason: 'There is no host to raise here.' };
+      if (!own.ok) return { ok: false, reason: own.reason };
+      const t = conquerTask(w, d.person, sid, d.home);
+      t.id = d.nextTask++; t.pence = 0;
+      d.tasks.push(t);
+      this.touch();
+      return { ok: true, message: `Your host marches on ${this.sim.world.settlements[sid]?.name}, and you at the head of it.` };
+    }
     const r = this.opts.march?.(d.liege, sid) ?? { ok: false, reason: 'There is no host to raise here.' };
     if (!r.ok) return { ok: false, reason: r.reason };
     C.stiffen(this.sim, sid); // the place's lord sends for men: spearmen, archers and a knight or two hold it
@@ -1919,6 +2127,7 @@ export class Hero implements C.HeroCore {
     const t = this.offers(giver)[index];
     if (!t) return { ok: false, reason: 'That is no longer asked of you.' };
     if (d.tasks.filter((x) => x.state === 'active').length >= 8) return { ok: false, reason: 'You have enough on your hands (8 tasks).' };
+    if (t.what === 'conquer' && SK.firstCity(this, t.ref)) return this.firstStroke(t.ref);
     if (t.what === 'conquer') {
       const r = this.opts.march?.(giver, t.ref) ?? { ok: false, reason: 'There is no host to raise here.' };
       if (!r.ok) return { ok: false, reason: r.reason };
@@ -1995,9 +2204,10 @@ export class Hero implements C.HeroCore {
     else if (t.food > 0) p.inventory[itemKey('bread')] = (p.inventory[itemKey('bread')] ?? 0) + t.food;
     this.state.touch(p);
     d.renown += t.kind === 'job' ? 1 : t.kind === 'great' ? 20 : t.what === 'conquer' ? 25 : 4;
-    this.notify('gain', `${this.giverName(t)} gives you ${formatMoney(t.pence)}${t.food ? ` and ${t.food} ${t.good ?? 'bread'}` : ''}.`);
+    if (t.giver !== d.person) this.notify('gain', `${this.giverName(t)} gives you ${formatMoney(t.pence)}${t.food ? ` and ${t.food} ${t.good ?? 'bread'}` : ''}.`);
     this.gainXp(t.xp, t.title);
     if (t.loot) this.giveLoot(t.loot, t.lootLevel, 'A reward');
+    if (t.kind !== 'job') CM.rareFriend(this, this.state.persons.get(t.giver)?.settlement ?? p.settlement, t.kind === 'great' ? 0.08 : 0.03);
     this.touch();
     this.sim.requestSave('task done');
   }
@@ -2024,6 +2234,7 @@ export class Hero implements C.HeroCore {
     const d = this.data();
     const p = this.me();
     if (!d || !p) return;
+    if (d.blessed && d.blessed.until <= this.day) { delete d.blessed; this.recompute(); this.touch(); this.notify('info', 'The blessing has worn off you.'); }
     // the seat's garrison, the lads who join it, the rents and the wages (campaign.ts)
     C.ensureGarrison(this);
     C.trainLads(this);
@@ -2031,6 +2242,7 @@ export class Hero implements C.HeroCore {
     CO.companyHourly(this, this.deps.zone);
     CM.termsHourly(this, this.zoneOf());
     this.tide();
+    if (this.active()) { this.post.hourly(); US.noteLands(this); }
     // regeneration out of a fight
     const m = p.might;
     if (m && m.regen > 0 && !this.sim.services.combat?.isFighting(p.id) && p.health.hp < 1) {
@@ -2061,12 +2273,13 @@ export class Hero implements C.HeroCore {
     let mine = false;
     for (const t of d.tasks) if (t.state === 'active' && t.what === 'conquer' && t.ref === sid) { t.have = 1; mine = true; this.notify('quest', `${this.sim.world.settlements[sid]?.name} is taken! Go to your lord for your reward.`); }
     if (mine) C.conquered(this, sid);
+    if (mine && US.ownLord(this)) for (const t of [...d.tasks]) if (t.state === 'active' && t.what === 'conquer' && t.ref === sid && t.giver === d.person) this.turnIn(t.id);
     // its armoury is the knight's to search
     if (!d.sites.some((s) => s.kind === 'armoury' && s.settlement === sid && !s.done)) {
       const s = this.sim.world.settlements[sid];
       if (s) {
-        d.sites.push({ id: (d.sites.reduce((m, x) => Math.max(m, x.id), 0) + 1), kind: 'armoury', x: s.x, z: s.z, level: Math.max(d.level, this.levelAt(s.x, s.z)), guards: 0, done: false, label: `the armoury of ${s.name}`, settlement: sid });
-        this.notify('quest', `The armoury of ${s.name} is open to you: search its barracks or keep.`);
+        d.sites.push({ id: (d.sites.reduce((m, x) => Math.max(m, x.id), 0) + 1), kind: 'armoury', x: s.x, z: s.z, level: Math.max(d.level, this.levelAt(s.x, s.z)), guards: 0, done: false, label: `the armory of ${s.name}`, settlement: sid });
+        this.notify('quest', `The armory of ${s.name} is open to you: search its barracks or keep.`);
       }
     }
     this.touch();
@@ -2138,7 +2351,7 @@ export class Hero implements C.HeroCore {
     if (d.torch && d.torch <= this.day) { d.torch = undefined; any = true; this.notify('info', 'Your torch has burned down.'); }
     if (d.remedyIn) { d.remedyIn = d.remedyIn > dt ? d.remedyIn - dt : undefined; any = true; }
     if (any) this.rev++;
-    if (this.active()) this.below.step(dt);
+    if (this.active()) { this.below.step(dt); this.post.step(dt); }
     this.tickT -= dt;
     if (this.tickT > 0 || this.sim.clock.skip) return;
     this.tickT = TICK;
@@ -2146,6 +2359,8 @@ export class Hero implements C.HeroCore {
     if (!b || !this.active()) return;
     if (d.below?.at) {
       // underground: the country above goes on without him; only the tale may have something to say there
+      const mp = this.missionPorts();
+      if (mp) for (const t of d.tasks) if (t.ms?.under && t.state === 'active') MI.missionTick(mp, t);
       const sp = this.storyPorts();
       if (sp && ST.ensureStory(sp)) ST.storyTick(sp);
       return;
@@ -2197,7 +2412,7 @@ export class Hero implements C.HeroCore {
       bag: d.bag.filter((i) => itemDef(i.def)).map(row), bagCap: this.bagCap(),
       tasks: d.tasks.filter((t) => t.state === 'active'),
       abilities: abilitiesOf(d.skills).map((id) => { const a = abilityDef(id)!; return { id, name: a.name, key: a.key === 'Q' ? 'Q' : 'V', ready: d.cooldowns[id] ?? 0, desc: a.desc }; }),
-      kills: d.kills, deaths: d.deaths, skills: d.skills, upgrades: d.upgrades, donated: d.donated, here: this.here(),
+      kills: d.kills, deaths: d.deaths, skills: d.skills, upgrades: d.upgrades, donated: d.donated, here: { ...this.here(), shop: this.shop()?.smith ? 'smith' : this.shop() ? 'bazaar' : '' },
       fall: { lostRanks: d.lostRanks ?? 0, debt: d.pointDebt ?? 0, last: d.lastFall },
       war: {
         conquests: d.conquests ?? 0, ownFrom: C.OWN_FROM, rentTotal: d.rentTotal ?? 0,
@@ -2266,14 +2481,15 @@ function provider(H: Hero): ActionProvider {
       if (target.kind === 'building') {
         const b = H.state.buildings.get(target.id);
         if (!b) return;
+        if (PO.birdHouse(H, b.settlement)?.id === b.id) out.push(opt({ id: 'hero.birds', label: 'Send a letter by bird', category: 'use', target, range: 14, priority: b.kind === 'dovecote' ? 90 : 34, preview: 'To your lord, your men, or a place that wants your head' }));
         const sp = H.storyPorts();
         for (const o of sp ? ST.storyBuildingOptions(sp, b) : []) {
           out.push(opt({ id: o.id, label: o.label, category: 'use', target, seconds: o.seconds ?? 0, anim: o.seconds ? 'kneel' : undefined, range: 14, priority: 99, enabled: o.enabled, reason: o.reason, preview: o.preview, data: { key: o.key } }));
         }
         const racks = IN.rackState(H, b, d.raided);
-        if (racks) out.push(opt({ id: 'hero.raid', label: 'Break open the armoury', category: 'use', target, seconds: 4.5, anim: 'kneel', range: 14, priority: 58, enabled: racks.ready, reason: racks.why, preview: H.sim.services.combat?.isFighting(d.person) ? 'Nobody has time to stop you' : 'A new weapon, and somebody will hear it' }));
+        if (racks) out.push(opt({ id: 'hero.raid', label: 'Break open the armory', category: 'use', target, seconds: 4.5, anim: 'kneel', range: 14, priority: 58, enabled: racks.ready, reason: racks.why, preview: H.sim.services.combat?.isFighting(d.person) ? 'Nobody has time to stop you' : 'A new weapon, and somebody will hear it' }));
         const site = d.sites.find((s) => s.kind === 'armoury' && !s.done && s.settlement === b.settlement);
-        if (site && ARMOURY_KINDS.has(b.kind)) out.push(opt({ id: 'hero.armoury', label: `Search the armoury`, category: 'use', target, seconds: 8, anim: 'kneel', range: 14, priority: 85, preview: `Arms and armour, level ${site.level}`, data: { site: site.id } }));
+        if (site && ARMOURY_KINDS.has(b.kind)) out.push(opt({ id: 'hero.armoury', label: `Search the armory`, category: 'use', target, seconds: 8, anim: 'kneel', range: 14, priority: 85, preview: `Arms and armor, level ${site.level}`, data: { site: site.id } }));
         // a torch in his hand, or in his pack: anything of wood and thatch, and the floors and roofs of a tower
         if (H.torchLit() || H.countGood('torch') >= 1) {
           const why = H.burnWhy(b.id);
@@ -2299,9 +2515,11 @@ function provider(H: Hero): ActionProvider {
             preview: `It pays you about ${formatMoney(Math.round(n.pays * 7))} a week`, data: { sid: s.id } }));
         }
         // the bazaar's stalls (bazaar.ts)
-        if (MARKET_KINDS.has(b.kind) || SMITH_KINDS.has(b.kind)) {
-          const c = craftOf(H.sim.world, b.settlement), smith = SMITH_KINDS.has(b.kind);
-          out.push(opt({ id: 'hero.bazaar', label: smith ? 'See what the smith makes' : 'Browse the bazaar', target, range: 12, priority: 70, preview: c ? craftLine(c) : 'Arms, armour and books of arms for sale' }));
+        const smith = SMITH_KINDS.has(b.kind);
+        if (smith || H.bazaarOf(b.settlement)?.id === b.id) {
+          const c = craftOf(H.sim.world, b.settlement), open = BZ.shopOpen(H.day), inside = H.shop()?.b.id === b.id;
+          out.push(opt({ id: 'hero.bazaar', label: smith ? 'See what the smith makes' : 'Buy and sell at the bazaar', target, range: 12, priority: 70, enabled: inside && open,
+            reason: !open ? 'Shut until eight in the morning' : inside ? undefined : smith ? 'Come into the yard' : 'The bazaar is inside: go in by the door', preview: c ? craftLine(c) : 'Arms, armor and books of arms for sale' }));
         }
         return;
       }
@@ -2315,6 +2533,11 @@ function provider(H: Hero): ActionProvider {
       if (target.kind !== 'person') return;
       const g = H.state.persons.get(target.id);
       if (!g || g.death || g.id === actor) return;
+      // whoever keeps a counter, or the smith, in his shop
+      if (g.career === 'merchant' || g.career === 'shopkeeper' || g.career === 'smith') {
+        const at = H.shop();
+        if (at && at.smith === (g.career === 'smith')) out.push(opt({ id: 'hero.bazaar', label: 'Buy and sell', target, range: 5, priority: 92, enabled: BZ.shopOpen(H.day), reason: BZ.shopOpen(H.day) ? undefined : 'Shut until eight in the morning', preview: at.smith ? 'His own work' : 'Arms, armor and books of arms for sale' }));
+      }
       // one of his own men: his standing order (companions.ts)
       if (d.retinue?.includes(g.id)) {
         const post = d.posts?.[g.id];
@@ -2344,6 +2567,8 @@ function provider(H: Hero): ActionProvider {
       // the liege: missions, leave
       if (g.id === d.liege) {
         out.push(opt({ id: 'hero.missions', label: 'Ask your lord for a mission', target, priority: 80, data: { giver: g.id } }));
+        const seat = H.defyWhy();
+        if (seat !== undefined) out.push(opt({ id: 'hero.defy', label: 'Tell him that his chair is yours', target, category: 'combat', seconds: 1.6, priority: 24, enabled: !seat, reason: seat ?? undefined, preview: 'To the death. His household will stand by him, and your men by you. Win, and his lands and his host are yours.' }));
         if (!H.onTheTale()) out.push(opt({ id: 'hero.leave', label: d.permitTo > H.day ? `Ask for more leave (until day ${d.permitTo})` : 'Ask leave to travel', target, priority: 50 }));
         return;
       }
@@ -2414,6 +2639,8 @@ function provider(H: Hero): ActionProvider {
         case 'hero.follow': r = CM.follow(H, 'all', H.at(), H.zoneOf()); break;
         case 'hero.man.stay': r = CM.stay(H, option.target.kind === 'person' ? option.target.id : 0, H.at(), H.zoneOf()); break;
         case 'hero.man.follow': r = CM.follow(H, option.target.kind === 'person' ? option.target.id : 0, H.at(), H.zoneOf()); break;
+        case 'hero.birds': return { ok: true, ui: { panel: 'ext', name: 'hero', data: { tab: 'letters' } } };
+        case 'hero.defy': { const r = H.defy(); return { ok: r.ok, message: r.message ?? r.reason }; }
         case 'hero.men': return { ok: true, ui: { panel: 'ext', name: 'hero', data: { tab: 'men' } } };
         case 'hero.burn': r = H.kindle(option.target.kind === 'building' ? option.target.id : -1); break;
         case 'hero.standdown': r = CO.standDown(H, H.deps.zone); break;
@@ -2430,7 +2657,7 @@ function provider(H: Hero): ActionProvider {
           H.touch();
           H.giveLoot('armoury', site.level, `From ${site.label}`);
           newWeapon(H, H.sim.rng('hero.raid'), site.level);
-          H.gainXp(20 + site.level * 4, 'the armoury searched');
+          H.gainXp(20 + site.level * 4, 'the armory searched');
           r = { ok: true, message: `You search ${site.label}.` };
           break;
         }
@@ -2493,6 +2720,8 @@ export function installHero(sim: Simulation, deps: Wave3Deps, opts: HeroOptions 
     levelFor: (id) => H.levelFor(id),
     placeLevel: (sid) => H.placeLevel(sid),
     landLevel: (x, z) => H.levelAt(x, z),
+    bless: (what) => H.bless(what),
+    blessing: () => { const q = H.data()?.blessed; return q && q.until > H.day ? q : null; },
     beastLevel: (id, x, z) => (H.active() ? H.beastLevel(id, x, z) : 0),
     fit: (level) => H.fit(level),
     abilityIn: (slot) => H.abilityIn(slot),
@@ -2511,6 +2740,12 @@ export function installHero(sim: Simulation, deps: Wave3Deps, opts: HeroOptions 
     company: (id) => ST.atHeel(id) || !!H.data()?.retinue?.includes(id) || !!H.data()?.company?.men.includes(id),
     band: () => CO.followers(H, C.aliveRetinue(H)).map((p) => p.id),
     mount: () => (H.active() ? MO.horseOf(H) : null),
+    burden: () => {
+      const d = H.active() ? H.data() : null;
+      let worn = 0, spare = 0;
+      if (d) { const on = new Set(Object.values(d.equip)); for (const it of d.bag) { const w = gearKg(it.def); if (on.has(it.uid)) worn += w; else spare += w; } }
+      return { worn, spare };
+    },
     noHorse: () => {
       const s = H.active() ? ST.storyOf(H.data()) : null;
       if (H.data()?.mount !== undefined) return null;
@@ -2540,6 +2775,7 @@ export function installHero(sim: Simulation, deps: Wave3Deps, opts: HeroOptions 
     hire: (kind) => C.hire(H, kind),
     throneStroke: (sid) => H.throneStroke(sid),
     gatesStroke: (sid) => H.gatesStroke(sid),
+    onStroke: () => !!H.data()?.tasks.some((t) => t.state === 'active' && !!t.ms?.under && t.ms.under.step !== 'drain'),
     men: () => CM.menView(H, H.at(), H.zoneOf(), C.retinueWage(H)),
     order: (who, what) => {
       if (what === 'stay') return CM.stay(H, who, H.at(), H.zoneOf());
@@ -2549,7 +2785,14 @@ export function installHero(sim: Simulation, deps: Wave3Deps, opts: HeroOptions 
       CM.letGo(H, who, H.zoneOf());
       return { ok: true, message: `${p?.first ?? 'He'} goes his way.` };
     },
-    pigeon: (who, dest) => CM.pigeon(H, who, dest, H.at(), H.zoneOf()),
+    pigeon: (who, dest) => {
+      const why = H.post.why();
+      if (why) return { ok: false, reason: why };
+      const r = CM.pigeon(H, who, dest, H.at(), H.zoneOf());
+      if (r.ok) H.post.release();
+      return r;
+    },
+    post: { view: () => H.post.view(), write: (what, sid) => H.post.write(what, sid), buy: () => H.post.buy(), read: () => H.post.read() },
     hireMan: (kind, good) => { const t = CM.menView(H, H.at(), H.zoneOf(), 0).tavern; return t ? CM.hireMan(H, t.sid, kind, good) : { ok: false, reason: 'Hire men at a tavern or an alehouse.' }; },
     companies: () => {
       const t = CM.menView(H, H.at(), H.zoneOf(), 0).tavern;
@@ -2563,6 +2806,8 @@ export function installHero(sim: Simulation, deps: Wave3Deps, opts: HeroOptions 
     horn: () => CO.soundHorn(H, H.data()?.retinue?.length ?? 0),
     standDown: () => CO.standDown(H, deps.zone),
     payOff: () => { C.dismissRetinue(H); return { ok: true, message: 'Your men are paid off.' }; },
+    gainXp: (n, why) => H.gainXp(n, why),
+    bazaarOf: (sid) => H.bazaarOf(sid), shop: () => H.shop(),
     buy: (i) => H.buy(i),
     story: {
       scene: () => { const sp = H.storyPorts(); return sp ? ST.storyScene(sp) : null; },
@@ -2587,6 +2832,7 @@ export function installHero(sim: Simulation, deps: Wave3Deps, opts: HeroOptions 
     },
   };
   sim.services.hero = api;
+  sim.view?.setSource?.('flyers', () => (H.active() ? H.post.flyers() : []));
   return api;
 }
 

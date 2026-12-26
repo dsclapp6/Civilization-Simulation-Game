@@ -1,11 +1,11 @@
 // Vegetation geometry for every ScatterKind at three LODs. Scale 1 = typical adult size.
 // Foliage faces carry aLeaf ≥ 0 (per-face random; seasonal tint, leaf fall, blossom, fruit),
 // petals aLeaf ≥ 2; bark/rock faces aLeaf = -1 (fixed colour). aSway grows with height.
-// Budgets: trees ≤ 300 / 60 / 12 triangles at LOD 0 / 1 / 2.
-// Crowns are layers of jagged fronds (lit on top, dark beneath, drooping tips) over crooked, flared trunks with roots.
+// Budgets: trees ≤ 360 / 110 / 12 triangles at LOD 0 / 1 / 2 (leaf cards carry the leaves, not triangles).
+// Crowns are sprays of separate leaves on cards (lit on top, dark beneath) over crooked, flared trunks with roots.
 import type { ScatterKind } from '../../world/types';
 import type { CoverKind } from '../types';
-import { F, MeshBuilder, posHash, type V3 } from '../core/builder';
+import { F, MeshBuilder, leafRect, posHash, type CardRect, type LeafTile, type V3 } from '../core/builder';
 import type { Phenology } from './phenology';
 
 export interface PlantSpec {
@@ -13,8 +13,8 @@ export interface PlantSpec {
   doubleSided: boolean;
   /** Thin plants: smooth shading with normals bent up (lit like the ground). */
   soft?: boolean;
-  /** Its near and middle LODs' crowns are leaf-cluster cards (alpha-tested leaf atlas, core/leafAtlas.ts). */
-  cards?: boolean;
+  /** Its near and middle LODs' crowns are leaf cards (alpha-tested leaf atlas, core/leafAtlas.ts); 'grass' the grass atlas. */
+  cards?: boolean | 'grass';
   build(b: MeshBuilder, lod: 0 | 1 | 2): void;
 }
 
@@ -38,96 +38,34 @@ function bark(b: MeshBuilder, a: V3, c: V3, r0: number, r1: number, sides: numbe
   b.tube(a, c, r0, r1, sides, col, { caps: false, rot });
 }
 
-/** Grey shade multipliers for a frond layer: its top lit, its underside dark. */
-const TOP = (salt: number): number => leafShade(0.9, salt);
-const UNDER = (salt: number): number => leafShade(-1, salt);
-
-/**
- * One layer of leafy fronds, the building block of every crown: a shallow lens whose rim alternates long drooping tips
- * and short notches, so a crown's edge reads as jagged leaves rather than a smooth or crumpled blob. Its top fans out from
- * an apex `rise` above `c`, its underside from a point a little under the notches. 4 × `points` triangles. Its lighting
- * rounds about `centre` (vegetation/index.ts bends the normals away from it).
- */
-function fronds(b: MeshBuilder, c: V3, R: number, rise: number, droop: number, points: number, salt: number, centre: V3, up: V3 = [0, 1, 0]): void {
-  b.leafRandom = true;
-  b.center = centre;
-  // the layer's own frame: `up` its axis (straight up, or tilted out from the crown), U and V across it
-  const [dx, dy, dz] = up;
-  const ref: V3 = Math.abs(dz) > 0.9 ? [1, 0, 0] : [0, 0, 1];
-  let ux = dy * ref[2] - dz * ref[1], uy = dz * ref[0] - dx * ref[2], uz = dx * ref[1] - dy * ref[0];
-  const ul = Math.hypot(ux, uy, uz) || 1;
-  ux /= ul; uy /= ul; uz /= ul;
-  const vx = uy * dz - uz * dy, vy = uz * dx - ux * dz, vz = ux * dy - uy * dx;
-  const at = (a: number, r: number, h: number): V3 => {
-    const ca = Math.cos(a) * r, sa = Math.sin(a) * r;
-    return [c[0] + ux * ca + vx * sa + dx * h, c[1] + uy * ca + vy * sa + dy * h, c[2] + uz * ca + vz * sa + dz * h];
-  };
-  const n = points * 2;
-  const a0 = posHash(salt, 1, 5) * Math.PI * 2;
-  const rim: V3[] = [];
-  for (let i = 0; i < n; i++) {
-    const tip = i % 2 === 0;
-    const a = a0 + ((i + (posHash(salt, i, 7) - 0.5) * 0.5) / n) * Math.PI * 2;
-    const r = R * (tip ? 0.95 + posHash(salt, i, 9) * 0.17 : 0.74 + posHash(salt, i, 11) * 0.1);
-    rim.push(at(a, r, -droop * (tip ? 0.8 + posHash(salt, i, 13) * 0.4 : 0.35)));
-  }
-  const apex = at(0, 0, rise);
-  const under = at(0, 0, -droop * 0.3);
-  for (let i = 0; i < n; i++) {
-    const p = rim[i], q = rim[(i + 1) % n];
-    b.tri(apex, q, p, TOP(salt + i));
-    b.tri(under, p, q, UNDER(salt + i));
-  }
-  b.leafRandom = false;
-  b.center = [0, 0, 0];
-}
-
-/** Rings of frond layers, bottom to top: [count, distance out (of rx), height (−1..1 of ry), size (of rx), droop (of ry)]. */
+/** Rings of leaf clusters, bottom to top: [count, distance out (of rx), height (−1..1 of ry), size (of rx), droop (unused by cards)]. */
 type Rings = readonly (readonly [number, number, number, number, number])[];
-interface CrownSpec {
-  c: V3; rx: number; ry: number; rings: Rings;
-  /** Dome height of each layer (of its size): 0.55 round, 0.3 flat (pines). */
-  rise?: number;
-  /** How far each layer turns to face out from the crown's heart: 1 a jagged ball of clusters, 0 flat tiers (willow, pine). */
-  tilt?: number;
-}
+interface CrownSpec { c: V3; rx: number; ry: number; rings: Rings }
 
-/** A crown of frond layers: a broad skirt under rings of clusters and a cap, each cluster lit on top and jagged at its edge. */
-function crown(b: MeshBuilder, s: CrownSpec, points: number, salt: number): void {
-  let k = 0;
-  s.rings.forEach(([n, rad, h, size, droop], ri) => {
-    const ph = posHash(salt, ri, 3) * Math.PI * 2;
-    for (let i = 0; i < n; i++) {
-      const j = ri * 10 + i;
-      const a = ph + (i / n) * Math.PI * 2 + (posHash(salt, j, 5) - 0.5) * 0.6;
-      const rr = rad * s.rx * (n > 1 ? 0.85 + posHash(salt, j, 6) * 0.3 : 1);
-      const c: V3 = [s.c[0] + Math.cos(a) * rr, s.c[1] + h * s.ry + (posHash(salt, j, 8) - 0.5) * 0.3 * s.ry, s.c[2] + Math.sin(a) * rr];
-      const R = size * s.rx * (0.9 + posHash(salt, j, 4) * 0.2);
-      // light rounds about a point between the cluster and the crown's heart, so the crown reads as one mass of clusters
-      const centre: V3 = [(c[0] + s.c[0]) / 2, (c[1] + s.c[1]) / 2 - s.ry * 0.2, (c[2] + s.c[2]) / 2];
-      // face out from the crown's heart (leaning up, so tops still catch the sky)
-      const t = s.tilt ?? 1;
-      let ox = (c[0] - s.c[0]) / s.rx, oy = (c[1] - s.c[1]) / s.ry + 0.6, oz = (c[2] - s.c[2]) / s.rx;
-      const ol = Math.hypot(ox, oy, oz) || 1;
-      ox = (ox / ol) * t; oy = (oy / ol) * t + (1 - t); oz = (oz / ol) * t;
-      const ul = Math.hypot(ox, oy, oz) || 1;
-      fronds(b, c, R, R * (s.rise ?? 0.55), droop * s.ry, points, salt + k * 17, centre, [ox / ul, oy / ul, oz / ul]);
-      k++;
-    }
-  });
-}
+/** The tip of the needled bough, for the leader at a spruce's top. */
+function spire(): CardRect { const [u0, v0, u1, v1] = leafRect('needle'); return [u0 + (u1 - u0) * 0.5, v0, u1, v1]; }
 
 /** Leaf cards' colours, multiplied into the season's tint: warm where the sun reaches the top, cool in the shade beneath. */
 const CARD_WARM = 0xfff0d2, CARD_COOL = 0x9fb2bc;
 
 /**
- * A crown of leaf-cluster cards (the targeted visual upgrade): the same clusters as `crown`, each a few crossed cards of the
- * leaf atlas facing out from the crown's heart (their normals are bent out from it too, vegetation/index.ts), so the
- * outline is rounded clumps of leaves with sky between them instead of a spiky shell. A dim core keeps the heart full.
- * `hang` (willow) stretches the cards downwards into curtains.
+ * A crown of leaf cards: every cluster of `crown` is a handful of sprays of separate leaves (the leaf atlas) facing out from
+ * the crown's heart, small and overlapping, so the outline is loose foliage with sky at its edge; dark sprays deep inside
+ * close the gaps, so the crown is full from every side. Normals are bent out from the heart (vegetation/index.ts).
+ * `hang` (willow) stretches the sprays downwards into curtains.
  */
-function cardCrown(b: MeshBuilder, s: CrownSpec, salt: number, perCluster = 6, hang = 0): void {
-  octa(b, s.c, [s.rx * 0.44, s.ry * 0.42, s.rx * 0.44], true, 0, 0.5);
+function cardCrown(b: MeshBuilder, s: CrownSpec, salt: number, perCluster = 8, hang = 0, tile: LeafTile = 'broad'): void {
+  const rect = leafRect(tile);
+  // the heart: a few big dark sprays standing across one another
+  const deep = perCluster >= 5 ? 5 : 3;
+  for (let q = 0; q < deep; q++) {
+    const a = (q / deep) * Math.PI + posHash(salt, q, 21) * 0.4, tip = (posHash(salt, q, 22) - 0.5) * 0.9;
+    const w = s.rx * 0.72, h = s.ry * (0.72 + hang * 0.1);
+    b.leafRandom = false;
+    b.leafValue = posHash(salt, q, 23);
+    b.center = s.c;
+    b.card([s.c[0], s.c[1] - s.ry * 0.05, s.c[2]], [Math.cos(a) * w, tip * h * 0.4, Math.sin(a) * w], [-Math.sin(a) * tip * w * 0.6, h, Math.cos(a) * tip * w * 0.6], 0x687880, 0x959a8c, rect);
+  }
   let k = 0;
   s.rings.forEach(([n, rad, h, size], ri) => {
     const ph = posHash(salt, ri, 3) * Math.PI * 2;
@@ -140,12 +78,14 @@ function cardCrown(b: MeshBuilder, s: CrownSpec, salt: number, perCluster = 6, h
       const centre: V3 = [(c[0] + s.c[0]) / 2, (c[1] + s.c[1]) / 2 - s.ry * 0.2, (c[2] + s.c[2]) / 2];
       for (let q = 0; q < perCluster; q++) {
         const z = salt + k * 17 + q * 5;
-        const ca = posHash(z, 1, 3) * Math.PI * 2, cd = R * 0.62 * Math.sqrt(posHash(z, 2, 3));
-        const p: V3 = [c[0] + Math.cos(ca) * cd, c[1] + (posHash(z, 3, 3) - 0.45) * R * 0.6, c[2] + Math.sin(ca) * cd];
-        // facing: out from the crown's heart (leaning up to the sky), turned a little at random
-        let nx = (p[0] - s.c[0]) / s.rx + (posHash(z, 4, 3) - 0.5) * 0.9;
-        let ny = (p[1] - s.c[1]) / s.ry + 0.45 + (posHash(z, 9, 3) - 0.5) * 0.5;
-        let nz = (p[2] - s.c[2]) / s.rx + (posHash(z, 10, 3) - 0.5) * 0.9;
+        // round the cluster evenly (a random scatter leaves holes on one side)
+        const ca = (q / perCluster) * Math.PI * 2 + posHash(z, 1, 3) * 1.1, cd = R * 0.72 * Math.sqrt(0.08 + 0.92 * posHash(z, 2, 3));
+        const p: V3 = [c[0] + Math.cos(ca) * cd, c[1] + (posHash(z, 3, 3) - 0.45) * R * 0.8, c[2] + Math.sin(ca) * cd];
+        // facing: out from the crown's heart (leaning up to the sky), turned a good deal at random
+        let nx = (p[0] - s.c[0]) / s.rx + (posHash(z, 4, 3) - 0.5) * 1.3;
+        // (never flat on its back: a level card is a thin plate from the side)
+        let ny = Math.max(-0.45, Math.min(0.75, ((p[1] - s.c[1]) / s.ry) * 0.6 + 0.2 + (posHash(z, 9, 3) - 0.5) * 0.7));
+        let nz = (p[2] - s.c[2]) / s.rx + (posHash(z, 10, 3) - 0.5) * 1.3;
         const nl = Math.hypot(nx, ny, nz) || 1;
         nx /= nl; ny /= nl; nz /= nl;
         // u across the card (level), v up it (v = n × u), then spun about n
@@ -153,8 +93,8 @@ function cardCrown(b: MeshBuilder, s: CrownSpec, salt: number, perCluster = 6, h
         const ul = Math.hypot(ux, uz);
         if (ul < 1e-3) { ux = 1; uz = 0; } else { ux /= ul; uz /= ul; }
         const vx = ny * uz - nz * uy, vy = nz * ux - nx * uz, vz = nx * uy - ny * ux;
-        const sp = (posHash(z, 5, 3) - 0.5) * 1.3, cs = Math.cos(sp), sn = Math.sin(sp);
-        const half = R * (0.5 + posHash(z, 6, 3) * 0.16);
+        const sp = hang > 0 ? (posHash(z, 5, 3) - 0.5) * 0.7 : posHash(z, 5, 3) * Math.PI * 2, cs = Math.cos(sp), sn = Math.sin(sp);
+        const half = R * (perCluster >= 5 ? 0.46 + posHash(z, 6, 3) * 0.16 : 0.66 + posHash(z, 6, 3) * 0.16);
         const hv = half * (1 + hang);
         const U: V3 = [(ux * cs + vx * sn) * half, (uy * cs + vy * sn) * half, (uz * cs + vz * sn) * half];
         const Vv: V3 = [(vx * cs - ux * sn) * hv, (vy * cs - uy * sn) * hv, (vz * cs - uz * sn) * hv];
@@ -162,13 +102,36 @@ function cardCrown(b: MeshBuilder, s: CrownSpec, salt: number, perCluster = 6, h
         b.leafRandom = false;
         b.leafValue = posHash(z, 7, 3);
         b.center = centre;
-        b.card(p, U, Vv, CARD_COOL, CARD_WARM);
+        // the lower a spray sits in the crown, the deeper its shade
+        const lit = 0.62 + 0.38 * Math.min(1, Math.max(0, ((p[1] - s.c[1]) / s.ry + 0.9) / 1.5));
+        b.card(p, U, Vv, dim(CARD_COOL, lit), dim(CARD_WARM, Math.min(1, lit + 0.08)), rect);
       }
       k++;
     }
   });
   b.leafValue = -1;
   b.center = [0, 0, 0];
+}
+
+function dim(hex: number, k: number): number {
+  return (Math.round(((hex >> 16) & 255) * k) << 16) | (Math.round(((hex >> 8) & 255) * k) << 8) | Math.round((hex & 255) * k);
+}
+
+/**
+ * A needled bough: a card from the stem outwards, bent once so that it droops to its tip; `lift` raises its elbow. The
+ * needle quarter of the atlas lies along it, root to tip.
+ */
+function boughCard(b: MeshBuilder, stem: V3, a: number, len: number, w: number, lift: number, droop: number, lit: number, salt: number, centre: V3): void {
+  const dx = Math.cos(a), dz = Math.sin(a), px = -dz * w, pz = dx * w, roll = (posHash(salt, 1, 31) - 0.5) * w * 0.7;
+  const at = (t: number, y: number, side: number, wk: number): V3 => [stem[0] + dx * len * t + px * side * wk, stem[1] + y + roll * side * wk, stem[2] + dz * len * t + pz * side * wk];
+  const [u0, v0, u1, v1] = leafRect('needle'), um = u0 + (u1 - u0) * 0.55;
+  b.leafRandom = false;
+  b.leafValue = posHash(salt, 2, 31);
+  b.center = centre;
+  const root = dim(CARD_COOL, lit * 0.62), mid = dim(CARD_WARM, lit * 0.86), tip = dim(CARD_WARM, lit);
+  // (cardQuad runs its first edge along u: root → elbow, elbow → tip)
+  b.cardQuad(at(0, 0, -1, 1), at(0.55, lift, -1, 1), at(0.55, lift, 1, 1), at(0, 0, 1, 1), root, mid, [u0, v0, um, v1]);
+  b.cardQuad(at(0.55, lift, -1, 1), at(1, lift - droop, -1, 1), at(1, lift - droop, 1, 1), at(0.55, lift, 1, 1), mid, tip, [um, v0, u1, v1]);
 }
 
 /**
@@ -231,8 +194,10 @@ function spike(b: MeshBuilder, h: number, r: number, col: number): void {
 
 function broadleaf(o: {
   H: number; trunkH: number; r0: number; barkCol: number; limbs: number; spread: number; amp: number; lean?: number;
-  /** The crown at LOD 0 (nine frond layers of six points) and its two-layer stand-in at LOD 1. */
-  crown: CrownSpec; rings1: Rings; salt: number;
+  /** The crown's clusters. */
+  crown: CrownSpec; salt: number;
+  /** Its leaves (the atlas quarter; broad if not said) and how many sprays a cluster has. */
+  tile?: LeafTile; leaves?: number;
 }): (b: MeshBuilder, lod: 0 | 1 | 2) => void {
   return (b, lod) => {
     setSway(b, o.H, o.amp);
@@ -252,7 +217,7 @@ function broadleaf(o: {
       b.tri([top[0], top[1] - w * 2, top[2]], L, [top[0], top[1] + w, top[2]], o.barkCol);
       b.tri([top[0], top[1] + w, top[2]], L, [top[0], top[1] - w * 2, top[2]], o.barkCol);
       // the far trees wear the same rounded leaf clumps as the near ones, two cards a cluster, so nothing pops
-      cardCrown(b, C, o.salt, 2);
+      cardCrown(b, C, o.salt, 4, 0, o.tile);
       return;
     }
     trunk(b, top, o.r0, o.barkCol, 5, o.salt, 3);
@@ -265,12 +230,9 @@ function broadleaf(o: {
     }
     // the leader, on into the heart of the crown
     bark(b, [top[0], top[1] - 0.3, top[2]], [C.c[0], C.c[1] + C.ry * 0.2, C.c[2]], o.r0 * 0.62, o.r0 * 0.2, 3, o.barkCol);
-    cardCrown(b, C, o.salt);
+    cardCrown(b, C, o.salt, o.leaves ?? 11, 0, o.tile);
   };
 }
-
-/** LOD 1 of the broadleaf crowns: two broad domes, the upper one set to the side (no tiered, fir-like outline). */
-const RINGS1: Rings = [[1, 0, -0.15, 0.95, 0.25], [1, 0.28, 0.45, 0.85, 0.2]];
 
 export const PLANTS: Record<ScatterKind, PlantSpec> = {
   oak: {
@@ -278,7 +240,6 @@ export const PLANTS: Record<ScatterKind, PlantSpec> = {
     build: broadleaf({
       H: 14, trunkH: 4.4, r0: 0.55, barkCol: BARK_OAK, limbs: 4, spread: 3.0, amp: 0.32, salt: 11,
       crown: { c: [0.2, 9.4, 0.1], rx: 4.6, ry: 3.4, rings: [[1, 0, -0.4, 0.72, 0.3], [4, 0.52, -0.02, 0.62, 0.3], [3, 0.34, 0.42, 0.6, 0.25], [1, 0, 0.75, 0.58, 0.2]] },
-      rings1: RINGS1,
     }),
   },
   beech: {
@@ -286,7 +247,6 @@ export const PLANTS: Record<ScatterKind, PlantSpec> = {
     build: broadleaf({
       H: 17, trunkH: 6.0, r0: 0.42, barkCol: BARK_GREY, limbs: 3, spread: 2.2, amp: 0.3, salt: 23,
       crown: { c: [0, 11.6, 0], rx: 4.0, ry: 5.0, rings: [[1, 0, -0.55, 0.7, 0.26], [4, 0.45, -0.1, 0.6, 0.24], [3, 0.3, 0.35, 0.58, 0.2], [1, 0, 0.72, 0.52, 0.16]] },
-      rings1: RINGS1,
     }),
   },
   birch: {
@@ -302,7 +262,7 @@ export const PLANTS: Record<ScatterKind, PlantSpec> = {
       if (lod === 2) { spike(b, 9, 0.22, BIRCH); octa(b, [lean * 0.7, 9.0, 0], [2.1, 3.6, 2.1], true, 0); return; }
       if (lod === 1) {
         bark(b, [0, -0.3, 0], [lean * 0.9, 11.9, 0], 0.22, 0.06, 4, BIRCH);
-        cardCrown(b, C, 31, 2, 0.25);
+        cardCrown(b, C, 31, 3, 0.25, 'small');
         return;
       }
       // white bark with two narrow grey-black lenticel bands (wide near-black rings read as a stripe)
@@ -315,15 +275,14 @@ export const PLANTS: Record<ScatterKind, PlantSpec> = {
         const s0: V3 = [lean * (y / 11.5), y, 0];
         bark(b, s0, [s0[0] + Math.cos(a) * 1.5, y + 1.1, Math.sin(a) * 1.5], 0.06, 0.03, 3, 0x6a5a4a);
       }
-      cardCrown(b, C, 31, 5, 0.25);
+      cardCrown(b, C, 31, 8, 0.25, 'small');
     },
   },
   ash: {
     phen: 'ash', doubleSided: false, cards: true,
     build: broadleaf({
-      H: 16, trunkH: 5.5, r0: 0.45, barkCol: 0x7f786c, limbs: 4, spread: 3.2, amp: 0.38, salt: 37,
+      H: 16, trunkH: 5.5, r0: 0.45, barkCol: 0x7f786c, limbs: 4, spread: 3.2, amp: 0.38, salt: 37, tile: 'long',
       crown: { c: [0, 11.2, 0], rx: 3.8, ry: 3.2, rings: [[1, 0, -0.45, 0.7, 0.4], [4, 0.62, -0.05, 0.55, 0.4], [3, 0.42, 0.45, 0.55, 0.35], [1, 0, 0.8, 0.5, 0.3]] },
-      rings1: RINGS1,
     }),
   },
   willow: {
@@ -332,12 +291,12 @@ export const PLANTS: Record<ScatterKind, PlantSpec> = {
       const H = 7.5;
       setSway(b, H, 0.5, 1.4);
       // weeping: long tips hanging far below each layer
-      const C: CrownSpec = { c: [0.1, 5.0, 0], rx: 2.8, ry: 2.4, tilt: 0.25, rings: [[1, 0, 0.1, 1.0, 1.1], [4, 0.55, -0.1, 0.55, 1.0], [3, 0.35, 0.45, 0.5, 0.8], [1, 0, 0.85, 0.45, 0.5]] };
+      const C: CrownSpec = { c: [0.1, 5.0, 0], rx: 2.8, ry: 2.4, rings: [[1, 0, 0.1, 1.0, 1.1], [4, 0.55, -0.1, 0.55, 1.0], [3, 0.35, 0.45, 0.5, 0.8], [1, 0, 0.85, 0.45, 0.5]] };
       if (lod === 2) { spike(b, 3, 0.6, BARK); octa(b, [0, 4.6, 0], [2.6, 2.8, 2.6], true, 0); return; }
       if (lod === 1) {
         bark(b, [0, -0.3, 0], [0.1, 2.4, 0], 0.62, 0.5, 4, BARK);
         bark(b, [0.1, 2.35, 0], C.c, 0.5, 0.2, 3, BARK);
-        cardCrown(b, C, 43, 2, 0.9);
+        cardCrown(b, C, 43, 3, 0.9, 'long');
         return;
       }
       trunk(b, [0.1, 2.6, 0], 0.55, BARK, 6, 43);
@@ -345,32 +304,39 @@ export const PLANTS: Record<ScatterKind, PlantSpec> = {
         const a = (i / 6) * Math.PI * 2;
         bark(b, [0.1, 2.6, 0], [0.1 + Math.cos(a) * 1.1, 4.6, Math.sin(a) * 1.1], 0.07, 0.04, 3, 0x6a6a3a);
       }
-      cardCrown(b, C, 43, 5, 0.9);
+      cardCrown(b, C, 43, 9, 0.9, 'long');
     },
   },
   pine: {
-    phen: 'conifer', doubleSided: false,
+    phen: 'conifer', doubleSided: false, cards: true,
     build: (b, lod) => {
       const H = 17;
       setSway(b, H, 0.35, 2);
       // a Scots pine: a long bare trunk, orange above, under flat, layered clusters of needles
-      const C: CrownSpec = { c: [0.4, 13.8, 0], rx: 3.0, ry: 2.0, rise: 0.3, tilt: 0.3, rings: [[1, 0, -0.4, 0.75, 0.25], [4, 0.6, -0.1, 0.5, 0.25], [3, 0.4, 0.4, 0.45, 0.2], [1, 0, 0.8, 0.4, 0.15]] };
       if (lod === 2) { spike(b, 13, 0.4, PINE_UP); octa(b, [0.3, 14, 0], [2.8, 1.8, 2.8], true, 0); return; }
+      // sprays of needles lying nearly flat in broad plates, plate above plate
+      const plates = (n: number, w: number): void => {
+        for (let i = 0; i < n; i++) {
+          const t = i / (n - 1), y = 12.1 + t * 3.6, R = 3.1 * Math.sin(Math.PI * (0.28 + t * 0.6));
+          const a = i * 2.4 + posHash(i, 3, 53) * 0.6;
+          boughCard(b, [0.3 + Math.cos(a) * R * 0.12, y, Math.sin(a) * R * 0.12], a, R * (0.9 + posHash(i, 4, 53) * 0.35), R * w, 0.35, 0.25 + posHash(i, 5, 53) * 0.3, 0.7 + t * 0.3, 53 + i * 7, [0.3, y - 1.6, 0]);
+        }
+      };
       if (lod === 1) {
-        bark(b, [0, -0.3, 0], [0.3, 14, 0], 0.38, 0.18, 4, PINE_UP);
-        crown(b, { ...C, rings: [[1, 0, -0.25, 0.85, 0.25], [1, 0.25, 0.5, 0.6, 0.2]] }, 6, 53);
+        bark(b, [0, -0.3, 0], [0.3, 15, 0], 0.38, 0.12, 4, PINE_UP);
+        plates(13, 0.62);
         return;
       }
-      trunk(b, [0.35, 15.2, 0.1], 0.4, PINE_LO, 4, 53, 3, PINE_UP);
-      for (let i = 0; i < 3; i++) {
+      trunk(b, [0.35, 15.2, 0.1], 0.4, PINE_LO, 5, 53, 3, PINE_UP);
+      for (let i = 0; i < 4; i++) {
         const a = i * 2.2 + 0.4, y = 8.5 + i * 1.6;
         bark(b, [0.2, y, 0], [0.2 + Math.cos(a) * 1.6, y + 0.9, Math.sin(a) * 1.6], 0.08, 0.04, 3, PINE_UP);
       }
-      crown(b, C, 6, 53);
+      plates(44, 0.5);
     },
   },
   spruce: {
-    phen: 'conifer', doubleSided: false,
+    phen: 'conifer', doubleSided: false, cards: true,
     build: (b, lod) => {
       const H = 18;
       setSway(b, H, 0.3, 2);
@@ -383,18 +349,27 @@ export const PLANTS: Record<ScatterKind, PlantSpec> = {
         b.leafRandom = false;
         return;
       }
-      if (lod === 0) trunk(b, [0, 3.5, 0], 0.32, PINE_LO, 4, 61);
-      else bark(b, [0, -0.3, 0], [0, 3.5, 0], 0.36, 0.3, 4, PINE_LO);
-      // tiers of drooping, jagged skirts, narrowing to the top
-      const tiers = lod === 0 ? 8 : 3, points = lod === 0 ? 7 : 4;
+      if (lod === 0) { trunk(b, [0, 3.5, 0], 0.32, PINE_LO, 5, 61); bark(b, [0, 3.4, 0], [0, H - 0.6, 0], 0.21, 0.03, 4, PINE_LO); }
+      else bark(b, [0, -0.3, 0], [0, H - 1, 0], 0.36, 0.04, 3, PINE_LO);
+      // whorls of drooping boughs, narrowing to the top; each whorl turned against the one below
+      const tiers = lod === 0 ? 11 : 6;
       for (let i = 0; i < tiers; i++) {
-        const t = i / tiers;
-        const y0 = 1.8 + t * (H - 4.6);
-        const tierH = (lod === 0 ? 3.4 : 6.2) * (1 - t * 0.3);
-        const R = 3.9 * (1 - t * 0.8);
-        const d = 0.6 + R * 0.25;
-        fronds(b, [0, y0 + d, 0], R, Math.min(H, y0 + tierH) - (y0 + d), d, points, 61 + i * 13, [0, y0 + tierH * 0.4, 0]);
+        const t = i / (tiers - 1), y = 2.3 + Math.pow(t, 0.92) * (H - 4.4);
+        const R = 4.0 * (1 - t * 0.84), n = lod === 0 ? (t < 0.6 ? 6 : 5) : 4;
+        for (let k = 0; k < n; k++) {
+          const a = (k / n) * Math.PI * 2 + i * 1.1 + posHash(i, k, 61) * 0.4;
+          boughCard(b, [0, y, 0], a, R * (0.86 + posHash(i, k, 62) * 0.24), R * (lod === 0 ? 0.5 : 0.74), R * 0.06, R * (0.3 + posHash(i, k, 63) * 0.16), 0.66 + t * 0.34, 61 + i * 13 + k, [0, y - R * 0.35, 0]);
+        }
       }
+      // the leader
+      b.leafValue = 0.5;
+      b.center = [0, H - 2.5, 0];
+      for (let k = 0; k < 2; k++) {
+        const x = k ? 0.5 : 0, z = k ? 0 : 0.5, y0 = H - 2.3, y1 = H + 0.3;
+        b.cardQuad([-x, y0, -z], [-x, y1, -z], [x, y1, z], [x, y0, z], CARD_COOL, CARD_WARM, spire());
+      }
+      b.leafValue = -1;
+      b.center = [0, 0, 0];
     },
   },
   apple: {
@@ -407,12 +382,12 @@ export const PLANTS: Record<ScatterKind, PlantSpec> = {
       if (lod === 1) {
         bark(b, [0, -0.3, 0], [0.25, 1.9, 0.1], 0.26, 0.18, 4, BARK);
         bark(b, [0.25, 1.85, 0.1], C.c, 0.18, 0.08, 3, BARK);
-        cardCrown(b, C, 71, 2);
+        cardCrown(b, C, 71, 3, 0, 'small');
         return;
       }
       trunk(b, [0.1, 1.9, -0.1], 0.22, BARK, 6, 71, 3);
       for (let i = 0; i < 4; i++) { const a = i * 1.6 + 0.3; bark(b, [0.1, 1.8, -0.1], [Math.cos(a) * 1.5, 2.8, Math.sin(a) * 1.5], 0.09, 0.05, 4, BARK, a); }
-      cardCrown(b, C, 71, 5);
+      cardCrown(b, C, 71, 10, 0, 'small');
     },
   },
   bush: {
@@ -422,9 +397,9 @@ export const PLANTS: Record<ScatterKind, PlantSpec> = {
       setSway(b, H, 0.15, 1.5);
       const C: CrownSpec = { c: [0, 1.15, 0], rx: 1.3, ry: 1.0, rings: [[1, 0, -0.45, 1.0, 0.45], [4, 0.55, -0.05, 0.55, 0.35], [2, 0.3, 0.5, 0.5, 0.25]] };
       if (lod === 2) { octa(b, [0, 1.0, 0], [1.3, 1.1, 1.3], true, 0); return; }
-      if (lod === 1) { cardCrown(b, C, 83, 2); return; }
+      if (lod === 1) { cardCrown(b, C, 83, 3, 0, 'small'); return; }
       for (let i = 0; i < 3; i++) { const a = i * 2.1; bark(b, [0, -0.2, 0], [Math.cos(a) * 0.5, 1.0, Math.sin(a) * 0.5], 0.06, 0.04, 3, BARK); }
-      cardCrown(b, C, 83, 5);
+      cardCrown(b, C, 83, 8, 0, 'small');
     },
   },
   bramble: {
@@ -434,8 +409,8 @@ export const PLANTS: Record<ScatterKind, PlantSpec> = {
       setSway(b, H, 0.12, 1.2);
       const C: CrownSpec = { c: [0, 0.55, 0], rx: 1.4, ry: 0.55, rings: [[1, 0, -0.3, 1.0, 0.6], [3, 0.6, 0, 0.5, 0.5], [1, 0.2, 0.6, 0.5, 0.4]] };
       if (lod === 2) { octa(b, [0, 0.45, 0], [1.2, 0.55, 1.1], true, 0); return; }
-      if (lod === 1) { cardCrown(b, C, 89, 2); return; }
-      cardCrown(b, C, 89, 5);
+      if (lod === 1) { cardCrown(b, C, 89, 3, 0, 'small'); return; }
+      cardCrown(b, C, 89, 8, 0, 'small');
       for (let i = 0; i < 4; i++) {
         const a = i * 1.7 + 0.5;
         const p0: V3 = [Math.cos(a) * 0.4, 0.6, Math.sin(a) * 0.4], p1: V3 = [Math.cos(a) * 1.0, 1.05, Math.sin(a) * 1.0], p2: V3 = [Math.cos(a) * 1.5, 0.3, Math.sin(a) * 1.5];
@@ -468,80 +443,43 @@ export const PLANTS: Record<ScatterKind, PlantSpec> = {
     },
   },
   fern: {
-    phen: 'bracken', doubleSided: true, soft: true,
+    phen: 'bracken', doubleSided: true, soft: true, cards: true,
+    // fronds of the needle quarter, arching out of one crown and drooping to their tips (a frond is a flat, combed bough)
     build: (b, lod) => {
-      const H = 1.0;
-      setSway(b, H, 0.14, 1.2);
-      const n = lod === 0 ? 7 : lod === 1 ? 4 : 2;
-      const segs = lod === 0 ? 3 : lod === 1 ? 2 : 1;
+      setSway(b, 1.0, 0.12, 1.3);
+      if (lod === 2) { octa(b, [0, 0.28, 0], [0.6, 0.32, 0.6], true, 0, 0.8); return; }
+      const n = lod === 0 ? 9 : 5;
       for (let i = 0; i < n; i++) {
-        const a = (i / n) * Math.PI * 2 + posHash(i, 1, 9) * 0.6;
-        const len = 0.85 + posHash(i, 2, 9) * 0.35;
-        const dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx;
-        b.leafValue = posHash(i, 3, 9);
-        b.center = [dx * 0.3, 0.4, dz * 0.3];
-        let prev: V3 = [0, 0.05, 0];
-        for (let s = 1; s <= segs; s++) {
-          const t = s / segs;
-          const r = len * t;
-          const y = 0.05 + Math.sin(t * Math.PI * 0.85) * 0.75 * len;
-          const cur: V3 = [dx * r, y, dz * r];
-          const w = 0.22 * Math.sin(Math.PI * Math.min(0.95, t * 0.9 + 0.1));
-          const wp = 0.22 * Math.sin(Math.PI * Math.min(0.95, (t - 1 / segs) * 0.9 + 0.1));
-          b.quad([prev[0] - px * wp, prev[1], prev[2] - pz * wp], [prev[0] + px * wp, prev[1], prev[2] + pz * wp], [cur[0] + px * w, cur[1], cur[2] + pz * w], [cur[0] - px * w, cur[1], cur[2] - pz * w], 0xe4e4e4);
-          prev = cur;
-        }
+        const a = (i / n) * Math.PI * 2 + posHash(i, 1, 9) * 0.6, len = 0.72 + posHash(i, 2, 9) * 0.4;
+        boughCard(b, [0, 0.04, 0], a, len, len * 0.36, len * (0.5 + posHash(i, 3, 9) * 0.25), len * 0.3, 0.95, 9 + i * 5, [0, 0.1, 0]);
       }
       b.leafValue = -1;
       b.center = [0, 0, 0];
     },
   },
   grass_tuft: {
-    phen: 'grass', doubleSided: true, soft: true,
-    build: (b, lod) => {
-      const H = 0.5;
-      setSway(b, H, 0.12, 1.3);
-      const n = lod === 0 ? 8 : lod === 1 ? 4 : 2;
-      for (let i = 0; i < n; i++) {
-        const a = (i / n) * Math.PI * 2 + posHash(i, 1, 11) * 0.7;
-        const lean = 0.05 + posHash(i, 2, 11) * 0.12;
-        const h = 0.22 + posHash(i, 3, 11) * 0.22;
-        const w = 0.07;
-        const x = Math.cos(a) * 0.05, z = Math.sin(a) * 0.05;
-        b.leafValue = posHash(i, 4, 11);
-        b.center = [0, 0, 0];
-        b.tri([x - Math.sin(a) * w, -0.05, z + Math.cos(a) * w], [x + Math.sin(a) * w, -0.05, z - Math.cos(a) * w], [x + Math.cos(a) * lean, h, z + Math.sin(a) * lean], shadeGrey(0.85 + posHash(i, 5, 11) * 0.15));
-      }
-      b.leafValue = -1;
-    },
+    phen: 'grass', doubleSided: true, soft: true, cards: 'grass',
+    build: (b, lod) => { setSway(b, 0.5, 0.08, 1.5); grassCards(b, [4, 3, 2][lod], 0.16, 0.42, 0.42, TURF, 11); },
   },
   flowers: {
     phen: 'flowers', doubleSided: true, soft: true,
     build: (b, lod) => {
       const H = 0.5;
       setSway(b, H, 0.12, 1.2);
-      const n = lod === 0 ? 4 : lod === 1 ? 2 : 1;
+      const n = lod === 0 ? 7 : lod === 1 ? 4 : 2;
       for (let i = 0; i < n; i++) {
-        const a = (i / n) * Math.PI * 2 + 0.4;
-        const d = n === 1 ? 0 : 0.12 + posHash(i, 1, 13) * 0.1;
-        const x = Math.cos(a) * d, z = Math.sin(a) * d;
-        const h = 0.3 + posHash(i, 2, 13) * 0.18;
+        const a = i * 2.4 + 0.4, d = 0.06 + 0.4 * Math.sqrt(posHash(i, 1, 13));
+        const x = Math.cos(a) * d, z = Math.sin(a) * d, h = 0.26 + posHash(i, 2, 13) * 0.24;
         // the stalk is a plain green stem (aLeaf -1): as foliage the blossom season painted it white with the petals
         b.leafValue = -1;
         b.center = [x, 0, z];
-        if (lod < 2) b.tri([x - 0.015, 0, z], [x + 0.015, 0, z], [x, h, z], 0x587a36);
-        // Petals: crossed squares around the head (aLeaf ≥ 2 = petal channel).
-        b.leafValue = 2 + posHash(i, 4, 13) * 0.99;
+        if (lod < 2) b.tri([x - 0.006, 0, z], [x + 0.006, 0, z], [x, h, z], 0x587a36);
+        // the head: a shallow five-sided cup tilted to the sun (aLeaf ≥ 2 = petal channel)
+        b.leafValue = 2 + posHash(3, 4, 13) * 0.99;
         b.center = [x, h, z];
-        const s = 0.075;
-        const petals = lod === 0 ? 5 : 3;
-        for (let k = 0; k < petals; k++) {
-          const a0 = (k / petals) * Math.PI * 2 + i;
-          const a1 = a0 + (Math.PI * 2) / petals * 0.5;
-          const a2 = a0 + (Math.PI * 2) / petals;
-          b.tri([x, h + 0.012, z], [x + Math.cos(a1) * s * 0.35, h, z + Math.sin(a1) * s * 0.35], [x + Math.cos(a0) * s, h + 0.02, z + Math.sin(a0) * s], 0xf2f2f2);
-          void a2;
-        }
+        const s = 0.028 + posHash(i, 5, 13) * 0.016, tx = (posHash(i, 6, 13) - 0.5) * 0.9, tz = (posHash(i, 7, 13) - 0.5) * 0.9, sides = lod === 0 ? 5 : 3;
+        const rim = (k: number): V3 => { const q = (k / sides) * Math.PI * 2 + i; const rx = Math.cos(q) * s, rz = Math.sin(q) * s; return [x + rx, h + 0.012 + rx * tx + rz * tz, z + rz]; };
+        for (let k = 0; k < sides; k++) b.tri([x, h, z], rim(k + 1), rim(k), k % 2 ? 0xf2f2f2 : 0xd8d8d8);
       }
       // A few leaves at the base: plain green, like the stalks (as foliage the blossom season turned them white).
       b.leafValue = -1;
@@ -549,7 +487,7 @@ export const PLANTS: Record<ScatterKind, PlantSpec> = {
       const m = lod === 0 ? 3 : 1;
       for (let i = 0; i < m; i++) {
         const a = i * 2.1 + 0.3;
-        b.tri([Math.cos(a + 1.5) * 0.04, 0, Math.sin(a + 1.5) * 0.04], [Math.cos(a - 1.5) * 0.04, 0, Math.sin(a - 1.5) * 0.04], [Math.cos(a) * 0.18, 0.22, Math.sin(a) * 0.18], 0x5f8a3a);
+        b.tri([Math.cos(a + 1.5) * 0.02, 0, Math.sin(a + 1.5) * 0.02], [Math.cos(a - 1.5) * 0.02, 0, Math.sin(a - 1.5) * 0.02], [Math.cos(a) * 0.12, 0.13, Math.sin(a) * 0.12], 0x566a38);
       }
       b.leafValue = -1;
     },
@@ -637,14 +575,27 @@ export const PLANTS: Record<ScatterKind, PlantSpec> = {
   },
 };
 
+/** The two swards of the grass atlas (core/leafAtlas.ts): short dense turf, and long grass in ear. */
+const TURF: CardRect = [0.004, 0, 0.496, 1], EARED: CardRect = [0.504, 0, 0.996, 1];
+
 /**
- * One blade: a thin, sharp triangle from a dark root to a pale tip (the root shade is what makes a sward read as
- * depth). Linear vertex colours, as MeshBuilder.triCols wants.
+ * A clump of grass as cards of the grass atlas, dozens of painted blades on each: `n` cards stood round the clump at every
+ * angle, their tops leaning out, `w` half wide and `h` high. Dark at the root, so a sward reads as deep.
  */
-function blade(b: MeshBuilder, x: number, z: number, a: number, lean: number, h: number, w: number, root: number, tip: number): void {
-  const px = -Math.sin(a) * w, pz = Math.cos(a) * w;
-  const r = Math.pow(root, 2.2), t = Math.pow(tip, 2.2);
-  b.triCols([x - px, -0.04, z - pz], [x + px, -0.04, z + pz], [x + Math.cos(a) * lean, h, z + Math.sin(a) * lean], [r, r, r], [r, r, r], [t, t, t]);
+function grassCards(b: MeshBuilder, n: number, R: number, w: number, h: number, rect: CardRect, salt: number): void {
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI + posHash(salt, i, 1) * 0.5, side = i % 2 ? 1 : -1;
+    const ux = Math.cos(a), uz = Math.sin(a), nx = -uz * side, nz = ux * side;
+    const d = R * (0.3 + 0.7 * posHash(salt, i, 2)), x = nx * d, z = nz * d;
+    const W = w * (0.85 + posHash(salt, i, 3) * 0.3), H = h * (0.8 + posHash(salt, i, 4) * 0.4), lean = H * (0.12 + posHash(salt, i, 5) * 0.25);
+    b.leafValue = posHash(salt, i, 6);
+    b.center = [x, 0, z];
+    const [u0, v0, u1, v1] = rect, flip = posHash(salt, i, 7) < 0.5;
+    b.cardQuad([x - ux * W, -0.04, z - uz * W], [x + ux * W, -0.04, z + uz * W], [x + ux * W + nx * lean, H, z + uz * W + nz * lean], [x - ux * W + nx * lean, H, z - uz * W + nz * lean],
+      0xc4c8c0, 0xfffaf0, flip ? [u1, v0, u0, v1] : [u0, v0, u1, v1]);
+  }
+  b.leafValue = -1;
+  b.center = [0, 0, 0];
 }
 
 /**
@@ -663,50 +614,18 @@ function curvedBlade(b: MeshBuilder, x: number, z: number, a: number, lean: numb
   b.triCols([mx - px * 0.6, my, mz - pz * 0.6], [mx + px * 0.6, my, mz + pz * 0.6], [ex, h, ez], M, M, T);
 }
 
-/** `n` tufts over a disc of radius `R`: each three curved blades fanned out of one root, heights h0..h1. */
-function tufts(b: MeshBuilder, n: number, R: number, h0: number, h1: number, w: number, salt: number): void {
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 + posHash(salt, i, 1) * 1.4;
-    const d = R * Math.sqrt(posHash(salt, i, 2));
-    const x = Math.cos(a * 1.7 + 0.5) * d, z = Math.sin(a * 1.7 + 0.5) * d;
-    const h = h0 + posHash(salt, i, 3) * (h1 - h0);
-    b.center = [x, 0, z];
-    for (let k = 0; k < 3; k++) {
-      const q = i * 3 + k;
-      const ba = a + k * 2.09 + (posHash(salt, q, 8) - 0.5) * 0.8;
-      const bh = h * (0.72 + posHash(salt, q, 9) * 0.4);
-      b.leafValue = posHash(salt, q, 4);
-      curvedBlade(b, x, z, ba, bh * (0.32 + posHash(salt, q, 5) * 0.3), bh, w, 0.4 + posHash(salt, q, 6) * 0.12, 0.92 + posHash(salt, q, 7) * 0.1);
-    }
-  }
-}
-
-/** A sward patch: `n` blades fanned over a disc of radius `R`, heights h0..h1. */
-function sward(b: MeshBuilder, n: number, R: number, h0: number, h1: number, w: number, salt: number): void {
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 + posHash(salt, i, 1) * 1.4;
-    const d = R * Math.sqrt(posHash(salt, i, 2));
-    const x = Math.cos(a * 1.7 + 0.5) * d, z = Math.sin(a * 1.7 + 0.5) * d;
-    const h = h0 + posHash(salt, i, 3) * (h1 - h0);
-    b.leafValue = posHash(salt, i, 4);
-    b.center = [x, 0, z];
-    blade(b, x, z, a, h * (0.2 + posHash(salt, i, 5) * 0.35), h, w, 0.42 + posHash(salt, i, 6) * 0.12, 0.92 + posHash(salt, i, 7) * 0.12);
-  }
-}
-
 /**
- * Ground cover (AssetLibrary.groundCover): laid thickly round the camera by render/vegetation/groundCover.ts. Blades are
- * real triangles, not alpha cards, so they stay crisp, cast no fuzzy fringe and need no alpha test. Budgets: ≤ 24 triangles.
+ * Ground cover (AssetLibrary.groundCover): laid thickly round the camera by render/vegetation/groundCover.ts. The turf
+ * is cards of painted blades (a dozen triangles stand for a hundred blades); the rest are real triangles. Budgets: ≤ 36 triangles.
  */
 export const COVER: Record<CoverKind, PlantSpec & { like: ScatterKind }> = {
-  // the targeted visual upgrade: bent three-blade tufts, not straight spikes (27 and 36 triangles)
   grass: {
-    like: 'grass_tuft', phen: 'grass', doubleSided: true, soft: true,
-    build: (b) => { setSway(b, 0.45, 0.1, 1.4); tufts(b, 3, 0.3, 0.2, 0.42, 0.045, 3); },
+    like: 'grass_tuft', phen: 'grass', doubleSided: true, soft: true, cards: 'grass',
+    build: (b) => { setSway(b, 0.45, 0.07, 1.6); grassCards(b, 4, 0.2, 0.52, 0.36, TURF, 3); },
   },
   tallgrass: {
-    like: 'grass_tuft', phen: 'grass', doubleSided: true, soft: true,
-    build: (b) => { setSway(b, 0.9, 0.18, 1.3); tufts(b, 3, 0.22, 0.48, 0.9, 0.05, 7); tufts(b, 1, 0.3, 0.16, 0.3, 0.05, 9); },
+    like: 'grass_tuft', phen: 'grass', doubleSided: true, soft: true, cards: 'grass',
+    build: (b) => { setSway(b, 0.9, 0.15, 1.4); grassCards(b, 4, 0.18, 0.46, 0.74, EARED, 7); grassCards(b, 2, 0.3, 0.5, 0.36, TURF, 9); },
   },
   clover: {
     like: 'grass_tuft', phen: 'grass', doubleSided: true, soft: true,
@@ -776,7 +695,7 @@ export const COVER: Record<CoverKind, PlantSpec & { like: ScatterKind }> = {
     build: (b) => PLANTS.flowers.build(b, 0),
   },
   fern: {
-    like: 'fern', phen: 'bracken', doubleSided: true, soft: true,
+    like: 'fern', phen: 'bracken', doubleSided: true, soft: true, cards: true,
     build: (b) => PLANTS.fern.build(b, 1),
   },
   pebbles: {

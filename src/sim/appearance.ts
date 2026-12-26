@@ -71,8 +71,8 @@ function signature(state: GameState, p: Person, age: number): number {
   const widow = p.sex === 'f' && p.spouse === 0 && p.children.length > 0 ? 1 : 0;
   const a = hash3(Math.floor(age), p.rankTier, p.career.length * 31 + p.careerStage);
   const b = hash3(p.spouse ? 1 : 0, widow, wealthBand(state, p) * 7 + greyStage(p, age));
-  const c = hash3(ruler === 'king' ? 2 : ruler === 'queen' ? 3 : 0, p.estate.length, p.offices.length + (p.flags.cell ? 64 : p.flags.gaoler ? 128 : 0));
-  return hash3(a, b, c);
+  const c = hash3(ruler === 'king' ? 2 : ruler === 'queen' ? 3 : 0, p.estate.length, p.offices.length + Math.floor((p.lvl ?? 1) / 2) * 256 + (p.flags.cell ? 64 : p.flags.gaoler ? 128 : 0));
+  return hash3(a, b, p.mask ? c ^ (p.mask.charCodeAt(0) * 977) : c);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -220,15 +220,25 @@ export function buildLook(state: GameState, p: Person, absDay: number, palette: 
   else if (p.career === 'soldier' || p.career === 'archer' || p.career === 'crossbowman') { armour = 'padded'; helmet = 'cap'; }
   // a knight on campaign (a hired one, one of a company or a patrol) is in his harness; at home he goes in his silks
   else if (p.career === 'knight' && p.flags.camp) { armour = h(16) < 0.4 ? 'coat_of_plates' : 'mail'; helmet = h(17) < 0.3 ? 'great_helm' : 'bascinet'; shoes = 'boots'; cloak = undefined; }
+  // the hard men of a hard country have been at more bodies: an outlaw's back shows what he has lived through, and a soldier's his pay
+  const lvl = p.lvl ?? 1;
+  if (p.career === 'outlaw' && lvl >= 6) { armour = lvl >= 26 ? 'coat_of_plates' : lvl >= 14 ? 'mail' : 'padded'; if (lvl >= 10) helmet = lvl >= 26 ? 'bascinet' : lvl >= 16 ? 'kettle' : 'cap'; }
+  else if (lvl >= 12 && (p.career === 'soldier' || p.career === 'archer' || p.career === 'crossbowman')) { armour = 'mail'; helmet = lvl >= 24 ? 'bascinet' : 'kettle'; }
+  else if (lvl >= 22 && (p.career === 'man_at_arms' || p.career === 'sergeant')) { armour = lvl >= 32 ? 'plate' : 'coat_of_plates'; helmet = lvl >= 32 ? 'great_helm' : 'bascinet'; }
   // out of a dungeon: what they left him
   const cell = !!p.flags.cell;
   if (cell) { armour = 'none'; helmet = 'none'; headwear = 'none'; style = 'rags'; shoes = 'bare'; tunic = 0x7a6c58; cloak = apron = trim = undefined; }
   // a gaoler has a stool, a soup and a bunch of keys: he is not dressed for a siege
   if (p.flags.gaoler) { armour = 'none'; helmet = 'none'; headwear = 'coif'; style = 'short'; shoes = 'boots'; tunic = 0x5a4636; apron = 0x33241a; cloak = trim = undefined; }
+  // the wild tribes: skins and rags in their people's dye, bare arms, and never a face to be seen
+  if (p.mask) {
+    armour = lvl >= 16 ? 'padded' : 'none'; helmet = 'none'; headwear = `mask_${p.mask}`; style = hash01(p.id, 61) < 0.75 ? 'rags' : 'short'; shoes = 'boots';
+    tunic = p.maskDye ?? 0x5a4a38; cloak = hash01(p.id, 62) < 0.6 ? 0x3a3026 : undefined; apron = trim = undefined;
+  }
   if (helmet !== 'none') headwear = 'none';
 
   // his lord's colours on a man who bears arms for him, unless he has arms of his own (heraldry.ts)
-  const livery = lord && !heraldry && age >= 12 && !cell && !p.flags.gaoler ? lord : undefined;
+  const livery = lord && !p.mask && !heraldry && age >= 12 && !cell && !p.flags.gaoler ? lord : undefined;
   if (livery) { tunic = livery.field; cloak = cloak !== undefined ? livery.field : undefined; trim = undefined; }
 
   const clothing: ClothingLook = { tunic, tunicStyle: style, legs, headwear, shoes };

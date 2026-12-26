@@ -297,4 +297,21 @@ export function layoutHamlet(ctx: LayoutCtx, id: number): void {
   st.radius = Math.max(35, Math.round(plotsRadius(ctx, id, site.x, site.z, 0.95)));
 }
 
+/** An inn by the road (WorldGenOptions.broad): the house with its beds, a stable across the yard, the well, and the few who live off it. */
+export function layoutInn(ctx: LayoutCtx, id: number): void {
+  const s = ctx.s, site = s.sites[id], st = s.settlements[id];
+  const streets = villageStreets(ctx, id, 130);
+  const inn = tryFront(ctx, id, 'tavern', streets, [9, 14, 20, 28, 38, 50], [1, -1], [4, 6, 9], 'inn', 2);
+  if (!inn) { ctx.bump('inn.nohouse'); layoutHamlet(ctx, id); return; }
+  tryFront(ctx, id, 'stable', streets, [14, 22, 30, 40, 52], [-1, 1], [4, 7], 'inn', 1);
+  placeAround(ctx, id, 'well', site.x, site.z, [8, 11, 14, 18], 'well', 'centre');
+  tryFront(ctx, id, 'dovecote', streets, [18, 26, 36, 48], [1, -1], [3, 5, 8], 'birds', 1);
+  const n = Math.max(2, Math.round(site.population / 5));
+  let homes = fillFrontage(ctx, id, streets, { count: n, startS: 16, maxS: 110, pick: () => ({ kind: 'cottage' as BuildingKind, role: 'home', level: 1 }), setback: [3, 8], gap: [8, 16], garden: { maxDepth: 26, minDepth: 10, extraWidth: 5 }, rotJitter: 0.06 }).length;
+  if (homes < n) homes += topUpHomes(ctx, id, streets, { need: n - homes, pick: () => ({ kind: 'cottage' as BuildingKind, role: 'home', level: 1 }), centre: { x: site.x, z: site.z }, reach: 110, laneKind: 'path', maxLanes: 4, garden: { maxDepth: 22, minDepth: 8, extraWidth: 3 }, setback: [3, 8] });
+  tryFront(ctx, id, 'barn', streets, [36, 50, 64], [1, -1], [6, 10], 'storage', 1);
+  fitPopulationToHomes(ctx, id, homes, n);
+  st.radius = Math.max(35, Math.round(plotsRadius(ctx, id, site.x, site.z, 0.95)));
+}
+
 export { yawOf };

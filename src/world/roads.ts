@@ -6,11 +6,14 @@ import type { P2 } from '../core/math';
 import { yawTo } from '../core/math';
 import { Biome as _Biome, type Bridge, type Ford, type Road, type RoadGraph, type RoadKind } from './types';
 import * as G from './grid';
+import { onWorldSize } from './types';
 import { HashGrid } from './grid';
 import { chaikin, resample, segSegIntersect } from './geom';
 import { lap, lapReset, type GenState } from './state';
 
-const { CELL, N, NN, D8L, D8X, D8Z } = G;
+let { CELL, N, NN } = G;
+onWorldSize(() => { ({ CELL, N, NN } = G); });
+const { D8L, D8X, D8Z } = G;
 const Biome = _Biome;
 
 /** Diagnostics: total A* node expansions (for tuning). */
@@ -250,8 +253,15 @@ export function generateRoads(s: GenState): void {
   const links = new Set<string>();
   const key = (a: number, b: number): string => (a < b ? `${a}-${b}` : `${b}-${a}`);
   const dist = (a: number, b: number): number => Math.hypot(sites[a].x - sites[b].x, sites[a].z - sites[b].z);
+  const inns = sites.filter((q) => q.tags.includes('inn')).map((q) => q.id);
   const link = (a: number, b: number, rank?: number): boolean => {
     if (a === b || links.has(key(a, b))) return false;
+    // an inn half way: the road goes by its door
+    const big = (id: number): boolean => sites[id].kind === 'city' || sites[id].kind === 'town';
+    if (big(a) && big(b)) {
+      const via = inns.find((q) => !links.has(key(a, q)) && !links.has(key(q, b)) && Math.min(dist(a, q), dist(q, b)) > 600 && dist(a, q) + dist(q, b) < dist(a, b) * 1.09);
+      if (via !== undefined && link(a, via, rank ?? 3) && link(via, b, rank ?? 3)) { links.add(key(a, b)); return true; }
+    }
     const ka = cellOfSite(a), kb = cellOfSite(b);
     const path = router.route(ka, kb);
     if (!path) return false;
@@ -312,6 +322,8 @@ export function generateRoads(s: GenState): void {
     const second = nearestConnected(id, (o) => sites[o].kind === 'town' || sites[o].kind === 'city', new Set([first]));
     if (second >= 0 && dist(id, second) < 5200) link(id, second);
   });
+  // (an inn the ways have left aside: the two places it stands between send their road by it)
+  for (const q of inns) if (!connected.has(q)) for (const t of sites[q].tags) if (/^(from|to):/.test(t)) link(Number(t.slice(t.indexOf(':') + 1)), q, 2);
   // 3. castles and abbeys
   connectOrdered(mainIds.filter((id) => sites[id].kind === 'castle'), (id) => {
     const p = sites[id].parent;

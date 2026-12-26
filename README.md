@@ -73,7 +73,7 @@ top left corner (the *tracker*), shown by a gold marker in the world, the compas
 | Key / mouse | Action |
 |---|---|
 | **W A S D**, **Shift**, **Space** | Move and steer, run hard, dodge roll |
-| **Mouse**, **Alt** / **Option** | The mouse looks (the first click takes it); Alt frees the cursor to point and click (a click walks to the thing and does its default action); Alt again takes the mouse back. **Esc** frees it too |
+| **Mouse**, **Alt** / **Option** | The mouse looks (the first click takes it); the left button strikes, the right one guards; Alt frees the cursor for the pages and the HUD; Alt again takes the mouse back. **Esc** frees it too |
 | **Wheel** | First person, over the shoulder, farther out, the map |
 | **E** (tap / hold) | The default action on what is under the crosshair / the action wheel |
 | **G** | Draw or put away your weapon; looking, with it drawn: left strikes, right guards, bow: draw and aim along the crosshair |

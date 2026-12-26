@@ -182,6 +182,7 @@ function defend(M: Mil, dayNo: number): void {
 // ---------------------------------------------------------------------------------------------
 
 function think(M: Mil, a: Army): void {
+  if (a.guards !== undefined) return; // it was called in to guard a place (answer.ts)
   const now = M.day;
   const age = now - a.since;
   const size = a.men.length;

@@ -557,6 +557,23 @@ What changed for the player: docs/WAR.md §From the camp to the wall, docs/CLARI
 
 Contract additions, all optional: `CombatApi.mustering?()`, `MilitaryApi.stormNow?(army, muster?)`, `SiegeSetup.muster?`, `SiegeStatus.muster?`, the event `stormBegun`, the sound `trumpet`.
 
+### Stairs, locks, levels, signs, and a real-looking land (Dec 25 2026)
+
+| Asked for | Where it is described |
+|---|---|
+| Broad stairs up the walls, ladders | docs/INTERIORS.md §Stairs and ladders of the walls |
+| Locked doors and picking them | docs/INTERIORS.md §Locks |
+| A slower climb, and what each level opens; a limit on companions | docs/HERO.md §What a level opens |
+| Signposts that point somewhere | docs/ROADS.md §Signposts |
+| The trail to the task; the mouse strikes and no longer walks | docs/CLARITY.md §The way to go, §5 |
+| Ground, grass, leaves, bricks, ivy, varied houses | docs/ART.md §0 |
+| Castles after the great ones | docs/WAR.md §Walls within walls |
+
+**Contracts.** Added, all optional: `ActionOption.along?` with `ClimbPath`; `NavApi.ladderFoot?`, `onLadder?`; `SimView.lead?()` with `LeadView`; `PlayerApi.setLeading?`, `drawToStrike?`;
+settings `trail`, `realisticDefault?`; `BuildingAsset.ivy?`; `WorldGenOptions.concentric?`. **Removed**: the optional `PlayerApi.pointerClick`, with click-to-walk.
+
+**Not done:** moats (water before a wall would stop the ram and the ladders as the storm now works).
+
 ## Flagged: hard, partly done, or needs a decision from you
 
 1. **Art.** The look is procedural low-poly, built in code; since Dec 22 the animals, common weapons and five props come from CC0 models (above), while people and buildings are still built in code. The sharpening pass and render scale help edges. Crisp, detailed characters, buildings and horses would need either authored 3D assets (a big asset pipeline) or a much more detailed procedural kit. This is the single biggest gap from "sharper graphics", and code alone won't close it.

@@ -89,6 +89,9 @@ export function isSpeech(label: string): boolean {
   return label.length > 34 || /[.!?,;…"“”]/.test(label);
 }
 
+/** So many in the fight and names are left off. */
+const MELEE = 14;
+
 interface Cand { it: CharacterDrawItem; d: number; pri: number; text: boolean; sub: boolean; focus: boolean; speech: boolean; sx: number; sy: number }
 
 /** One plate to show: whose, which form, and a lift in px (a spoken line clearing a plate in front). */
@@ -101,11 +104,16 @@ export function layoutPlates(
   occluded: ((it: CharacterDrawItem, h: number) => boolean) | null, max = MAX_PLATES, screenW = Infinity,
 ): PlateLayout[] {
   const cands: Cand[] = [];
+  // in a great fight nobody reads names: the shields over the foes' heads are enough (badges.ts), and what is shouted
+  let fighting = 0;
+  for (const it of chars) if (it.badge?.hp !== undefined && it.anim !== 'dead') fighting++;
+  const melee = fighting >= MELEE;
   for (const it of chars) {
     if (it.highlight === 3 || !it.label) continue;
     const d = Math.hypot(it.x - cam.x, it.y + 1.6 - cam.y, it.z - cam.z);
     const focus = it.highlight === 1 || it.highlight === 2 || it.id === focusId;
     const speech = isSpeech(it.label);
+    if (melee && !focus && !speech && it.mark !== 'track') continue;
     const range = Math.max(it.labelRange ?? DEFAULT_LABEL_RANGE, speech ? SPEECH_RANGE : 0);
     const text = focus ? d < FOCUS_RANGE : d < range;
     // quest marks ('!' and '?') are drawn in the world (feedback/marks.ts); the plate's badge is the tracked person's

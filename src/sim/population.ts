@@ -411,11 +411,14 @@ function populateCastle(g: GenContext, s: Settlement, nob: Nobility): void {
   const house = nob.lordHouse.get(s.id);
   const lordHouse = house ?? foundHouseless(g, s);
   const remaining = Math.max(0, target - have(state, s));
-  const garrison = Math.round(remaining * 0.34);
+  // those of the home farm outside the gate are its cottagers, not its soldiers and grooms (docs/WAR.md §What a castle is made of)
+  const farm = Math.min(remaining, s.strips.length ? [...(state.buildingsAt.get(s.id) ?? [])].filter((b) => b.kind === 'cottage').length * 4 : 0);
+  const garrison = Math.round((remaining - farm) * 0.34);
   if (garrison >= 3) makeGarrison(g, s, lordHouse, garrison);
-  const staff = Math.round(Math.max(0, target - have(state, s)) * 0.5);
+  const staff = Math.round(Math.max(0, target - farm - have(state, s)) * 0.5);
   if (staff >= 2) makeServiceStaff(g, s, lordHouse, staff, ['palace', 'great_hall', 'hovel', 'cottage']);
   const recipes: Recipe[] = [
+    ...(farm ? [{ weight: 1.6, make: () => base(s, { career: 'farmer', stage: 1, tier: 1 as RankTier, estate: 'unfree' as const, wealth: 0.7, homePrefer: ['cottage'] }) }] : []),
     { weight: 0.5, make: () => base(s, { career: 'labourer', stage: 0, tier: 2, estate: 'free', wealth: 0.7 }) },
     { weight: 0.2, make: () => base(s, { career: 'smith', stage: 2, tier: 3, estate: 'free', wealth: 1.1 }) },
     { weight: 0.3, make: () => base(s, { career: 'cottar', stage: 0, tier: 1, estate: 'unfree', wealth: 0.5 }) },

@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import type { AssetLibrary, CoverKind, InstancedKit } from '../../assets/types';
 import { BUILDINGS } from '../../content/types';
 import type { BuildingView } from '../../core/view';
-import { CHUNK_SIZE, CHUNKS_PER_SIDE, Ground, type ScatterItem, type ScatterKind, type WorldModel } from '../../world/types';
+import { CHUNK_SIZE, CHUNKS_PER_SIDE, Ground, onWorldSize, type ScatterItem, type ScatterKind, type WorldModel } from '../../world/types';
 
 export const COVER_KINDS: readonly CoverKind[] = ['grass', 'tallgrass', 'flowers', 'fern', 'pebbles', 'clover', 'moss', 'reeds', 'outcrop'];
 const K_GRASS = 0, K_TALL = 1, K_FLOWERS = 2, K_FERN = 3, K_PEBBLES = 4, K_CLOVER = 5, K_MOSS = 6, K_REEDS = 7, K_OUTCROP = 8;
@@ -17,15 +17,16 @@ const SHINGLY = new Set<number>([Ground.Sand, Ground.Shingle, Ground.Dirt, Groun
 /** Cell edge (m); a scatter chunk holds 8 × 8 cells. */
 export const COVER_CELL = 8;
 /** One candidate plant per STEP × STEP metres. */
-const STEP = 0.8;
+const STEP = 0.66667;
 const SUB = Math.round(COVER_CELL / STEP);
-const CELLS_PER_SIDE = CHUNKS_PER_SIDE * (CHUNK_SIZE / COVER_CELL);
+let CELLS_PER_SIDE = CHUNKS_PER_SIDE * (CHUNK_SIZE / COVER_CELL);
+onWorldSize(() => { CELLS_PER_SIDE = CHUNKS_PER_SIDE * (CHUNK_SIZE / COVER_CELL); });
 
 /** Chance per candidate of [grass, tall grass, flowers, fern, pebbles, clover, mossy stone] by ground id; grounds not listed stay bare. */
 const MIX: Partial<Record<number, readonly [number, number, number, number, number, number, number]>> = {
-  [Ground.Grass]: [0.62, 0.05, 0.04, 0, 0.02, 0.06, 0],
-  [Ground.Meadow]: [0.64, 0.1, 0.12, 0, 0.01, 0.05, 0],
-  [Ground.Heath]: [0.36, 0.3, 0.03, 0.04, 0.05, 0.01, 0.01],
+  [Ground.Grass]: [0.8, 0.05, 0.03, 0, 0.015, 0.05, 0],
+  [Ground.Meadow]: [0.74, 0.12, 0.08, 0, 0.01, 0.04, 0],
+  [Ground.Heath]: [0.42, 0.3, 0.03, 0.04, 0.05, 0.01, 0.01],
   [Ground.Moor]: [0.26, 0.4, 0.02, 0.02, 0.05, 0, 0.02],
   [Ground.ForestFloor]: [0.18, 0.06, 0.01, 0.16, 0.02, 0.03, 0.05],
   [Ground.Dirt]: [0.06, 0.01, 0, 0, 0.05, 0.02, 0],
@@ -63,7 +64,10 @@ function patch(x: number, z: number, size: number, salt: number): number {
   return a + (b - a) * fx + (c - a) * fz + (a - b - c + d) * fx * fz;
 }
 
-/** Plants of one cell, per kind: x, y, z, yaw, scale for each. */
+/** Numbers per plant in CoverCellData: x, y, z, yaw, scale, and the lie of the ground under it (rise per metre along x and z). */
+export const COVER_STRIDE = 7;
+
+/** Plants of one cell, per kind (COVER_STRIDE numbers each). */
 export type CoverCellData = number[][];
 
 /** Footprint test for buildings (local box, padded): true when (x, z) lies under one. */
@@ -81,7 +85,9 @@ export function coverCell(world: WorldModel, cx: number, cz: number, feet: reado
     if (blocked?.(x, z)) return;
     const s = k === K_FERN ? 0.5 + hash(cx, salt, 31) * 0.4 : k === K_PEBBLES || k === K_MOSS ? 0.7 + hash(cx, salt, 33) * 0.7
       : k === K_OUTCROP ? 0.8 + hash(cx, salt, 39) * 1.1 : 0.8 + hash(cz, salt, 35) * 0.45;
-    out[k].push(x, world.heightAt(x, z) - 0.03, z, hash(cz, salt, 37) * Math.PI * 2, s);
+    // (a spray of turf a metre wide lies along its slope: level, its uphill half was buried and bare plates of ground showed)
+    const h = world.heightAt(x, z), lie = (v: number): number => Math.max(-0.9, Math.min(0.9, (v - h) / 0.4));
+    out[k].push(x, h - 0.03, z, hash(cz, salt, 37) * Math.PI * 2, s, lie(world.heightAt(x + 0.4, z)), lie(world.heightAt(x, z + 0.4)));
   };
   for (let j = 0; j < SUB; j++) {
     for (let i = 0; i < SUB; i++) {
@@ -108,7 +114,7 @@ export function coverCell(world: WorldModel, cx: number, cz: number, feet: reado
       const verge = VERGE.has(world.groundAt(x + 1.5, z)) || VERGE.has(world.groundAt(x - 1.5, z))
         || VERGE.has(world.groundAt(x, z + 1.5)) || VERGE.has(world.groundAt(x, z - 1.5));
       const vk = verge ? 1 : 0;
-      const p0 = mix[K_GRASS] * (1 - 0.55 * f) * (0.45 + 0.85 * n) * (1 + 0.25 * vk);
+      const p0 = mix[K_GRASS] * (1 - 0.55 * f) * (0.7 + 0.5 * n) * (1 + 0.25 * vk);
       const p1 = mix[K_TALL] * (1 - 0.3 * f) * (0.25 + 1.5 * (1 - n)) + 0.16 * vk;
       const p2 = mix[K_FLOWERS] * (1 - 0.8 * f) * (patch(x, z, 11, 9) > 0.45 ? 1.6 : 0.3);
       const p3 = mix[K_FERN] + 0.22 * f;
@@ -320,7 +326,7 @@ export class GroundCover {
       if (!(this.stale & (1 << k))) continue;
       this.stale &= ~(1 << k);
       let need = 0;
-      for (const key of this.wanted) need += (this.cells.get(key)?.data[k].length ?? 0) / 5;
+      for (const key of this.wanted) need += (this.cells.get(key)?.data[k].length ?? 0) / COVER_STRIDE;
       let mesh = this.meshes[k];
       if (!need) { if (mesh) mesh.count = 0; continue; }
       if (!mesh || mesh.instanceMatrix.count < need) {
@@ -340,11 +346,11 @@ export class GroundCover {
       for (const key of this.wanted) {
         const d = this.cells.get(key)?.data[k];
         if (!d) continue;
-        for (let i = 0; i < d.length; i += 5) {
+        for (let i = 0; i < d.length; i += COVER_STRIDE) {
           const c = Math.cos(d[i + 3]) * d[i + 4], s = Math.sin(d[i + 3]) * d[i + 4], b = o * 16;
-          m[b] = c; m[b + 1] = 0; m[b + 2] = -s; m[b + 3] = 0;
+          m[b] = c; m[b + 1] = c * d[i + 5] - s * d[i + 6]; m[b + 2] = -s; m[b + 3] = 0;
           m[b + 4] = 0; m[b + 5] = d[i + 4]; m[b + 6] = 0; m[b + 7] = 0;
-          m[b + 8] = s; m[b + 9] = 0; m[b + 10] = c; m[b + 11] = 0;
+          m[b + 8] = s; m[b + 9] = s * d[i + 5] + c * d[i + 6]; m[b + 10] = c; m[b + 11] = 0;
           m[b + 12] = d[i]; m[b + 13] = d[i + 1]; m[b + 14] = d[i + 2]; m[b + 15] = 1;
           o++;
         }

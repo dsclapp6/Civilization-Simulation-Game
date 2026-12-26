@@ -21,6 +21,8 @@ interface RestOption {
   primary?: boolean;
 }
 
+const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
 export function restPanel(ctx: PanelCtx): UiPanel {
   const win = createWindow({ title: 'Rest', subtitle: 'Let the hours pass', icon: 'bed', size: 'sm', onClose: () => ctx.close() });
   const body = win.body;
@@ -39,9 +41,10 @@ export function restPanel(ctx: PanelCtx): UiPanel {
     const noon = nextTimeOfDay(now, 'noon');
     const dusk = nextTimeOfDay(now, 'dusk');
     const mkt = market ? nextMarketDay(now, settlement) + 0.3 : 0;
+    const berth = ctx.sim.services.wilds?.berth?.() ?? null;
     const refuse = hostile ? 'Enemies are near.' : ctx.sim.state.clock.actionTime ? 'Not while you are in the thick of things.' : undefined;
     return [
-      { id: 'sleep', label: 'Sleep until dawn', detail: `${at(dawn)}; you wake rested`, icon: 'moon_z', until: 'sleep', disabled: refuse, primary: true },
+      { id: 'sleep', label: berth ? `Sleep until dawn on ${berth.label}`.replace('on your tent', 'in your tent').replace('on a bed', 'in a bed').replace('on your own bed', 'in your own bed').replace('on your cloak', 'in your cloak') : 'Sleep until dawn', detail: berth ? `${cap(berth.word)}. ${berth.why.slice(0, 3).join('. ')}. ${berth.rest >= 0.95 ? 'You will wake rested' : `You will wake about ${pct(berth.rest)} rested`}` : `${at(dawn)}; you wake rested`, icon: 'moon_z', until: 'sleep', disabled: refuse, primary: true },
       { id: 'noon', label: 'Wait until noon', detail: at(noon), icon: 'sun', until: 'noon', disabled: refuse },
       { id: 'dusk', label: 'Wait until dusk', detail: at(dusk), icon: 'moon', until: 'dusk', disabled: refuse },
       { id: 'hour', label: 'Wait an hour', detail: `until ${clockText(toDate(now + 1 / 24).dayFraction)}`, icon: 'hourglass', until: now + 1 / 24, disabled: refuse },
@@ -89,7 +92,7 @@ export function restPanel(ctx: PanelCtx): UiPanel {
     }));
   };
   render();
-  win.showFoot(h('span.mu-dim.mu-small.mu-ital', null, 'At normal speed a day is a minute long.'), h('div.mu-grow'), button('Never mind', { onClick: () => ctx.close() }));
+  win.showFoot(h('span.mu-dim.mu-small.mu-ital', null, 'A bed under a roof is safe. Out of doors, sleep off the road and out of sight.'), h('div.mu-grow'), button('Never mind', { onClick: () => ctx.close() }));
   return panelOf({ id: 'rest', group: 'main', pauses: 'never', backdropCloses: ctx }, win.el, {
     tick: every(1, render),
     key: (intent) => { if (intent.type === 'digit' && opts[intent.n - 1]) { go(opts[intent.n - 1]); return true; } return false; },

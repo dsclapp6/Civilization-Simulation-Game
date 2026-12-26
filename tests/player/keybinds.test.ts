@@ -11,7 +11,7 @@ describe('the keys of a hero run', () => {
     expect(new Set(codes).size).toBe(codes.length);
     expect(codes.length).toBeLessThanOrEqual(20);
     const I = KEYMAP.input;
-    for (const c of [I.forward, I.back, I.left, I.right, I.sprint, I.interact, I.mount, I.dodge, I.weapon, I.strike, I.guard, KEYMAP.hero.skill1, KEYMAP.hero.skill2, KEYMAP.hero.quick, KEYMAP.ui.ruler, KEYMAP.ui.inventory, KEYMAP.ui.map, KEYMAP.ui.rest, KEYMAP.battle.tactical]) expect(codes).toContain(c);
+    for (const c of [I.forward, I.back, I.left, I.right, I.sprint, I.interact, I.mount, I.dodge, I.weapon, I.strike, I.guard, KEYMAP.hero.skill1, KEYMAP.hero.skill2, KEYMAP.hero.quick, KEYMAP.ui.ruler, KEYMAP.ui.map, KEYMAP.ui.rest, KEYMAP.battle.tactical]) expect(codes).toContain(c);
   });
 
   it('moves an action, and swaps when the key is taken', () => {

@@ -18,6 +18,7 @@ import { BUILDING_FADE, holedOf, solidOf } from '../assets/core/materials';
 import { OCCLUDERS } from './post/postFx';
 import { SEE_RADIUS, SEE_THROUGH } from '../assets/core/seeThrough';
 import { constructionStep } from '../assets/buildings/states';
+import { IVY_REACH } from '../assets/vegetation/index';
 import { placedRot, placedY, WALL_PIECES, type WallPiece } from '../assets/buildings/placement';
 
 /** Seconds a building takes to cross-fade from one detail level (lod) to the next. */
@@ -485,6 +486,31 @@ export class BuildingSystem {
     }
   }
 
+  /** Ivy on the walls near by: its own meshes, as the models themselves may be drawn in batches. */
+  private tendIvy(): void {
+    for (const [e, m] of this.ivies) {
+      if (e.asset?.ivy && e.asset.ivy.geometry === m.geometry && e.detailed && e.dist < IVY_REACH + 4) continue;
+      this.root.remove(m);
+      this.ivies.delete(e);
+    }
+    for (const e of this.nearList) {
+      const ivy = e.asset?.ivy;
+      if (!ivy || e.dist > IVY_REACH) continue;
+      let m = this.ivies.get(e);
+      if (!m) {
+        if (!e.detailed) continue;
+        m = new THREE.Mesh(ivy.geometry, ivy.material);
+        m.name = 'ivy';
+        m.receiveShadow = true;
+        adoptObject(m);
+        this.ivies.set(e, m);
+        this.root.add(m);
+      }
+      if (m.position.x !== e.x || m.position.y !== e.y || m.position.z !== e.z || m.rotation.y !== e.rot) { m.position.set(e.x, e.y, e.z); m.rotation.y = e.rot; }
+    }
+  }
+  private readonly ivies = new Map<Entry, THREE.Mesh>();
+
   private dropAsset(e: Entry): void {
     if (e.fade) this.endFade(e.fade);
     if (!e.asset) return;
@@ -585,6 +611,7 @@ export class BuildingSystem {
       if (d < 450) this.emitFx(e, dt);
     }
     this.detailedCount = detailed;
+    if (this.nearValid) this.tendIvy();
     this.updatePools();
     // Repack far settlement silhouettes only on crossing a 64m region or changing detail.
     const altitude = cp.y - this.world.heightAt(Math.max(0, Math.min(this.world.size, cp.x)), Math.max(0, Math.min(this.world.size, cp.z)));

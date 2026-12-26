@@ -178,17 +178,20 @@ export interface Shaped {
   part?: HitPart;
 }
 
+/** Points of health to a point of a blow: a grown man of ordinary endurance has 100 (docs/HERO.md §Health). */
+export const POINTS = 1.25;
+
 export function shapeWound(rng: Rng, where: HitLocation, kind: WoundKind, through: number, maxHp: number, part?: HitPart, depth = 1): Shaped {
   // the part (parts.ts) weighs the region's harm, bleeding and danger: the heart and the eye kill, a hand or a foot rarely.
   // `depth` (0..1, how much of the blow got past the armour) scales what a vital part adds: a point that barely gets
   // through the mail does not reach the heart.
   const P = part ? PARTS[part] : null;
   const deep = (m: number): number => (m > 1 ? 1 + (m - 1) * clamp(depth, 0, 1) : m);
-  const damage = through * LOCATION_DAMAGE[where] * (P ? deep(P.dmg) : 1);
+  const damage = through * LOCATION_DAMAGE[where] * (P ? deep(P.dmg) : 1) * POINTS;
   const severity = clamp(damage / (maxHp * 0.9), 0, 1);
   const edged = kind === 'cut' || kind === 'pierce' || kind === 'arrow';
   let rate = 0;
-  if (damage > 0.5) {
+  if (damage > 0.5 * POINTS) {
     rate = BLEED_BASE * severity * KIND_BLEED[kind] * LOCATION_BLEED[where] * (P ? deep(P.bleed) : 1);
     if (kind === 'blunt' && severity > 0.55) rate = BLEED_BASE * severity * 0.3;
     // a great vessel opened: the inner thigh, the neck, the armpit (where the part is known, those parts most of all)
@@ -201,9 +204,9 @@ export function shapeWound(rng: Rng, where: HitLocation, kind: WoundKind, throug
   // a point through the heart or the eye is death in most cases; the region's own odds for the rest
   const mortalP = MORTAL[kind][where] * (P ? deep(P.mortal) : 1) * (0.3 + severity * 1.6);
   const pierced = P && (part === 'heart' || part === 'eye') && edged && depth > 0.6 && severity > 0.3;
-  const mortal = damage > 4 && rng.next() < (pierced ? Math.max(0.8, Math.min(0.95, mortalP)) : Math.min(0.95, mortalP));
+  const mortal = damage > 4 * POINTS && rng.next() < (pierced ? Math.max(0.8, Math.min(0.95, mortalP)) : Math.min(0.95, mortalP));
   let stun = 0;
-  if (where === 'head' && kind === 'blunt' && damage > 5 && (!P || P.effect === 'stun')) stun = clamp(severity * 28 + rng.range(2, 8), 0, 40);
+  if (where === 'head' && kind === 'blunt' && damage > 5 * POINTS && (!P || P.effect === 'stun')) stun = clamp(severity * 28 + rng.range(2, 8), 0, 40);
   return { location: where, kind, damage, severity, bleeding: rate > 0.0004, rate, fracture, mortal, stun, part };
 }
 
@@ -212,7 +215,7 @@ export function shapeWound(rng: Rng, where: HitLocation, kind: WoundKind, throug
 // ---------------------------------------------------------------------------------------------
 
 /** Health: endurance, times the level's and the hero's gear's (sim/hero/might.ts; 1 for anyone the hero has never faced). */
-export function maxHpOf(p: Person): number { return Math.round((40 + 4 * p.trained.end) * hpMult(p)); }
+export function maxHpOf(p: Person): number { return Math.round((40 + 4 * p.trained.end) * POINTS * hpMult(p)); }
 
 export function causeOfKind(kind: WoundKind, battle: boolean): DeathCause {
   if (battle) return 'battle';
@@ -334,7 +337,7 @@ export class WoundBook {
     if (p.death) return NO_HIT;
     const maxHp = maxHpOf(p);
     const hpLost = s.damage / maxHp;
-    if (s.damage < 0.8 && !s.fracture) return { ...NO_HIT, hpLost: 0 };
+    if (s.damage < 0.8 * POINTS && !s.fracture) return { ...NO_HIT, hpLost: 0 };
     const rec = this.recFor(p.id);
     const e = this.ext();
     const wound: WoundRec = {

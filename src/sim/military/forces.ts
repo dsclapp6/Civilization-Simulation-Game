@@ -76,7 +76,7 @@ export interface TestResult { role: Role; label: string; met: boolean; lines: Ar
 
 const FALLBACK_TESTS = [
   { career: 'archer', label: 'Archer: Strength 10 to draw the war bow and Archery 3', stats: { str: 10 }, skills: { archery: 3 }, kit: ['bow'], sex: 'm', minAge: 15, maxAge: 60 },
-  { career: 'man_at_arms', label: 'Man-at-arms: Strength 12, Endurance 10, Melee 4 and armour (own or issued)', stats: { str: 12, end: 10 }, skills: { melee: 4 }, kit: ['armour'], sex: 'm', minAge: 16, maxAge: 50 },
+  { career: 'man_at_arms', label: 'Man-at-arms: Strength 12, Endurance 10, Melee 4 and armor (own or issued)', stats: { str: 12, end: 10 }, skills: { melee: 4 }, kit: ['armour'], sex: 'm', minAge: 16, maxAge: 50 },
   { career: 'sergeant', label: 'Mounted sergeant: the above, Riding 4 and your own horse', stats: { str: 12, end: 10 }, skills: { melee: 4, riding: 4 }, kit: ['armour', 'horse'], sex: 'm', minAge: 18, maxAge: 50 },
 ] as const;
 
@@ -94,7 +94,7 @@ export function recruitTests(M: Mil, p: Person, issued: boolean): TestResult[] {
     if (t.sex) lines.push({ label: t.sex === 'm' ? 'A man' : 'A woman', met: p.sex === t.sex });
     for (const kit of t.kit) {
       if (kit === 'bow') lines.push({ label: 'A bow', met: hasBow(p) || issued });
-      else if (kit === 'armour') lines.push({ label: 'Armour (own or issued)', met: hasArmour(p) || issued });
+      else if (kit === 'armour') lines.push({ label: 'Armor (own or issued)', met: hasArmour(p) || issued });
       else if (kit === 'horse') lines.push({ label: 'Your own horse', met: hasHorse(M, p) });
       else lines.push({ label: `Own ${kit}`, met: false });
     }

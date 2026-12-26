@@ -1,6 +1,6 @@
 // The mouse over the world (CLARITY §5): with the cursor free, the thing under it is found (the renderer's pick for
 // people, animals, buildings and the ground; the world's scatter for trees and rocks; the zone for strips and
-// commons), named, matched with the action a click would do, and outlined. A left click walks there and acts.
+// commons), named, matched with what E would do there, and outlined. A click never walks him there: it takes the mouse back.
 // Logic only: the renderer is reached through `PickPort`, the controller through `PointerHost`.
 import type { InteractCandidate, ZoneApi } from '../agents/types';
 import { BUILDINGS } from '../content/types';
@@ -12,9 +12,9 @@ import type { Simulation } from '../sim/sim';
 import type { SocialApi } from '../sim/social/types';
 import { fullName, type PersonId } from '../sim/state';
 import { SCATTER_NAME, pickScatter } from './pickScatter';
-import type { CursorKind, GoOrder, HoverInfo, HoverMark, PickPort, Result } from './types';
+import type { CursorKind, HoverInfo, HoverMark, PickPort } from './types';
 
-/** Clicking the ground (or anything) farther than this does not walk there: the road and the map are for that. */
+/** A walk of his own accord to a thing in sight goes no farther than this: the road and the map are for that. */
 export const CLICK_WALK_RANGE = 220;
 /** The pointer is re-resolved at most this often (s) while it stays still. */
 const RESOLVE_INTERVAL = 0.1;
@@ -31,7 +31,6 @@ export interface PointerHost {
   /** The mouse may point at things now: weapon sheathed, not on the road, not dead, street camera. */
   active(): boolean;
   body(): { x: number; y: number; z: number } | null;
-  goTo(order: GoOrder): Result;
 }
 
 interface Found {
@@ -90,15 +89,6 @@ export class PointerController {
   }
 
   hover(): HoverInfo | null { return this.shown && this.host.active() ? this.info : null; }
-
-  /** A left click: walk to what is under the cursor and act. */
-  click(x: number, y: number): Result {
-    if (!this.host.active()) return { ok: false };
-    this.px = x; this.py = y;
-    const f = this.resolve(x, y);
-    if (!f) return { ok: false };
-    return this.host.goTo({ target: f.target, x: f.x, z: f.z, label: f.label });
-  }
 
   // ---------------------------------------------------------------------------------------------
 
@@ -251,7 +241,7 @@ export class PointerController {
     let preview = '';
     let enabled = false;
     let category = '';
-    let cursor: CursorKind = f.target.kind === 'ground' ? 'walk' : 'default';
+    let cursor: CursorKind = 'default';
     const far = d > CLICK_WALK_RANGE;
     if (first) {
       category = first.category;
@@ -263,12 +253,11 @@ export class PointerController {
       enabled = !far;
       action = null;
     } else {
-      // something nameable with nothing to do: a click still walks up to it
       enabled = !far;
     }
     if (far) {
       cursor = 'default';
-      preview = `${Math.round(d)} m away: too far to walk to by clicking`;
+      preview = `${Math.round(d)} m away`;
       enabled = false;
     }
     const sig = `${f.target.kind}:${(f.target as { id?: number }).id ?? ''}|${f.label}|${f.sublabel}|${action}|${preview}|${enabled}|${cursor}|${Math.round(d / 2)}`;

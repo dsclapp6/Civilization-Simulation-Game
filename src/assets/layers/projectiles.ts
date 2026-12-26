@@ -33,7 +33,7 @@ export function buildProjectileGeometry(kind: Kind): THREE.BufferGeometry {
       b.pop();
     }
   } else if (kind === 'stone') {
-    b.blob(0, 0, -0.06, 0.07, 0.06, 0.065, 0x8a877f, 0.25, 0, 3);
+    b.blob(0, 0, 0, 0.34, 0.3, 0.32, 0x8a877f, 0.25, 0, 3); // (an engine's: as much as a man can lift)
   } else {
     b.box(-0.014, -0.014, -1.5, 0.014, 0.014, -0.12, shaft);
     b.push(); b.rotX(Math.PI / 2); b.cyl(0, 0, -0.16, 0.06, 0.035, 0.0, 4, head, { top: false, bottom: true }); b.pop();

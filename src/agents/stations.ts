@@ -9,6 +9,7 @@ import type { BuildingState, GameState } from '../sim/state';
 import type { WorldModel } from '../world/types';
 import { toWorld } from './geometry';
 import type { WallStation } from './types';
+import { placedY } from '../assets/buildings/placement';
 
 /** Kinds of fortification buildings that carry stations. */
 export const FORT_KINDS: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['wall', 'palisade', 'tower', 'watchtower', 'gatehouse']);
@@ -25,6 +26,11 @@ export function walkHeight(kind: BuildingKind, level: number): number {
   }
 }
 
+/** The height (absolute) of a fortification's walk: that of the model as it is set on the ground, so the floor is the one that is seen. */
+export function walkFloorY(world: WorldModel, b: { kind: BuildingKind; level: number; x: number; z: number; rot: number }): number {
+  return placedY(world, b, b.rot) + 0.05 + walkHeight(b.kind, b.level);
+}
+
 /** A ladder is only set against a station whose floor is raised at least this far above the ground: a level 1 palisade has stakes and no walk. */
 export const LADDER_MIN_RISE = 1.5;
 
@@ -33,10 +39,10 @@ const tmp = { x: 0, z: 0 };
 /** The stations of one building (0 to 2 of them). */
 export function stationsOf(b: BuildingState, world: WorldModel, centre: { x: number; z: number } | null, out: WallStation[]): void {
   const def = BUILDINGS[b.kind];
-  const base = walkHeight(b.kind, b.level);
+  const floor = walkHeight(b.kind, b.level) > 0 ? walkFloorY(world, b) : 0;
   const put = (lx: number, lz: number, kind: WallStation['kind'], yaw: number): void => {
     toWorld(b, lx, lz, tmp);
-    out.push({ building: b.id, kind, x: tmp.x, y: world.heightAt(tmp.x, tmp.z) + base, z: tmp.z, yaw });
+    out.push({ building: b.id, kind, x: tmp.x, y: floor || world.heightAt(tmp.x, tmp.z), z: tmp.z, yaw });
   };
   switch (b.kind) {
     case 'wall':
@@ -55,7 +61,7 @@ export function stationsOf(b: BuildingState, world: WorldModel, centre: { x: num
       const s = Math.sin(yaw), c = Math.cos(yaw);
       for (const side of [-1, 1]) {
         out.push({
-          building: b.id, kind: 'tower', x: b.x + s * 1.5 + c * side * 1.0, y: world.heightAt(b.x, b.z) + base, z: b.z + c * 1.5 - s * side * 1.0, yaw,
+          building: b.id, kind: 'tower', x: b.x + s * 1.5 + c * side * 1.0, y: floor, z: b.z + c * 1.5 - s * side * 1.0, yaw,
         });
       }
       break;
@@ -66,7 +72,7 @@ export function stationsOf(b: BuildingState, world: WorldModel, centre: { x: num
       const s = Math.sin(yaw), c = Math.cos(yaw);
       for (const side of [-1, 1]) {
         out.push({
-          building: b.id, kind: 'tower', x: b.x + s * 0.9 + c * side * 0.85, y: world.heightAt(b.x, b.z) + base, z: b.z + c * 0.9 - s * side * 0.85, yaw: yaw + side * 0.35,
+          building: b.id, kind: 'tower', x: b.x + s * 0.9 + c * side * 0.85, y: floor, z: b.z + c * 0.9 - s * side * 0.85, yaw: yaw + side * 0.35,
         });
       }
       break;

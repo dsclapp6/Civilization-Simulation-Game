@@ -17,7 +17,7 @@ import type { PersonId } from '../sim/state';
 export const KEYMAP = {
   input: {
     forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', sprint: 'ShiftLeft',
-    interact: 'KeyE', mount: 'KeyF', /** Whistle for your horse: one press. */ whistle: 'KeyX', dodge: 'Space', speed1: 'Digit1', speed2: 'Digit2', speed3: 'Digit3', pause: 'KeyP',
+    interact: 'KeyE', mount: 'KeyF', /** Whistle for your horse: one press. */ whistle: 'KeyX', /** Run to the mark by yourself; again to stop. */ autorun: 'KeyR', dodge: 'Space', speed1: 'Digit1', speed2: 'Digit2', speed3: 'Digit3', pause: 'KeyP',
     /** Stop the timed action in progress (added by the player module; moving also cancels). */
     cancel: 'KeyQ',
     /** Clarity pass: draw / sheathe your weapon (combat mouse-look while drawn). */
@@ -39,6 +39,8 @@ export const KEYMAP = {
     politics: 'KeyK', techs: 'KeyT', requests: 'F2', help: 'F1',
     /** Clarity pass: the journal (objectives, today, people you know) and the "What now?" card. */
     journal: 'KeyO', whatNow: 'KeyY',
+    /** Opens and closes the task card: what is asked, how, and where. */
+    task: 'Digit0',
     /** Civilization pass (docs/CIV.md §2, §5, §6): builder mode, ruler mode (seat of government), live as the person under the
      *  cursor or in front of you. B used to open the wounds page: wounds are now a tab of the character sheet (Tab) and the
      *  HUD's wound mark. */
@@ -149,6 +151,8 @@ export interface PlayerHud {
   /** A hostile is within the fast-speed refusal radius. */
   danger: boolean;
   // ---- additive (player module) ----
+  /** In deep water: the breath held, 1 (full) … 0; absent on dry land. */
+  breath?: number;
   /** Out of breath: the player can only walk until stamina recovers. */
   exhausted?: boolean;
   /** Current ground speed (m/s). */
@@ -218,7 +222,9 @@ export interface PlayerApi {
   travel(): TravelState | null;
 
   /** Player body in the world (camera follow), or null while dead / choosing a successor. */
-  body(): { x: number; y: number; z: number; yaw: number; walk?: boolean } | null;
+  /** Additive (docs/INTERIORS.md §Ladders): up the ladder at hand inside a building, or down it from its head; false when there is none. */
+  climb?(): boolean;
+  body(): { x: number; y: number; z: number; yaw: number; walk?: boolean; /** On the rungs of a ladder inside a building. */ climbing?: boolean; /** In deep water (player/swim.ts). */ swim?: { dive: boolean; air: number; surface: number; deep: number; t: number } | null } | null;
   /** Put the body somewhere (after switching character, debug). With `walkY`, on the wall-walk floor at about that height (a ladder's top, the stairs). */
   placeAt(x: number, z: number, yaw?: number, walkY?: number): void;
 
@@ -246,10 +252,12 @@ export interface PlayerApi {
   /** Weapon drawn? (G toggles; a fight draws it by itself; sheathing returns the free cursor.) */
   drawn?(): boolean;
   setDrawn?(on: boolean): void;
+  /** Marks on the ground towards the followed task (Settings → Interface); on unless switched off. */
+  setLeading?(on: boolean): void;
   /** The mouse over the world (client pixels), ~10 Hz while the cursor is free. */
   pointerMove?(x: number, y: number): void;
-  /** A left click on the world: walks to what is under the cursor and acts. */
-  pointerClick?(x: number, y: number): Result;
+  /** The left button with the weapon sheathed: it is drawn for the blow, and goes back by itself when things are quiet. Not in the middle of a job. */
+  drawToStrike?(): void;
   /** The cursor left the view, or the mouse took over the camera. */
   pointerLeave?(): void;
   /** What is under the cursor now (a stable object, mutated in place), or null. */
@@ -261,6 +269,8 @@ export interface PlayerApi {
   restraint?(): Restraint | null;
   /** Whistle for your horse (X): it comes to you at a trot from where it is stabled or was left. */
   callHorse?(): Result;
+  /** The auto-run (R): run by the roads to your own mark, else to the task you follow; again to stop. */
+  runToMark?(): Result;
   /** Test and dev hooks (the dev overlay, screenshots, unit tests). */
   debug?: PlayerDebug;
 }

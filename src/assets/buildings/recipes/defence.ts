@@ -48,10 +48,25 @@ function gateLeaves(ctx: Ctx, pw: number, z: number, h: number, state: 'open' | 
 
 export function castleStone(ctx: Ctx): number {
   const s = ctx.s;
+  // (the northern plain has no building stone: its great castles are of brick on a foot of boulders)
+  if (s.id === 'teuton') return COL.brick;
   return s.id === 'gael' || s.id === 'cymric' ? COL.stoneGrey : s.id === 'norse' ? 0x8b8a85 : s.stone;
 }
 
+/**
+ * The courses that break a great wall up, by the country's habit: bands of a darker stone all the way up (as at Caernarfon), a foot of
+ * another stone, or pale string courses. Each is [from, to, colour] in metres up a wall of height H.
+ */
+export function castleBands(ctx: Ctx, H: number): Array<[number, number, number]> {
+  const col = castleStone(ctx), id = ctx.s.id, out: Array<[number, number, number]> = [];
+  if (id === 'cymric' || id === 'franc') { for (let y = 2.9; y < H - 1.2; y += 2.3) out.push([y, y + 0.55, shade(col, id === 'franc' ? 0.72 : 0.62)]); }
+  else if (id === 'teuton') { out.push([-1, 2.6, 0x8b8a85]); for (let y = 5.2; y < H - 1.2; y += 3.1) out.push([y, y + 0.22, COL.stonePale]); }
+  else if (id === 'anglo') { out.push([-1, 2.4, shade(col, 0.82)]); out.push([H * 0.6, H * 0.6 + 0.36, COL.stoneTrim]); }
+  return out;
+}
+
 export function castleWall(ctx: Ctx): WallKind {
+  if (ctx.s.id === 'teuton') return 'brick';
   return ctx.s.id === 'norse' ? 'rubble' : ctx.s.id === 'gael' || ctx.s.id === 'cymric' ? 'rubble' : 'stone';
 }
 
@@ -84,7 +99,7 @@ export function flight(ctx: Ctx, x0: number, x1: number, z0: number, z1: number,
       const xa = x0 + (run * i) / n, xb = x0 + (run * (i + 1)) / n;
       const top = y0 + ((y1 - y0) * (i + 1)) / n;
       if (timber) b.box(Math.min(xa, xb), top - 0.06, z0, Math.max(xa, xb), top, z1, { top: 0x9a7a52, side: 0x7a5a3a });
-      else b.box(Math.min(xa, xb), -0.4, z0, Math.max(xa, xb), top, z1, { side: shade(col, i % 2 ? 0.93 : 0.97), top: shade(col, 1.06) });
+      else b.box(Math.min(xa, xb), Math.min(-0.4, y0 - 1.4), z0, Math.max(xa, xb), top, z1, { side: shade(col, i % 2 ? 0.93 : 0.97), top: shade(col, 1.06) });
     }
     if (timber) for (const z of [z0 + 0.04, z1 - 0.04]) b.beam([x0, y0, z], [x1, y1, z], 0.08, 0.18, 0x6a4a2e);
   });
@@ -98,15 +113,35 @@ export function landing(ctx: Ctx, x0: number, x1: number, z0: number, z1: number
   hint(ctx, { kind: 'landing', x: x0, y, z: z0, x1, y1: y, z1 });
 }
 
-/** The stairs up to a wall-walk at H against the inner face (z = zf, inside towards -z): two flights, the lower outside the upper. */
-export function walkStair(ctx: Ctx, L: number, zf: number, H: number, col: number, timber = false): { x0: number; x1: number } {
-  const xa = -L / 2 + 0.35, xb = L / 2 - 0.35;
-  const w = timber ? 0.9 : 1.0;
-  // the lower flight from the ground at the -x end along the outer band, up to half the height at the +x end
-  flight(ctx, xa, xb, zf - 2 * w, zf - w, 0, H / 2, col, timber);
-  // the upper back along the wall to the walk at the -x end
-  flight(ctx, xb, xa + 0.3, zf - w, zf + 0.3, H / 2, H, col, timber);
-  return { x0: xa, x1: xa + 1.2 };
+/** The stairs up a curtain wall (agents/nav/walls.ts has the foot and the head from here): how wide a flight is, and its landings. */
+export const WALL_STAIR = { width: 1.75, turn: 1.2, head: 1.1, foot: 0.5 } as const;
+
+/**
+ * The stairs up to a wall-walk at H against the inner face (z = zf, inside towards -z): two broad flights, the lower outside the upper,
+ * with a landing to turn on between them and another at the head, level with the walk, where the inner parapet stops. Two men pass on
+ * them, and a body walks up without having to find the one step where the flights meet.
+ */
+export function walkStair(ctx: Ctx, L: number, zf: number, H: number, col: number): { x0: number; x1: number } {
+  const { width: w, turn, head, foot } = WALL_STAIR;
+  const xa = -L / 2 + 0.05, xb = L / 2 - 0.05;
+  const xm = xb - turn, xh = xa + head;
+  const low = xm - (xa - foot), up = xm - xh, hm = (H * low) / (low + up);
+  flight(ctx, xa - foot, xm, zf - 2 * w, zf - w, 0, hm, col);
+  level(ctx, xm, xb, zf - 2 * w, zf, hm, col);
+  flight(ctx, xm, xh, zf - w, zf, hm, H, col);
+  level(ctx, xa, xh, zf - w, zf, H, col, 0.55);
+  // a kerb along the open side of the upper flight and round the landing: low blocks, a pace apart
+  if (ctx.lod === 0) ctx.b.state({ layer: Layer.Wall, flags: F.Snow }, () => {
+    ctx.b.box(xb - 0.16, hm, zf - 2 * w, xb, hm + 0.42, zf, { side: shade(col, 0.9), top: shade(col, 1.08) }, 'b');
+    ctx.b.box(xa, H, zf - w, xa + 0.16, H + 0.6, zf, { side: shade(col, 0.9), top: shade(col, 1.08) }, 'b');
+  });
+  return { x0: xa, x1: xh };
+}
+
+/** A level stretch of a stair, solid to the ground; to the navigation a flight that does not rise (`over`: how far it laps onto the walk). */
+function level(ctx: Ctx, x0: number, x1: number, z0: number, z1: number, y: number, col: number, over = 0): void {
+  ctx.b.state({ layer: Layer.Wall, flags: F.Snow }, () => ctx.b.box(x0, -0.4, z0, x1, y, z1, { side: shade(col, 0.95), top: shade(col, 1.06) }));
+  hint(ctx, { kind: 'steps', x: x0, y, z: (z0 + z1 + over) / 2, x1, y1: y, z1: (z0 + z1 + over) / 2, w: z1 + over - z0 });
 }
 
 export function palisade(ctx: Ctx, def: BuildingDef): void {
@@ -150,16 +185,22 @@ export function curtainWall(ctx: Ctx, def: BuildingDef): void {
   const col = castleStone(ctx);
   const wall = castleWall(ctx);
   const rc: Rect = { x0: -L / 2, x1: L / 2, z0: -D / 2, z1: D / 2 - 0.22 - (q >= 2 ? 0.42 : 0) };
-  // Battered plinth, then the wall body (outer face +z, inner face -z).
+  const bands = castleBands(ctx, H), footCol = bands.length && bands[0][0] < 0 ? bands[0][2] : shade(col, 0.95);
+  // The battered foot: it keeps rams and miners off the wall and throws what is dropped from above out among them.
+  const bat = q >= 2 ? 0.56 : 0.2, batH = q >= 2 ? 2.4 : 1.4;
   b.state({ layer: Layer.Wall, flags: F.Snow }, () => {
-    b.taperBox(rc.x0, -0.8, rc.z0 - 0.0, rc.x1, 1.4, rc.z1 + 0.2, 0, 0.18, { side: shade(col, 0.93), top: col }, 'px nx');
+    b.taperBox(rc.x0, -0.8, rc.z0, rc.x1, batH, rc.z1 + bat, 0, bat, { side: footCol, top: footCol }, 'px nx nz');
+    b.quad([rc.x1, -0.8, rc.z0], [rc.x0, -0.8, rc.z0], [rc.x0, 1.2, rc.z0], [rc.x1, 1.2, rc.z0], footCol);
+    if (lod < 2 && q >= 2) b.box(rc.x0, batH - 0.06, rc.z1, rc.x1, batH + 0.1, rc.z1 + 0.09, { side: shade(col, 1.08), top: shade(col, 1.12) }, 'px nx nz');
+    // here and there a buttress up the face, where the ground is soft or the wall long
+    if (q >= 2 && lod < 2 && ctx.bucket === 2) b.taperBox(-0.75, -0.8, rc.z1 - 0.1, 0.75, H - 1.2, rc.z1 + 0.5, 0, 0.38, { side: shade(col, 1.02), top: shade(col, 1.08) }, 'nz b');
   });
   b.push();
   b.state({ layer: Layer.Wall, flags: F.Snow }, () => {
     for (const side of ['pz', 'nz'] as Side[]) {
       enterSide(b, rc, side, 1.2);
-      import_wall(b, L, H - 1.2, wall, col, lod);
-      if (lod === 0 && side === 'pz') { loop(b, -1.5, 2.6); loop(b, 1.5, 2.6); if (q >= 2) { loop(b, 0, 5.0); } }
+      bandedWall(b, L, 1.2, H, wall, col, bands, side === 'pz');
+      if (lod === 0 && side === 'pz') { const u = ctx.bucket === 2 ? 2.1 : 1.5; loop(b, -u, 2.6); loop(b, u, 2.6); if (q >= 2 && ctx.bucket !== 2) loop(b, 0, 5.0); }
       b.pop();
     }
     // End caps (hidden where segments abut).
@@ -193,19 +234,29 @@ export function curtainWall(ctx: Ctx, def: BuildingDef): void {
   ctx.out.doors.length = 0;
 }
 
-function import_wall(b: MeshBuilder, L: number, H: number, wall: WallKind, col: number, lod: 0 | 1 | 2): void {
-  // Coursed masonry identical on every segment so runs tile seamlessly.
-  const rows = Math.max(2, Math.round(H / 0.75));
-  const rh = H / rows;
-  const tones = [col, shade(col, 0.95), shade(col, 1.04), shade(col, 0.98)];
-  for (let r = 0; r < rows; r++) {
-    const va = r * rh, vb = va + rh;
-    if (lod > 0 || wall === 'planks') { b.quad([-L / 2, va, 0], [L / 2, va, 0], [L / 2, vb, 0], [-L / 2, vb, 0], tones[r % tones.length]); continue; }
-    const off = r % 2 ? 0.75 : 0;
-    const joints = [-L / 2, -L / 2 + 1.5 + off, -L / 2 + 3.0 + off, -L / 2 + 4.5 + off, L / 2].filter((u, i, a) => u <= L / 2 && (i === 0 || u > a[i - 1] + 0.1));
-    for (let k = 0; k < joints.length - 1; k++) {
-      b.quad([joints[k], va, 0], [joints[k + 1], va, 0], [joints[k + 1], vb, 0], [joints[k], vb, 0], tones[(r * 3 + k) % tones.length]);
-    }
+/** A face of wall from y0 to y1 (its own frame starts at y0), in one field between its bands; the stones are laid by the shader. */
+function bandedWall(b: MeshBuilder, L: number, y0: number, y1: number, wall: WallKind, col: number, bands: ReadonlyArray<readonly [number, number, number]>, outer: boolean): void {
+  void wall;
+  const face = (a: number, c: number, k: number): void => { if (c - a > 0.01) b.quad([-L / 2, a - y0, 0], [L / 2, a - y0, 0], [L / 2, c - y0, 0], [-L / 2, c - y0, 0], k); };
+  let y = y0;
+  for (const [a, c, k] of outer ? bands : []) {
+    const p = Math.max(y0, a), q = Math.min(y1, c);
+    if (q <= y) continue;
+    face(y, p, col); face(p, q, k); y = q;
+  }
+  face(y, y1, col);
+}
+
+/**
+ * The doors a wall-walk runs through a tower by, at the height of the walk: one on each side but that of its door on the ground (which
+ * of them a length of wall ends against depends on where the tower stands; one with no wall before it is kept barred: agents/doors.ts).
+ */
+function walkDoors(ctx: Ctx, off: number, y: number, frame: 'stone' | 'timber'): void {
+  const { b, s } = ctx;
+  for (const a of [Math.PI / 2, Math.PI, -Math.PI / 2]) {
+    b.push(); b.rotY(a); b.translate(0, y, off);
+    opening(ctx, { side: 'pz', u: 0, w: 0.95, h: 2.05, y: 0, kind: 'door', frame, ...(frame === 'stone' ? { shape: 'pointed' as const, color: s.doors[0] } : {}) });
+    b.pop();
   }
 }
 
@@ -222,6 +273,7 @@ export function wallTower(ctx: Ctx, def: BuildingDef): void {
     b.push(); b.translate(0, 0.5, S1 / 2);
     opening(ctx, { side: 'pz', u: 0, w: 0.9, h: 1.95, y: 0, kind: 'door', frame: 'timber' });
     b.pop();
+    walkDoors(ctx, S1 / 2, 7.05, 'timber');
     ctx.out.doors.push({ x: 0, z: def.d / 2 + 0.2 });
     return;
   }
@@ -229,22 +281,24 @@ export function wallTower(ctx: Ctx, def: BuildingDef): void {
   if (round) {
     const R = def.w / 2 - 0.55;
     // the top is the wall-walk's floor: open and crenellated, whatever the roofs of the place (docs/INTERIORS.md)
-    top = roundTower(ctx, 0, 0, R, H, col, { batter: 0.4, crenel: true, roof: 'none', roofH: R * 2.6 });
+    top = roundTower(ctx, 0, 0, R, H, col, { batter: 0.42, crenel: true, roof: 'none', roofH: R * 2.6, sides: lod === 0 ? 16 : 8, bands: castleBands(ctx, H), head: 0.24 });
     // The door (a real one: inside, ladders go up round the walls to the top, the wall-walk's floor; docs/INTERIORS.md) and loops.
     b.push(); b.translate(0, 0, R + 0.01);
     opening(ctx, { side: 'pz', u: 0, w: 0.85, h: 2.25, y: 0.1, kind: 'door', frame: 'stone', shape: 'pointed', color: s.doors[0] });
-    if (lod === 0) { loop(b, 0, 4.2); loop(b, 0, 7.4); }
+    if (lod === 0) { loop(b, 0, 4.2); loop(b, 0, 7.4); if (q >= 2) loop(b, 0, 10.6); }
     b.pop();
     roundShell(ctx, 0, 0, R, H, 'stone', { role: 'tower', plinth: 0.1 });
-    if (lod === 0) for (const a of [Math.PI / 2 + 0.9, Math.PI / 2 - 0.9]) { b.push(); b.translate(Math.cos(a) * (R + 0.01), 0, Math.sin(a) * (R + 0.01)); b.rotY(Math.PI / 2 - a); loop(b, 0, 5.5); b.pop(); }
+    if (lod === 0) for (const a of [Math.PI / 2 + 0.9, Math.PI / 2 - 0.9]) { b.push(); b.translate(Math.cos(a) * (R + 0.01), 0, Math.sin(a) * (R + 0.01)); b.rotY(Math.PI / 2 - a); loop(b, 0, 5.5); if (q >= 2) loop(b, 0, 9.2); b.pop(); }
+    walkDoors(ctx, R + 0.01, q >= 2 ? 9.05 : 7.05, 'stone');
     ctx.out.doors.push({ x: 0, z: R + 0.6 });
   } else {
     const S = def.w - 1.5;
-    top = squareTower(ctx, 0, 0, S, H, { wall: castleWall(ctx), crenel: true, spire: 'none', belfry: false, pinnacles: false });
+    top = squareTower(ctx, 0, 0, S, H, { wall: castleWall(ctx), crenel: true, spire: 'none', belfry: false, pinnacles: false, course: false });
     b.push(); b.translate(0, 0.5, S / 2);
     opening(ctx, { side: 'pz', u: 0, w: 0.9, h: 2.35, y: 0, kind: 'door', frame: 'stone', shape: 'pointed', color: s.doors[0] });
     if (lod === 0) { loop(b, -1.2, 3.5); loop(b, 1.2, 6.3); }
     b.pop();
+    walkDoors(ctx, S / 2, q >= 2 ? 9.05 : 7.05, 'stone');
     ctx.out.doors.push({ x: 0, z: S / 2 + 0.6 });
   }
   if (q >= 2) flagPole(ctx, 0, top - 0.3, 0, 3.0, ctx.owner);
@@ -306,7 +360,7 @@ export function gatehouse(ctx: Ctx, def: BuildingDef): void {
     house(ctx, { rect: rc, plinthH: 0.6, role: sd < 0 ? 'tower' : '', storeys: [{ h: H - 0.6, wall, frame: 'none', openings: gops }], roof: null });
     const R = 1.85;
     const tx = sd * (W / 2 - 0.5 - R), tz = zf;
-    roundTower(ctx, tx, tz, R, H + 1.2, col, { batter: 0.35, crenel: true, roof: s.towerRoof === 'cone' ? 'slate' : 'none', roofH: R * 2.5 });
+    roundTower(ctx, tx, tz, R, H + 1.2, col, { batter: 0.35, crenel: true, roof: s.towerRoof === 'cone' ? 'slate' : 'none', roofH: R * 2.5, sides: lod === 0 ? 14 : 8, bands: castleBands(ctx, H + 1.2), head: 0.2 });
     if (lod === 0) for (const a of [Math.PI / 2, Math.PI / 2 + sd * 0.8]) { b.push(); b.translate(tx + Math.cos(a) * (R + 0.01), 0, tz + Math.sin(a) * (R + 0.01)); b.rotY(Math.PI / 2 - a); loop(b, 0, 3.0); loop(b, 0, 6.6); b.pop(); }
   }
   // Upper block bridging the passage.
@@ -341,6 +395,22 @@ export function gatehouse(ctx: Ctx, def: BuildingDef): void {
     for (let k = 0; k < rows; k++) b.box(-pw / 2 + 0.1, y0 + 0.2 + k * 0.45, z - 0.06, pw / 2 - 0.1, y0 + 0.28 + k * 0.45, z + 0.06, 0x3a3430);
   });
   gateLeaves(ctx, pw, zf - 1.1, 4.0, gate, true);
+  // The arch between the drums: a fighting gallery on corbels over the gate, its murder slots dark beneath, and the lord's shield.
+  if (lod < 2) b.state({ layer: Layer.Wall, flags: F.Snow }, () => {
+    const gx = W / 2 - 0.5 - 2 * 1.85 + 0.35, g0 = zf + 0.04, g1 = zf + 1.05, y = 7.9;
+    b.box(-gx, y, g0, gx, y + 1.5, g1, { side: col, top: 0x9a948a, bottom: 0x1c1a18 }, 'nz');
+    b.box(-gx - 0.02, y - 0.12, g0, gx + 0.02, y + 0.06, g1 + 0.08, { side: shade(col, 1.08), top: shade(col, 1.12), bottom: shade(col, 0.5) }, 'nz');
+    const n = 4;
+    for (let i = 0; i < n; i++) { const x = -gx + 0.2 + ((2 * gx - 0.4) * i) / (n - 1); b.taperBox(x - 0.14, y - 1.0, g0, x + 0.14, y - 0.12, g1, 0, 0, { side: shade(col, 0.96), top: col }, 'nz'); }
+    if (lod === 0) {
+      b.push(); b.translate(0, 0, g1); loop(b, 0, y + 0.35, 0.8); b.pop();
+      // the shield, on a panel of pale stone
+      b.box(-0.62, 5.0, zf, 0.62, 6.6, zf + 0.08, { side: COL.stoneTrim, top: COL.stoneTrim }, 'nz');
+      const sh: V2[] = [[-0.42, 6.42], [-0.42, 5.75], [-0.26, 5.4], [0, 5.15], [0.26, 5.4], [0.42, 5.75], [0.42, 6.42]];
+      b.flat(sh, zf + 0.12, ctx.owner ?? 0x8a2f28);
+      b.flat([[-0.42, 5.98], [-0.42, 5.75], [0.42, 6.18], [0.42, 6.42]], zf + 0.14, 0xe6d9b0);
+    }
+  });
   // Passage floor (cobbles) and crenellations.
   b.state({ layer: Layer.Ground, flags: F.NoAO }, () => b.box(-pw / 2, -0.05, -D / 2 + 0.4, pw / 2, 0.06, zf + 0.1, { top: 0x8e8a80, side: 0x7a766e }, 'b'));
   crenelLine(ctx, -W / 2 + 0.5, W / 2 - 0.5, zf, H, col, { thick: 0.45, period: 1.5, merlon: 0.9, phase: 0.3 });
@@ -437,6 +507,16 @@ export function keepStone(ctx: Ctx, def: BuildingDef): void {
     if (q >= 2) ops.push(...windowRow(side, S, 2, { w: 1.0, h: 1.7, y: H * 0.78, frame: 'stone', shape: 'round', shutters: false, mullions: 1, lit: 0.9 }));
   }
   house(ctx, { rect: rc, plinthH: 1.6, storeys: [{ h: H - 1.6, wall, frame: 'none', quoins: false, openings: ops }], roof: null });
+  // String courses at the floors, and a corbel table that carries the parapet out over the walls.
+  if (lod < 2) b.state({ layer: Layer.Wall, flags: F.Snow }, () => {
+    for (const side of ['pz', 'nz', 'px', 'nx'] as Side[]) {
+      enterSide(b, rc, side, 0);
+      for (const [a, c, k] of castleBands(ctx, H)) if (a > 1.8) b.box(-S / 2, a, 0, S / 2, c, 0.03, { side: k, top: k }, 'nz px nx');
+      for (const y of [H * 0.33, H * 0.5]) b.box(-S / 2, y, 0, S / 2, y + 0.2, 0.12, { side: shade(col, 1.08), top: shade(col, 1.12) }, 'nz px nx');
+      if (lod === 0) for (let i = 0; i < 9; i++) { const u = -S / 2 + 1.7 + i * ((S - 3.4) / 8); b.taperBox(u - 0.16, H - 0.95, 0, u + 0.16, H - 0.25, 0.34, 0, 0, shade(col, 0.95), 'nz'); }
+      b.pop();
+    }
+  });
   // Pilaster buttresses at corners and mid-faces.
   b.state({ layer: Layer.Wall, flags: F.Snow }, () => {
     for (const side of ['pz', 'nz', 'px', 'nx'] as Side[]) {
@@ -608,7 +688,6 @@ export function archeryButts(ctx: Ctx, def: BuildingDef): void {
   const hw = def.w / 2 - 0.4, hd = def.d / 2 - 0.4;
   for (const x of [-hw / 2, hw / 2]) {
     b.state({ layer: Layer.Wall, flags: F.Snow | F.Grass }, () => b.taperBox(x - 1.9, -0.4, -hd, x + 1.9, 1.9, -hd + 2.2, 0.45, 0.65, { side: 0x6a8a3a, top: 0x7a9a46, pz: 0x7a6a48 }));
-    decor(ctx, 'archery_target', x, -hd + 2.6);
   }
   // Shooting line: pegs and a bench; a few spent arrows in the turf.
   b.state({ layer: Layer.Decor, flags: F.Snow }, () => {
@@ -627,11 +706,7 @@ export function trainingYard(ctx: Ctx, def: BuildingDef): void {
   fenceRun(ctx, hw, hd, hw, -hd, 'rail');
   fenceRun(ctx, hw, -hd, -hw, -hd, 'rail');
   fenceRun(ctx, -hw, -hd, -hw, hd, 'rail');
-  decor(ctx, 'pell', -hw + 1.6, -hd + 1.8);
-  decor(ctx, 'pell', -hw + 3.4, -hd + 1.8);
-  decor(ctx, 'pell', -hw + 5.2, -hd + 1.8);
-  decor(ctx, 'archery_target', hw - 2.0, -hd + 1.6);
-  decor(ctx, 'scarecrow', hw - 4.0, 1.0);
+  // (its pells, its straw man and its target are things of the world: sim/workyards.ts)
   weaponRack(ctx, -hw + 1.5, hd - 1.0);
   // Quintain: a post with a pivoting arm carrying a shield and a sandbag.
   const qx = 1.0, qz = -0.5;
@@ -662,45 +737,69 @@ export function trainingYard(ctx: Ctx, def: BuildingDef): void {
   ctx.out.doors.push({ x: 0, z: hd + 0.5 });
 }
 
+/** A tent's canvas: how far its wall stands from the pole, and how high it is (level 1 a traveller's, 2 a pavilion). sim/wilds/tents.ts keeps the same. */
 export function tent(ctx: Ctx, def: BuildingDef): void {
   const { b, lod } = ctx;
   void def;
   // level 1: plain weathered canvas, a traveller's or an outlaw's; level 2: a lord's pavilion in his colours
   const fine = ctx.level >= 2;
   const owner = fine ? ctx.owner : 0xb9a67e;
-  const R = 1.35, wallH = 1.5, coneH = 1.65;
-  const n = lod === 0 ? 12 : 8;
+  const R = fine ? 2.65 : 2.3, wallH = fine ? 2.1 : 1.9, coneH = fine ? 2.35 : 1.9;
+  const n = lod === 0 ? 16 : 8;
   const white = fine ? 0xeee6d2 : 0xc9b78f;
+  /** The way in, at +z: this much to each side of it is open. */
+  const open = lod === 0 ? Math.PI / 8 : Math.PI / 8;
+  const at = (a: number, r: number, y: number): V3 => [Math.cos(a) * r, y, Math.sin(a) * r];
   b.state({ layer: Layer.Wall, mat: Mat.Cloth, flags: F.Snow }, () => {
     const old = b.swayFn;
-    b.swayFn = (_x, y) => Math.min(1, Math.max(0, (wallH - y) / wallH)) * 0.25;
+    b.swayFn = (_x, y) => Math.min(1, Math.max(0, (wallH - y) / wallH)) * 0.16;
     for (let i = 0; i < n; i++) {
-      const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
-      const p0: V3 = [Math.cos(a0) * R, 0, Math.sin(a0) * R], p1: V3 = [Math.cos(a1) * R, 0, Math.sin(a1) * R];
+      // (the first gore starts at the door's edge, so the gap is as wide at every detail)
+      const from = Math.PI / 2 + open, span = Math.PI * 2 - open * 2;
+      const a0 = from + (i / n) * span, a1 = from + ((i + 1) / n) * span;
       const c = i % 2 ? owner : white;
-      const am = (a0 + a1) / 2;
-      if (Math.abs(Math.atan2(Math.sin(am - Math.PI / 2), Math.cos(am - Math.PI / 2))) < 0.3) {
-        // Door flap tied back: dark opening.
-        b.state({ mat: Mat.Opaque, flags: F.NoAO }, () => b.quad([p1[0] * 0.98, 0.0, p1[2] * 0.98], [p0[0] * 0.98, 0.0, p0[2] * 0.98], [p0[0] * 0.98, wallH, p0[2] * 0.98], [p1[0] * 0.98, wallH, p1[2] * 0.98], 0x2a2420));
-        continue;
-      }
-      b.quad([p1[0], -0.05, p1[2]], [p0[0], -0.05, p0[2]], [p0[0], wallH, p0[2]], [p1[0], wallH, p1[2]], c);
+      b.quad(at(a1, R, -0.05), at(a0, R, -0.05), at(a0, R, wallH), at(a1, R, wallH), c);
+      // the same cloth seen from within, a hand's breadth inside it
+      if (lod === 0) b.quad(at(a0, R - 0.02, -0.05), at(a1, R - 0.02, -0.05), at(a1, R - 0.02, wallH), at(a0, R - 0.02, wallH), shade(c, 0.72));
     }
-    b.swayFn = (_x, y) => Math.max(0, (wallH + coneH - y) / coneH) * 0.15;
-    const apex: V3 = [0, wallH + coneH, 0];
-    for (let i = 0; i < n; i++) {
-      const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
-      const Ro = R + 0.18;
-      b.tri([Math.cos(a1) * Ro, wallH - 0.05, Math.sin(a1) * Ro], [Math.cos(a0) * Ro, wallH - 0.05, Math.sin(a0) * Ro], apex, i % 2 ? white : owner);
-      // Scalloped valance.
-      const am = (a0 + a1) / 2;
-      b.tri([Math.cos(a1) * Ro, wallH - 0.05, Math.sin(a1) * Ro], [Math.cos(am) * Ro, wallH - 0.38, Math.sin(am) * Ro], [Math.cos(a0) * Ro, wallH - 0.05, Math.sin(a0) * Ro], i % 2 ? owner : white);
+    // the door's two flaps, tied back
+    for (const sd of [1, -1]) {
+      const e = Math.PI / 2 + sd * open, p = at(e, R, 0), q: V3 = [p[0] + sd * 0.42, 0, p[2] + 0.34];
+      b.quad([q[0], 0.02, q[2]], [p[0], 0.02, p[2]], [p[0], wallH, p[2]], [p[0] + sd * 0.05, wallH, p[2] + 0.05], sd > 0 ? owner : white);
+    }
+    b.swayFn = (_x, y) => Math.max(0, (wallH + coneH - y) / coneH) * 0.1;
+    const apex: V3 = [0, wallH + coneH, 0], Ro = R + 0.2, m = lod === 0 ? 16 : 8;
+    for (let i = 0; i < m; i++) {
+      const a0 = (i / m) * Math.PI * 2, a1 = ((i + 1) / m) * Math.PI * 2, am = (a0 + a1) / 2, c = i % 2 ? white : owner;
+      b.tri(at(a1, Ro, wallH - 0.05), at(a0, Ro, wallH - 0.05), apex, c);
+      if (lod === 0) b.tri(at(a0, Ro - 0.04, wallH - 0.07), at(a1, Ro - 0.04, wallH - 0.07), [0, wallH + coneH - 0.05, 0], shade(c, 0.68));
+      b.tri(at(a1, Ro, wallH - 0.05), at(am, Ro, wallH - 0.4), at(a0, Ro, wallH - 0.05), i % 2 ? owner : white);
     }
     b.swayFn = old;
   });
   b.state({ layer: Layer.Wall, flags: F.Burn }, () => {
-    b.cyl(0, 0, 0, wallH + coneH + (fine ? 0.9 : 0.25), 0.05, 0.04, 4, COL.timberDark);
+    b.cyl(0, 0, 0, wallH + coneH + (fine ? 0.9 : 0.25), 0.06, 0.045, 6, COL.timberDark);
     if (fine) b.blob(0, wallH + coneH + 0.92, 0, 0.08, 0.08, 0.08, COL.gold, 0.1);
+  });
+  if (lod === 0) b.state({ layer: Layer.Detail, mat: Mat.Opaque }, () => {
+    // guy ropes and their pegs, except before the door
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      if (Math.abs(Math.atan2(Math.sin(a - Math.PI / 2), Math.cos(a - Math.PI / 2))) < 0.6) continue;
+      b.beam(at(a, R + 0.18, wallH - 0.05), at(a, R + 1.15, 0.02), 0.022, 0.022, 0xa8946a);
+      b.beam(at(a, R + 1.1, 0), at(a, R + 1.2, 0.16), 0.045, 0.045, COL.timberDark);
+    }
+    // within: trodden straw, a bed of a pallet and blankets along the back, a chest, a stool, a lantern on the pole
+    b.cyl(0, 0, 0.0, 0.07, R - 0.08, R - 0.08, 12, fine ? 0x7a3a30 : 0x8a7a4c);
+    const z = -R * 0.52;
+    b.box(-1.0, 0.03, z - 0.42, 1.0, 0.2, z + 0.42, { top: 0xbfae84, side: 0x8f7d55 });
+    b.box(-0.62, 0.2, z - 0.44, 1.02, 0.29, z + 0.44, fine ? shade(owner, 0.85) : 0x5d6a4c);
+    b.box(-0.96, 0.2, z - 0.3, -0.66, 0.33, z + 0.3, 0xe4dac0);
+    b.box(R * 0.42, 0.02, -0.2, R * 0.42 + 0.42, 0.42, 0.55, { top: 0x7a5a36, side: 0x5e4226 });
+    b.box(-R * 0.62, 0.02, 0.1, -R * 0.62 + 0.36, 0.4, 0.46, 0x7a5c3a);
+    b.box(0.06, 1.55, -0.07, 0.2, 1.78, 0.07, 0x3a3026);
+    b.box(0.09, 1.58, -0.075, 0.17, 1.74, 0.075, 0xf2c86a);
+    if (fine) { b.box(-R * 0.72, 0.72, -0.75, -R * 0.72 + 0.6, 0.78, 0.0, 0x7a5a36); for (const [x, zz] of [[0.05, -0.7], [0.55, -0.7], [0.05, -0.05], [0.55, -0.05]]) b.beam([-R * 0.72 + x, 0, zz], [-R * 0.72 + x, 0.74, zz], 0.05, 0.05, COL.timberDark); }
   });
   if (fine) ctx.out.flags.push({ pos: [0, wallH + coneH + 0.8, 0], w: 1.3, h: 0.4, color: owner, kind: 'pennant' });
   ctx.out.doors.push({ x: 0, z: R + 0.4 });

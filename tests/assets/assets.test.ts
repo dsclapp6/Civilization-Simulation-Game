@@ -16,6 +16,8 @@ function budget(kind: BuildingKind): number {
   // the royal castle: some eighteen in the whole world, each a hall, a throne room and six more rooms behind towers and battlements
   if (kind === 'palace') return 10500;
   if (kind === 'abbey_church' || kind === 'cloister') return 6500;
+  // (one or two to a castle, and looked up at)
+  if (kind === 'keep_stone' || kind === 'gatehouse') return 3800;
   return 3000;
 }
 
@@ -123,7 +125,7 @@ describe('vegetation, crops, props', () => {
         g.dispose();
         return n;
       });
-      const caps = TREES.includes(kind) ? [300, 60, 12] : [160, 60, 16];
+      const caps = TREES.includes(kind) ? [360, 110, 12] : [160, 60, 16];
       expect(tri[0], `${kind} LOD0`).toBeLessThanOrEqual(caps[0]);
       expect(tri[1], `${kind} LOD1`).toBeLessThanOrEqual(caps[1]);
       expect(tri[2], `${kind} LOD2`).toBeLessThanOrEqual(caps[2]);

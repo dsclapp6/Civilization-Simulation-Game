@@ -32,6 +32,9 @@ const TONES: Record<FloatText['tone'] | 'heart' | 'heartLoss' | 'level', Tone> =
   info: { fill: '#f6ecd2', stroke: '#1d150c' },
   heart: { fill: '#ffa3b8', stroke: '#2e0812' },
   heartLoss: { fill: '#d97a8c', stroke: '#24060c' },
+  blow: { fill: '#fff6df', stroke: '#1d150c' },
+  crit: { fill: '#ffb13d', stroke: '#3a1604', glow: 'rgba(255, 150, 40, 0.8)' },
+  hurt: { fill: '#ff5a48', stroke: '#2e0504' },
   level: { fill: '#ffe08a', stroke: '#2b1a06', glow: 'rgba(255, 196, 64, 0.85)' },
 };
 
@@ -70,6 +73,7 @@ function makeTexture(): { tex: THREE.Texture; ctx: Ctx2D | null } {
 /** Pick the look of a floater from its tone and text. */
 export function floaterStyle(f: Pick<FloatText, 'text' | 'tone'>): { tone: Tone; big: boolean } {
   const big = /!\s*$/.test(f.text);
+  if (f.tone === 'crit') return { tone: TONES.crit, big: true };
   if (big) return { tone: TONES.level, big };
   if (f.text.includes('♥')) return { tone: f.tone === 'loss' ? TONES.heartLoss : TONES.heart, big };
   return { tone: TONES[f.tone] ?? TONES.info, big };
@@ -142,7 +146,8 @@ export class FloaterLayer {
       slot.x = at.x; slot.y = at.y; slot.z = at.z;
       slot.age = -line * STAGGER;
       // the whole stack fades out together, on the first line's clock
-      slot.life = (big ? LIFE_BIG : LIFE) - line * STAGGER;
+      const fight = f.tone === 'blow' || f.tone === 'crit' || f.tone === 'hurt';
+      slot.life = (fight ? 1.15 : big ? LIFE_BIG : LIFE) - line * STAGGER;
       slot.big = big;
       slot.line = line;
       slot.active = true;

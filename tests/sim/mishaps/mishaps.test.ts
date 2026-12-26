@@ -190,15 +190,21 @@ describe('people in the way', () => {
   }, 60000);
 
   it('an accident at work: somebody at something dangerous is hurt, and helped', () => {
+    // (the middle of the next morning: nobody hammers through his dinner)
+    setClock(rig.sim, 1, 3, 0.42);
     stand(s.x, s.z); run(rig.sim, 3);
     let kind = '';
     const seen = new Set<string>();
     // (among the crews of a town, where there is always a hammer going)
     const town = rig.world.settlements.filter((q) => q.kind === 'town')[0];
     for (const q of (st().buildingsAt.get(town.id) ?? []).filter((o) => ['smithy', 'carpenter', 'stable', 'sawpit', 'lumber_camp', 'warehouse'].includes(o.kind))) {
-      stand(q.x + 7, q.z + 7); run(rig.sim, 1.5);
-      for (const a of people()) seen.add(`${a.draw.anim}:${rig.zone.whereabouts(a.personId).label}`);
-      for (let k = 0; k < 3 && !kind; k++) kind = M.accident!();
+      stand(q.x + 7, q.z + 7);
+      // (they walk between the things they work at now, and it may be the dinner hour: a while at each yard)
+      for (let k = 0; k < 14 && !kind; k++) {
+        run(rig.sim, 2);
+        for (const a of people()) seen.add(`${a.draw.anim}:${rig.zone.whereabouts(a.personId).label}`);
+        kind = M.accident!();
+      }
       if (kind) break;
     }
     console.log('accident', kind, told.slice(-1), [...seen].filter((q) => q.startsWith('work')).slice(0, 12).join(' | '));

@@ -84,6 +84,10 @@ export class Agent implements ZoneAgent {
   /** Absolute day the schedule wants the agent at its target (a walk is paced to arrive then). */
   arriveBy = 0;
   intentLabel = '';
+  /** What the stretch of the day is called, for the stops of a round that have no name of their own. */
+  baseLabel = '';
+  /** When he next looks whether he stands in somebody's way (zone seconds). */
+  apartT = 0;
 
   // ---- movement ----
   st: StId = St.Idle;
@@ -150,6 +154,8 @@ export class Agent implements ZoneAgent {
   rounds: readonly YardStop[] | null = null;
   roundS = 0;
   stop = -1;
+  /** He has had his word with whoever he serves at this stop. */
+  said = false;
   timer = 0;
   counter = 0;
   leg = 0;

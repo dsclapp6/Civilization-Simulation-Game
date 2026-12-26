@@ -229,12 +229,19 @@ describe('the weapon', () => {
     p.inventory['sword'] = 1;
     r.economy.equip(r.pid, 'main', 'sword');
     run(r, 1.2);
+    // the hand goes to the hilt first, and only then is the blade in it; home again the same way
     r.player.setDrawn!(true);
-    run(r, 0.2);
+    run(r, 0.15);
     const d = r.zone.attached!.draw;
-    expect(d.mainHand === 'sword' || d.mainHand === 'longsword' || d.mainHand === 'none').toBe(true);
+    expect(d.anim).toBe('draw_hip');
+    expect(d.mainHand).toBe('none');
+    run(r, 0.8);
+    expect(d.mainHand === 'sword' || d.mainHand === 'longsword').toBe(true);
     r.player.setDrawn!(false);
-    run(r, 0.2);
+    run(r, 0.15);
+    expect(d.anim).toBe('sheathe_hip');
+    expect(d.mainHand).not.toBe('none');
+    run(r, 0.8);
     expect(d.mainHand).toBe('none');
   });
 });
@@ -313,14 +320,13 @@ describe('what the cursor is over', () => {
     const b2 = r2.player.body()!;
     near = { x: b2.x + 6, y: 10, z: b2.z };
     r2.player.pointerMove!(5, 5);
-    expect(r2.player.hover!()?.cursor).toBe('walk');
+    expect(r2.player.hover!()?.cursor).toBe('default'); // a click on the ground walks nobody anywhere
     near = { x: b2.x + 900, y: 10, z: b2.z };
     r2.player.setDrawn!(true);
     expect(r2.player.hover!()).toBeNull();
-    expect(r2.player.pointerClick!(5, 5).ok).toBe(false);
   });
 
-  it('finds the strip under a ground point and walks there on a click', () => {
+  it('finds the strip under a ground point', () => {
     const r = pointerRig(() => ({ type: 'ground', point: { x: 120, y: 10, z: 130 } }));
     const w = workProvider({ seconds: 3 });
     r.sim.actions.register(w);
@@ -335,10 +341,19 @@ describe('what the cursor is over', () => {
     expect(h.cursor).toBe('work');
     expect(h.action).toBe('Work');
     expect(r.marks.at(-1)).toMatchObject({ kind: 'strip', id: 9 });
-    const res = r.player.pointerClick!(1, 1);
-    expect(res.ok).toBe(true);
-    run(r, 8);
-    expect(w.started).toBe(1);
+  });
+
+  it('the left button draws the weapon for a blow, and it goes back by itself; never in the middle of a job', () => {
+    const r = rig();
+    const at = { ...r.player.body()! };
+    r.player.drawToStrike!();
+    expect(r.player.drawn!()).toBe(true);
+    run(r, 2, { attack: true });
+    expect(r.player.drawn!()).toBe(true);
+    run(r, 12);
+    expect(r.player.drawn!()).toBe(false);
+    const b = r.player.body()!;
+    expect(Math.hypot(b.x - at.x, b.z - at.z)).toBeLessThan(1);
   });
 
   it('maps action categories to cursor images', () => {

@@ -75,7 +75,7 @@ export function roleDuty(O: Obj, me: Person, round = 0): NewObjective | null {
       return {
         ...base, title: c === 'knight' ? 'Your duty: train the men at the yard' : 'Your duty: drill at the yard', why: 'Men who drill stand in the line; men who do not, run.',
         steps: [
-          reach(`Go to ${ph}`, 'Walk there (or click it)', at, 12),
+          reach(`Go to ${ph}`, 'Walk there', at, 12),
           useButts
             ? { text: 'Practise at the butts', hint: 'Press E there and play the bout (J)', target: at, goal: 3, progress: 0, m: { k: 'act', ids: ['arms.practise'], at: { kind: 'building', id: yard.id }, need: 3 } }
             : { text: c === 'knight' ? 'Set the example: drill with sword and spear at the pell' : 'Drill at the pell', hint: 'Press E at the yard and choose "Drill at the pell"', target: at, goal: 3, progress: 0, m: { k: 'act', ids: ['pell', 'pell.keep'], at: { kind: 'building', id: yard.id }, need: 3 } },
@@ -86,7 +86,7 @@ export function roleDuty(O: Obj, me: Person, round = 0): NewObjective | null {
       const at = buildingTarget(O, smithy);
       return {
         ...base, title: 'Your duty: see to your arms at the forge', why: 'A notched blade and a burst rivet are a dead man\'s kit.',
-        steps: [reach(`Take your harness to ${buildingPhrase(O, smithy)}`, 'Walk there (or click it); the smith will see to it with you', at, 6)],
+        steps: [reach(`Take your harness to ${buildingPhrase(O, smithy)}`, 'Walk there; the smith will see to it with you', at, 6)],
       };
     }
     if (pick === 'gate') {
@@ -135,7 +135,7 @@ export function roleDuty(O: Obj, me: Person, round = 0): NewObjective | null {
       return {
         ...base, title: `Your duty: work at ${buildingPhrase(O, b)}`, why: 'Orders wait, and a master is judged by his work.',
         steps: [
-          reach(`Go to ${buildingPhrase(O, b)}`, 'Walk there (or click it)', at, 6),
+          reach(`Go to ${buildingPhrase(O, b)}`, 'Walk there', at, 6),
           { text: 'Work a few bouts', hint: 'Press E there and play the bout (J on the gold)', target: at, goal: 3, progress: 0, m: { k: 'act', ids: ['craft.*', 'appr.*'], at: { kind: 'building', id: b.id }, need: 3 } },
         ],
       };

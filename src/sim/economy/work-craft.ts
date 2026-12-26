@@ -539,7 +539,7 @@ function woodWork(E: Econ, p: Person, d: WoodData): ActionOutcome {
     giveOutput(E, p, 'timber', timber);
     giveOutput(E, p, 'firewood', wood);
     gains.push({ label: 'Timber', amount: timber, ref: 'timber' }, { label: 'Firewood', amount: wood, ref: 'firewood' });
-    if (d.kind === 'apple') { const fruit = Math.max(2, stoch(E, 8 * d.scale)); giveOutput(E, p, 'vegetables', fruit); gains.push({ label: 'Apples', amount: fruit, ref: 'vegetables' }); }
+    if (d.kind === 'apple') { const fruit = Math.max(2, stoch(E, 8 * d.scale)); giveOutput(E, p, 'apples', fruit); gains.push({ label: 'Apples', amount: fruit, ref: 'apples' }); }
     E.sim.view.markFelled(d.scatter);
     E.sim.services.mishaps?.tree(d.scatter, p.id); // (it goes over, on whoever is under it: sim/mishaps)
     if (it) { E.notes.felled.push({ id: d.scatter, x: it.x, z: it.z, scale: it.scale, logs: timber, day: E.day }); E.notes.rev++; }

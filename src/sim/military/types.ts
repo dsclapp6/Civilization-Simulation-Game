@@ -75,6 +75,8 @@ export interface Army {
   objective?: number;
   /** The plan for storming a place: companies, captains, tasks (src/sim/military/plan.ts). */
   plan?: import('./plan').AssaultPlan;
+  /** It was called in to guard this place, and does nothing else till that is over (answer.ts). */
+  guards?: number;
   /** A raid in progress: the settlement, hours left, and what has been done so far. */
   raid?: { sid: number; hours: number; burned: number; stolen: number; captives: number; strips: number; loot: number; herd: number };
 }
@@ -180,6 +182,9 @@ export interface PlayerMil {
 }
 
 /** The saved section `state.ext['military']`. */
+/** What a place does about a great host that comes against it (answer.ts). */
+export interface Answer { a: number; sid: number; h: HouseId; how: 'walls' | 'field'; day: number; army: number; n: number; x?: number; z?: number }
+
 export interface MilState {
   v: number;
   nextArmy: number;
@@ -198,6 +203,10 @@ export interface MilState {
   wars: Record<string, number>;
   /** Places held by a conqueror for a while after a siege: settlement id → the House and the day it lapses. */
   occupied: Record<string, { by: HouseId; until: number }>;
+  /** Places that have heard of a host coming against them, and what they do about it (answer.ts). */
+  answers?: Answer[];
+  /** Throwing engines a House has bought or taken (engines.ts). */
+  engines?: Record<string, number>;
   /** Armies waiting to be raised (one a day keeps the frame cost flat): House, war, reason. */
   queue: Array<{ h: HouseId; w: number; r: string }>;
   stats: { battles: number; dead: number; raids: number; sieges: number; ransoms: number; ransomPaid: number };
@@ -342,6 +351,12 @@ export interface MilitaryRuntime extends MilitaryApi {
   /** Hires a mercenary company for a House; returns the number of men taken on. */
   hireMercenaries(house: HouseId, count: number, kind?: 'archer' | 'man_at_arms' | 'crossbow'): number;
   // ---- additive: campaigns the player plans and rides with ----
+  /** Asked when a hostile force meets the host the player rides with: true if whoever follows him sees to it (he sets the host on its ground first). */
+  onMeet?(fn: ((army: number, foe: number) => boolean) | null): void;
+  /** The two forces join battle in the open, here and now, round the player. */
+  fieldBattle?(army: number, foe: number): Result;
+  /** How strong a host is against all that a place has within and its walls (1 = even). */
+  hopeAgainst?(army: number, settlement: number): number;
   /** Storms the place the army is before now (begins the siege first when it has only just arrived). */
   stormNow?(army: number, muster?: import('./war').MusterPlan): Result;
   /** A storm that was under way when the game was put away: its battle is laid aside so that it can be gone at again (else the macro model settles it). */

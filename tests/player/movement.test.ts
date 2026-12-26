@@ -146,7 +146,8 @@ describe('speeds and directions', () => {
     expect(ageFactor(70)).toBeLessThan(0.85);
     expect(loadFactor(5, 30)).toBe(1);
     expect(loadFactor(30, 30)).toBeCloseTo(0.5, 1);
-    expect(slopeFactor(0.3)).toBeLessThan(0.8);
+    expect(slopeFactor(0.3)).toBeLessThan(0.9);
+    expect(slopeFactor(3)).toBeGreaterThan(0.7);
     expect(slopeFactor(0)).toBe(1);
 
     const zone = new FakeZone();
@@ -161,7 +162,8 @@ describe('speeds and directions', () => {
     const up = createBody(0, 0, 0, 10, 10);
     walk(up, hill, 2, { forward: 1 });
     expect(up.z).toBeLessThan(slow.z + 3);
-    expect(up.speed).toBeLessThan(RUN_SPEED * 0.85);
+    expect(up.speed).toBeLessThan(RUN_SPEED * 0.88); // felt, not suffered
+    expect(up.speed).toBeGreaterThan(RUN_SPEED * 0.7);
 
     const ford = new FakeZone();
     ford.water = [{ x0: -50, z0: -50, x1: 50, z1: 50 }];

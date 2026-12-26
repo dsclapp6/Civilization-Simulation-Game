@@ -11,7 +11,7 @@ import type { HeroCore } from './campaign';
 import { titleOfPlace } from './campaign';
 
 export interface TideWord { day: number; text: string; sid: number }
-export interface TideFoe { house: HouseId; sid: number; by: string; until: number; next: number; sent: number }
+export interface TideFoe { house: HouseId; sid: number; by: string; until: number; next: number; sent: number; /** The lord he left (turncoat.ts): not a conqueror, and no treaty stops him. */ lord?: number }
 export interface TideSave {
   /** Day the next host gathers. */
   next: number;
@@ -64,6 +64,7 @@ const realmOf = (H: HeroCore, m: Mil | undefined): { holder(sid: number): HouseI
   };
 };
 
+export function tideSave(H: HeroCore): TideSave | null { return save(H); }
 function save(H: HeroCore): TideSave | null {
   const d = H.data();
   if (!d) return null;
@@ -147,7 +148,7 @@ export function fall(H: HeroCore, t: TideSave, plan: { house: HouseId; from: Hou
   const ours = !!myRoot && myRoot === R.root(plan.house);
   const lost = !!myRoot && myRoot === R.root(plan.from) && !ours;
   const main = plan.sids[0], area = names(H, plan.sids);
-  t.foes = t.foes.filter((f) => !plan.sids.includes(f.sid));
+  t.foes = t.foes.filter((f) => f.lord || !plan.sids.includes(f.sid));
   let tail = ours ? ' It is your own lord\'s side that has it.' : '';
   if (!ours && (lost || rng.chance(0.6))) {
     t.foes.push({ house: plan.house, sid: main, by: who, until: H.day + HATE_DAYS, next: H.day + rng.range(HUNT[0], HUNT[1]), sent: 0 });
@@ -191,7 +192,7 @@ export function tideHourly(H: HeroCore, P: TidePorts): void {
 function hunt(H: HeroCore, t: TideSave, P: TidePorts): void {
   const d = H.data()!, m = H.sim.services.military as Mil | undefined;
   const was = t.foes.length;
-  t.foes = t.foes.filter((f) => f.until > H.day && (m?.holderOf?.(f.sid) ?? f.house) === f.house && !d.treaties?.some((q) => q.sid === f.sid));
+  t.foes = t.foes.filter((f) => f.lord || f.until > H.day && (m?.holderOf?.(f.sid) ?? f.house) === f.house && !d.treaties?.some((q) => q.sid === f.sid));
   if (t.foes.length !== was) H.touch();
   if (P.quiet || !P.at) return;
   for (const f of t.foes) {
@@ -206,7 +207,7 @@ function hunt(H: HeroCore, t: TideSave, P: TidePorts): void {
 }
 
 /** What the War page shows. */
-export function tideView(H: HeroCore): { word: TideWord[]; foes: Array<{ by: string; place: string; days: number }> } {
+export function tideView(H: HeroCore): { word: TideWord[]; foes: Array<{ by: string; place: string; days: number; nemesis?: true }> } {
   const t = H.data()?.tide;
-  return { word: t?.word ?? [], foes: (t?.foes ?? []).map((f) => ({ by: f.by, place: H.sim.world.settlements[f.sid]?.name ?? '', days: Math.max(1, Math.ceil(f.until - H.day)) })) };
+  return { word: t?.word ?? [], foes: (t?.foes ?? []).map((f) => ({ by: f.by, place: H.sim.world.settlements[f.sid]?.name ?? '', days: Math.max(1, Math.ceil(f.until - H.day)), ...(f.lord ? { nemesis: true as const } : {}) })) };
 }

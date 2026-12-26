@@ -2,12 +2,14 @@
 import { Simplex2, smoothstep as _smoothstep } from '../core/noise';
 import { Biome as _Biome } from './types';
 import * as G from './grid';
+import { onWorldSize } from './types';
 import { boxBlur, shareThreshold } from './grid';
 import { LowField } from './terrain';
 import { lap, lapReset, type GenState } from './state';
 
 // Local copies of imported bindings (cheap in hot loops under any module loader).
-const { CELL, N, NN } = G;
+let { CELL, N, NN } = G;
+onWorldSize(() => { ({ CELL, N, NN } = G); });
 const smoothstep = _smoothstep, Biome = _Biome;
 void CELL;
 

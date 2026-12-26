@@ -22,6 +22,8 @@ export type StrokeSound = 'clank' | 'chop' | 'saw' | 'pick' | 'quench' | 'grind'
 
 export class WorkFx {
   readonly queue = new StepFxQueue();
+  /** The post gives to the blow (combat/dummies.ts). */
+  onKnock: ((x: number, z: number, yaw: number, ahead: number) => void) | null = null;
 
   constructor(private readonly heard: (sfx: StrokeSound, x: number, z: number, gain: number, reach: number) => void) {}
 
@@ -78,5 +80,6 @@ export class WorkFx {
     if (!(t >= st[1] && t - dt < st[1])) return;
     this.puff(a, 'chips', ahead, 1.25, 0.35);
     this.sound(a, 'chop', 0.45);
+    this.onKnock?.(a.x, a.z, a.draw.yaw, ahead);
   }
 }

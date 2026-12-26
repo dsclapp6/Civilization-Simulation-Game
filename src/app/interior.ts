@@ -1,10 +1,13 @@
 // Interiors in the world (docs/INTERIORS.md): the glue. The navigation is given the plans of insides (the building recipes) and
 // the placement of the models; the renderer is told each frame which insides to draw and how far each door stands open; the
-// player gets the verbs of doors — open, shut, knock, force — and "Go inside" / "Leave" for those who want them on the wheel, and
+// player gets the verbs of doors — open, shut, knock, pick, force — and of the chests behind them, and "Go inside" / "Leave" for those who want them on the wheel, and
 // sleeping in a bed of his own. Walking into a shut door opens it (unless it is locked, which is said), and it swings to behind.
 import type { ActionOption, ActionProvider } from '../sim/actions';
 import type { Simulation } from '../sim/sim';
-import { fullName, type BuildingState, type PersonId } from '../sim/state';
+import { fullName, type BuildingState, type Household, type Person, type PersonId } from '../sim/state';
+import { burglarSkill, emptyChest, feel, learnLock, LOCK_NAME, lockGrade, noticeRange, PICK, pickSeconds, skillNeeded, yields } from '../sim/burglary';
+import { itemKey } from '../sim/economy/types';
+import { formatMoney } from '../sim/money';
 import { interiorPlan } from '../assets/interiors/plan';
 import { placedRot, placedY, WALL_PIECES, type WallPiece } from '../assets/buildings/placement';
 import type { InteriorSource, Loaded } from '../agents/nav/interiors';
@@ -40,6 +43,7 @@ export class InteriorMode {
       doorAngle: (b, lx, lz) => zone.doors.angleAt(b, lx, lz),
     };
     renderer.setInteriors?.(() => this.frameView());
+    zone.doors.expected = (_p, b) => !!sim.services.hero?.marks?.().some((m) => m.now && zone.whereabouts(m.person).building === b.id);
   }
 
   /** Inside a building now (the one whose rooms the player stands in), or null. */
@@ -110,15 +114,17 @@ export class InteriorMode {
           });
           if (!open && lock.locked) {
             out.push({ id: 'door.knock', provider: 'interior', label: 'Knock', category: 'social', target, priority: 8, enabled: true, seconds: 1.5, range: 4, data: nd.i, preview: 'Ask to be let in' });
+            this.offerPick(out, me, target, nd.i, b, 'door');
             out.push({ id: 'door.force', provider: 'interior', label: 'Force the door', category: 'use', target, priority: 1, enabled: true, seconds: FORCE_SECONDS, range: 4, data: nd.i, preview: 'Break in — a crime the law will hear of', anim: 'work_lift' } as ActionOption);
           }
         }
+        this.offerChest(out, me, target, b);
         // "Go inside" for those who want it on the wheel: through the main door, if it may be opened
         const l = this.zone.nav.interiors.loaded.get(b.id);
         if (l && l.plan.main >= 0 && !inside) {
           const lock = this.zone.doors.lockFor(me, b, l.plan.main);
           out.push({
-            id: 'enter', provider: 'interior', label: 'Go inside', category: 'social', target, priority: 6, enabled: !lock.locked && b.construction >= 1 && !b.onFire,
+            id: 'enter', provider: 'interior', label: this.sim.services.hero?.bazaarOf(b.settlement)?.id === b.id ? 'Go into the bazaar' : 'Go inside', category: 'social', target, priority: 6, enabled: !lock.locked && b.construction >= 1 && !b.onFire,
             reason: b.construction < 1 ? 'It is still being built' : b.onFire ? 'It is on fire' : lock.locked ? lock.why : undefined,
             seconds: 0, range: 6 + Math.max(BUILDINGS[b.kind].w, BUILDINGS[b.kind].d) / 2, preview: `Into the ${BUILDINGS[b.kind].name.toLowerCase()}`,
           });
@@ -134,23 +140,135 @@ export class InteriorMode {
         const b = this.sim.state.buildings.get(option.target.id);
         if (!b) return { ok: false };
         const di = typeof option.data === 'number' ? option.data : -1;
-        switch (option.id) {
+        switch (option.id.replace(/\.\d$/, '')) {
           case 'door.open': this.zone.doors.set(b.id, di, true); return { ok: true };
           case 'door.shut': this.zone.doors.set(b.id, di, false); return { ok: true };
           case 'door.knock': return this.knock(me.id, b, di);
+          case 'door.pick': return this.pick(me, b, di, 'door');
+          case 'chest.pick': return this.pick(me, b, di, 'chest');
+          case 'chest.search': return this.search(me, b);
           case 'door.force': {
             this.zone.doors.force(b.id, di);
             const body = this.player.body?.();
             const occupied = this.zone.indoors.count > 0 || b.occupied;
             const law = this.sim.services.law;
+            const near = this.noticed(me, true);
+            if (near) this.zone.say(near, 'Thieves! Thieves!', 4);
             const heard = law?.breakIn?.(me.id, b.settlement, body?.x ?? b.x, body?.z ?? b.z, occupied) ?? false;
-            return { ok: true, message: heard ? 'The door gives. Someone cries out — the law will hear of this.' : 'The door gives with a crack.' };
+            const seen = this.sim.services.wilds?.wrong?.('door') ?? false;
+            return { ok: true, message: seen ? 'The door gives with a crack, and the watch has seen you at it.' : heard ? 'The door gives. Someone cries out — the law will hear of this.' : 'The door gives with a crack.' };
           }
           case 'enter': return this.enter(b.id) ? { ok: true } : { ok: false, message: 'You cannot go in.' };
           default: return { ok: false };
         }
       },
     };
+  }
+
+  // ---- locks and chests (sim/burglary.ts, docs/INTERIORS.md §Locks) ----
+
+  private picks(me: Person): number { return me.inventory[itemKey(PICK)] ?? 0; }
+  private thief(): boolean { return this.sim.state.run.hero?.cls === 'thief'; }
+  /** Chests emptied lately: nothing more is in them for some days (kept for the session; the purse they came out of is poorer for good). */
+  private readonly emptied = new Map<number, number>();
+
+  private offerPick(out: ActionOption[], me: Person, target: ActionOption['target'], data: number, b: BuildingState, what: 'door' | 'chest'): void {
+    const grade = lockGrade(b), skill = burglarSkill(me), need = skillNeeded(grade, this.thief());
+    const no = this.picks(me) < 1 && grade > 0 ? 'You have no lockpick. Markets and pedlars sell them' : skill < need ? `${LOCK_NAME[grade]}: Stealth ${need} opens it, yours is ${skill}` : '';
+    const night = this.sim.absDay % 1 < 0.23 || this.sim.absDay % 1 > 0.87;
+    out.push({
+      id: `${what}.pick.${feel(grade, skill)}`, provider: 'interior', label: what === 'chest' ? 'Pick the chest' : grade === 0 ? 'Lift the latch' : 'Pick the lock', category: 'use', target,
+      priority: what === 'chest' ? 9 : this.thief() || night ? 8.5 : 2, enabled: !no, reason: no ? no[0].toUpperCase() + no.slice(1) : undefined,
+      seconds: pickSeconds(grade, skill), range: 4, data, anim: 'work_lift', preview: `${LOCK_NAME[grade]} · a crime`,
+    });
+  }
+
+  /** The household's chest, when he stands at it and it is not his own. */
+  private offerChest(out: ActionOption[], me: Person, target: ActionOption['target'], b: BuildingState): void {
+    if (this.where?.id !== b.id || this.zone.doors.owns(me, b) || !this.chestNear(b.id)) return;
+    if ((this.emptied.get(b.id) ?? -1) > this.sim.absDay) return;
+    if (lockGrade(b) >= 2) this.offerPick(out, me, target, 0, b, 'chest');
+    else out.push({ id: 'chest.search', provider: 'interior', label: 'Search the chest', category: 'use', target, priority: 9, enabled: true, seconds: 3, range: 6, anim: 'work_lift', preview: 'Theft' });
+  }
+
+  private chestNear(id: number): boolean {
+    const l = this.zone.nav.interiors.loaded.get(id), b = this.player.body?.();
+    if (!l || !b) return false;
+    const p = this.zone.nav.interiors.toLocal(l, b.x, b.z, { x: 0, z: 0 });
+    return l.plan.furniture.some((f) => f.kind === 'chest' && Math.abs(f.y + l.y - b.y) < 1 && Math.hypot(f.x - p.x, f.z - p.z) < 1.7);
+  }
+
+  /** Whoever notices what he is about: someone awake in the same house, or near enough outside with nothing between; 0 for nobody. */
+  private noticed(me: Person, loud: boolean): PersonId {
+    const b = this.player.body?.();
+    if (!b) return 0;
+    const f = this.sim.absDay % 1, r = noticeRange(f < 0.23 || f > 0.87, burglarSkill(me), loud);
+    const mine = (id: PersonId): boolean => id === me.id || !!this.sim.services.hero?.company?.(id);
+    let best = 0, bd = r;
+    for (const o of this.zone.indoors.people()) {
+      if (mine(o.person) || (o.anim === 'sleep' && !loud) || Math.abs(o.y - b.y) > 2) continue;
+      const d = Math.hypot(o.x - b.x, o.z - b.z);
+      if (d < bd) { bd = d; best = o.person; }
+    }
+    for (const a of this.zone.agents()) {
+      if (!a.visible || mine(a.personId)) continue;
+      const d = Math.hypot(a.x - b.x, a.z - b.z);
+      if (d >= bd) continue;
+      // with his back to it he hears nothing of a quiet hand, unless he is close
+      if (!loud && d > 4 && Math.cos(a.draw.yaw - Math.atan2(b.x - a.x, b.z - a.z)) < 0.2) continue;
+      if (this.zone.nav.lineClear && !this.zone.nav.lineClear(a.x, a.z, b.x, b.z)) continue;
+      bd = d; best = a.personId;
+    }
+    return best;
+  }
+
+  /** Someone saw: a shout, the law, and the household does not forget it. */
+  private caught(me: Person, b: BuildingState): boolean {
+    const who = this.noticed(me, false);
+    const watch = this.sim.services.wilds?.wrong?.('chest') ?? false;
+    if (!who) return watch;
+    this.zone.say(who, 'Stop, thief!', 4);
+    const body = this.player.body?.();
+    this.sim.services.law?.breakIn?.(me.id, b.settlement, body?.x ?? b.x, body?.z ?? b.z, true);
+    for (const id of new Set([who, ...(this.householdOf(b)?.members ?? [])])) {
+      const p = this.sim.state.persons.get(id);
+      if (p) { p.opinions[me.id] = Math.max(-100, (p.opinions[me.id] ?? 0) - 25); this.sim.state.touch(p); }
+    }
+    return true;
+  }
+
+  private householdOf(b: BuildingState): Household | undefined {
+    for (const hh of this.sim.state.households.values()) if (hh.home === b.id) return hh;
+    return b.household ? this.sim.state.households.get(b.household) : undefined;
+  }
+
+  private pick(me: Person, b: BuildingState, door: number, what: 'door' | 'chest'): { ok: boolean; message: string } {
+    const grade = lockGrade(b), k = itemKey(PICK);
+    const open = yields(grade, burglarSkill(me), this.sim.actions.performance(me.id), this.thief());
+    learnLock(this.sim, me, grade, open);
+    const seen = this.caught(me, b);
+    if (!open) {
+      if (grade > 0) { me.inventory[k] = (me.inventory[k] ?? 1) - 1; if (me.inventory[k] <= 0) delete me.inventory[k]; }
+      this.sim.state.touch(me);
+      const left = this.picks(me);
+      return { ok: false, message: seen ? 'You are seen!' : grade === 0 ? 'The latch slips back.' : `The pick snaps. ${left ? `${left} left.` : 'It was your last.'}` };
+    }
+    if (what === 'chest') { const r = this.search(me, b, true); return seen ? { ok: r.ok, message: `You are seen! ${r.message}` } : r; }
+    this.zone.doors.unlock(b.id, door);
+    return { ok: true, message: seen ? 'It gives, but you are seen!' : 'The lock gives.' };
+  }
+
+  private search(me: Person, b: BuildingState, checked = false): { ok: boolean; message: string } {
+    const seen = !checked && this.caught(me, b);
+    const hh = this.householdOf(b), rng = this.sim.rng('burglary');
+    const got = emptyChest(hh, lockGrade(b), () => rng.next());
+    this.emptied.set(b.id, this.sim.absDay + 8);
+    me.money += got.pence;
+    for (const g of got.goods) me.inventory[g.key] = (me.inventory[g.key] ?? 0) + g.qty;
+    if (hh) this.sim.state.touchHousehold(hh);
+    this.sim.state.touch(me);
+    const what = [got.pence > 0 ? formatMoney(got.pence) : '', ...got.goods.map((g) => `${g.qty} ${g.key.split('#')[0].replace(/_/g, ' ')}`)].filter(Boolean);
+    return { ok: true, message: `${seen ? 'You are seen! ' : ''}${what.length ? `You take ${what.join(', ')}.` : 'Old linen, and nothing under it.'}` };
   }
 
   /** Knocking: someone at home and awake who is not ill-disposed lets you in for the evening. */
@@ -195,7 +313,7 @@ export class InteriorMode {
     const loc = this.zone.nav.interiors.toLocal(l, body.x, body.z, { x: 0, z: 0 });
     let best = -1, bd = Infinity;
     l.plan.doors.forEach((d, i) => {
-      if (!d.outer || d.kind === 'small') return;
+      if (!d.outer || d.kind === 'small' || (b.kind === 'tower' && d.y > 5)) return;
       const dd = Math.hypot(d.x - loc.x, d.z - loc.z) + Math.abs(d.y + l.y - body.y) * 4;
       if (dd < bd) { bd = dd; best = i; }
     });

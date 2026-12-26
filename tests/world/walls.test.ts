@@ -2,6 +2,7 @@
 // curtain up against it on both sides. A world made before keeps the walls it had.
 import { describe, expect, it } from 'vitest';
 import { BUILDINGS } from '../../src/content/types';
+import { innerWardGate } from '../../src/core/wards';
 import { buildWorld } from '../../src/world/generate';
 import type { Plot, Settlement } from '../../src/world/types';
 import type { World } from '../../src/world/world';
@@ -49,5 +50,28 @@ describe('walls without holes', () => {
     const a = buildWorld('walls-1', { sparse: true }), b = buildWorld('walls-1', { sparse: true, closedWalls: false });
     expect(b.plots.length).toBe(a.plots.length);
     expect(b.plots[b.plots.length - 1]).toEqual(a.plots[a.plots.length - 1]);
+  }, 60000);
+
+  it('a great castle stands in two rings, each closed, the outer gate before the inner one (concentric)', () => {
+    const base = { sparse: true, highland: true, moreVillages: true, greatCastles: true, famedCities: true, closedWalls: true } as const;
+    const w = buildWorld('walls-1', { ...base, concentric: true });
+    let ringed = 0, sides = 0, holes = 0;
+    const seen: string[] = [];
+    for (const s of w.settlements) {
+      if (s.kind !== 'castle') continue;
+      const ps = works(w, s), houses = ps.filter((p) => p.kind === 'gatehouse');
+      seen.push(`${s.name}: ${houses.length} gates, ${ps.filter((p) => p.kind === 'tower').length} towers, ${ps.filter((p) => p.kind === 'wall').length} walls`);
+      if (houses.length < 2) continue;
+      ringed++;
+      const inner = innerWardGate(s.kind, s.x, s.z, houses), out = houses.find((h) => h.id !== inner)!, inn = houses.find((h) => h.id === inner)!;
+      expect(Math.hypot(out.x - s.x, out.z - s.z)).toBeGreaterThan(Math.hypot(inn.x - s.x, inn.z - s.z) + 10);
+      // (the road comes in at the outer gate, and the garrison's own door behind it is never the one that is stormed)
+      expect(Math.hypot(out.x - s.gates![0].x, out.z - s.gates![0].z)).toBeLessThan(12);
+      for (const h of houses) for (const side of [-1, 1]) { sides++; if (hole(ps, h, side) > 1.2) holes++; }
+      expect(ps.filter((p) => p.kind === 'tower').length).toBeGreaterThan(15);
+    }
+    if (!ringed) console.log(seen.join('\n'));
+    expect(ringed).toBeGreaterThan(0);
+    expect(holes / sides).toBeLessThan(0.05);
   }, 60000);
 });

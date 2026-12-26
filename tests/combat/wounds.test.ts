@@ -24,7 +24,7 @@ function volley(n: number, kind: 'cut' | 'pierce' | 'blunt' | 'arrow', raw: numb
   return { mean: dmg / n, through: through / n, mortal: mortal / n, wounds: wounds / n, bleeding: bleeding / n };
 }
 
-describe('wound rolls against armour', () => {
+describe('wound rolls against armor', () => {
   it('one arrow can kill an unarmoured man outright', () => {
     const v = volley(4000, 'arrow', 32, 0.4, [], 'arrow');
     expect(v.mortal).toBeGreaterThan(0.04);
@@ -166,7 +166,7 @@ describe('the wound book', () => {
 });
 
 describe('harm off screen', () => {
-  it('a scuffle mostly leaves men unhurt, a battle wounds and kills, armour helps', () => {
+  it('a scuffle mostly leaves men unhurt, a battle wounds and kills, armor helps', () => {
     const { combat, sim } = combatRig();
     const men = adultMen(sim, 30);
     const tally = { dead: 0, wounded: 0, unhurt: 0, down: 0, yielded: 0, captured: 0 };

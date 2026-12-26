@@ -330,7 +330,8 @@ function buildItem(kind: Exclude<HeldItem, 'none'>, look: CharacterLook | null):
       b.color(IRON).flag(MAT.steel);
       for (const x of [-0.012, 0.012]) b.tube(x, 0, -0.06, x * 0.6, 0, 0.42, 0.008, 0.007, 4);
       // glowing bar held in the jaws
-      b.color(0xff8a2a).flag(MAT.glow).box(0, -0.0, 0.47, 0.03, 0.03, 0.14);
+      b.color(0xff8a2a).flag(MAT.glow).box(0, -0.0, 0.5, 0.034, 0.03, 0.24);
+      b.color(0xc8481a).box(0, -0.0, 0.37, 0.03, 0.026, 0.05);
       break;
     case 'saw':
       shaft(b, -0.05, 0.06, 0.02, 0.02, 5, WOOD_DARK);
@@ -832,6 +833,18 @@ export function carryGeometry(kind: Exclude<CarryLook, 'none' | 'child'>): Geome
       b.color(0x8a7550).loft([{ y: 0.29, rx: 0.052, rz: 0.052 }, { y: 0.34, rx: 0.05, rz: 0.05 }], { seg: 6 });
       b.pop();
       break;
+    case 'deer': {
+      // a buck across the shoulders (its length along x): the body slack, the legs brought together before him, the head hanging
+      const hide = 0x8a5f3a, belly = 0xd8c6a4;
+      b.color(hide).flag(MAT.cloth).push().rotate(0, 0, Math.PI / 2);
+      b.loft([{ y: -0.42, rx: 0.07, rz: 0.08 }, { y: -0.28, rx: 0.13, rz: 0.13 }, { y: 0, rx: 0.12, rz: 0.13 }, { y: 0.26, rx: 0.13, rz: 0.14 }, { y: 0.42, rx: 0.07, rz: 0.08 }], { seg: 8, capStart: true, capEnd: true });
+      b.pop();
+      for (const [x, s] of [[0.3, 1], [0.36, 1], [-0.32, -1], [-0.38, -1]] as const) { b.color(hide).tube(x, -0.04, 0.06, x - s * 0.06, -0.34, 0.2, 0.04, 0.02, 5); b.color(0x2c2218).tube(x - s * 0.06, -0.34, 0.2, x - s * 0.07, -0.4, 0.21, 0.02, 0.018, 5); }
+      b.color(hide).tube(0.4, 0, 0, 0.56, -0.14, 0.06, 0.065, 0.05, 6).tube(0.56, -0.14, 0.06, 0.6, -0.34, 0.1, 0.055, 0.028, 6);
+      for (const s of [1, -1]) b.color(0xb79a6a).flag(MAT.wood).tube(0.58, -0.13, 0.06 + s * 0.04, 0.78, -0.1, 0.06 + s * 0.16, 0.014, 0.006, 4).tube(0.68, -0.115, 0.06 + s * 0.1, 0.72, 0.0, 0.06 + s * 0.14, 0.01, 0.004, 4);
+      b.color(belly).flag(MAT.cloth).sphere(-0.46, 0.02, 0, 0.05, 0.06, 0.05, 5, 4);
+      break;
+    }
     case 'bundle_wood':
       for (let i = 0; i < 6; i++) {
         const row = i < 3 ? 0 : 1;

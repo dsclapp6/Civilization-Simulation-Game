@@ -126,7 +126,7 @@ function guardOf(item: CharacterDrawItem): string | null {
   if (item.mainHand === 'none') return 'guard_fists';
   if (!GUARDED.has(item.mainHand)) return null;
   if (item.mainHand === 'dagger') return 'guard_knife';
-  if (isShield(item.offHand)) return 'guard_shield';
+  if (isShield(item.offHand)) return 'guard_low';
   return TWO_HANDED.has(item.mainHand) ? 'guard_twohand' : 'guard_stance';
 }
 const TWO_HANDED = new Set<string>(['longsword', 'spear', 'bill', 'staff', 'pitchfork']);
@@ -162,13 +162,14 @@ function holdPose(out: Float32Array, side: ArmSide, kind: HeldItem, def: ItemDef
     case 'crossbow': setArm(out, side, -30 + (sw * 0.12) / D, 8, -12, -104, 0, 0, def.grip === 'twohand' ? 20 : -12, 0, 0); break;
     case 'container': setArm(out, side, 2 + (sw * 0.15) / D, 0, -13, -6, 0, 0, 0, 0, 6); break;
     case 'bow': setArm(out, side, -14 + (sw * 0.3) / D, 0, -10, -72, 0, 0, -4, 0, 0); break;
-    case 'shield': setArm(out, side, -22 + (sw * 0.25) / D, -8, -14, -72, 16, 0, 0, 0, 0); break;
+    case 'shield': setArm(out, side, 2 + (sw * 0.3) / D, -4, -16, -30, 26, 0, 0, 0, 0); break; // (at his side: it is up only in a guard)
     default: break;
   }
 }
 
 function carryPose(out: Float32Array, carry: CharacterDrawItem['carry']): void {
   switch (carry) {
+    case 'deer': setArm(out, 'R', -96, -12, -30, -112, 0, 0, 0, 0, 0); setArm(out, 'L', -96, 12, 30, -112, 0, 0, 0, 0, 0); out[HB.chest * 3] += 8 * D; break;
     case 'sack': setArm(out, 'R', -96, -12, -30, -112, 0, 0, 0, 0, 0); out[HB.chest * 3 + 2] -= 4 * D; break;
     case 'bundle_wood': case 'sheaf':
       setArm(out, 'L', -28, 26, -12, -96, 0, 0, 0, 0, 0); setArm(out, 'R', -28, 26, -12, -96, 0, 0, 0, 0, 0);
@@ -184,7 +185,7 @@ function carryPose(out: Float32Array, carry: CharacterDrawItem['carry']): void {
 }
 
 /** The clips of a fighter that a rider plays from the waist up. */
-const SADDLE_ARMS = /^(attack_|block|hit|stagger|draw_bow|aim_bow|shoot_bow|aim_crossbow|shoot_crossbow|reload_crossbow|guard_)/;
+const SADDLE_ARMS = /^(attack_|block|hit|stagger|draw_bow|aim_bow|shoot_bow|aim_crossbow|shoot_crossbow|reload_crossbow|guard_|draw_|sheathe_)/;
 
 /** Sets a fighting pose in the saddle: the legs, the seat and the hips of the riding clip, the turn of the hips moved up into the back. */
 function seatRider(out: Float32Array, st: HumanAnimState, item: CharacterDrawItem): void {
@@ -282,10 +283,13 @@ export function evaluatePose(st: HumanAnimState, item: CharacterDrawItem, ctx: A
       // legs from the walk cycle, upper body from the clip
       const w = st.tmp2;
       locomotionPose(w, st.loco, d, 'walk', item.moveSpeed, dt, tempo, 0.8, item.moveYaw ?? 0);
+      const side = def.special === 'bow' || def.special === 'xbowAim' ? out[1] : 0;
       for (const b of LEG_BONES) {
         out[b * 3] = w[b * 3]; out[b * 3 + 1] = w[b * 3 + 1]; out[b * 3 + 2] = w[b * 3 + 2];
       }
-      out[HB.spine * 3 + 1] -= st.loco.hips ?? 0; // (the hips turned to the way of the feet: the back turns the body to its guard)
+      // (the hips turned to the way of the feet: the back turns the body to its guard; an archer stands side on, and goes on doing so)
+      out[HB.spine * 3 + 1] -= st.loco.hips ?? 0;
+      if (side) { out[HB.spine * 3 + 1] += side * 0.5; out[HB.chest * 3 + 1] += side * 0.5; }
       out[CH.rootX] = w[CH.rootX]; out[CH.rootY] = w[CH.rootY]; out[CH.rootZ] = w[CH.rootZ];
       moving = 1;
     } else if (def.stance) {
@@ -613,6 +617,16 @@ export function poseToBones(st: HumanAnimState, item: CharacterDrawItem, ctx: An
     armIK(st, 'L', _hand, ikL, isReload(st) ? reloadTarget(st, 'L', W) : null);
   }
 
+  // the smith's other hand: his tongs hold the bar flat on the face of the anvil in front of him, and it stays there under the blows
+  const holdsBar = !vm && !riding && item.offHand === 'tongs' && item.anim === 'work_hammer';
+  if (holdsBar) {
+    mulEulerT(st.itemFrame, 0, ctx.place, 0, BAR.pitch, BAR.yaw, 0, BAR.x, BAR.y, BAR.z);
+    copy12(_hand, 0, st.itemFrame, 0);
+    xformDir(_hand, 0, 0, gripY, 0, _p);
+    _hand[3] -= _p[0]; _hand[7] -= _p[1]; _hand[11] -= _p[2];
+    armIK(st, 'L', _hand, 1, null);
+  }
+
   // ---- secondary bones ----
   // skirts follow the thighs, damped
   mulEulerT(W, HB.skirtL * 12, W, 0, q[HB.thL * 3] * 0.78, 0, q[HB.thL * 3 + 2] * 0.5 + 0.03, d.bind[HB.skirtL * 3] - d.bind[0], 0, 0);
@@ -658,6 +672,7 @@ export function poseToBones(st: HumanAnimState, item: CharacterDrawItem, ctx: An
     mulEulerT(W, HB.itemL * 12, W, HB.faL * 12, 0, 0, 0, 0.034 * H * d.girth + 0.02, -d.foreArm * 0.5, 0);
   } else {
     mulEulerT(W, HB.itemL * 12, W, HB.handL * 12, 0, 0, 0, 0, gripY, 0.0);
+    if (holdsBar) { const y = W[HB.itemL * 12 + 7]; W[HB.itemL * 12 + 7] = y + Math.max(-0.05, Math.min(0.05, st.itemFrame[7] - y)); }
   }
 
   // ---- string / arrow ----
@@ -792,6 +807,9 @@ function armIK(st: HumanAnimState, side: ArmSide, handTarget: Float32Array, w: n
   void d;
 }
 
+/** Where the smith's tongs lie when the bar is on the anvil: the grip (m, before him) and which way they point (assets/props/props.ts `anvil`). */
+const BAR = { x: 0.4, y: 0.865, z: 0.44, yaw: -1.22, pitch: 0.07 };
+
 /** Archery: the drawing hand moves from the bow string to the anchor at the jaw. */
 function bowDrawIK(st: HumanAnimState, item: CharacterDrawItem, w: number, draw: number): void {
   const d = st.dims, H = d.H;
@@ -844,6 +862,7 @@ function carryFrame(st: HumanAnimState, item: CharacterDrawItem, W: Float32Array
     return;
   }
   switch (c) {
+    case 'deer': mulEulerT(W, o, W, HB.chest * 12, 0.15, 0, 0, 0, d.shoulderY - d.chestY + 0.06 * H, -0.06 * H); break;
     case 'sack': mulEulerT(W, o, W, HB.chest * 12, 0.1, 0.3, -0.25, -d.shoulderX * 0.8, d.shoulderY - d.chestY + 0.07 * H, -0.02 * H); break;
     case 'bundle_wood': mulEulerT(W, o, W, HB.chest * 12, 0, Math.PI / 2, 0, 0, -0.03 * H, front + 0.07 * H); break;
     case 'sheaf': mulEulerT(W, o, W, HB.chest * 12, 0.25, 0, 0.15, 0, -0.04 * H, front + 0.06 * H); break;

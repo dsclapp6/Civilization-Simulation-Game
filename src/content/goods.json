@@ -21,6 +21,9 @@
   "ale":     { "name": "Ale",     "unit": "gallons of ale", "unitOne": "gallon of ale", "category": "drink", "basePrice": 1.2, "weight": 4.0, "spoilDays": 24, "food": 0.3, "macro": true, "sold": ["market", "alehouse", "tavern", "brewhouse"] },
   "vegetables": { "name": "Vegetables", "unit": "pounds of vegetables", "unitOne": "pound of vegetables", "category": "produce", "basePrice": 0.15, "weight": 0.45, "spoilDays": 12, "food": 0.08, "macro": true, "sold": ["market"] },
   "berries": { "name": "Berries", "unit": "handfuls of berries", "unitOne": "handful of berries", "category": "produce", "basePrice": 0.2, "weight": 0.15, "spoilDays": 4, "food": 0.1, "sold": ["market"] },
+  "apples": { "name": "Apples", "unit": "apples", "unitOne": "apple", "category": "produce", "basePrice": 0.1, "weight": 0.15, "spoilDays": 14, "food": 0.08, "sold": ["market"] },
+  "mushrooms": { "name": "Mushrooms", "unit": "handfuls of mushrooms", "unitOne": "handful of mushrooms", "category": "produce", "basePrice": 0.25, "weight": 0.15, "spoilDays": 4, "food": 0.07, "sold": ["market"] },
+  "nuts": { "name": "Hazelnuts", "unit": "handfuls of hazelnuts", "unitOne": "handful of hazelnuts", "category": "produce", "basePrice": 0.25, "weight": 0.2, "spoilDays": 60, "food": 0.12, "sold": ["market"] },
   "cheese":  { "name": "Cheese",  "unit": "pounds of cheese", "unitOne": "pound of cheese", "category": "food", "basePrice": 0.6, "weight": 0.45, "spoilDays": 90, "food": 0.2, "macro": true, "sold": ["market"] },
   "milk":    { "name": "Milk",    "unit": "gallons of milk", "unitOne": "gallon of milk", "category": "food", "basePrice": 0.35, "weight": 3.9, "spoilDays": 1, "food": 0.2 },
   "eggs":    { "name": "Eggs",    "unit": "dozen eggs", "unitOne": "dozen eggs", "category": "food", "basePrice": 0.5, "weight": 0.7, "spoilDays": 10, "food": 0.2, "macro": true, "sold": ["market"] },
@@ -36,6 +39,8 @@
   "porridge": { "name": "Porridge", "unit": "bowls of porridge", "unitOne": "bowl of porridge", "category": "food", "basePrice": 0.25, "weight": 0.6, "spoilDays": 2, "food": 0.22, "meal": true, "sold": ["tavern", "alehouse"] },
   "salt":    { "name": "Salt",    "unit": "pounds of salt", "unitOne": "pound of salt", "category": "misc", "basePrice": 0.25, "weight": 0.45, "sold": ["market"], "macro": true, "supply": { "use": 0.03, "cover": 40, "relax": 0.04 } },
   "honey":   { "name": "Honey",   "unit": "pounds of honey", "unitOne": "pound of honey", "category": "food", "basePrice": 1.0, "weight": 0.5, "food": 0.3, "sold": ["market"] },
+
+  "tent":    { "name": "Tent", "unit": "tents", "unitOne": "tent", "category": "misc", "basePrice": 38, "weight": 13, "sold": ["market"] },
 
   "wool":    { "name": "Wool",    "unit": "pounds of wool", "unitOne": "pound of wool", "category": "textile", "basePrice": 2.0, "weight": 0.45, "sold": ["market", "weaver"] },
   "yarn":    { "name": "Yarn",    "unit": "pounds of yarn", "unitOne": "pound of yarn", "category": "textile", "basePrice": 3.0, "weight": 0.45, "sold": ["market", "weaver"] },
@@ -117,6 +122,7 @@
   "chicken": { "name": "Chicken", "unit": "chickens", "unitOne": "chicken", "category": "livestock", "basePrice": 0.6, "weight": 0, "sold": ["market"] },
   "bandage": {"name": "Bandage", "unit": "bandages", "unitOne": "bandage", "category": "misc", "basePrice": 1.5, "weight": 0.1, "sold": ["market"]},
   "salve": {"name": "Healing salve", "unit": "pots of healing salve", "unitOne": "pot of healing salve", "category": "misc", "basePrice": 9, "weight": 0.2, "sold": ["market"]},
+  "lockpick": {"name": "Lockpick", "unit": "lockpicks", "unitOne": "lockpick", "category": "misc", "basePrice": 4, "weight": 0.05, "sold": ["market"]},
   "torch": {"name": "Torch", "unit": "torches", "unitOne": "torch", "category": "misc", "basePrice": 0.5, "weight": 0.6, "sold": ["market"]},
   "candle":  { "name": "Candle",  "unit": "candles", "unitOne": "candle", "category": "misc", "basePrice": 0.35, "weight": 0.1, "sold": ["market"], "macro": true, "supply": { "use": 0.06, "cover": 12, "relax": 0.1 } },
   "tallow":   { "name": "Tallow",   "unit": "pounds of tallow", "unitOne": "pound of tallow", "category": "misc", "basePrice": 0.4, "weight": 0.45, "sold": ["market", "slaughterhouse"], "macro": true, "supply": { "use": 0.02, "cover": 20, "relax": 0.08 } },

@@ -12,11 +12,12 @@ import { BUILDINGS } from '../content/types';
 import type { Wave3Deps } from '../sim/wave3deps';
 import type { CombatApi, FightResult, FightSide, HarmResult, Wound } from '../sim/wave3';
 import type { WarCombatApi, WarEngageOpts } from '../sim/military/war';
-import { createCombatProvider, PROVIDER_ID } from './actions';
+import { createCombatProvider, handOf, PROVIDER_ID } from './actions';
 import { createWarProvider } from './warActions';
 import { createWallWalkProvider } from './wallwalk';
 import { Arena, type ArenaEnv, type Fight, type KitOverride } from './arena';
 import { S, type Fighter } from './fighter';
+import { Dummies, needsOf, suits, type Hand } from './dummies';
 import { ARMED, makeFreeStrike, type FreeStrike } from './freestrike';
 import { chainAnimals, chainCharacters, chainFx, chainProjectiles, FxQueue } from './fx';
 import type { GearEnv } from './gear';
@@ -25,7 +26,7 @@ import { PlayerPort } from './playerport';
 import { Projectiles, provenPitch } from './projectiles';
 import { makeWallFire } from './wallfire';
 import type { Services } from './services';
-import { WoundBook } from './wounds';
+import { maxHpOf, WoundBook } from './wounds';
 
 export interface CombatModule extends WarCombatApi {
   readonly arena: Arena;
@@ -129,6 +130,31 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
   /** Striking whoever is there, and the fright of it (freestrike.ts): set up with the services below. */
   let free: FreeStrike | null = null;
   env.strikeFree = (f, reach, yaw, arc, dmg) => free?.strike(f, reach, yaw, arc, dmg) ?? null;
+  // the pells, the straw man and the targets (dummies.ts)
+  const dummies = new Dummies(() => sim.view.worldProps(), (x, z) => sim.world.heightAt(x, z));
+  sim.view.setSource('drainKnocks', () => dummies.drain());
+  let toldWrong = '';
+  env.strikeThing = (f, reach, yaw, arc) => {
+    const k = dummies.strike(f.x, f.y, f.z, yaw, reach, arc, 0.7 + 0.5 * f.power);
+    if (!k) return false;
+    env.fx.add(k === 'pell' ? 'chips' : 'dust', f.x + Math.sin(yaw) * 1.1, f.y + 1.2, f.z + Math.cos(yaw) * 1.1, 0.5);
+    sim.events.emit('noise', { sfx: 'chop', x: f.x, z: f.z, gain: 0.6, reach: 40 });
+    const hand = handOf(f.gear.weapon);
+    if (f.person && suits(k, hand)) { gainSkill(sim, f.person, 'melee', 0.5); sim.state.touch(f.person); }
+    else if (toldWrong !== k) { toldWrong = k; env.notify('info', `You learn nothing by that: this one is for ${needsOf(k)}.`, f.personId); }
+    return true;
+  };
+  proj.meets = (s, x0, y0, z0) => {
+    const m = dummies.arrow(s, x0, y0, z0);
+    if (!m) return false;
+    const me = sim.state.persons.get(sim.state.run.playerId);
+    if (me && m.kind === 'archery_target' && arena.fighterOf(me.id)?.key === s.shooter) {
+      const far = Math.hypot(s.x - s.x0, s.z - s.z0);
+      if (far > 7) { gainSkill(sim, me, 'archery', (m.off < 0.15 ? 2.4 : m.off < 0.38 ? 1.6 : 1) * Math.min(1.5, far / 20)); sim.state.touch(me); }
+      sim.events.emit('notify', { kind: 'info', text: `${m.off < 0.06 ? 'The gold!' : m.off < 0.15 ? 'Red.' : m.off < 0.26 ? 'Blue.' : m.off < 0.38 ? 'Black.' : m.off < 0.5 ? 'White.' : 'The straw.'}` });
+    }
+    return true;
+  };
   env.shotBeast = (an, dmg, f, x, z) => free?.beast(an, dmg, f, x, z);
   env.shotBystander = (id) => free?.provoke(id);
   const port = new PlayerPort(arena);
@@ -316,6 +342,7 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
   const services: Services = { sim, arena, book, economy, social, zone, player, assault, challenge };
   free = makeFreeStrike(services);
   services.free = free;
+  services.dummies = dummies;
   // the couched lance at someone not yet fighting: an attack on them, as the wheel's *Attack* would be
   port.rideDown = (victim) => assault(sim.state.run.playerId, victim).ok;
   sim.actions.register(createCombatProvider(services));
@@ -325,6 +352,7 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
   // ---- the API ----
   const listeners = arena.endListeners;
   const api: CombatModule = {
+    tap: (x, z, yaw, ahead) => dummies.tap(x, z, yaw, ahead, 0.6),
     arena, book, port,
     engage: (sides: FightSide[], opts?: WarEngageOpts) => arena.engage(sides, opts),
     groups: (side) => arena.groups(side),
@@ -342,6 +370,17 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
       if (!p) return 'dead';
       return harmPerson(gearEnv, book, sim.rng('combat'), p, intensity, cause);
     },
+    hurt: (person, points, cause) => {
+      const p = sim.state.persons.get(person);
+      if (!p || p.death || points <= 0) return;
+      p.health.hp = Math.max(0, p.health.hp - points / maxHpOf(p));
+      sim.state.touch(p);
+      const at = person === sim.state.run.playerId ? deps.player?.body() : null;
+      if (at) arena.show(at.x, at.y + 1.9, at.z, Math.round(points), 'hurt');
+      if (p.health.hp <= 0) book.kill(p, 'accident');
+      void cause;
+    },
+    show: (x, y, z, n, tone) => arena.show(x, y, z, n, tone),
     wounds: (person): readonly Wound[] => book.wounds(person),
     onFightEnded: (fn) => {
       listeners.push(fn);
@@ -470,9 +509,10 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
   chainProjectiles(sim.view, () => proj.view());
   // the siege works of a storm (rams, ladders, engines) and the stones that fall on the walls
   sim.view.setSource('siegeWorks', () => arena.siegeWorkDraws());
+  sim.view.setSource('drainNumbers', () => arena.drainNumbers());
   proj.onFire = (s) => arena.env.fireLands?.(s.x, s.z, s.shooter, !!arena.fights.get(s.fight)?.scene);
-  proj.onLand = (s) => { arena.fights.get(s.fight)?.scene?.stoneLanded(s.x, s.z); };
-  offs.push(() => { sim.view.setSource('siegeWorks', undefined); proj.onLand = null; proj.onFire = null; });
+  proj.onLand = (s) => { const f = arena.fights.get(s.fight); if (f?.scene) f.scene.stoneLanded(s); else f?.field?.landed(s); };
+  offs.push(() => { sim.view.setSource('siegeWorks', undefined); sim.view.setSource('drainNumbers', undefined); sim.view.setSource('drainKnocks', undefined); proj.onLand = null; proj.onFire = null; });
 
   // ---- the world around the fights ----
   const prevHostile = sim.hostileNear;

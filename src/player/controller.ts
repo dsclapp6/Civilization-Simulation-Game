@@ -2,6 +2,7 @@
 // the interaction target and prompt, the HUD model, map travel with encounters, and the hand-over when the
 // character dies or the player switches to someone else. Input arrives as an InputState (src/app/input.ts);
 // the body is advanced in the sim's fixed sub-steps and smoothed between them for drawing.
+import { maxHpOf } from '../combat/wounds';
 import { SPLIT, shieldKeyOf, shieldState } from '../sim/shield';
 import type { InteractCandidate, ZoneApi } from '../agents/types';
 import { angleDiff, clamp, dist, hash01, sideOf, type P2, yawTo } from '../core/math';
@@ -9,6 +10,7 @@ import { SIM_DT, isNight } from '../core/time';
 import type {
   AnimState, CarryLook, CharacterDrawItem, HeldItem, MapMarker, MountLook, PlayerView, ViewMode,
 } from '../core/view';
+import { PLAYER_MARKER_ID } from '../core/view';
 import { sameTarget, type ActionOption, type ActionOutcome, type ActiveAction, type TargetRef } from '../sim/actions';
 import { parseItemKey, type EconomyApi } from '../sim/economy/types';
 import type { SimEvents } from '../sim/events';
@@ -20,19 +22,22 @@ import { doorPoint } from '../sim/view-impl';
 import { formatMoney } from '../sim/money';
 import type { FightResult, PlayerCombatFrame, PlayerCombatPort, PlayerCombatPose } from '../sim/wave3';
 import type { PlayerCombatHud } from './types';
-import { applyHeroVisual, heroVisualKey, type HeroVisual } from '../sim/hero/visual';
+import { canvasStop } from '../sim/wilds/tents';
+import { applyHeroVisual, heroVisualKey, sheathOf, type HeroVisual } from '../sim/hero/visual';
 import type { WorldModel } from '../world/types';
 import {
-  DISMOUNT_SECONDS, MOUNT_SECONDS, createBody, placeBody, stepBody, type BodyEnv, type BodyState, type BodyTraits, type MountState } from './body';
+  DISMOUNT_SECONDS, MOUNT_SECONDS, createBody, placeBody, stepBody, type BodyEnv, type BodyState, type BodyTraits, type MountState, takeRung } from './body';
+import { drag, type SwimState } from './swim';
 import {
   buildChoices, encounterRate, escapeChoice, makeEncounter, participantCount, payMoney, pickEncounterKind, pickParticipants, pressOnChoice, sampleDanger, takeGoods, type ChoiceDef, type DangerSample,
   type EncounterData, type EncounterEnv,
 } from './encounters';
-import { Interaction, SCAN_INTERVAL } from './interaction';
+import { Interaction, SCAN_INTERVAL, grave } from './interaction';
 import { MOUNT_MISS_STAMINA, judgeMount, mountMissText, mountProgress, newMountTry, stepMountTry, type MountJudgement, type MountTry } from './mountTry';
 import { CLICK_WALK_RANGE, PointerController } from './pointer';
-import { footAnim, rideAnim, maxStamina, workEffort, turnToward } from './movement';
+import { footAnim, rideAnim, maxStamina, tiredFactor, BATTLE_BREATH, BATTLE_FADES, workEffort, turnToward } from './movement';
 import { PROVIDER_ID, createPlayerProvider, type ProviderHost } from './providers';
+import { Lead } from './lead';
 import { planRoute, planWay, RouteCursor } from './route';
 import { ARRIVED_SECONDS, Journey, journeyPace } from './travel';
 import {
@@ -51,7 +56,13 @@ export interface PlayerDeps {
   pick?: PickPort;
 }
 
+/** Drawing a weapon and putting it away: how long it takes (s), and when in it the hand closes on the grip (of the whole). */
+const WIELD_SECONDS = 0.75, WIELD_GRIP = 0.44;
+/** What the arms do while the legs walk under them (the clips' `walkable`): the pace is given to the figure, so the feet do not slide. */
+const WALKING_POSE: ReadonlySet<string> = new Set(['block', 'draw_bow', 'aim_bow', 'shoot_bow', 'aim_crossbow', 'shoot_crossbow', 'draw_hip', 'draw_back', 'sheathe_hip', 'sheathe_back']);
 const EXT_KEY = 'player';
+/** Down a ladder let go of half-way (m/s). */
+const SLIDE_SPEED = 7;
 const TRAIT_INTERVAL = 1;
 const PERSIST_INTERVAL = 1;
 const CONVERSATION_RANGE = 4.5;
@@ -138,6 +149,8 @@ export class PlayerController implements PlayerApi {
   private readonly goInput: InputState = { ...EMPTY_INPUT };
   private readonly goingHud: NonNullable<PlayerHud['going']> = { label: '', action: null, x: 0, z: 0 };
   private drawnWeapon = false;
+  /** The weapon on its way out of the sheath (`out`) or home: seconds since the hand went to it. The first blow asked for meanwhile waits. */
+  private wield: { out: boolean; t: number; main: HeldItem; off: HeldItem; queued: 0 | 1 | 2 } | null = null;
   /** The weapon came out by itself because a fight began (it goes back when the fight is over). */
   private autoDrawn = false;
   /** Sheathed by hand in the middle of a fight: it stays away until that fight ends. */
@@ -228,7 +241,7 @@ export class PlayerController implements PlayerApi {
   private readonly markerList: MapMarker[] = [];
   private readonly mapFocusObj: { x: number; z: number; altitude?: number } = { x: 0, z: 0 };
   private readonly walkOut: P2 = { x: 0, z: 0 };
-  private readonly bodyView: { x: number; y: number; z: number; yaw: number; walk?: boolean } = { x: 0, y: 0, z: 0, yaw: 0 };
+  private readonly bodyView: { x: number; y: number; z: number; yaw: number; walk?: boolean; climbing?: boolean; swim?: SwimState | null } = { x: 0, y: 0, z: 0, yaw: 0 };
   private rideMark = 0;
   private readonly offs: Array<() => void> = [];
   private persisted: PlayerExt | null = null;
@@ -260,7 +273,6 @@ export class PlayerController implements PlayerApi {
         sim, zone: deps.zone, social: deps.social, personId: () => this.personId,
         active: () => !this.dead && !this.drawnWeapon && this.journey === null && this.encounterChoicesCache.length === 0 && this.cameraModeFn() === 'follow',
         body: () => (this.dead ? null : this.avatar),
-        goTo: (order) => this.goTo(order),
       }, deps.pick)
       : null;
 
@@ -275,6 +287,7 @@ export class PlayerController implements PlayerApi {
       steps: () => this.steps,
     };
 
+    this.lead = new Lead(this.world, () => this.zone.nav);
     this.install();
   }
 
@@ -290,6 +303,7 @@ export class PlayerController implements PlayerApi {
     sim.view.setSource('focus', () => this.viewFocus());
     sim.view.setSource('mode', () => this.viewMode());
     sim.view.setSource('mapMarkers', () => this.viewMarkers());
+    sim.view.setSource('lead', () => this.lead.view);
     chainStepFx(sim.view, this.stepFx);
 
     const ev = sim.events;
@@ -424,7 +438,14 @@ export class PlayerController implements PlayerApi {
     i.sprint = input.sprint; i.walk = input.walk; i.interactHeld = input.interactHeld;
     i.attack = input.attack; i.block = input.block; i.aim = input.aim ?? null; i.faceCamera = input.faceCamera;
     i.turn = input.turn;
-    this.combat()?.input(input.attack, input.block, input.aim ?? null, input.cameraYaw, { forward: input.forward, right: input.right });
+    let hit = input.attack, ward = input.block;
+    const w = this.wield;
+    if (w) {
+      // no blow and no guard with a blade that is not in the hand yet: one asked for comes as soon as it is
+      if (w.out && hit) w.queued = 1;
+      hit = ward = false;
+    } else if (this.lateBlow > 0) { if (!hit) hit = this.lateBlow === 2; this.lateBlow = this.lateBlow === 2 ? 1 : 0; }
+    this.combat()?.input(hit, ward, input.aim ?? null, input.cameraYaw, { forward: input.forward, right: input.right });
     if (input.interact) this.edgeInteract = true;
     if (input.mount) this.edgeMount = true;
     if (input.dodge) this.edgeDodge = true;
@@ -436,13 +457,16 @@ export class PlayerController implements PlayerApi {
     }
   }
 
+  /** A blow asked for while the blade was still coming out: pressed for one frame, let go the next. */
+  private lateBlow: 0 | 1 | 2 = 0;
+
   hud(): PlayerHud | null {
     const p = this.person();
     if (this.dead || !p) return null;
     const h = this.hudObj;
     const b = this.avatar;
     const trained = p.trained;
-    const maxHp = Math.round(40 + 4 * trained.end);
+    const maxHp = maxHpOf(p);
     h.personId = p.id;
     h.name = fullName(p);
     h.age = Math.floor(this.traits.age);
@@ -477,6 +501,7 @@ export class PlayerController implements PlayerApi {
     h.travel = this.journey ? this.journey.state : null;
     h.danger = this.dangerNear;
     h.exhausted = b.stamina.exhausted;
+    h.breath = b.swim ? b.swim.air : undefined;
     h.speed = b.speed;
     h.gait = b.sitting ? 'sit' : b.gait;
     h.following = this.followId ? this.nameOf(this.followId) : null;
@@ -593,6 +618,7 @@ export class PlayerController implements PlayerApi {
 
   perform(option: ActionOption): ActionOutcome {
     if (this.dead) return { ok: false, message: 'You cannot do that now.' };
+    if (this.avatar.swim && (option.seconds > 0 || option.category === 'rest')) return { ok: false, message: 'Not in the water.' };
     if (this.restraintNow && option.category !== 'talk' && option.category !== 'social' && option.category !== 'rest') return { ok: false, message: 'You are bound.' };
     if (this.encounterChoicesCache.length > 0 && !(option.provider === PROVIDER_ID && option.id.startsWith('encounter.'))) {
       return { ok: false, message: 'Settle things on the road first.' };
@@ -631,7 +657,14 @@ export class PlayerController implements PlayerApi {
   }
 
   pointerMove(x: number, y: number): void { this.pointer?.move(x, y); }
-  pointerClick(x: number, y: number): Result { return this.pointer ? this.pointer.click(x, y) : { ok: false }; }
+  drawToStrike(): void {
+    if (this.avatar.swim) { if (!this.sim.clock.paused) this.sim.services.wilds?.waters?.strike(); return; }
+    if (this.drawnWeapon || this.sim.clock.paused || this.avatar.lock || this.encounterChoicesCache.length > 0) return;
+    const a = this.sim.actions.active(this.personId);
+    if (a && a.option.seconds > 0) return;
+    this.setDrawn(true, true);
+    if (this.drawnWeapon) this.autoDrawn = true;
+  }
   pointerLeave(): void { this.pointer?.leave(); }
   hover(): HoverInfo | null { return this.pointer ? this.pointer.hover() : null; }
 
@@ -699,13 +732,23 @@ export class PlayerController implements PlayerApi {
 
   pace(): { mounted: boolean; speed: number } { return { mounted: this.avatar.mounted !== null, speed: this.avatar.speed }; }
 
-  body(): { x: number; y: number; z: number; yaw: number; walk?: boolean } | null {
+  /** Takes hold of the ladder at hand and goes up it (or down, from its head) without a key held. */
+  climb(): boolean {
+    const b = this.avatar, r = b.mounted || b.onWalk || b.swim ? null : this.zone.nav.rungNear?.(b.x, b.z, b.y, 1.6);
+    if (!r) return false;
+    this.go = null;
+    takeRung(b, r, r.atFoot ? 1 : -1);
+    return true;
+  }
+
+  body(): { x: number; y: number; z: number; yaw: number; walk?: boolean; climbing?: boolean; swim?: SwimState | null } | null {
     return this.dead ? null : this.bodyView;
   }
 
   placeAt(x: number, z: number, yaw?: number, walkY?: number): void {
     const b = this.avatar;
     placeBody(b, x, z, yaw ?? b.yaw, this.zone.nav, walkY);
+    this.rung = null;
     this.sim.actions.cancel(this.personId, 'cancelled');
     this.followId = null;
     this.syncDraw(1);
@@ -794,6 +837,15 @@ export class PlayerController implements PlayerApi {
     // a fight has come upon him: whatever was being said, his hands are his own again
     const embattled = !!this.sim.services.combat?.isFighting(this.personId);
     if (talking && embattled) { this.social.end(conv!.id); talking = false; }
+    if (embattled) {
+      // the blood is up: he forgets how tired he is
+      if (this.battle < 1) { const s = b.stamina; if (this.battle <= 0) s.value = Math.min(s.max, s.value + s.max * 0.35); this.battle = 1; this.refreshTraits(p); }
+    } else if (this.battle > 0) {
+      const was = this.battle;
+      this.battle = Math.max(0, this.battle - dt / BATTLE_FADES);
+      // and when it has gone out of him he feels the day, and the fight on top of it
+      if (was === 1) { p.needs.rest = Math.max(0, p.needs.rest - 0.05); if (p.needs.rest < 0.35) this.notify('info', 'The fight goes out of you, and you feel how tired you are.'); }
+    }
     const rs = this.restraintNow;
     // bound, the keys do not move the body (the restraint does)
     const wantsMove = rs ? false : Math.hypot(input.forward, input.right) > 0.2;
@@ -808,7 +860,7 @@ export class PlayerController implements PlayerApi {
     let active = this.sim.actions.active(this.personId);
     if (active && !pending) {
       if (eCancel) this.sim.actions.cancel(this.personId, 'cancelled');
-      else if ((wantsMove || eDodge) && active.option.seconds > 0) this.sim.actions.cancel(this.personId, 'moved');
+      else if ((active.option.along ? eDodge || (!rs && input.forward < -0.2) : wantsMove || eDodge) && active.option.seconds > 0) this.sim.actions.cancel(this.personId, 'moved');
       // a blow or a guard ends a job (the ram's beam, a bandage): the buttons are never dead with steel out
       else if (embattled && this.drawnWeapon && active.option.seconds > 0 && active.option.id !== 'climb' && (input.attack || input.block)) this.sim.actions.cancel(this.personId, 'moved');
       else if (this.outOfReach(active)) this.sim.actions.cancel(this.personId, 'moved');
@@ -843,7 +895,8 @@ export class PlayerController implements PlayerApi {
 
     // ---- the body ----
     const wasLocked = b.lock;
-    const combatPose = this.stepCombat(p, working, talking || pending, dt);
+    let combatPose = this.stepCombat(p, working, talking || pending || b.swim !== null, dt);
+    if (b.swim) combatPose = this.combatPose = null; // (there is no fence in the water: sim/wilds/waters.ts has its own)
     const frozen = working || talking || pending || this.mountTry !== null || (combatPose !== null && combatPose.moveScale <= 0.001) || rs?.kind === 'held';
     let driver: InputState = input;
     if (rs) driver = this.restraintDriver(rs, dt);
@@ -856,10 +909,11 @@ export class PlayerController implements PlayerApi {
       nav: this.zone.nav, traits: this.traits, frozen, effort: working && active ? workEffort(active.option.anim) : 0,
       dodge: (eDodge || !!this.combat()?.dodgeWaits?.()) && !frozen && !rs,
     };
+    if (this.tentsNear.length) env.cloth = this.clothStop;
     if (combatPose !== null) {
       env.speedScale = combatPose.moveScale;
       env.effort = Math.max(env.effort, combatPose.effort);
-      if (combatPose.faceYaw !== null && !combatPose.aiming) env.faceTo = combatPose.faceYaw;
+      if (combatPose.faceYaw !== null) env.faceTo = combatPose.faceYaw; // (with the bow bent too: the feet step round, the body keeps to its mark)
       const go = combatPose.lunge ?? 0;
       env.driveX = (combatPose.pushX ?? 0) + Math.sin(b.yaw) * go; env.driveZ = (combatPose.pushZ ?? 0) + Math.cos(b.yaw) * go;
       // the roll costs breath in the body; the combat port only says whether this is the moment for one
@@ -870,8 +924,11 @@ export class PlayerController implements PlayerApi {
       b.yaw = turnToward(b.yaw, this.faceYaw, 12, dt);
       if (Math.abs(angleDiff(b.yaw, this.faceYaw)) < 0.02) this.faceYaw = null;
     } else if (!frozen) this.faceYaw = null;
+    const swam = b.swim !== null;
     stepBody(b, driver, env, dt);
+    this.stepWater(b, swam, dt);
     this.atStilts(b, working, dt);
+    this.onRungs(b, working ? active : null, dt);
     if (b.fell > 0) this.fallFromWalk(b.fell);
     if (b.blocked && !b.mounted && b.baseSpeed > 0.3) this.bumpDoor(b);
     if (combatPose !== null) {
@@ -936,6 +993,76 @@ export class PlayerController implements PlayerApi {
     this.interaction.invalidate();
   }
 
+  /**
+   * A ladder (docs/INTERIORS.md §Ladders): while its action lasts the body goes from one end of it to the other, hand over hand. Broken
+   * off half-way (a step back, a blow), he slides down it to the ground. Walking up to the foot of one and on starts the climb.
+   */
+  private onRungs(b: BodyState, active: ActiveAction | null, dt: number): void {
+    const l = active?.option.along;
+    if (l && active) {
+      const k = clamp(active.progress, 0, 1);
+      b.onWalk = false;
+      b.x = l.x0 + (l.x1 - l.x0) * k; b.z = l.z0 + (l.z1 - l.z0) * k; b.y = l.y0 + (l.y1 - l.y0) * k;
+      b.fell = 0; b.speed = 0;
+      b.yaw = turnToward(b.yaw, l.yaw, 12, dt);
+      this.faceYaw = null;
+      const up = l.y1 > l.y0;
+      this.rung = { x: up ? l.x0 : l.x1, z: up ? l.z0 : l.z1, y: b.y };
+      this.rungWait = 0;
+      return;
+    }
+    const s = this.rung;
+    if (s) {
+      // (the action's end sets him down on the walk or the ground itself; anything else is a slide to the foot)
+      const g = this.zone.nav.groundY(s.x, s.z);
+      s.y -= SLIDE_SPEED * dt;
+      if (b.onWalk || s.y <= g || Math.hypot(b.x - s.x, b.z - s.z) > 4) this.rung = null;
+      else { b.y = s.y; b.speed = 0; return; }
+    }
+    // walking on into the foot of a ladder climbs it
+    const i = this.input;
+    if (active || b.mounted || b.onWalk || b.sitting || i.forward < 0.5 || !this.zone.nav.ladderFoot || this.drawnWeapon) { this.rungWait = 0; return; }
+    const face = this.zone.nav.ladderFoot(b.x, b.z, 0.95);
+    if (face === null || Math.abs(angleDiff(b.yaw, face)) > 0.6) { this.rungWait = 0; return; }
+    this.rungWait += dt;
+    if (this.rungWait < 0.15) return;
+    this.rungWait = -1;
+    const o = this.sim.actions.list(this.personId, { kind: 'self' }).find((q) => q.id === 'up' && q.along && q.enabled);
+    if (o) this.perform(o);
+  }
+  /** The foot of the ladder he is on, and how high he is on it. */
+  private rung: { x: number; z: number; y: number } | null = null;
+  private rungWait = 0;
+
+  /** In and out of deep water: the weapon goes to its sheath, what is under way is let go, and one who has no breath left drowns by degrees. */
+  private stepWater(b: BodyState, swam: boolean, dt: number): void {
+    const w = b.swim;
+    if (w && !swam) {
+      if (this.drawnWeapon) this.setDrawn(false, true);
+      this.go = null; this.followId = null; this.rung = null;
+      this.sim.actions.cancel(this.personId, 'moved');
+      if (!this.toldSwim) { this.toldSwim = true; this.notify('info', 'Space: dive, and come up again. Below, you go where you look.'); }
+      if (drag(this.traits.weight, this.traits.capacity) > 0.55) this.notify('warn', 'Your harness drags at you: do not stay long in the water.');
+    }
+    if (!w) {
+      this.drownT = 0;
+      // the horse stops at the water's edge
+      if (b.mounted && b.blocked && b.baseSpeed > 0.5 && this.sim.absDay > this.horseWaterDay) {
+        const nav = this.zone.nav, a = nav.waterAt?.(b.x + Math.sin(b.yaw) * 2.6, b.z + Math.cos(b.yaw) * 2.6);
+        if (a && a.surface - a.bed > 0.2) { this.horseWaterDay = this.sim.absDay + 0.02; this.notify('info', 'Your horse will not go into the water: find a bridge or a ford, or get down (F) and cross on your own.'); }
+      }
+      return;
+    }
+    if (w.choke <= 0) { this.drownT = 0; return; }
+    this.drownT += dt;
+    if (this.drownT < 1) return;
+    this.drownT = 0;
+    this.sim.services.combat?.hurt?.(this.personId, 9, 'drowning');
+  }
+  private toldSwim = false;
+  private horseWaterDay = 0;
+  private drownT = 0;
+
   /** Ploughing with a team: he walks behind the plough, hands on the stilts, wherever the oxen draw it (a few quick steps to it first). */
   private atStilts(b: BodyState, working: boolean, dt: number): void {
     const s = working ? this.zone.ploughStand?.() ?? null : null;
@@ -979,8 +1106,9 @@ export class PlayerController implements PlayerApi {
     if (def) {
       const r = this.perform(def);
       if (!r.ok && r.message) this.notify('warn', r.message);
-    } else if (this.interaction.options.length > 0) {
-      const o = this.interaction.options[0];
+    } else {
+      const o = this.interaction.options.find((q) => !grave(q));
+      if (!o) return;
       this.notify('warn', o.reason ?? 'You cannot do that now.');
     }
   }
@@ -1300,6 +1428,36 @@ export class PlayerController implements PlayerApi {
   // Click to act (CLARITY §5): walk to what was clicked along the navigation paths, then do its default action
   // ---------------------------------------------------------------------------------------------
 
+  /** Where the marks on the ground lead: his place in the forming host, else the followed task's own place. Not in a fight, nor under a roof. */
+  private leadTo(): P2 | null {
+    if (!this.leading || this.dead || this.journey || this.restraintNow || this.avatar.lock) return null;
+    if (this.sim.services.combat?.isFighting?.(this.personId)) return null;
+    const b = this.avatar;
+    if (this.zone.nav.beneath?.() || (this.zone.nav.interiorAt?.(b.x, b.z, b.y) ?? -1) >= 0) return null;
+    const line = (this.sim.services.combat as { siegeStatus?(): { muster?: { x: number; z: number; there: boolean } } | null } | undefined)?.siegeStatus?.()?.muster;
+    if (line) return line.there ? null : line;
+    const all = this.sim.view.worldMarkers?.() ?? [];
+    // the task he follows; with none, the mark he set on the map himself, or the person or place he asked to find
+    return all.find((m) => m.primary) ?? all.find((m) => m.id === PLAYER_MARKER_ID) ?? all.find((m) => m.kind === 'person' || m.kind === 'place') ?? null;
+  }
+  /** The auto-run (R): makes for the task followed, or the mark on the map, by the roads; pressed again, or any step of one's own, stops it. */
+  runToMark(): Result {
+    if (this.go?.order.far) { this.go = null; return { ok: true }; }
+    const all = this.sim.view.worldMarkers?.() ?? [];
+    const b = this.avatar;
+    const own = all.find((m) => m.id === PLAYER_MARKER_ID);
+    // the mark he set himself comes first: it is what he asked for
+    const m = own ?? all.find((q) => q.primary) ?? all.find((q) => q.kind === 'person' || q.kind === 'place');
+    if (!m) return { ok: false, reason: 'Nothing is marked. Open the map (M) and click where you want to go.' };
+    if (dist(b.x, b.z, m.x, m.z) < 4) return { ok: false, reason: 'You are there.' };
+    if (this.drawnWeapon && !this.sim.services.combat?.isFighting?.(this.personId)) this.setDrawn(false);
+    return this.goTo({ target: { kind: 'ground', x: m.x, z: m.z }, x: m.x, z: m.z, label: m.label ?? 'your mark', far: true });
+  }
+
+  private leading = true;
+  private readonly lead: Lead;
+  setLeading(on: boolean): void { this.leading = on; }
+
   goTo(order: GoOrder): Result {
     const p = this.person();
     if (this.dead || !p) return { ok: false, reason: 'You cannot do that now.' };
@@ -1312,7 +1470,7 @@ export class PlayerController implements PlayerApi {
     const b = this.avatar;
     const d = dist(b.x, b.z, order.x, order.z);
     if (d > CLICK_WALK_RANGE && !order.far) {
-      const why = 'That is too far to walk to by clicking: follow the road, or open the map (M).';
+      const why = 'That is too far off: follow the road, or open the map (M).';
       this.notify('warn', why);
       return { ok: false, reason: why };
     }
@@ -1486,7 +1644,7 @@ export class PlayerController implements PlayerApi {
 
   drawn(): boolean { return this.drawnWeapon; }
 
-  setDrawn(on: boolean): void {
+  setDrawn(on: boolean, quietly = false): void {
     if (this.dead || on === this.drawnWeapon || this.journey?.state.phase === 'travelling') return;
     if (on && this.restraintNow) { this.notify('warn', 'Your hands are bound.'); return; }
     const fighting = (this.sim.services.combat?.fightOf?.(this.personId) ?? 0) > 0;
@@ -1504,17 +1662,29 @@ export class PlayerController implements PlayerApi {
       const a = this.sim.actions.active(this.personId);
       if (a && a.option.seconds > 0) this.sim.actions.cancel(this.personId, 'cancelled');
       this.pointer?.leave();
-      this.notify('info', this.weaponName ? `You draw your ${this.weaponName}.` : 'You raise your fists.');
+      if (!quietly) this.notify('info', this.weaponName ? `You draw your ${this.weaponName}.` : 'You raise your fists.');
     } else {
       if (fighting) this.sheathedInFight = true;
       this.notify('info', this.weaponName ? 'You put your weapon away.' : 'You lower your fists.');
     }
   }
 
+  private wasDrawn = false;
   /** Said once: what a drawn weapon does to the mouse. */
   private steelTold = false;
   private stepWeapon(toggle: boolean, dt: number): void {
     if (toggle) this.setDrawn(!this.drawnWeapon);
+    if (this.drawnWeapon !== this.wasDrawn) {
+      this.wasDrawn = this.drawnWeapon;
+      const b = this.avatar;
+      this.wield = this.heldWeapon !== 'none' && !b.swim && !b.lock && b.rung === null ? { out: this.drawnWeapon, t: 0, main: this.heldWeapon, off: this.heldShield, queued: 0 } : null;
+    }
+    const w = this.wield;
+    if (w) {
+      w.t += dt / this.lockScale();
+      if (this.avatar.swim || this.avatar.lock || this.avatar.dodgeT > 0) w.t = WIELD_SECONDS;
+      if (w.t >= WIELD_SECONDS) { this.wield = null; if (w.queued && w.out) this.lateBlow = 2; }
+    }
     // (a man forming up with the host keeps his blade in its sheath until the trumpets, or until he draws it himself)
     const fighting = (this.sim.services.combat?.fightOf?.(this.personId) ?? 0) > 0 && !this.sim.services.combat?.mustering?.();
     if (fighting) {
@@ -1536,7 +1706,7 @@ export class PlayerController implements PlayerApi {
       this.sheathedInFight = false; this.rideTold = false;
       this.off = Math.max(0, this.off - dt);
       if (this.drawnWeapon && this.autoDrawn) {
-        this.fightQuiet += dt;
+        this.fightQuiet = this.input.attack || this.input.block ? 0 : this.fightQuiet + dt;
         if (this.fightQuiet > 4 && !this.combatPose?.engaged) { this.drawnWeapon = false; this.autoDrawn = false; }
       }
     }
@@ -1980,6 +2150,7 @@ export class PlayerController implements PlayerApi {
     }
     if (this.lookT > 1) { this.lookT = 0; this.refreshLook(); }
     this.pointer?.tick(dt);
+    this.lead.tick(dt, this.avatar, this.leadTo());
     this.syncDraw(this.dead || this.journey?.state.phase === 'travelling' ? 1 : alpha, dt);
   }
 
@@ -2046,7 +2217,7 @@ export class PlayerController implements PlayerApi {
     d.x = b.px + (b.x - b.px) * alpha;
     d.z = b.pz + (b.z - b.pz) * alpha;
     d.y = b.py + (b.y - b.py) * alpha;
-    d.yaw = b.pyaw + angleDiff(b.pyaw, b.yaw) * alpha;
+    d.yaw = b.ladder !== null && !b.mounted ? b.ladder : b.pyaw + angleDiff(b.pyaw, b.yaw) * alpha; // (on the rungs he faces them, up or down)
     d.highlight = 3;
     d.seatHeight = b.sitting ? this.seatHeight : undefined;
 
@@ -2088,26 +2259,39 @@ export class PlayerController implements PlayerApi {
       anim = footAnim(travelling ? b.baseSpeed : b.speed, false);
       // turning on the spot: the feet shuffle round under him
       if (b.turning && b.speed < 0.15) anim = 'walk';
+      if (b.ladder !== null) anim = 'climb';
+      if (b.swim) anim = b.swim.flat > 0.45 ? 'swim' : 'tread';
     }
     if (b.lock) horse = 'idle';
 
     const combatAnim = cpAnim && cp !== null && cp.anim === anim && !working;
+    // the weapon on its way out or home: the hand's own motion, and it is in the hand only from the moment the hand closes on it
+    const wd = this.wield && !this.dead && !working && !b.lock && !b.swim && b.ladder === null && b.dodgeT <= 0 && !b.sitting && (anim === 'idle' || anim === 'walk' || anim === 'run' || anim === 'sprint' || mounted || cpAnim && (cp!.anim === 'block')) ? this.wield : null;
+    if (wd) {
+      const back = sheathOf(wd.main) === 'back';
+      anim = wd.out ? (back ? 'draw_back' : 'draw_hip') : back ? 'sheathe_back' : 'sheathe_hip';
+    }
     if (anim !== this.lastAnim) {
       this.lastAnim = anim;
       this.animT = 0;
-    } else this.animT += frameDt;
+    } else if (b.ladder === null || b.speed > 0.05) this.animT += frameDt; // (hanging still on a ladder, the hands are still)
     d.anim = anim;
-    d.animTime = combatAnim && cp !== null ? cp.animTime : this.animT;
-    d.moveSpeed = this.towed >= 0 && working ? this.towed * scale : this.dead || b.lock || working || b.sitting || (combatAnim && !mounted && anim !== 'walk') ? 0 : moveSpeed;
+    d.animTime = wd ? wd.t * (0.8 / WIELD_SECONDS) : combatAnim && cp !== null ? cp.animTime : this.animT;
+    d.moveSpeed = this.towed >= 0 && working ? this.towed * scale : this.dead || b.lock || working || b.sitting || (combatAnim && !mounted && anim !== 'walk' && !WALKING_POSE.has(anim)) ? 0 : moveSpeed;
     if (cp !== null && !working) {
       if (cp.mainHand !== null) main = cp.mainHand;
       if (cp.offHand !== null) off = cp.offHand;
     }
     if (this.drawnWeapon && !working && main === 'none' && !this.dead) main = this.heldWeapon;
     if (this.drawnWeapon && !working && off === 'none' && !this.dead) off = this.heldShield;
+    if (wd) {
+      const inHand = wd.out ? wd.t >= WIELD_SECONDS * WIELD_GRIP : wd.t < WIELD_SECONDS * (1 - WIELD_GRIP);
+      main = inHand ? wd.main : 'none';
+      off = (wd.out ? wd.t >= WIELD_SECONDS * 0.7 : wd.t < WIELD_SECONDS * 0.25) ? wd.off : 'none';
+    }
     if (anim === 'walk' && b.turning && b.speed < 0.15 && !mounted && !working) d.moveSpeed = 0.7;
     // a lit torch, in the hand while there is nothing else in it
-    if (main === 'none' && !working && !this.dead && carry === 'none' && this.sim.services.hero?.torchLit?.()) main = 'torch';
+    if (main === 'none' && !working && !this.dead && carry === 'none' && !b.swim && this.sim.services.hero?.torchLit?.()) main = 'torch';
     d.aimPitch = cp !== null && cp.aimPitch !== null ? cp.aimPitch : undefined;
     d.twist = mounted && combatAnim && cp !== null && cp.faceYaw !== null ? angleDiff(b.yaw, cp.faceYaw) : undefined;
     d.mainHand = main; d.offHand = off; d.carry = carry;
@@ -2140,13 +2324,17 @@ export class PlayerController implements PlayerApi {
       const ml = d.mount;
       if (ml) { ml.coat = b.mounted.coat; ml.anim = horse; ml.animTime = this.animT; ml.barding = b.mounted.barding; ml.plate = b.mounted.plate; }
       else d.mount = { coat: b.mounted.coat, anim: horse, animTime: this.animT };
+      const load = this.sim.services.hero?.active() ? (this.sim.services.wilds?.packs?.mask() ?? 1) & ~1 : 0;
+      if (d.mount) d.mount.load = load || undefined;
     } else if (d.mount) d.mount = undefined;
 
     // keep the plain-data views current
     const bv = this.bodyView;
+    bv.climbing = b.rung !== null;
     bv.x = b.x; bv.y = b.y; bv.z = b.z; bv.yaw = b.yaw;
     // (only a navigation with wall-walks says whether he is on one; without, the storm's own idea of the wall stands)
     bv.walk = this.zone.nav.walkTopAt ? b.onWalk : undefined;
+    bv.swim = b.swim;
   }
 
   private viewPlayer(): PlayerView | null {
@@ -2157,6 +2345,10 @@ export class PlayerController implements PlayerApi {
     v.x = this.draw.x; v.y = this.draw.y; v.z = this.draw.z; v.yaw = this.draw.yaw;
     v.mounted = this.avatar.mounted !== null;
     v.alive = !this.dead && !p.death;
+    v.level = p.might?.level ?? 1;
+    v.drawn = this.drawnWeapon;
+    const sw = this.avatar.swim;
+    v.water = sw ? { surface: sw.surface, under: sw.dive && this.avatar.y < sw.surface - 1.75 } : undefined;
     return v;
   }
 
@@ -2222,6 +2414,8 @@ export class PlayerController implements PlayerApi {
   private person(): Person | undefined { return this.sim.state.persons.get(this.personId); }
 
   /** Walking into a shut door opens it before him (it swings to behind him), unless it is locked — which is said, now and then. */
+  /** How much of the fight is in his blood, 1 … 0. */
+  private battle = 0;
   private doorSaid = -1e9;
   private bumpDoor(b: BodyState): void {
     const doors = this.zone.doorBook;
@@ -2239,7 +2433,7 @@ export class PlayerController implements PlayerApi {
     if (!bs || !me) return;
     const lock = doors.lockFor(me, bs, hit.door);
     if (lock.locked) {
-      if (this.sim.absDay - this.doorSaid > 0.004) { this.doorSaid = this.sim.absDay; this.notify('info', `${lock.why} Knock, or force it (a crime).`); }
+      if (this.sim.absDay - this.doorSaid > 0.004) { this.doorSaid = this.sim.absDay; this.notify('info', `${lock.why} E knocks; hold E for other ways in.`); }
       return;
     }
     doors.pass(hit.building, hit.door, 2.4);
@@ -2248,6 +2442,10 @@ export class PlayerController implements PlayerApi {
   private notify(kind: SimEvents['notify']['kind'], text: string): void {
     this.sim.events.emit('notify', { kind, text, person: this.personId });
   }
+
+  /** Tents within a few steps: their canvas stops him (sim/wilds/tents.ts). */
+  private tentsNear: ReadonlyArray<{ x: number; z: number; rot: number; level: number }> = [];
+  private readonly clothStop = (x0: number, z0: number, x1: number, z1: number): { x: number; z: number } | null => canvasStop(this.tentsNear, x0, z0, x1, z1, this.avatar.mounted ? 0.7 : 0.3);
 
   private refreshTraits(p: Person): void {
     const t = this.traits;
@@ -2261,6 +2459,10 @@ export class PlayerController implements PlayerApi {
     const inv = this.economy.inventory(p.id);
     t.weight = inv.weight;
     t.capacity = inv.capacity;
+    const wilds = this.sim.services.wilds;
+    t.stride = wilds?.packs?.stride();
+    if (this.avatar.mounted) this.avatar.mounted.burden = wilds?.packs?.pace();
+    this.tentsNear = wilds?.tents?.about(this.avatar.x, this.avatar.z) ?? [];
     // the weapon that comes out on G (a tool in the hand slot stays a tool)
     const main = inv.equipment.main;
     const good = main ? this.economy.good(parseItemKey(main).good) : undefined;
@@ -2277,7 +2479,8 @@ export class PlayerController implements PlayerApi {
       this.weaponName = w ? (kit.name ?? w.replace(/_/g, ' ')) : '';
       this.heldShield = kit.ranged || (kit.shield && shieldState(this.sim.state, p.id, shieldKeyOf(p)) <= SPLIT) ? 'none' : kit.shield === 'shield' ? 'shield_round' : kit.shield === 'shield_heater' || kit.shield === 'shield_kite' ? kit.shield : 'none';
     }
-    const max = maxStamina(p.trained.end);
+    const tired = tiredFactor(p.needs.rest);
+    const max = Math.round(maxStamina(p.trained.end) * (tired + (Math.max(tired, BATTLE_BREATH) - tired) * this.battle));
     const s = this.avatar.stamina;
     if (max !== s.max) { s.value = s.max > 0 ? s.value * (max / s.max) : max; s.max = max; }
     this.dangerNear = this.sim.hostileNear();

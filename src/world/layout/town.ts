@@ -237,7 +237,7 @@ function crossLanes(ctx: LayoutCtx, streets: Street[], R: number, isCity: boolea
     if (lane) { lanes.push(lane); dirs.push(a); }
   }
   const mains: Street[] = streets.slice(0, isCity ? 4 : 3).concat(lanes.slice());
-  const maxLanes = isCity ? 56 : 22;
+  const maxLanes = isCity ? (ctx.s.opts.broad ? 74 : 56) : 22;
   const branch = (st: Street, from: number, to: number, step: number, len: number): void => {
     for (let s = from + rng.range(0, 8); s < Math.min(st.length, to); s += step + rng.range(-4, 8)) {
       for (const dir of [1, -1]) {
@@ -263,8 +263,9 @@ export function layoutTown(ctx: LayoutCtx, id: number, isCity: boolean): void {
   const site = s.sites[id], st = s.settlements[id];
   const rng = ctx.rng.fork('town' + id);
   const cx = site.x, cz = site.z;
-  const R = isCity ? rng.range(255, 300) : rng.range(135, 170);
-  const poly = wallPolygon(ctx, cx, cz, R, isCity ? 17 : 12);
+  const broad = ctx.s.opts.broad === true;
+  const R = (isCity ? rng.range(255, 300) : rng.range(135, 170)) * (broad ? (isCity ? 1.24 : 1.1) : 1);
+  const poly = wallPolygon(ctx, cx, cz, R, isCity ? (broad ? 20 : 17) : 12);
   const gates = findGates(ctx, id, poly, cx, cz, R);
   const stone = isCity || rng.chance(0.55);
   placeWalls(ctx, id, poly, gates, stone);
@@ -303,6 +304,7 @@ export function layoutTown(ctx: LayoutCtx, id: number, isCity: boolean): void {
   }
   tryFront(ctx, id, 'guildhall', streets, [18, 26, 36, 48], sides, [3, 5], 'guild', 1 + (isCity ? 1 : 0), undefined, poly);
   if (isCity) tryFront(ctx, id, 'guildhall', streets, [60, 74, 90], sides.slice().reverse() as (1 | -1)[], [4, 6], 'guild', 2, undefined, poly);
+  if (isCity && broad) quarters(ctx, id, streets, poly, cx, cz, R);
   const taverns = isCity ? 4 : 2;
   for (let i = 0; i < taverns; i++) tryFront(ctx, id, i % 2 ? 'alehouse' : 'tavern', streets, [24 + i * 12, 40 + i * 14, 62 + i * 8, 90], sides, [2.5, 4], 'inn', 1 + (rng.chance(0.3) ? 1 : 0), undefined, poly);
   tryFront(ctx, id, 'school', streets, [60, 80, 100], sides, [6, 9], 'school', 1, undefined, poly);
@@ -311,6 +313,15 @@ export function layoutTown(ctx: LayoutCtx, id: number, isCity: boolean): void {
   }
   // extra well on a street
   tryFront(ctx, id, 'well', streets, [34, 52, 70], sides, [3, 4], 'well', 1, undefined, poly);
+  if (ctx.s.opts.castleLands) {
+    // what a town cannot do without: a guardhouse for its watch, corn in store, somewhere to put up a horse, the shambles by the edge of it;
+    // and in a city a hospital and a merchants' warehouse
+    const far = [70, 92, 116, 140, 166, 52];
+    const need: Array<[BuildingKind, string, number]> = isCity
+      ? [['infirmary', 'infirmary', 2], ['slaughterhouse', 'workshop', 1], ['warehouse', 'warehouse', 2], ['stable', 'inn', 1]]
+      : [['barracks', 'garrison', 1], ['granary', 'storage', 1], ['stable', 'inn', 1], ['slaughterhouse', 'workshop', 1]];
+    for (const [k, role, level] of need) if (tryFront(ctx, id, k, streets, far, rng.chance(0.5) ? [1, -1] : [-1, 1], [2.5, 4, 7], role, level, undefined, poly)) ctx.bump(`town.${k}`);
+  }
   // river trades
   const tan = placeAtRiver(ctx, id, 'tannery', cx, cz, 30, R + 90, 'workshop', 3, 1);
   if (tan) connectToRoad(ctx, { x: tan.x, z: tan.z }, 200, 'path');
@@ -405,6 +416,54 @@ function wallStreet(ctx: LayoutCtx, poly: P2[], cx: number, cz: number, inset: n
   return { streets, sides: [1] };
 }
 
+/**
+ * What makes a great city more than one market and its streets (WorldGenOptions.broad): the houses of its noble families, each with its
+ * stable and a garden behind (they have men at the door: sim/wilds/guards.ts), two lesser squares with a well and stalls where the
+ * quarters buy their bread, and a barracks for the watch away from the castle.
+ */
+function quarters(ctx: LayoutCtx, id: number, streets: Street[], poly: P2[], cx: number, cz: number, R: number): void {
+  const rng = ctx.rng;
+  let manors = 0;
+  const near = (r0: number, r1: number, n: number, fn: (x: number, z: number, a: number) => boolean): boolean => {
+    const off = rng.range(0, Math.PI * 2);
+    for (let r = r0; r <= r1; r += 13) for (let a = 0; a < n; a++) {
+      const ang = off + (a / n) * Math.PI * 2, x = cx + Math.cos(ang) * r, z = cz + Math.sin(ang) * r;
+      if (pointInPolygon(x, z, poly) && fn(x, z, ang)) return true;
+    }
+    return false;
+  };
+  for (let q = 0; q < 3; q++) {
+    const m = tryFront(ctx, id, 'manor_house', streets, [70 + q * 34, 88 + q * 30, 112 + q * 26, 140, 168, 196], q % 2 ? [1, -1] : [-1, 1], [9, 12, 16], 'noble_house', 2 + (q === 0 ? 1 : 0), undefined, poly);
+    if (!m) continue;
+    manors++;
+    // the garden behind, and the stable at its side
+    const c = Math.cos(m.rot), s = Math.sin(m.rot), d = BUILDINGS.manor_house.d / 2, w = BUILDINGS.manor_house.w / 2;
+    ctx.place(id, 'stable', m.x + (w + 7) * c - 1 * s, m.z - (w + 7) * s - 1 * c, m.rot, { role: 'noble_house', level: 1 });
+    ctx.reserve(obbPoly(makeObb(m.x - (d + 7) * s, m.z - (d + 7) * c, BUILDINGS.manor_house.w, 11, m.rot)), m.id);
+  }
+  if (manors < 2) near(R * 0.35, R * 0.8, 16, (x, z, a) => {
+    const m = ctx.place(id, 'manor_house', x, z, yawOf(-Math.cos(a), -Math.sin(a)), { role: 'noble_house', level: 2, gap: 4 });
+    if (m) manors++;
+    return manors >= 2;
+  });
+  for (let q = 0; q < 2; q++) near(R * 0.42, R * 0.72, 14, (x, z, a) => {
+    const w = ctx.place(id, 'well', x, z, 0, { role: 'well', gap: 9 });
+    if (!w) return false;
+    let stalls = 0;
+    for (let k = 0; k < 6 && stalls < 4; k++) {
+      const b = a + (k / 6) * Math.PI * 2;
+      if (ctx.place(id, 'market_stall', x + Math.cos(b) * 7.5, z + Math.sin(b) * 7.5, yawOf(-Math.cos(b), -Math.sin(b)), { role: 'market', gap: 0.6 })) stalls++;
+    }
+    ctx.reserve(obbPoly(makeObb(x, z, 20, 20, a)), w.id);
+    return true;
+  });
+  tryFront(ctx, id, 'barracks', streets, [150, 176, 204, 128], [1, -1], [5, 8], 'garrison', 2, undefined, poly);
+  tryFront(ctx, id, 'granary', streets, [120, 146, 172, 200], [-1, 1], [5, 8], 'storage', 2, undefined, poly);
+  // the birds that carry the city's letters, not far from the market
+  tryFront(ctx, id, 'dovecote', streets, [56, 74, 92, 112, 136, 160], [1, -1], [3, 5, 8], 'birds', 1, undefined, poly);
+  ctx.bump(`city.manors${manors}`);
+}
+
 function placePort(ctx: LayoutCtx, id: number, cx: number, cz: number, maxD: number, nWare: number): void {
   const tm = ctx.tm;
   type C = { x: number; z: number; rot: number; d: number };
@@ -469,8 +528,10 @@ function placeCityCastle(ctx: LayoutCtx, id: number, cx: number, cz: number, R: 
     let ravg = 0;
     for (const p of poly) ravg += Math.hypot(p.x - cx, p.z - cz);
     ravg /= poly.length;
+    // (a broad land has a few castles greater than the rest inside its cities)
+    const sizes = ctx.s.opts.broad && id % 3 === 0 ? [1.3, 1.15, 1, PALACE_BAILEY.min] : [1, PALACE_BAILEY.min];
     for (const [inside, rings] of [[true, [R * 0.55, R * 0.62, R * 0.48, R * 0.68, R * 0.4]], [false, [ravg + 60, ravg + 80, ravg + 105, ravg + 135]]] as Array<[boolean, number[]]>) {
-      for (const k of [1, PALACE_BAILEY.min]) {
+      for (const k of sizes) {
         const W = PALACE_BAILEY.W * k, D = PALACE_BAILEY.D * k;
         const { specs } = palaceSpecs(W, D, ctx.s.opts.closedWalls);
         for (const range of inside ? [6, 10, 14] : [8, 13]) for (const rr of rings) for (let a = 0; a < 18; a++) {

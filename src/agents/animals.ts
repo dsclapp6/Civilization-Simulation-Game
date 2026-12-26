@@ -270,11 +270,17 @@ export class AnimalSystem {
 
   clear(): void {
     // (an animal on a halter goes with its leader across a zone change: bringLed puts it by them)
-    const keep = this.items.filter((a) => (a.summoned || a.claimed || a.yoke || (a.leader !== 0 && a.leader === this.zone.state.run.playerId)) && !a.dead);
+    // (and the hero's own horse waits where he left her: beside his tent when he wakes, before the door he comes out of)
+    const keep = this.items.filter((a) => (a.summoned || a.claimed || a.yoke || this.heroHorse(a) || (a.leader !== 0 && a.leader === this.zone.state.run.playerId)) && !a.dead);
     this.items.length = 0;
     this.byId.clear();
     for (const a of keep) { this.items.push(a); this.byId.set(a.id, a); }
     this.gatherT = -100;
+  }
+
+  private heroHorse(a: Animal): boolean {
+    const run = this.zone.state.run;
+    return a.kind === 'horse' && !!run.hero && a.owner !== 0 && a.owner === this.zone.state.persons.get(run.playerId)?.household && this.distFocus(a) < LEAVE_RADIUS;
   }
 
   private summonedCount = 0;
@@ -1040,7 +1046,7 @@ export class AnimalSystem {
     const info = KINDS[spec.kind];
     const h = (k: number): number => hash01(spec.id, 40 + k);
     const season = toDate(z.now).season;
-    const young = !spec.wild ? (season <= 1 && h(1) < 0.25 && spec.kind !== 'dog' && spec.kind !== 'cat') || (spec.kind === 'dog' && h(1) < 0.1) : season <= 1 && h(1) < 0.18 && spec.kind !== 'wolf';
+    const young = !spec.wild ? (season <= 1 && h(1) < 0.25 && spec.kind !== 'dog' && spec.kind !== 'cat' && spec.kind !== 'horse' && spec.kind !== 'ox') || (spec.kind === 'dog' && h(1) < 0.1) : season <= 1 && h(1) < 0.18 && spec.kind !== 'wolf';
     const draw: AnimalDrawItem = {
       id: spec.id, kind: spec.kind, x: out.x, y: z.nav.groundY(out.x, out.z), z: out.z, yaw: spec.yaw ?? h(2) * Math.PI * 2, anim: 'idle',
       animTime: h(3) * 5, moveSpeed: 0, scale: 0.94 + 0.12 * h(4), coat: info.coats[Math.floor(h(5) * info.coats.length) % info.coats.length],

@@ -18,6 +18,7 @@ import type { FortView } from '../../core/view';
 import type { BuildingState } from '../state';
 import type { AlertLevel } from '../wave3';
 import type { Mil } from './store';
+import { innerWardGate } from '../../core/wards';
 
 /** The kinds of building that are walls (a breach opens in them); the gatehouse is the gate. */
 export const WALL_KINDS: ReadonlySet<string> = new Set(['wall', 'palisade']);
@@ -60,6 +61,8 @@ export class AlertSystem {
   private seenNight = false;
   /** The gatehouses, walls and palisades of the world, rescanned only when buildings are added or pulled down. */
   private fortBuildings: BuildingState[] = [];
+  /** Gates of inner wards: open whatever the alert, for the garrison's own coming and going (core/wards.ts). */
+  private inner = new Set<number>();
   private shape = '';
 
   /** Gates held open for a sortie though the place is in arms (combat/siegeEvents.ts). */
@@ -146,6 +149,10 @@ export class AlertSystem {
       this.fortBuildings = [];
       for (const b of st.buildings.values()) if (b.kind === GATE_KIND || WALL_KINDS.has(b.kind)) this.fortBuildings.push(b);
       this.fortBuildings.sort((a, b) => a.id - b.id);
+      this.inner.clear();
+      const gates = new Map<number, BuildingState[]>();
+      for (const b of this.fortBuildings) if (b.kind === GATE_KIND) { const l = gates.get(b.settlement); if (l) l.push(b); else gates.set(b.settlement, [b]); }
+      for (const [sid, l] of gates) { const s = M.settlementById.get(sid); if (s) this.inner.add(innerWardGate(s.kind, s.x, s.z, l)); }
     }
     const out: FortView[] = [];
     const map = new Map<number, FortView>();
@@ -154,7 +161,7 @@ export class AlertSystem {
       if (b.construction < 1) continue;
       let fv: FortView | null = null;
       if (b.kind === GATE_KIND) {
-        const by = gateOf(b.damage, this.alertOf(b.settlement), night), gate = by === 'open' && this.locked.has(b.id) ? 'shut' : by;
+        const by = gateOf(b.damage, this.inner.has(b.id) ? 'peace' : this.alertOf(b.settlement), night), gate = by === 'open' && this.locked.has(b.id) ? 'shut' : by;
         if (gate !== 'open' && !(gate === 'shut' && this.held.has(b.id))) fv = { building: b.id, gate, breach: 0 };
       } else {
         const breach = breachOf(b.damage);

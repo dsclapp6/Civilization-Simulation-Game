@@ -109,7 +109,7 @@ function horseKey(item: CharacterDrawItem): string {
   const war = item.look.armour !== 'none' || item.mainHand === 'lance';
   // a loaded horse model (animals/glbQuad.ts) carries the same saddle, bridle and barding as the procedural horse
   const model = glbAvailable() ? animalModel('horse', m.coat, true, false) : null;
-  return `${m.coat}:${m.barding ?? -1}:${h ? `${h.charge}:${h.pattern}` : ''}:${war ? 1 : 0}${m.plate ? 'p' : ''}${model ? `:${model.path}` : ''}`;
+  return `${m.coat}:${m.barding ?? -1}:${h ? `${h.charge}:${h.pattern}` : ''}:${war ? 1 : 0}${m.plate ? 'p' : ''}${m.load ? `l${m.load}` : ''}${model ? `:${model.path}` : ''}`;
 }
 
 function horseAnim(a: CharacterDrawItem): QuadAnim {
@@ -261,7 +261,7 @@ export function createCharacterLayer(palette: Palette): CharacterLayer {
           let hg = horseCache.get(key);
           if (!hg) {
             const tack = {
-              saddle: true, bridle: true, war, plate: m.plate,
+              saddle: true, bridle: true, war, plate: m.plate, load: m.load,
               barding: m.barding, bardingCharge: item.look.heraldry?.charge, bardingPattern: item.look.heraldry?.pattern,
             };
             const model = glbAvailable() ? animalModel('horse', m.coat, true, false) : null;

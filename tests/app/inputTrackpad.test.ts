@@ -135,10 +135,10 @@ describe('the two-finger click', () => {
     const m = new MouseModes();
     m.state = 'look';
     const ctx = { active: true, locked: true, onView: true, drawn: true };
-    m.down(effectiveButton(0, true, true), 0, 0, ctx, 0);
+    m.down(effectiveButton(0, true, true), ctx);
     expect(m.block).toBe(true);
     expect(m.attack).toBe(false);
-    m.up(2, 0, 0, ctx, 0.1);
+    m.up(2);
     expect(m.block).toBe(false);
   });
 });

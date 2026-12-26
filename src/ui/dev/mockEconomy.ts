@@ -417,7 +417,7 @@ export class MockEconomy implements EconomyApi {
       path('arms', 'Arms', 'Pass the recruiter’s test; every man of 15 to 60 may be called to the levy.', [ok('Strength 10', (me?.trained.str ?? 0) >= 10), ok('Archery 3', skillLevel(me?.skills.archery ?? 0) >= 3)], {
         sexRule: 'Only men served in the levy and the lord’s companies.',
       }),
-      path('knighthood', 'Knighthood', 'Born a knight’s child you serve as a page, then a squire from fourteen; commoners are knighted for valour.', [ok('Knightly birth, or valour', (me?.rankTier ?? 1) >= 5), ok('Horse and armour', false)], {
+      path('knighthood', 'Knighthood', 'Born a knight’s child you serve as a page, then a squire from fourteen; commoners are knighted for valour.', [ok('Knightly birth, or valour', (me?.rankTier ?? 1) >= 5), ok('Horse and armor', false)], {
         sexRule: 'Knighthood was open to men only.',
       }),
       path('church', 'Church', 'Enter as a novice with letters or a gift.', [ok('Letters 2', skillLevel(me?.skills.letters ?? 0) >= 2), ok('A gift to the house', (me?.money ?? 0) >= 120)]),

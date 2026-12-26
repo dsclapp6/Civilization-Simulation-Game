@@ -40,18 +40,19 @@ describe('movement keys', () => {
     expect(m.map(keys([]), ctx, 0.016).turn).toBe(0);
   });
 
-  it('runs only while Shift is held; R does nothing, and X only whistles', () => {
+  it('runs only while Shift is held; R only sets off to the mark, and X only whistles', () => {
     const m = new InputMapper();
     const idle = { ...m.map(keys(['KeyW']), ctx, 0.016).input };
     for (const code of ['KeyR', 'KeyX']) {
       expect(m.map(keys(['KeyW', code], [code]), ctx, 0.016).callHorse).toBe(code === 'KeyX');
+      expect(m.map(keys(['KeyW', code], [code]), ctx, 0.016).autorun).toBe(code === 'KeyR');
       expect(m.map(keys(['KeyW', code], [code]), ctx, 0.016).input).toEqual(idle);
       expect(m.map(keys(['KeyW'], [], [code]), ctx, 0.016).input).toEqual(idle);
     }
     expect(m.map(keys(['KeyW', 'ShiftLeft'], ['ShiftLeft']), ctx, 0.016).input.sprint).toBe(true);
     expect(m.map(keys(['KeyW'], [], ['ShiftLeft']), ctx, 0.016).input.sprint).toBe(false);
     const bound = [...Object.values(KEYMAP.input), ...Object.values(KEYMAP.hero), ...Object.values(KEYMAP.ui), ...Object.values(KEYMAP.battle)] as string[];
-    expect(bound).not.toContain('KeyR');
+    expect(bound.filter((c) => c === 'KeyR')).toHaveLength(1);
     expect(bound.filter((c) => c === 'KeyX')).toHaveLength(1);
   });
 

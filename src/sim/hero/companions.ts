@@ -8,7 +8,9 @@ import type { HeldItem } from '../../core/view';
 import { formatMoney } from '../money';
 import { createPerson } from '../people';
 import { fullName, NONE, type Person, type PersonId } from '../state';
-import { aliveRetinue, fieldArms, HIRE, retinueCap, type HeroCore, type HireKind } from './campaign';
+import type { CultureId } from '../../core/domain';
+import { HIRE_OPENS } from './progress';
+import { aliveRetinue, fieldArms, fullWords, HIRE, retinueCap, type HeroCore, type HireKind } from './campaign';
 import { MAX_LEVEL } from './types';
 
 /** Where a man of his is, when he is not at his side. */
@@ -29,7 +31,7 @@ export const WEEK = 7;
 /** What a week costs, and what it costs to have him for good, of a sellsword's price (campaign.ts HIRE). */
 const WEEK_PRICE = 0.5, GOOD_PRICE = 6;
 /** Below this level nobody has heard of him. */
-export const KNOWN_LEVEL = 3;
+export const KNOWN_LEVEL = HIRE_OPENS.levy;
 /** What a man walks in a day (m), and the time the bird takes. */
 const WALKS = 3400, FLIGHT = 0.03;
 /** He can be spoken to from as far as this (m); his voice, or his horn. */
@@ -56,14 +58,14 @@ export function lordOffers(H: HeroCore, sid: number): LordOffer[] {
   const d = H.data(), me = H.me(), s = H.sim.world.settlements[sid];
   if (!d || !me || !s) return [];
   const st = H.sim.services.standing?.of(sid) ?? 0, own = lordOf(H, sid)?.id === me.id;
-  const full = aliveRetinue(H).length >= retinueCap(H) ? `You can lead ${retinueCap(H)} men (more with levels, places and treaties).` : null;
+  const full = aliveRetinue(H).length >= retinueCap(H) ? fullWords(H) : null;
   const shy = own ? null : d.level < KNOWN_LEVEL ? `They will not follow a man nobody has heard of: come back at level ${KNOWN_LEVEL}.` : st <= -15 ? `Not a man in ${s.name} would drink with you.` : null;
   return (KINDS[s.kind] ?? KINDS.village).map((kind) => {
     const def = HIRE[kind];
     const level = Math.max(1, Math.min(MAX_LEVEL, Math.min(d.level - 1 + def.level, H.levelAt(s.x, s.z) + 3 + def.level)));
     const k = (1 + level / 20) * (own ? 0.5 : st >= 50 ? 0.75 : st >= 15 ? 0.9 : 1);
     const week = Math.round(def.price * WEEK_PRICE * k), good = Math.round(def.price * GOOD_PRICE * k);
-    const late = !own && d.level < KNOWN_LEVEL + def.level ? `A ${WORD[kind]} wants a captain of level ${KNOWN_LEVEL + def.level}.` : null;
+    const late = !own && d.level < HIRE_OPENS[kind] ? `${/^a/.test(WORD[kind]) ? 'An' : 'A'} ${WORD[kind]} wants a captain of level ${HIRE_OPENS[kind]}.` : null;
     const why = shy ?? late ?? full;
     const poor = (n: number): string | null => (me.money < n ? `${formatMoney(n)}; you have ${formatMoney(me.money)}.` : null);
     return { kind, label: WORD[kind], level, week, good, whyWeek: why ?? poor(week), whyGood: why ?? poor(good) };
@@ -98,6 +100,41 @@ export function hireMan(H: HeroCore, sid: number, kind: HireKind, good: boolean)
   return { ok: true, message: good
     ? `${fullName(p)} leaves ${lord && lord.id !== me.id ? `${fullName(lord)}'s` : 'the lord\'s'} service for yours, for good (${formatMoney(o.good)}). He goes where you go, or stays where you leave him.`
     : `${fullName(p)} is yours for ${WEEK} days (${formatMoney(o.week)}). Then he goes home.` };
+}
+
+/** The ones who come of themselves, once in a great while and one to a people: what he is, what he carries, and how much better he is than you. */
+export interface RareFriend { name: string; what: string; career: 'knight' | 'man_at_arms' | 'archer'; arms: readonly string[]; over: number; line: string }
+export const RARE_FRIENDS: Readonly<Record<CultureId, RareFriend>> = {
+  norse: { name: 'Ulf Ironbrow', what: 'a housecarl of the old kind, with a long axe', career: 'man_at_arms', arms: ['war_axe', 'shield_round'], over: 4, line: 'My oar is broken and my lord is dead. I will stand where you stand.' },
+  gael: { name: 'Diarmait Redhand', what: 'a gallowglass, who fights with a greatsword', career: 'man_at_arms', arms: ['longsword'], over: 4, line: 'I was paid to fight you once. You were the better company.' },
+  cymric: { name: 'Ieuan of the Yew', what: 'a bowman who does not miss', career: 'archer', arms: ['longbow', 'dagger'], over: 5, line: 'I have twelve arrows and nowhere to be.' },
+  franc: { name: 'Sir Aubrey de Valcourt', what: 'a knight who gave up his land for a vow', career: 'knight', arms: ['sword', 'shield_heater'], over: 5, line: 'I swore to follow the first honest man I met. It has taken me nine years.' },
+  teuton: { name: 'Konrad the Mace', what: 'a brother of an order that is no more', career: 'knight', arms: ['mace', 'shield_heater'], over: 5, line: 'My order had a rule. You will do instead of it.' },
+  anglo: { name: 'Hob Greencoat', what: 'a forester outlawed for a deer', career: 'archer', arms: ['longbow', 'sword'], over: 4, line: 'They would hang me at home. I had sooner be shot at with you.' },
+};
+
+/** After a deed for the people of a place, very rarely, one of theirs throws in his lot with the hero for good. Each of them comes once. */
+export function rareFriend(H: HeroCore, sid: number, chance: number): Person | null {
+  const d = H.data(), s = H.sim.world.settlements[sid], rng = H.sim.rng('hero.friend');
+  if (!d || !s || !rng.chance(chance)) return null;
+  const f = RARE_FRIENDS[s.culture as CultureId];
+  if (!f || d.friends?.includes(s.culture) || aliveRetinue(H).length >= retinueCap(H) + 1) return null;
+  const p = createPerson(H.sim.state, rng, { culture: s.culture, sex: 'm', age: rng.range(27, 44), day: H.day, settlement: s.id, settlementName: s.name, house: NONE, career: f.career, stage: 2, tier: f.career === 'knight' ? 4 : 3, estate: 'free' });
+  const [first, ...rest] = f.name.split(' ');
+  p.first = first === 'Sir' ? rest[0] : first; p.byname = (first === 'Sir' ? rest.slice(1) : rest).join(' ');
+  p.flags.camp = true;
+  p.lvl = Math.min(MAX_LEVEL, d.level + f.over);
+  p.skills.melee = Math.max(p.skills.melee, 3600);
+  if (f.career === 'archer') p.skills.archery = Math.max(p.skills.archery, 4200);
+  if (f.career === 'knight') p.skills.riding = Math.max(p.skills.riding, 3000);
+  for (const a of f.arms) p.inventory[a] = 1;
+  H.sim.state.touch(p);
+  d.retinue = [...(d.retinue ?? []), p.id];
+  d.sworn = [...(d.sworn ?? []), p.id];
+  (d.friends ??= []).push(s.culture);
+  H.touch();
+  H.notify('quest', `${f.name}, ${f.what}, throws in his lot with you. "${f.line}"`);
+  return p;
 }
 
 /** A hired week that is out: he goes back to his lord. Hourly. */

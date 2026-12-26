@@ -109,6 +109,8 @@ describe('sieges', () => {
     const walls0 = wallIntegrity(plain.M, plain.castle.id);
     expect(walls0).toBeGreaterThan(0);
     plain.army.stance = 'hold';
+    // (a host out of a city that builds engines brings its own: this one is out of a village)
+    plain.army.home = plain.sim.world.settlements.find((s) => s.kind === 'village')!.id;
     for (let d = 0; d < 8; d++) {
       plain.sim.advanceDays(1);
       const rec = plain.M.sieges.recOf(plain.castle.id);

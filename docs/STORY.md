@@ -4,8 +4,8 @@ A hero run (docs/HERO.md) tells one long tale. You begin as a trainee with a woo
 steel at the forge and an old horse, learn the tavern and the cooking fire, work his land, drive off the beasts, clear the road of highwaymen, ride with his embassy to the king, are knighted, march in his wars,
 win land and a banner, and at the end lead a host of your own to the king's city and take the realm.
 
-**Forty-four chapters in seven acts**, one cause running into the next: who is paying the robbers on your lord's road, and why.
-**Thirty-two side quests** from history and legend stand beside them, told by the people of the place when you have the level for them.
+**Forty-seven chapters in seven acts**, one cause running into the next: who is paying the robbers on your lord's road, and why.
+**Thirty-three side quests** from history and legend stand beside them, told by the people of the place when you have the level for them.
 The open world goes on as before: missions, townsfolk's troubles, outlaws, bazaars and wars.
 
 The whole text, every scene and line, is in **docs/STORY-SCRIPT.md**. That file is generated: run

@@ -59,6 +59,8 @@ export class Projectiles {
   /** The straw targets that stand somewhere just now (sim/hero/butts.ts), and who hears of each arrow that comes down meanwhile. */
   butts: readonly StrawButt[] = [];
   onStraw: ((s: Shot) => void) | null = null;
+  /** What else stands to be shot at (dummies.ts): stops the arrow in it. */
+  meets: ((s: Shot, x0: number, y0: number, z0: number) => boolean) | null = null;
   private seq = 1;
   private readonly drawPool = new Map<number, ProjectileDrawItem>();
   private readonly viewList: ProjectileDrawItem[] = [];
@@ -83,10 +85,11 @@ export class Projectiles {
       s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
       if (test(s, x0, y0, z0, s.x, s.y, s.z)) { this.land(i, true); continue; }
       if (this.butts.length && s.kind !== 'stone' && this.meetsStraw(s, x0, y0, z0)) { this.land(i, false); continue; }
+      if (this.meets && s.kind !== 'stone' && this.meets(s, x0, y0, z0)) { this.land(i, false); continue; }
       const gy = groundY(s.x, s.z);
       if (s.y <= gy + 0.02) { s.y = gy + 0.03; this.land(i, false); continue; }
       if (blocked && s.y < gy + 4 && blocked(s.x, s.y, s.z)) { this.land(i, false); continue; }
-      if (s.age > MAX_FLIGHT) this.flying.splice(i, 1);
+      if (s.age > (s.kind === 'stone' ? MAX_FLIGHT * 2.2 : MAX_FLIGHT)) this.flying.splice(i, 1);
     }
     for (let i = this.landed.length - 1; i >= 0; i--) {
       const s = this.landed[i];
@@ -130,11 +133,30 @@ export class Projectiles {
     }
   }
 
+  /** Takes up the arrows and bolts that lie or stand within reach of a man's feet: how many of each. Those shot at a match's straw stay. */
+  gather(x: number, y: number, z: number, reach: number): { arrow: number; bolt: number } | null {
+    let got: { arrow: number; bolt: number } | null = null;
+    for (let i = this.landed.length - 1; i >= 0; i--) {
+      const s = this.landed[i];
+      if (s.straw || s.kind === 'stone' || s.fire || s.stuckAge < 0.6 || Math.hypot(s.x - x, s.z - z) > reach || s.y < y - 0.8 || s.y > y + 2.1) continue;
+      got ??= { arrow: 0, bolt: 0 };
+      got[s.kind === 'bolt' ? 'bolt' : 'arrow']++;
+      this.drawPool.delete(s.id); this.landed.splice(i, 1);
+    }
+    return got;
+  }
+
   /** Moves a flying shot to the ground list (hit a body or the earth). */
   land(index: number, inBody: boolean): void {
     const s = this.flying[index];
     this.flying.splice(index, 1);
-    if (s.kind === 'stone') { this.onLand?.(s); this.drawPool.delete(s.id); return; }
+    if (s.kind === 'stone') {
+      // it lies where it fell, half in the ground
+      this.onLand?.(s);
+      s.stuck = true; s.stuckAge = 0; s.y += 0.06;
+      this.landed.push(s);
+      return;
+    }
     if (s.fire && !inBody) this.onFire?.(s);
     s.stuck = true;
     s.inBody = inBody;

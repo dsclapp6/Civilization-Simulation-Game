@@ -117,12 +117,12 @@ describe('bazaars', () => {
     expect(d.bought?.['5:2']).toBeUndefined();
   });
 
-  it('the skill tree goes on above the peak: mastery at 28 and a crown at 35, for the peak path only', () => {
+  it('the skill tree goes on above the peak: mastery at 30 and a crown at 36, for the peak path only', () => {
     const nodes = skillNodes('knight');
     const crown = nodes.find((n) => n.tier === 6 && n.path === 'templar')!;
     expect(crown).toBeTruthy();
     const pts = { cls: 'knight', points: 40, skills: Object.fromEntries(nodes.filter((n) => !n.path || (n.path === 'templar' && n.tier <= 5)).map((n) => [n.id, n.ranks])), peak: 'templar' };
-    expect(cannotTake({ ...pts, level: 30 }, crown.id)).toMatch(/35/);
+    expect(cannotTake({ ...pts, level: 30 }, crown.id)).toMatch(/36/);
     expect(cannotTake({ ...pts, level: 36, peak: 'dark' }, crown.id)).not.toBeNull();
     expect(cannotTake({ ...pts, level: 36 }, crown.id)).toBeNull();
   });

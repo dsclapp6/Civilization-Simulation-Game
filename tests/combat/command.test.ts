@@ -109,7 +109,7 @@ describe('a battle has groups and an AI commander', () => {
     stepFor(b.r.sim, 3);
     const cmd = fight.cmd!;
     for (const side of [0, 1]) {
-      const kinds = cmd.groups.filter((g) => g.side === side && g.count > 0).map((g) => g.gk).sort();
+      const kinds = [...new Set(cmd.groups.filter((g) => g.side === side && g.count > 0).map((g) => g.gk))].sort(); // (some may be told off as a party of their own)
       expect(kinds).toEqual([0, 1, 2]);
     }
     // the attackers advance, the defenders hold

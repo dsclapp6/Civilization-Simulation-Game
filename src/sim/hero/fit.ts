@@ -24,7 +24,7 @@ export function fitFor(h: { cls: HeroClass; level: number; stats: Stats; hp: num
   const lacks: string[] = [];
   const over = level - h.level;
   if ((h.stats.attack ?? 0) < want.attack) lacks.push('better arms');
-  if ((h.stats.armour ?? 0) < want.armour) lacks.push('better armour');
+  if ((h.stats.armour ?? 0) < want.armour) lacks.push('better armor');
   if (h.cls === 'knight' && level > 3 && h.shield === null) lacks.push('a shield');
   if (h.shield !== null && h.shield < 0.4) lacks.push('your shield mended');
   if (h.hp < 0.6) lacks.push('your wounds healed');

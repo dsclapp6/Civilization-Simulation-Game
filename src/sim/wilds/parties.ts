@@ -21,8 +21,8 @@ import type { Wave3Deps } from '../wave3deps';
 import { footing, judge, questionOf, type Asker } from './question';
 import { nearestRoad, reversed, sample, turnTowards, wayThrough, type Way, type WaySample } from './roads';
 
-export type PartyKind = 'traders' | 'noble' | 'folk' | 'highwaymen' | 'ambush' | 'patrol';
-export type PartyState = 'travel' | 'lurk' | 'demand' | 'fight' | 'broken' | 'leaving';
+export type PartyKind = 'traders' | 'noble' | 'folk' | 'highwaymen' | 'ambush' | 'patrol' | 'knights';
+export type PartyState = 'aid' | 'travel' | 'lurk' | 'demand' | 'fight' | 'broken' | 'leaving';
 
 interface Member {
   id: PersonId;
@@ -70,6 +70,9 @@ export interface Party {
   goods: Array<{ good: string; n: number }>;
   coin: number;
   robbed: boolean;
+  /** The player's fight with robbers they came upon (once decided, it stands), and whether they struck a blow in it for him. */
+  saw?: number;
+  aided?: boolean;
   /** The player raised his hand against them. */
   wronged: boolean;
   fight: number;
@@ -105,7 +108,7 @@ const NEAR_MIN = 120, NEAR_MAX = 210, FORGET = 420;
 const GAP_MIN = 34, GAP_MAX = 70;
 const MAX_PARTIES = 3;
 /** What comes along the road, in turn (a shuffled bag after the first round, so nothing is missing for long). */
-const BAG: readonly PartyKind[] = ['traders', 'folk', 'highwaymen', 'noble', 'folk', 'ambush', 'traders', 'noble', 'highwaymen', 'folk', 'patrol', 'patrol'];
+const BAG: readonly PartyKind[] = ['traders', 'folk', 'highwaymen', 'noble', 'folk', 'ambush', 'traders', 'noble', 'highwaymen', 'folk', 'patrol', 'patrol', 'knights'];
 
 const CARGO: ReadonlyArray<{ good: string; n: [number, number]; name: string }> = [
   { good: 'cloth', n: [5, 10], name: 'cloth' }, { good: 'wool', n: [14, 26], name: 'wool' }, { good: 'salt', n: [20, 40], name: 'salt' },
@@ -118,12 +121,23 @@ const GREET: Record<PartyKind, readonly string[]> = {
   noble: ['Make way for your betters!', 'Stand aside there.', 'Hands off that sword while we pass.'],
   folk: ['Good day to you!', 'Are you for the market too?', 'God keep you on the road.', 'Fine weather for walking.'],
   highwaymen: ['Stand and deliver!'],
+  knights: ['Well met. Is the road clear behind you?', 'God keep you. Watch the trees on the left hand.', 'Good day. We ride for the tourney.'],
   patrol: ['The road is watched, traveller. Go in peace.', 'Seen any robbers? We have been after them since dawn.', 'All quiet behind us.'],
   ambush: ['Help! Robbers!', 'To us! For pity\'s sake!', 'They will kill us all!'],
 };
 
 export interface PartySave { bag: number; met: number }
 type Note = (kind: 'info' | 'gain' | 'loss' | 'warn' | 'danger' | 'quest', text: string) => void;
+
+/**
+ * A robber's level: no two of a band are alike. Most are about what the country is, some are lads with a stick, and now and then there is an
+ * old soldier among them it is wiser to ride away from (the shield over his head tells).
+ */
+export function robberLevel(rng: { next(): number }, land: number, chief: boolean): number {
+  const r = rng.next(), spread = 1 + land * 0.35;
+  const l = r < 0.3 ? land - spread * rng.next() : r < 0.85 ? land + spread * 0.6 * rng.next() : land + spread * (1 + rng.next());
+  return Math.max(1, Math.min(40, Math.round(l + (chief ? 1 : 0))));
+}
 
 export class Roads {
   readonly parties: Party[] = [];
@@ -299,6 +313,17 @@ export class Roads {
         p.label = `A patrol of ${from}`;
         break;
       }
+      case 'knights': {
+        const n = rng.int(2, 3), names: string[] = [];
+        for (let i = 0; i < n; i++) {
+          const k = this.person(way.from, 'knight', { lvl: lvl + (i === 0 ? 2 : 1), tier: 5, age: rng.range(21, 48) });
+          if (!names.length) names.push(fullName(k));
+          p.members.push(this.member(k, i % 2 ? 1 : -1, -1.7 * i, { guard: true, mounted: true, coat: (i * 2 + p.id) % 4, main: 'sword', off: 'shield_heater' }));
+        }
+        p.pace = 2.6;
+        p.label = `Sir ${names[0]} and ${n === 2 ? 'a companion' : 'two companions'}, riding from ${from}`;
+        break;
+      }
       case 'highwaymen':
         this.addRobbers(p, Math.min(6, 2 + Math.floor(lvl / 3)), lvl);
         p.state = 'lurk';
@@ -307,12 +332,15 @@ export class Roads {
     }
   }
 
-  private addRobbers(p: Party, n: number, lvl: number): void {
+  private addRobbers(p: Party, n: number, lvl0: number): void {
     const rng = this.rng();
+    // as hard as the country they work in, whatever the hero has become
+    const land = this.sim.services.hero?.landLevel?.(p.spot.x, p.spot.z) ?? lvl0;
+    const lvl = Math.round(land * 0.65 + lvl0 * 0.35);
     const near = this.sim.world.nearestSettlement(p.spot.x, p.spot.z).id;
     for (let i = 0; i < n; i++) {
       const archer = i > 0 && i % 3 === 2;
-      const q = this.person(near, 'outlaw', { tier: 1, lvl: lvl - 1 + (i === 0 ? 1 : 0), age: rng.range(19, 44) });
+      const q = this.person(near, 'outlaw', { tier: 1, lvl: robberLevel(rng, lvl, i === 0), age: rng.range(19, 44) });
       if (archer) { q.inventory.shortbow = 1; q.skills.archery = Math.max(q.skills.archery, 1600); }
       const side = (i % 2 ? 1 : -1) * rng.range(7, 11);
       p.robbers.push(this.member(q, side, (i - n / 2) * 2.4, { guard: true, mounted: n >= 3 && i === 0, main: archer ? 'shortbow' : i % 2 ? 'war_axe' : 'sword' }));
@@ -371,6 +399,7 @@ export class Roads {
     this.slow -= dt;
     if (this.slow > 0 || !b) return;
     this.slow = 0.5;
+    this.witness(b);
     this.traffic(b.x, b.z, 0.5);
   }
 
@@ -388,6 +417,55 @@ export class Roads {
     // after dark the roads belong to those with no honest business on them
     if (isNight(this.sim.absDay) && kind !== 'highwaymen' && hash01(sv.bag, 9) < 0.6) { sv.bag++; this.touched(); this.gap = 20; return; }
     if (this.raise(kind)) { sv.bag++; sv.met++; this.touched(); this.gap = this.rng().range(GAP_MIN, GAP_MAX); } else this.gap = 5;
+  }
+
+  /** Steel on the road (docs/ROADS.md §Those who pass by): whoever comes upon the player among robbers rides in beside him, or sets spurs
+   *  to his horse and is gone. Now and then somebody comes who would not have. */
+  private witness(b: { x: number; z: number }): void {
+    const combat = this.combat(), me = this.me(), fight = me ? combat?.fightOf?.(me.id) ?? 0 : 0;
+    if (!me || !fight || !combat?.against?.(me.id)?.factions.includes('highwaymen')) return;
+    if (fight !== this.heard) {
+      this.heard = fight;
+      const about = this.parties.some((p) => p.state === 'travel' && this.guardsOf(p).length && Math.hypot(p.spot.x - b.x, p.spot.z - b.z) < 150);
+      if (!about && !this.quiet() && this.rng().chance(0.45)) this.raise('knights', this.rng().range(85, 120));
+    }
+    for (const p of this.parties) {
+      if (p.saw === fight || p.state !== 'travel' || p.robbers.length || p.hunt || p.wronged) continue;
+      if (Math.hypot(p.spot.x - b.x, p.spot.z - b.z) > 125) continue;
+      p.saw = fight;
+      const men = this.able(p.members.filter((m) => m.guard && !m.loose)), foes = combat.against(me.id)?.people.length ?? 1, f = footing(this.sim, p.way.from);
+      const heart = p.kind === 'patrol' ? 0.95 : p.kind === 'knights' ? 0.75 : p.kind === 'noble' ? 0.35 : 0.3;
+      const odds = f === 'enemy' || f === 'wanted' || !men.length ? 0 : clamp(heart + (f === 'ours' || f === 'friend' ? 0.2 : 0) - Math.max(0, foes - men.length * 2) * 0.12, 0.05, 1);
+      const voice = men[0] ?? this.able(p.members)[0];
+      if (!voice) continue;
+      if (this.rng().chance(odds)) {
+        this.go(p, 'aid');
+        this.deps.zone?.say(voice.id, 'Robbers! Hold on, friend, we are coming!', 4);
+        this.notify('info', `${p.label}: they are riding to your help.`.replace('riding', voice.mounted ? 'riding' : 'running'));
+      } else {
+        // away from it: back the way they came, unless there is a wagon to turn
+        const at = sample(p.way, p.s, 0, this.tmp), ahead = (b.x - at.x) * Math.sin(at.yaw) + (b.z - at.z) * Math.cos(at.yaw) > 0;
+        if (ahead && !p.wagon) { p.way = { ...reversed(p.way), from: p.way.from }; p.s = p.way.total - p.s; }
+        p.pace = p.wagon ? 5 : voice.mounted ? 7.5 : 3.3;
+        this.deps.zone?.say(voice.id, men.length ? 'This is no quarrel of ours. Spur on!' : 'Robbers! Run!', 4);
+      }
+    }
+  }
+  private heard = 0;
+
+  /** To the fight at the best pace they have, and in at his side. */
+  private aid(p: Party, dt: number, b: { x: number; z: number }, d: number): void {
+    const combat = this.combat()!, pid = this.sim.state.run.playerId;
+    if (combat.fightOf?.(pid) !== p.saw || p.st > 60) { if (p.aided) this.after(p, b, d); else this.go(p, 'travel'); return; }
+    p.v = 0;
+    for (const m of p.members) {
+      if (combat.isFighting(m.id) || m.loose) continue;
+      if (!m.guard) m.v = 0;
+      else if (Math.hypot(m.x - b.x, m.z - b.z) > 15) this.walkTo(m, b.x, b.z, m.mounted ? 8.5 : 3.8, dt);
+      else if (combat.joinAlly?.(m.id, pid)) p.aided = true;
+      this.write(m, dt);
+    }
+    this.moveWagon(p, dt);
   }
 
   private next(sv: PartySave): PartyKind {
@@ -410,6 +488,7 @@ export class Roads {
     const combat = this.combat();
     const zone = this.deps.zone!;
     const everyone = [...p.members, ...p.robbers];
+    if (p.state === 'aid') { this.aid(p, dt, b, d); return; }
     if (combat && everyone.some((m) => combat.isFighting(m.id))) {
       this.fighting(p, combat, b, d);
       this.moveWagon(p, dt);
@@ -591,6 +670,14 @@ export class Roads {
       zone.command(m.id, { kind: 'perform', anim: 'idle', seconds: 1e7 });
     }
     p.v = 0;
+    if (p.aided) {
+      p.aided = false;
+      const left = this.guardsOf(p), me = this.me();
+      if (!left.length) { if (!p.wagon) p.s = p.way.total; this.go(p, 'broken'); return; }
+      if (me && !me.death && me.health.hp > 0.25 && d < 60) zone.say(left[0], left.length < p.members.filter((m) => m.guard).length ? 'It is done. We have a man to bury. Go with God.' : 'That is the last of them. Go with God, and keep off this road at night.', 5);
+      this.go(p, 'travel');
+      return;
+    }
     // he got clear of them: whoever was after him has lost him
     if (d > 36 && this.me() && p.hunt) p.hunt = false;
     if (p.robbers.length) {

@@ -7,6 +7,7 @@ import type { WorldModel } from '../../world/types';
 import type { Palette } from '../../assets/types';
 import { HEMI_DAY, type AtmosphereState } from '../sky/atmosphere';
 import { buildRiverRibbons, ribbonGeometry } from './rivers';
+import { bridgeMaterial } from './bridgeMaterial';
 import { bridgeTiles } from './bridges';
 import { createWaterMaterial, createWaterShared, type WaterShared } from './waterMaterial';
 
@@ -33,7 +34,7 @@ export class WaterSystem {
     this.lakeMaterial = createWaterMaterial('lake', this.shared);
     this.riverMaterial = createWaterMaterial('river', this.shared);
     this.farMaterial = createWaterMaterial('far', this.shared);
-    this.bridgeMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.bridgeMaterial = bridgeMaterial();
 
     // macro depth texture for the far ocean colour
     const m = world.macro;
@@ -108,25 +109,42 @@ export class WaterSystem {
     const span = Math.max(x1 - x0, z1 - z0);
     const step = clamp(span / 160, 3, 12);
     const nx = Math.ceil((x1 - x0) / step), nz = Math.ceil((z1 - z0) / step);
-    const H = new Float32Array((nx + 1) * (nz + 1));
-    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) H[j * (nx + 1) + i] = this.world.heightAt(x0 + i * step, z0 + j * step);
+    const H = new Float32Array((nx + 1) * (nz + 1)), Y = new Float32Array(H.length);
+    // The lake lies level, but where it spills over its lip the ground beyond is lower than it: there the sheet goes down with the
+    // stream that leaves it, and under the grass where the ground is dry (it hung in the air over the bank and through the bridge).
+    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
+      const x = x0 + i * step, z = z0 + j * step, q = j * (nx + 1) + i, h = this.world.heightAt(x, z), s = this.world.waterSurfaceAt(x, z);
+      H[q] = h;
+      Y[q] = s !== null ? (s > level - 0.05 ? level : s - 0.06) : h < level ? h - 0.4 : level;
+    }
     const pos: number[] = [], dep: number[] = [];
     const near = (x: number, z: number): boolean => {
       if (pointInPolygon(x, z, outline)) return true;
       for (const p of outline) if (Math.abs(p.x - x) < 24 && Math.abs(p.z - z) < 24) return true;
       return false;
     };
+    const at = (x: number, z: number): [number, number] => {
+      const h = this.world.heightAt(x, z), s = this.world.waterSurfaceAt(x, z);
+      return [h, s !== null ? (s > level - 0.05 ? level : s - 0.06) : h < level ? h - 0.4 : level];
+    };
+    const quad = (x: number, z: number, d: number, h00: number, y00: number, h01: number, y01: number, h11: number, y11: number, h10: number, y10: number): void => {
+      if (h00 > y00 + 0.3 && h10 > y10 + 0.3 && h01 > y01 + 0.3 && h11 > y11 + 0.3) return;
+      pos.push(x, y00, z, x, y01, z + d, x + d, y11, z + d, x, y00, z, x + d, y11, z + d, x + d, y10, z);
+      dep.push(y00 - h00, y01 - h01, y11 - h11, y00 - h00, y11 - h11, y10 - h10);
+    };
     for (let j = 0; j < nz; j++) {
       for (let i = 0; i < nx; i++) {
-        const h00 = H[j * (nx + 1) + i], h10 = H[j * (nx + 1) + i + 1], h01 = H[(j + 1) * (nx + 1) + i], h11 = H[(j + 1) * (nx + 1) + i + 1];
-        if (Math.min(h00, h10, h01, h11) > level + 0.3) continue;
-        const cx = x0 + (i + 0.5) * step, cz = z0 + (j + 0.5) * step;
-        if (!near(cx, cz)) continue;
-        const ax = x0 + i * step, az = z0 + j * step;
-        const quad = [ax, az, h00, ax, az + step, h01, ax + step, az + step, h11, ax, az, h00, ax + step, az + step, h11, ax + step, az, h10];
-        for (let k = 0; k < 6; k++) {
-          pos.push(quad[k * 3], level, quad[k * 3 + 1]);
-          dep.push(level - quad[k * 3 + 2]);
+        const a = j * (nx + 1) + i, b = a + nx + 1, x = x0 + i * step, z = z0 + j * step;
+        const low = Math.min(H[a], H[a + 1], H[b], H[b + 1]), high = Math.max(H[a], H[a + 1], H[b], H[b + 1]);
+        if (low > level + 1 || !near(x + step / 2, z + step / 2)) continue;
+        // the shallows and the shore in small pieces: the bed shows through there, and big ones lay on it as hard-edged squares
+        const n = high > level - 3 ? Math.ceil(step / 2.1) : 1, d = step / n;
+        if (n === 1) { quad(x, z, step, H[a], Y[a], H[b], Y[b], H[b + 1], Y[b + 1], H[a + 1], Y[a + 1]); continue; }
+        const c: [number, number][] = [];
+        for (let v = 0; v <= n; v++) for (let u = 0; u <= n; u++) c.push(at(x + u * d, z + v * d));
+        for (let v = 0; v < n; v++) for (let u = 0; u < n; u++) {
+          const q = v * (n + 1) + u, r = q + n + 1;
+          quad(x + u * d, z + v * d, d, c[q][0], c[q][1], c[r][0], c[r][1], c[r + 1][0], c[r + 1][1], c[q + 1][0], c[q + 1][1]);
         }
       }
     }

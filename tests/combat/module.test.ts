@@ -97,6 +97,12 @@ describe('training and care', () => {
       yard = { ...src, id: r.sim.state.nextBuildingId++, plot: -1, kind: 'training_yard', household: 0 };
       r.sim.state.buildings.set(yard.id, yard);
     }
+    // from across the yard there is nothing to hit; before the pell there is
+    r.player!.placeAt(yard.x, yard.z, 0);
+    r.sim.step(1 / 20);
+    expect(r.sim.actions.list(pid, { kind: 'building', id: yard!.id }).find((o) => o.id === 'pell')).toMatchObject({ enabled: false, there: true });
+    const at = { x: yard.x, z: yard.z };
+    r.sim.view.setSource('worldProps', () => [{ id: 1, kind: 'pell', x: at.x, z: at.z + 1.4, rot: 0, scale: 1 }]);
     const opts = r.sim.actions.list(pid, { kind: 'building', id: yard!.id });
     const pell = opts.find((o) => o.id === 'pell')!;
     expect(pell.enabled).toBe(true);

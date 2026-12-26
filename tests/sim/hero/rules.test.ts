@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { Rng } from '../../../src/core/rng';
 import { allItems, itemsFor } from '../../../src/sim/hero/catalog';
 import { RARITY_WEIGHTS, rollLevel, rollLoot } from '../../../src/sim/hero/loot';
-import { xpForTask, xpToNext } from '../../../src/sim/hero/progress';
+import { HIRE_OPENS, menAtLevel, nextMenLevel, opensAtLevel, upgradeLevel, xpForKill, xpForTask, xpToNext } from '../../../src/sim/hero/progress';
 import { cannotTake, pathsOf, skillNodes } from '../../../src/sim/hero/skills';
 import { MAX_LEVEL, type HeroClass } from '../../../src/sim/hero/types';
 import { loftAngle } from '../../../src/combat/wallfire';
@@ -11,7 +11,7 @@ import { loftAngle } from '../../../src/combat/wallfire';
 const CLASSES: HeroClass[] = ['knight', 'archer', 'thief'];
 
 describe('the item catalogue', () => {
-  it('has hundreds of weapons and hundreds of armour pieces for every class', () => {
+  it('has hundreds of weapons and hundreds of armor pieces for every class', () => {
     for (const cls of CLASSES) {
       const mine = itemsFor(cls);
       const weapons = mine.filter((d) => d.slot === 'main' || d.slot === 'off');
@@ -32,7 +32,7 @@ describe('the item catalogue', () => {
 });
 
 describe('loot', () => {
-  it('never drops a mythic item from a kill, a chest or an armoury', () => {
+  it('never drops a mythic item from a kill, a chest or an armory', () => {
     for (const src of ['kill', 'elite', 'chest', 'armoury', 'quest', 'shop'] as const) expect(RARITY_WEIGHTS[src][4]).toBe(0);
     expect(RARITY_WEIGHTS.cache[4]).toBeGreaterThan(0);
     const rng = new Rng('loot');
@@ -82,5 +82,30 @@ describe('the walls shoot', () => {
     expect(a).not.toBeNull();
     expect(Math.abs(a!)).toBeLessThan(0.5);
     expect(loftAngle(600, 0)).toBeNull();
+  });
+});
+
+describe('what a level opens (docs/HERO.md §What a level opens)', () => {
+  it('the way up is long, and the weak teach little', () => {
+    expect(xpToNext(1)).toBe(150);
+    expect(xpToNext(20)).toBeGreaterThan(11000);
+    expect(xpForKill(2, 20)).toBeLessThanOrEqual(2);
+    expect(xpForKill(20, 20)).toBeGreaterThan(80);
+  });
+
+  it('men come with the levels: one at first, fourteen at the last, and every step is told', () => {
+    expect(menAtLevel(1)).toBe(1);
+    expect(menAtLevel(12)).toBe(4);
+    expect(menAtLevel(40)).toBe(14);
+    for (let l = 2; l <= 40; l++) expect(menAtLevel(l)).toBeGreaterThanOrEqual(menAtLevel(l - 1));
+    for (let l = 2; l <= 40; l++) if (menAtLevel(l) > menAtLevel(l - 1)) expect(opensAtLevel(l).join()).toContain(`${menAtLevel(l)} men`);
+    expect(nextMenLevel(40)).toBeNull();
+  });
+
+  it('a tier, a hired man, a rank of an upgrade: each has its level', () => {
+    expect(cannotTake({ cls: 'knight', level: 6, points: 5, skills: { 'knight.trunk.vigour': 4 }, peak: '' }, 'knight.templar.lay_hands')).toMatch(/level 7/);
+    expect(opensAtLevel(HIRE_OPENS.knight).join()).toMatch(/knights/);
+    expect(upgradeLevel(0)).toBe(1);
+    expect(upgradeLevel(9)).toBeLessThanOrEqual(40);
   });
 });

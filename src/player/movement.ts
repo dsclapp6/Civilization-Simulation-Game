@@ -51,7 +51,8 @@ export function loadFactor(weight: number, capacity: number): number {
 
 /** `rise` = metres climbed per metre walked (negative downhill). */
 export function slopeFactor(rise: number): number {
-  if (rise > 0.05) return clamp(1 - 1.7 * (rise - 0.05), 0.4, 1);
+  // uphill is felt, not suffered: a steep path costs a good quarter of the pace, never more
+  if (rise > 0.08) return clamp(1 - 0.65 * (rise - 0.08), 0.72, 1);
   if (rise < -0.45) return clamp(1 + 0.6 * (rise + 0.45), 0.6, 1); // too steep to hurry down
   if (rise < -0.04) return 1.06;
   return 1;
@@ -67,6 +68,12 @@ export const WADE_FACTOR = 0.55;
 
 /** Endurance sets the pool (SPEC §5): END 10 ⇒ 100. */
 export function maxStamina(endurance: number): number { return Math.round(30 + 7 * endurance); }
+
+/** Sleepiness (docs/HERO.md §Nights): with less than half his rest left a man has less breath to spend, down to half of it when he can hardly stand. */
+export function tiredFactor(rest: number): number { return rest >= 0.5 ? 1 : clamp(0.5 + rest, 0.5, 1); }
+/** In a fight the blood is up: he has more breath than on his best morning, however tired he came to it; it goes when the fight has gone. */
+export const BATTLE_BREATH = 1.15;
+export const BATTLE_FADES = 30;
 
 // A long run is possible: a fit man runs half a minute before his wind goes, and then jogs on (never a crawl) until it is back.
 export const SPRINT_DRAIN = 3.4;

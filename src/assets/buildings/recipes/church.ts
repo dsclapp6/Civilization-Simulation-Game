@@ -63,6 +63,8 @@ export interface TowerOpts {
   belfry?: boolean;
   door?: boolean;
   flag?: boolean;
+  /** The string course under its belfry (default yes; a wall tower has its doors and its room there). */
+  course?: boolean;
 }
 
 /** Square church/castle tower centred at (x, z). Returns the top Y (parapet or spire). */
@@ -93,7 +95,7 @@ export function squareTower(ctx: Ctx, x: number, z: number, size: number, H: num
         b.taperBox(cx - 0.25, -0.3, Math.min(cz, cz + sz * 0.55), cx + 0.25, H * 0.62, Math.max(cz, cz + sz * 0.55), 0.02, 0.1, col);
       }
       // String course under the belfry.
-      b.box(rc.x0 - 0.08, H - 4.0, rc.z0 - 0.08, rc.x1 + 0.08, H - 3.8, rc.z1 + 0.08, shade(col, 1.08), 'b');
+      if (o.course ?? true) b.box(rc.x0 - 0.08, H - 4.0, rc.z0 - 0.08, rc.x1 + 0.08, H - 3.8, rc.z1 + 0.08, shade(col, 1.08), 'b');
     });
   }
   let top = H;

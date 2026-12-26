@@ -4,6 +4,7 @@
 import type { MoveResult, NavApi } from '../agents/types';
 import { angleDiff, clamp } from '../core/math';
 import type { InputState } from './types';
+import { SWIM_IN, enterWater, stepSwim, type SwimState } from './swim';
 import {
   FOOT_RADIUS, RIDE_RADIUS, RUN_SPEED, WADE_FACTOR, DODGE_COST, ageFactor, agilityFactor, approach, footSpeed, loadFactor, maxStamina, pickFootGait,
   pickRideGait, rideSpeed, RIDE_WALK, ridingFactor, slopeFactor, stepStamina, turnToward, type Gait, type StaminaState,
@@ -27,6 +28,8 @@ export interface MountState {
   /** × the paces of a good riding horse, and what she stands in a fight (the hero's own horse, hero/mounts.ts); absent = an ordinary one. */
   pace?: number;
   hp?: number;
+  /** × her pace for what she carries: harness on her rider, a load behind the saddle (sim/wilds/packs.ts). */
+  burden?: number;
   /** The zone knows the animal is ridden (`claimAnimal` succeeded). */
   claimed: boolean;
 }
@@ -67,8 +70,14 @@ export interface BodyState {
   /** The way the feet are going on foot (unit vector), eased toward what the keys ask so a change of way is never a snap. */
   hx: number;
   hz: number;
+  /** On the rungs of a ladder inside a building: the way he faces on it, else null. */
+  ladder: number | null;
+  /** Held to the rungs of a ladder inside a building: how far up it (0–1); `auto` climbs on its own (1 up, −1 down) till a key says otherwise. */
+  rung: { r: NonNullable<ReturnType<NonNullable<NavApi['rungNear']>>>; k: number; auto: number } | null;
   /** Turning on the spot (the turn keys, nothing else): the feet shuffle round. */
   turning: boolean;
+  /** Off his feet in deep water (swim.ts), else null. */
+  swim: SwimState | null;
 }
 
 /** Third person on foot: how quickly the body comes round to a new way (1/s, exponential), at a walk or run and at a sprint. */
@@ -95,6 +104,8 @@ export interface BodyTraits {
   rest: number;
   /** Health 0..1 (H1: the hurt get their wind back slowly); absent = whole. */
   hp?: number;
+  /** × his pace on foot for the harness he wears; absent = none to speak of. */
+  stride?: number;
 }
 
 export interface BodyEnv {
@@ -113,6 +124,8 @@ export interface BodyEnv {
   /** Carried besides his own steps (m/s): the step into a blow, the push of one he took. */
   driveX?: number;
   driveZ?: number;
+  /** Light walls the navigation knows nothing of (a tent's canvas): where a step from (x0, z0) to (x1, z1) is stopped, or null. */
+  cloth?: ((x0: number, z0: number, x1: number, z1: number) => { x: number; z: number } | null) | null;
 }
 
 export function createBody(x: number, z: number, yaw: number, y: number, endurance: number): BodyState {
@@ -121,7 +134,7 @@ export function createBody(x: number, z: number, yaw: number, y: number, enduran
     x, y, z, yaw, px: x, py: y, pz: z, pyaw: yaw, vx: 0, vz: 0, speed: 0, baseSpeed: 0, gait: 'idle',
     stamina: { value: max, max, exhausted: false }, sitting: false, mounted: null, lock: null,
     dodgeT: 0, dodgeCd: 0, dodgeDx: 0, dodgeDz: 0, dodgeDur: DODGE_SECONDS, dodgeRoll: false, wading: false, blocked: false, odometer: 0, rideHeld: 0, onWalk: false, fell: 0,
-    hx: Math.sin(yaw), hz: Math.cos(yaw), turning: false,
+    hx: Math.sin(yaw), hz: Math.cos(yaw), turning: false, ladder: null, rung: null, swim: null,
   };
 }
 
@@ -134,6 +147,8 @@ export function placeBody(b: BodyState, x: number, z: number, yaw: number, nav: 
   const top = walkY !== undefined && nav.walkTopAt ? nav.walkTopAt(x, z, walkY) : NaN;
   b.onWalk = top === top;
   b.fell = 0;
+  b.swim = null;
+  b.rung = null;
   const indoors = walkY !== undefined && !!nav.interiorAt && nav.interiorAt(x, z, walkY) >= 0;
   if (!b.onWalk && !indoors && nav.groundBeside) { const g = { x, z }; if (nav.groundBeside(x, z, g)) { x = g.x; z = g.z; } }
   b.x = b.px = x;
@@ -148,8 +163,47 @@ export function placeBody(b: BodyState, x: number, z: number, yaw: number, nav: 
 
 const mr: MoveResult = { x: 0, z: 0, blocked: false, wading: false };
 const wm = { x: 0, z: 0, y: 0, blocked: false, fell: false };
+/** Hand over hand on a ladder inside a building: the pace along the ground under its slope, against an ordinary walk. */
+const RUNG_PACE = 0.34;
 /** How fast a body climbs the stairs of a tower from the wall-walk (m/s). */
 const STAIR_SPEED = 3;
+
+/** Up a ladder and down it, hand over hand (m/s of height). */
+const RUNG_UP = 1.15, RUNG_DOWN = 1.6;
+
+/** The hands on the rungs: from now on the body is on the ladder and nowhere else until it is off at one end. */
+export function takeRung(b: BodyState, r: NonNullable<BodyState['rung']>['r'], auto = 0): void {
+  const len = Math.max(0.5, r.head.y - r.foot.y), k = (b.y - r.foot.y) / len;
+  b.rung = { r, k: k > 0.04 && k < 0.96 ? k : r.atFoot ? 0 : 1, auto };
+  b.speed = 0; b.vx = b.vz = 0; b.blocked = false; b.sitting = false; b.dodgeT = 0; b.gait = 'walk';
+}
+
+/** Hand over hand: forward climbs the way one looks at the ladder, and back the other way. No wall is in the way of one on the rungs. */
+function stepRung(b: BodyState, input: Readonly<InputState>, env: BodyEnv, dt: number): void {
+  const g = b.rung!, r = g.r;
+  let go = 0;
+  const f = env.frozen ? 0 : clamp(input.forward, -1, 1);
+  if (Math.abs(f) > 0.05) {
+    // looking away from the rungs, forward is down; from the side it is up from the foot, down from the head
+    const look = Math.cos(angleDiff(input.cameraYaw, r.yaw));
+    const way = Math.abs(look) > 0.35 ? Math.sign(look) : r.atFoot ? 1 : -1;
+    g.auto = 0;
+    go = f * way;
+  } else go = env.frozen ? 0 : g.auto;
+  const len = Math.max(0.5, r.head.y - r.foot.y), v = go > 0 ? RUNG_UP * go : RUNG_DOWN * go;
+  g.k += (v * dt) / len;
+  const k = clamp(g.k, 0, 1);
+  b.x = r.foot.x + (r.head.x - r.foot.x) * k; b.z = r.foot.z + (r.head.z - r.foot.z) * k; b.y = r.foot.y + len * k;
+  b.yaw = turnToward(b.yaw, r.yaw, 10, dt);
+  b.ladder = r.yaw;
+  b.speed = Math.abs(v); b.baseSpeed = b.speed; b.vx = b.vz = 0; b.blocked = false; b.onWalk = false; b.fell = 0;
+  if ((g.k >= 1 && go > 0) || (g.k <= 0 && go < 0)) {
+    const o = g.k >= 1 ? r.offHead : r.offFoot;
+    b.x = o.x; b.z = o.z; b.y = o.y; b.speed = 0; b.rung = null; b.ladder = null;
+  }
+  const t = env.traits;
+  stepStamina(b.stamina, { dt, sprinting: false, galloping: false, cantering: false, moving: false, sitting: false, effort: env.effort, hunger: t.hunger, rest: t.rest });
+}
 
 /** The turn keys alone: the body comes round on its own axis with the view. */
 function turnOnSpot(b: BodyState, yaw: number, rate: number, dt: number): void {
@@ -174,6 +228,10 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
     return;
   }
 
+  if (b.swim) { stepSwim(b, input as InputState, env, dt); return; }
+
+  if (b.rung) { stepRung(b, input, env, dt); return; }
+
   const f = clamp(input.forward, -1, 1), r = clamp(input.right, -1, 1);
   const mag = env.frozen ? 0 : Math.min(1, Math.hypot(f, r));
   const mounted = b.mounted !== null;
@@ -197,6 +255,19 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
     b.dodgeCd = Math.max(DODGE_COOLDOWN, b.dodgeDur + 0.15);
     b.stamina.value -= DODGE_COST;
     if (mag > 0.05) { b.dodgeDx = dirX; b.dodgeDz = dirZ; } else if (facing) { b.dodgeDx = -Math.sin(b.yaw); b.dodgeDz = -Math.cos(b.yaw); } else { b.dodgeDx = Math.sin(b.yaw); b.dodgeDz = Math.cos(b.yaw); }
+  }
+
+  // walking on into the foot of a ladder, or over its head, takes hold of it
+  if (mag > 0.05 && !mounted && !b.onWalk && b.dodgeT <= 0 && nav.rungNear) {
+    const q = nav.rungNear(b.x, b.z, b.y, 0.75);
+    if (q) {
+      const s = q.atFoot ? 1 : -1, ux = Math.sin(q.yaw) * s, uz = Math.cos(q.yaw) * s;
+      const e = q.atFoot ? q.foot : q.head, tx = e.x - b.x, tz = e.z - b.z, d = Math.hypot(tx, tz);
+      // on its slope already, with nothing in his hands: whichever way he looks he takes hold (a tight tower turns the view about)
+      const on = b.ladder !== null && b.y - q.foot.y > 0.2 && q.head.y - b.y > 0.2;
+      // up it, or straight at it (a foot that is reached from beside)
+      if (on || dirX * ux + dirZ * uz > 0.6 || (d > 0.15 && d < 0.55 && (dirX * tx + dirZ * tz) / d > 0.8 && dirX * ux + dirZ * uz > -0.1)) { takeRung(b, q); stepRung(b, input, env, dt); return; }
+    }
   }
 
   let sprinting = false;
@@ -224,7 +295,7 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
       // Shift canters; held on, the horse breaks into a gallop; let go of it and the horse comes back to a trot
       b.rideHeld = input.sprint && mag > 0.05 ? b.rideHeld + dt : 0;
       const g = pickRideGait({ ...gi, sprintHeld: b.rideHeld });
-      base = rideSpeed(g) * ridingFactor(t.ridingLevel) * (g === 'walk' ? 1 : b.mounted?.pace ?? 1);
+      base = rideSpeed(g) * ridingFactor(t.ridingLevel) * (g === 'walk' ? 1 : (b.mounted?.pace ?? 1) * (b.mounted?.burden ?? 1));
       galloping = g === 'gallop' && mag > 0.05;
       cantering = g === 'canter' && mag > 0.05;
       b.gait = mag > 0.05 ? g : 'idle';
@@ -235,13 +306,15 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
       b.gait = mag > 0.05 ? g : 'idle';
     }
     b.baseSpeed = mag > 0.05 ? base : 0;
-    let target = mag > 0.05 ? base * mag * (env.speedScale ?? 1) : 0;
+    let target = mag > 0.05 ? base * mag * (env.speedScale ?? 1) * (mounted ? 1 : t.stride ?? 1) : 0;
     if (target > 0) {
-      target *= agilityFactor(t.agility) * ageFactor(t.age) * loadFactor(t.weight, t.capacity) * clamp(nav.speedFactor(b.x, b.z), 0.3, 1.6);
+      target *= agilityFactor(t.agility) * ageFactor(t.age) * loadFactor(t.weight, t.capacity) * clamp(nav.footing?.(b.x, b.z) ?? nav.speedFactor(b.x, b.z), 0.3, 1.6);
       if (b.wading) target *= WADE_FACTOR;
+      if (b.ladder !== null) target *= RUNG_PACE;
       // slope one metre ahead along the intended direction (the floor of the wall-walk is level)
       const ahead = b.onWalk ? 0 : nav.groundY(b.x + dirX, b.z + dirZ) - b.y;
-      target *= slopeFactor(ahead);
+      // (the hump of a bridge begins with a lip: over it he keeps nearly his whole pace)
+      target *= nav.deckAt?.(b.x + dirX * 0.6, b.z + dirZ * 0.6) ? Math.max(0.92, slopeFactor(ahead)) : slopeFactor(ahead);
     }
 
     if (mounted) {
@@ -295,6 +368,13 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
   // ---- move against the world ----
   const intended = Math.hypot(moveX, moveZ) * dt;
   b.fell = 0;
+  const door = intended > 1e-6 && !mounted && nav.throughTower && (b.onWalk || b.y > nav.groundY(b.x, b.z) + 4) ? nav.throughTower(b.x, b.z, b.y, moveX, moveZ, b.onWalk) : null;
+  if (door) {
+    // in at a tower's door off the wall-walk, or out at one on it
+    b.x = b.px = door.x; b.z = b.pz = door.z; b.y = b.py = door.y; b.onWalk = door.onWalk;
+    b.vx = b.vz = 0; b.blocked = false;
+    return;
+  }
   if (intended > 1e-6 && b.onWalk && nav.floorY && nav.walkTopAt) {
     // off the end of the walk onto the head of a flight of steps (or into a tower's top room): the body walks on, off the walk
     const tx = b.x + moveX * dt * 2, tz = b.z + moveZ * dt * 2;
@@ -316,7 +396,12 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
     else b.y += clamp(wm.y - b.y, -STAIR_SPEED * dt, STAIR_SPEED * dt);
   } else if (intended > 1e-6) {
     // with its height the body walks through the insides of buildings near it (docs/INTERIORS.md)
+    // (on foot he may go on into deep water; a horse will not)
+    if (!mounted) nav.swimmer = true;
     nav.move(b.x, b.z, moveX * dt, moveZ * dt, mounted ? RIDE_RADIUS : FOOT_RADIUS, mr, nav.floorY ? b.y : undefined);
+    nav.swimmer = false;
+    const cloth = env.cloth?.(b.x, b.z, mr.x, mr.z);
+    if (cloth) { mr.x = cloth.x; mr.z = cloth.z; }
     const dx = mr.x - b.x, dz = mr.z - b.z;
     const moved = Math.hypot(dx, dz);
     b.x = mr.x; b.z = mr.z;
@@ -350,6 +435,15 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
       else b.y = fy;
     } else b.y = nav.groundY(b.x, b.z);
   }
+
+  if (!mounted && !b.onWalk && nav.waterAt) {
+    const w = nav.waterAt(b.x, b.z);
+    const deep = w && b.y < w.surface - 0.25 ? w.surface - w.bed : 0;
+    if (deep > 0.35) b.wading = true;
+    if (w && deep > SWIM_IN) { enterWater(b, w.surface, deep); return; }
+  }
+
+  b.ladder = !mounted && !b.onWalk && nav.onLadder ? nav.onLadder(b.x, b.z, b.y) : null;
 
   const moving = b.speed > 0.2;
   stepStamina(b.stamina, {

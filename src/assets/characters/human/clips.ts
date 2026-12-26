@@ -326,13 +326,65 @@ const SPECS: Record<string, ClipDef> = {
       { t: 1.65, p: { root: [8, -18, 0], handR: [64, -6, 4], r: [-0.006, -0.058, 0] } },
     ],
   },
+  // between blows the shield hangs at his side, the boards along the thigh: it covers him only when he brings it up (block_shield)
+  guard_low: {
+    dur: 2.6, loop: true, stance: GUARD_STANCE,
+    base: { ...GUARD, uaL: [4, -6, 20], faL: [-26, 34, 0], handL: [0, 0, 0] },
+    keys: [
+      { t: 0, p: {} },
+      { t: 1.3, p: { chest: [5, 9, 0], uaR: [-43, 11, -16], handR: [44, 0, 8], uaL: [2, -6, 21], r: [0, -0.036, 0.004] } },
+    ],
+  },
+  // ------------------------------------------------------------------ out of the sheath and home again (the player: controller.ts)
+  // the off hand holds the scabbard's throat, the hand crosses the body to the hilt, and the blade is drawn up and across into the guard
+  draw_hip: {
+    dur: 0.8, loop: false, stance: GUARD_STANCE, walkable: true,
+    keys: [
+      { t: 0, p: {} },
+      { t: 0.2, p: { chest: [8, 14, 0], spine: [5, 6, 0], head: [10, 8, 0], uaR: [-34, 46, 6], faR: [-62, 34, 0], handR: [16, 0, 0], uaL: [10, 0, 14], faL: [-52, 24, 0] } },
+      { t: 0.34, p: { chest: [9, 16, 0], uaR: [-30, 50, 8], faR: [-64, 38, 0], handR: [22, 0, 0] } },
+      { t: 0.54, p: { chest: [2, -4, 0], spine: [2, 0, 0], head: [0, 0, 0], uaR: [-88, 26, -22], faR: [-66, 0, 0], handR: [18, 0, 0], uaL: [2, 0, 14], faL: [-34, 10, 0] } },
+      { t: 0.8, p: { ...GUARD, uaL: [-10, -8, 16], faL: [-50, 0, 0] } },
+    ],
+  },
+  sheathe_hip: {
+    dur: 0.8, loop: false, stance: GUARD_STANCE, walkable: true,
+    base: { ...GUARD, uaL: [-10, -8, 16], faL: [-50, 0, 0] },
+    keys: [
+      { t: 0, p: {} },
+      { t: 0.26, p: { chest: [4, 2, 0], head: [6, 8, 0], uaR: [-80, 28, -16], faR: [-72, 0, 0], handR: [26, 0, 0], uaL: [8, 0, 14], faL: [-50, 24, 0] } },
+      { t: 0.46, p: { chest: [9, 16, 0], head: [12, 10, 0], uaR: [-30, 50, 8], faR: [-64, 38, 0], handR: [22, 0, 0] } },
+      { t: 0.8, p: { ...NEUTRAL } },
+    ],
+  },
+  // up over the shoulder for what is slung on the back: a bow (it comes to the left hand), a spear, a bill
+  draw_back: {
+    dur: 0.8, loop: false, stance: GUARD_STANCE, walkable: true,
+    keys: [
+      { t: 0, p: {} },
+      { t: 0.2, p: { chest: [-4, 8, 6], head: [2, 14, 4], uaR: [-138, 16, -26], faR: [-112, 0, 0], uaL: [-20, -10, 16], faL: [-40, 0, 0] } },
+      { t: 0.34, p: { chest: [-6, 10, 8], uaR: [-150, 18, -28], faR: [-122, 0, 0] } },
+      { t: 0.56, p: { chest: [4, -4, 0], head: [0, 0, 0], uaR: [-84, 14, -20], faR: [-52, 0, 0], uaL: [-44, 6, 14], faL: [-52, 0, 0] } },
+      { t: 0.8, p: { uaR: [-24, 10, -12], faR: [-52, 0, 0], uaL: [-16, 0, 12], faL: [-68, 0, 0], chest: [2, 0, 0] } },
+    ],
+  },
+  sheathe_back: {
+    dur: 0.8, loop: false, stance: GUARD_STANCE, walkable: true,
+    base: { ...NEUTRAL, uaR: [-24, 10, -12], faR: [-52, 0, 0], uaL: [-16, 0, 12], faL: [-68, 0, 0] },
+    keys: [
+      { t: 0, p: {} },
+      { t: 0.26, p: { chest: [0, 0, 2], uaR: [-96, 14, -20], faR: [-60, 0, 0], uaL: [-40, 6, 14], faL: [-50, 0, 0] } },
+      { t: 0.46, p: { chest: [-6, 10, 8], head: [2, 14, 4], uaR: [-150, 18, -28], faR: [-122, 0, 0], uaL: [-10, 0, 12], faL: [-30, 0, 0] } },
+      { t: 0.8, p: { ...NEUTRAL } },
+    ],
+  },
   block_shield: {
-    dur: 1.6, loop: true, stance: GUARD_STANCE,
+    dur: 1.6, loop: true, stance: GUARD_STANCE, walkable: true,
     base: { ...GUARD, uaL: [-78, -44, 18], faL: [-62, 24, 0], handL: [0, 0, 0], uaR: [-34, -12, -34], faR: [-86, 0, 0], handR: [40, 0, 0], chest: [6, 0, 0], head: [-6, 0, 0] },
     keys: [{ t: 0, p: { r: [0, -0.035, 0] } }, { t: 0.8, p: { r: [0, -0.045, 0], chest: [8, 2, 0] } }],
   },
   block_weapon: {
-    dur: 1.6, loop: true, stance: GUARD_STANCE, ikLAuto: true,
+    dur: 1.6, loop: true, stance: GUARD_STANCE, ikLAuto: true, walkable: true,
     base: { ...GUARD, uaR: [-84, 38, -28], faR: [-46, 0, 0], handR: [-10, 0, -70], uaL: [-42, 18, 10], faL: [-74, 0, 0], head: [-6, 0, 0] },
     keys: [{ t: 0, p: { r: [0, -0.035, 0] } }, { t: 0.8, p: { r: [0, -0.045, 0] } }],
   },
@@ -347,7 +399,7 @@ const SPECS: Record<string, ClipDef> = {
   },
   // ------------------------------------------------------------------ archery (R hand on the string by IK)
   draw_bow: {
-    dur: 1.1, loop: false, stance: { w: 0.06, zL: 0.08, zR: -0.06 }, special: 'bow',
+    dur: 1.1, loop: false, stance: { w: 0.06, zL: 0.08, zR: -0.06 }, special: 'bow', walkable: true,
     base: {
       ...NEUTRAL, root: [0, -70, 0], spine: [2, -8, 0], chest: [0, -8, 0], neck: [0, 28, 0], head: [-2, 52, 0],
       uaL: [-30, 0, 30], faL: [-30, 0, 0], handL: [0, 90, 0], ch: { ikR: 1, draw: 0, arrow: 0 },
@@ -361,7 +413,7 @@ const SPECS: Record<string, ClipDef> = {
     ],
   },
   aim_bow: {
-    dur: 2.4, loop: true, stance: { w: 0.06, zL: 0.08, zR: -0.06 }, special: 'bow',
+    dur: 2.4, loop: true, stance: { w: 0.06, zL: 0.08, zR: -0.06 }, special: 'bow', walkable: true,
     base: {
       ...NEUTRAL, root: [0, -70, 0], spine: [2, -8, 0], chest: [-2, -8, 0], neck: [0, 28, 0], head: [-2, 52, 0],
       uaL: [0, 0, 87], faL: [-4, 0, 0], handL: [0, 90, 0], ch: { ikR: 1, draw: 1, arrow: 1 },
@@ -369,7 +421,7 @@ const SPECS: Record<string, ClipDef> = {
     keys: [{ t: 0, p: { uaL: [0, 0, 87] } }, { t: 1.2, p: { uaL: [0.6, 0, 87.6], chest: [-2.4, -8, 0] } }],
   },
   shoot_bow: {
-    dur: 0.8, loop: false, stance: { w: 0.06, zL: 0.08, zR: -0.06 }, special: 'bow',
+    dur: 0.8, loop: false, stance: { w: 0.06, zL: 0.08, zR: -0.06 }, special: 'bow', walkable: true,
     base: {
       ...NEUTRAL, root: [0, -70, 0], spine: [2, -8, 0], chest: [-2, -8, 0], neck: [0, 28, 0], head: [-2, 52, 0],
       uaL: [0, 0, 87], faL: [-4, 0, 0], handL: [0, 90, 0],
@@ -384,7 +436,7 @@ const SPECS: Record<string, ClipDef> = {
   },
   // ------------------------------------------------------------------ crossbow (item first)
   aim_crossbow: {
-    dur: 2.4, loop: true, stance: { w: 0.04, zL: 0.12, zR: -0.08 }, ispace: 'ground', special: 'xbowAim',
+    dur: 2.4, loop: true, stance: { w: 0.04, zL: 0.12, zR: -0.08 }, ispace: 'ground', special: 'xbowAim', walkable: true,
     base: {
       ...NEUTRAL, root: [2, -24, 0], spine: [4, 8, 0], chest: [2, 10, 0], neck: [4, 2, 0], head: [10, 6, 0],
       ip: [-0.06, 0.785, 0.1], ir: [0, 0, 0], ch: { ifw: 1, ikL: 1, ikR: 1, cocked: 1, arrow: 1 },
@@ -392,7 +444,7 @@ const SPECS: Record<string, ClipDef> = {
     keys: [{ t: 0, p: { ip: [-0.06, 0.785, 0.1] } }, { t: 1.2, p: { ip: [-0.06, 0.788, 0.1] } }],
   },
   shoot_crossbow: {
-    dur: 0.7, loop: false, stance: { w: 0.04, zL: 0.12, zR: -0.08 }, ispace: 'ground', special: 'xbowAim',
+    dur: 0.7, loop: false, stance: { w: 0.04, zL: 0.12, zR: -0.08 }, ispace: 'ground', special: 'xbowAim', walkable: true,
     base: {
       ...NEUTRAL, root: [2, -24, 0], spine: [4, 8, 0], chest: [2, 10, 0], neck: [4, 2, 0], head: [10, 6, 0],
       ip: [-0.06, 0.785, 0.1], ir: [0, 0, 0], ch: { ifw: 1, ikL: 1, ikR: 1, cocked: 1, arrow: 1 },
@@ -553,9 +605,10 @@ const SPECS: Record<string, ClipDef> = {
     base: { ...NEUTRAL, ch: { ifw: 1, ikR: 1 }, spine: [12, -4, 0], chest: [6, -6, 0], head: [20, 0, 0], r: [0, -0.02, 0],
       uaL: [-24, -14, 8], faL: [-36, 0, 0], handL: [96, 0, 0] },
     keys: [
-      { t: 0, p: { ip: [-0.1, 0.85, 0.07], ir: [-128, 0, 0], chest: [3, -8, 0] } },
-      { t: 0.3, p: { ip: [-0.04, 0.47, 0.17], ir: [10, 0, 0], spine: [16, -4, 0], chest: [10, -4, 0], r: [0, -0.03, 0] } },
-      { t: 0.38, p: { ip: [-0.05, 0.52, 0.16], ir: [-6, 0, 0] } },
+      // (the head comes down on the bar where it lies on the face of the anvil, 0.8 m up: never through it)
+      { t: 0, p: { ip: [-0.1, 0.88, 0.07], ir: [-128, 0, 0], chest: [3, -8, 0] } },
+      { t: 0.3, p: { ip: [-0.02, 0.528, 0.165], ir: [2, 0, 0], spine: [16, -4, 0], chest: [10, -4, 0], r: [0, -0.03, 0] } },
+      { t: 0.38, p: { ip: [-0.035, 0.575, 0.155], ir: [-14, 0, 0] } },
     ],
   },
   // ------------------------------------------------------------------ working world pass (docs/WORKSHOPS.md)
@@ -576,7 +629,7 @@ const SPECS: Record<string, ClipDef> = {
     base: { ...NEUTRAL, ch: { ifw: 1, ikL: 1, ikR: 1 }, head: [14, 0, 0] },
     keys: [
       { t: 0, p: { ip: [-0.1, 0.95, -0.03], ir: [-146, -10, 0], root: [0, -8, 0], spine: [-4, -4, 0], chest: [-6, -8, 0], r: [0, 0, 0] } },
-      { t: 0.45, p: { ip: [-0.02, 0.53, 0.13], ir: [2, 0, 0], root: [2, 2, 0], spine: [20, 0, 0], chest: [10, 0, 0], r: [0, -0.04, 0] } },
+      { t: 0.45, p: { ip: [-0.02, 0.542, 0.12], ir: [1, 0, 0], root: [2, 2, 0], spine: [20, 0, 0], chest: [10, 0, 0], r: [0, -0.04, 0] } },
       { t: 0.6, p: { ip: [-0.02, 0.57, 0.12], ir: [-12, 0, 0], spine: [18, 0, 0], chest: [8, 0, 0], r: [0, -0.035, 0] } },
       { t: 1.15, p: { ip: [-0.08, 0.74, 0.08], ir: [-74, -6, 0], root: [0, -5, 0], spine: [6, -2, 0], chest: [0, -4, 0], r: [0, -0.015, 0] } },
     ],
@@ -694,6 +747,26 @@ const SPECS: Record<string, ClipDef> = {
         uaL: [-158, -6, 8], faL: [-18, 0, 0], handL: [0, 0, 0], uaR: [-96, 6, -12], faR: [-58, 0, 0], handR: [10, 0, 0],
         thR: [-62, -2, -4], shR: [92, 0, 0], ftR: [-24, 0, 0], thL: [-14, 2, 4], shL: [22, 0, 0], ftL: [-6, 0, 0], r: [0, 0.02, -0.02],
       } },
+    ],
+  },
+  // swimming on the breast: stretched out, the arms sweeping out and back, the legs drawn up and kicked together
+  swim: {
+    dur: 1.5, loop: true,
+    base: { ...NEUTRAL, root: [74, 0, 0], spine: [-6, 0, 0], chest: [-8, 0, 0], neck: [-24, 0, 0], head: [-30, 0, 0], ftL: [44, 0, 0], ftR: [44, 0, 0] },
+    keys: [
+      { t: 0, p: { uaR: [-168, 8, -6], faR: [-8, 0, 0], uaL: [-168, -8, 6], faL: [-8, 0, 0], thL: [-4, 0, 3], thR: [-4, 0, -3], shL: [6, 0, 0], shR: [6, 0, 0] } },
+      { t: 0.55, p: { uaR: [-104, 40, -64], faR: [-34, 0, 0], uaL: [-104, -40, 64], faL: [-34, 0, 0], thL: [-10, 0, 8], thR: [-10, 0, -8], shL: [34, 0, 0], shR: [34, 0, 0], r: [0, 0.03, 0] } },
+      { t: 0.95, p: { uaR: [-52, 20, -22], faR: [-112, 0, 0], uaL: [-52, -20, 22], faL: [-112, 0, 0], thL: [-58, 14, 26], thR: [-58, -14, -26], shL: [104, 0, 0], shR: [104, 0, 0] } },
+      { t: 1.2, p: { uaR: [-140, 8, -8], faR: [-40, 0, 0], uaL: [-140, -8, 8], faL: [-40, 0, 0], thL: [-14, 4, 26], thR: [-14, -4, -26], shL: [18, 0, 0], shR: [18, 0, 0] } },
+    ],
+  },
+  // treading water: upright, the hands sculling, the legs going slowly
+  tread: {
+    dur: 1.9, loop: true,
+    base: { ...NEUTRAL, root: [10, 0, 0], neck: [-6, 0, 0], head: [-6, 0, 0], ftL: [30, 0, 0], ftR: [30, 0, 0] },
+    keys: [
+      { t: 0, p: { uaR: [-34, 10, -58], faR: [-40, 0, 0], uaL: [-34, -10, 58], faL: [-40, 0, 0], thL: [-34, 0, 8], shL: [58, 0, 0], thR: [-6, 0, -8], shR: [20, 0, 0] } },
+      { t: 0.95, p: { uaR: [-46, 16, -30], faR: [-58, 0, 0], uaL: [-46, -16, 30], faL: [-58, 0, 0], thR: [-34, 0, -8], shR: [58, 0, 0], thL: [-6, 0, 8], shL: [20, 0, 0], r: [0, 0.03, 0] } },
     ],
   },
   // shoulder to a ram's beam or a cart: leaning in, arms forward on the timber, legs braced (walking when it moves)

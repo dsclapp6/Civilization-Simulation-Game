@@ -26,13 +26,19 @@ export type AnimState =
   /** At a fire: a bucket passed from hand to hand, and thrown. */
   | 'pass_bucket' | 'throw_bucket'
   /** The plough team (docs/WORKSHOPS.md): behind the stilts, and beside the oxen with the goad. */
-  | 'work_plough' | 'work_goad';
+  | 'work_plough' | 'work_goad'
+  /** In deep water: stretched out and swimming, and treading water. */
+  | 'swim' | 'tread'
+  /** A weapon coming out of its sheath or off the back, and going home again (the hand closes on it, or lets it go, at WIELD_GRIP). */
+  | 'draw_hip' | 'draw_back' | 'sheathe_hip' | 'sheathe_back';
 
 export type HorseAnim = 'idle' | 'walk' | 'trot' | 'gallop' | 'rear' | 'fall' | 'dead' | 'graze';
 
 export type TunicStyle = 'short' | 'long' | 'robe' | 'gown' | 'habit' | 'surcoat' | 'rags';
 export type Headwear =
-  | 'none' | 'hood' | 'coif' | 'straw_hat' | 'felt_hat' | 'veil' | 'wimple' | 'circlet' | 'crown' | 'mitre';
+  | 'none' | 'hood' | 'coif' | 'straw_hat' | 'felt_hat' | 'veil' | 'wimple' | 'circlet' | 'crown' | 'mitre'
+  /** The masks of the wild tribes (docs/HERO.md §The wild tribes): a beast's skull, a crow's beak, horns, a slab of bark. */
+  | 'mask_skull' | 'mask_crow' | 'mask_horn' | 'mask_bark';
 export type ArmourLook = 'none' | 'padded' | 'mail' | 'coat_of_plates' | 'plate';
 export type HelmetLook = 'none' | 'cap' | 'kettle' | 'nasal' | 'great_helm' | 'bascinet';
 
@@ -47,7 +53,9 @@ export type HeldItem =
   /** Working world pass (docs/WORKSHOPS.md): a wooden rake, the striker's sledge, a crucible in its tongs (upright; tipped with the metal running). */
   | 'rake' | 'sledge' | 'crucible' | 'crucible_pour';
 
-export type CarryLook = 'none' | 'sack' | 'bundle_wood' | 'sheaf' | 'basket' | 'barrel' | 'stone' | 'bucket' | 'child';
+export type CarryLook = 'none' | 'sack' | 'bundle_wood' | 'sheaf' | 'basket' | 'barrel' | 'stone' | 'bucket' | 'child'
+  /** What a hunter brings home, over his shoulders. */
+  | 'deer';
 export type BackLook = 'none' | 'quiver' | 'shield' | 'bundle' | 'pack';
 
 export interface ClothingLook {
@@ -95,6 +103,8 @@ export interface MountLook {
   barding?: number;
   /** Steel over the cloth: a chanfron on the face and lames down the neck (the best horses). */
   plate?: boolean;
+  /** What is tied on her (sim/wilds/packs.ts LOAD): 2 a rolled tent, 4 saddlebags, 8 sacks, 16 spare arms. */
+  load?: number;
   anim: HorseAnim;
   animTime: number;
 }
@@ -184,6 +194,11 @@ export interface CharacterDrawItem {
    *  task ready to hand in ('turnin', a silver "?"), or the tracked person ('track'). Civilization pass: "!"/"?" are drawn as
    *  far-visible billboards (docs/CIV.md §1). */
   mark?: 'quest' | 'turnin' | 'track';
+  /**
+   * How strong he is, drawn small over his head: his level, and once he is in a fight his health (0..1 of `max` points) and whether he is
+   * against the player.
+   */
+  badge?: { level: number; hp?: number; max?: number; foe?: boolean; /** The player has struck him. */ struck?: boolean };
   /** For anim 'sit': seat height in metres above the feet (bench, stool, throne). Omit/0 = sit on the ground. */
   seatHeight?: number;
 }
@@ -210,6 +225,8 @@ export interface AnimalDrawItem {
   highlight: 0 | 1 | 2;
   /** Civilization pass (CIV §8): led on a halter by this character draw item (the renderer draws the rope hand → head). */
   ledBy?: number;
+  /** A horse that stands saddled (sim/wilds/packs.ts LOAD): 1 the saddle and bridle, and with it whatever is tied on. */
+  tack?: number;
 }
 
 export interface ProjectileDrawItem {
@@ -321,6 +338,9 @@ export interface WorldPropView {
   count?: number;
 }
 
+/** A thing that has been struck (a pell, a target): it rocks away from the blow and back (combat/dummies.ts). */
+export interface PropKnock { id: number; /** the way it was struck (unit) */ dx: number; dz: number; /** how far it goes over (rad) */ give: number; /** it swings round on its post instead */ spin?: boolean }
+
 /** A flag pole of a place: 'standard' = a tall pole whose flag streams downwind; 'gonfalon' = a banner hung from a crossbar, facing `yaw`. */
 export type BannerForm = 'standard' | 'gonfalon';
 /** A torch on its post, in a bracket on a wall, or an iron basket of fire on three legs (sim/torches.ts). Lit when it is dark. */
@@ -361,7 +381,8 @@ export interface FloatText {
   y: number;
   z: number;
   text: string;
-  tone: 'gain' | 'loss' | 'skill' | 'info';
+  /** 'blow', 'crit' and 'hurt' are the numbers of a fight: harm done, harm done well, harm taken. */
+  tone: 'gain' | 'loss' | 'skill' | 'info' | 'blow' | 'crit' | 'hurt';
 }
 
 export interface MapMarker {
@@ -461,9 +482,25 @@ export interface PlayerView {
   yaw: number;
   mounted: boolean;
   alive: boolean;
+  /** The player's level in a hero run. */
+  level?: number;
+  /** His weapon is out: only then are the levels and the health of others shown. */
+  drawn?: boolean;
+  /** Off his feet in deep water: the height of its surface, and whether he is under it. */
+  water?: { surface: number; under: boolean };
 }
 
+export type SwimmerKind = 'trout' | 'perch' | 'carp' | 'herring' | 'pike' | 'wels' | 'shark';
+/** A fish (sim/wilds/waters.ts), drawn by the renderer: middle of its body, the way it heads, its length (m), how hard the tail beats. */
+export interface SwimmerView { id: number; kind: SwimmerKind; x: number; y: number; z: number; yaw: number; pitch: number; size: number; beat: number; dead?: boolean; badge?: { level: number; foe?: boolean; hp?: number } }
+
+/** A bird in the air (sim/hero/post.ts), drawn by the renderer: how hard it beats its wings (0 glides), the roll of a turn (rad), a letter at its leg. */
+export interface FlyerView { id: number; x: number; y: number; z: number; yaw: number; bank: number; beat: number; letter?: boolean }
+
 /** Read-only per-frame view of the simulation. Returned arrays may be reused; don't keep them. */
+/** Marks along the way to go: x, z and the way each points (yaw), `n` of them; `version` moves when they are laid anew. */
+export interface LeadView { version: number; n: number; marks: Float32Array }
+
 export interface SimView {
   readonly world: WorldModel;
   clock(): ClockView;
@@ -489,12 +526,19 @@ export interface SimView {
   worldPropsVersion?(): number;
   worldProps?(): readonly WorldPropView[];
   worldMarkers?(): readonly WorldMarker[];
+  /** The marks on the ground towards the followed task (player/lead.ts), or null. */
+  lead?(): LeadView | null;
   /** Floating texts since the last call (drained). */
   drainFloaters?(): readonly FloatText[];
+  /** Things struck since the last call (drained). */
+  drainKnocks?(): readonly PropKnock[];
   // ---- civilization pass (optional) ----
   /** The lords' flags in the places round the focus; `bannersVersion` moves when any goes up, comes down or changes arms. */
   banners?(): readonly BannerView[];
   bannersVersion?(): number;
+  /** The fish in the water round the player. */
+  flyers?(): readonly FlyerView[];
+  swimmers?(): readonly SwimmerView[];
   /** The torches of the places round the focus. */
   torches?(): readonly TorchView[];
   torchesVersion?(): number;

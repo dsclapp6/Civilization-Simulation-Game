@@ -29,6 +29,11 @@ export function readSettings(profile: Profile): Settings {
     out.askBeforeLiveAs = DEFAULT_SETTINGS.askBeforeLiveAs;
     out.thirdPersonDefault = true;
   }
+  // the pixel look was the default until the realistic one (Dec 2026): move a profile over once; choosing pixels again is kept
+  if (raw.realisticDefault !== true) {
+    out.pixelTextures = DEFAULT_SETTINGS.pixelTextures;
+    out.realisticDefault = true;
+  }
   return out as unknown as Settings;
 }
 

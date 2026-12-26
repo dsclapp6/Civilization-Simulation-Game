@@ -70,6 +70,7 @@ export interface BelowSave {
 
 /** What the module asks of the hero. */
 export interface BelowHost extends HeroCore {
+  lordOf(sid: number): PersonId;
   readonly rev: number;
   addItem(def: string, level: number, why: string, by?: ItemInst['by']): number;
   giveLoot(source: LootSource, level: number, why: string): void;
@@ -419,7 +420,7 @@ export class Below {
       return;
     }
     if (had) this.empty(had);
-    const rng = this.sim.rng('hero.below'), n = great ? 6 : 3, level = clamp(this.H.levelAt(s.x, s.z), 1, 40);
+    const rng = this.sim.rng('hero.below'), n = great ? 6 : 3, level = clamp(Math.min(this.H.levelAt(s.x, s.z), this.cap(sid)), 1, 40);
     const g: Gaol = { day: this.H.day, level, held: [], crimes: [], open: 0, men: [] };
     const kinds: CareerId[] = great ? ['soldier', 'archer', 'man_at_arms', 'soldier', 'knight', 'man_at_arms'] : ['soldier', 'archer', 'man_at_arms'];
     // the first cell is the one with the loose stone in it: it is kept for him, should it ever come to that
@@ -447,7 +448,7 @@ export class Below {
     const s = this.sim.world.settlements[sid], had = S.sewers[sid];
     if (had && this.H.day - had.day < REFILL) return;
     if (had) this.empty(had);
-    const level = clamp(this.H.levelAt(s.x, s.z) - 1, 1, 40), q: Sewer = { men: [], day: this.H.day, known: true, grate: had?.grate };
+    const level = clamp(Math.min(this.H.levelAt(s.x, s.z), this.cap(sid)) - 1, 1, 40), q: Sewer = { men: [], day: this.H.day, known: true, grate: had?.grate };
     for (let i = 0; i < 3; i++) q.men.push(this.make(sid, 'outlaw', level + (i ? 0 : 2), 1).id);
     S.sewers[sid] = q;
   }
@@ -493,7 +494,7 @@ export class Below {
   /** Does this door open to this body? */
   private opens(p: PersonId, door: number): boolean {
     const g = this.gaol();
-    if (g?.men.includes(p)) return this.bound.visiting() === door || (door < g.held.length ? !!(g.open & (1 << door)) : false);
+    if (g?.men.includes(p)) return this.bound.visiting() === door || (door < g.held.length ? !!(g.open & (1 << door)) : !!this.plan && door === vaultDoor(this.plan) && !!(g.vault || g.keys));
     return this.barred(door) === '';
   }
 
@@ -507,7 +508,7 @@ export class Below {
       return g.keys ? `Locked. You have the key: turn it.` : 'Locked. The gaoler has the keys.';
     }
     if (door === this.plan.main) return 'The stairhead. Go up when you are ready.';
-    if (door === vaultDoor(this.plan)) return g.vault || g.keys ? '' : 'The armoury. Oak and iron, and a lock as big as your hand.';
+    if (door === vaultDoor(this.plan)) return g.vault || g.keys ? '' : 'The armory. Oak and iron, and a lock as big as your hand.';
     return '';
   }
 
@@ -568,6 +569,49 @@ export class Below {
   }
   /** The others will hear of it in so many seconds. */
   hear(seconds: number): void { this.alarmAt = this.clock + seconds; }
+  /** How hard the place may be for him, whatever the country would call for (stroke.ts). */
+  cap: (sid: number) => number = () => 40;
+  /** Somebody in every cell but the first: his own lord's people, most of them, and glad to see him. */
+  crowd(): void {
+    const g = this.gaol(), at = this.where, Z = this.zone;
+    if (!g || !at || !Z) return;
+    const rng = this.sim.rng('hero.below'), kinds: CareerId[] = ['man_at_arms', 'archer', 'soldier', 'knight', 'soldier'];
+    for (let i = 1; i < g.held.length; i++) {
+      if (this.person(g.held[i]) || g.open & (1 << i)) continue;
+      const c = kinds[(i - 1) % kinds.length], p = this.make(at.sid, c, clamp(g.level - 1 + (c === 'knight' ? 1 : 0), 1, 40), c === 'knight' ? 4 : 3), m = this.mark(`bars${i}`);
+      p.flags.cell = true;
+      g.held[i] = p.id; g.crimes[i] = [4, 8, 3, 7, rng.int(0, 6)][(i - 1) % 5];
+      if (m) { Z.summon(p.id, m.wx, m.wz, m.wyaw, { main: 'none', off: 'none', y: m.wy }); Z.command(p.id, { kind: 'perform', anim: 'idle', seconds: 1e7 }); }
+    }
+    this.touch();
+  }
+  private onward(what: 'cross' | 'cells' | 'arms' | 'up'): { x: number; z: number; label: string } | null {
+    const g = this.gaol(), at = (name: string, label: string): { x: number; z: number; label: string } | null => { const m = this.mark(name); return m ? { x: m.wx, z: m.wz, label } : null; };
+    if (what === 'cross') return at('cross', 'The drain in the roof');
+    if (what === 'arms') return at('arms', 'The armory');
+    if (what === 'up') return at('up', 'The stair');
+    if (!g) return null;
+    if (!g.keys) { const a = this.person(g.men[0]) ? this.zone?.agent(g.men[0]) : null; return a ? { x: a.x, z: a.z, label: 'The gaoler, and his keys' } : at('table', 'The gaoler\'s keys'); }
+    const i = g.held.findIndex((id, k) => !!this.person(id) && !(g.open & (1 << k)));
+    return i >= 0 ? at(`bars${i}`, 'A locked cell') : null;
+  }
+  /** Those still behind bars. */
+  heldLeft(): number { const g = this.gaol(); return g ? g.held.filter((id, i) => !!this.person(id) && !(g.open & (1 << i))).length : 0; }
+  /** More of the guard come down from the castle, and at him. */
+  relief(n: number): void {
+    const g = this.gaol(), at = this.where, Z = this.zone, m = this.mark('foot') ?? this.mark('up');
+    if (!g || !at || !Z || !m) return;
+    const men: PersonId[] = [], o = { x: 0, z: 0 };
+    for (let i = 0; i < n; i++) {
+      const p = this.make(at.sid, i ? 'soldier' : 'man_at_arms', g.level - (i ? 3 : 1), i ? 2 : 3);
+      o.x = m.wx + Math.sin(i * 2.1) * 1.1; o.z = m.wz + Math.cos(i * 2.1) * 1.1;
+      if (!Z.nav.walkable(o.x, o.z)) { o.x = m.wx; o.z = m.wz; }
+      Z.summon(p.id, o.x, o.z, m.wyaw, { main: i ? 'spear' : 'sword', off: i ? 'none' : 'shield_heater', y: Z.nav.groundY(o.x, o.z) });
+      men.push(p.id);
+    }
+    g.men.push(...men);
+    this.rouse(men[0], 'Down there! They have the armory! Take them!', true);
+  }
   /** As many keepers as before, the fallen replaced. */
   replace(men: readonly PersonId[], sid: number, level: number): PersonId[] {
     return men.map((id, i) => (this.person(id) ? id : i ? this.make(sid, 'soldier', level - (i > 1 ? 1 : 0), 2).id : this.gaoler(sid, level).id));
@@ -709,7 +753,7 @@ export class Below {
       const p = this.person(id);
       if (p && this.wasIn.has(id)) { p.health.hp = Math.min(p.health.hp, 0.1); Z.dismiss(id); }
     }
-    if (g && !this.standingMan(g.men[0]) && !g.keys) this.takeKeys('The gaoler\'s ring of keys is yours: the cells, and the armoury.');
+    if (g && !this.standingMan(g.men[0]) && !g.keys) this.takeKeys('The gaoler\'s ring of keys is yours: the cells, and the armory.');
     if (q && !q.men.some((id) => this.standingMan(id)) && !q.grate) { q.grate = true; this.H.notify('quest', 'The key to the bars hangs round their chief\'s neck. It is yours.'); }
     if (g && this.l && !g.men.some((id) => this.standingMan(id))) this.H.notify('gain', 'Nobody is left to keep the place. Open what you like.');
     this.wasIn.clear();
@@ -799,8 +843,8 @@ export class Below {
       if (!g.keys) at(T.keys, 'keys', 'A ring of keys on a hook');
       at(T.chest, 'chest', d.below?.bound && !d.below.bound.got ? 'The chest your arms are in' : 'The guardroom chest', !!d.below?.bound && !d.below.bound.got);
       at(T.up, 'up', 'The stairhead'); at(T.drain, 'drain', 'The drain in the floor');
-      if (!g.arms) at(T.arms, 'arms', 'The racks of the armoury');
-      if (!g.vault && !g.keys) at(T.vault, 'vault', 'The armoury door');
+      if (!g.arms) at(T.arms, 'arms', 'The racks of the armory');
+      if (!g.vault && !g.keys) at(T.vault, 'vault', 'The armory door');
     }
     this.bound.near(at);
     return out;
@@ -905,7 +949,7 @@ export class Below {
       ? { id: 'below.down', label: 'Climb down the drain, into the sewer', seconds: 2, anim: 'kneel', data: { kind: 'sewer', sid: this.where!.sid, at: 'cross' }, ...this.busy() }
       : { id: 'below.leave', label: 'Crawl out by the drain, under the walls', seconds: 2.4, anim: 'kneel', data: { by: 'drain' }, ...this.busy() });
     else if (c === T.arms) opt({ id: 'below.arms', label: 'Take what you want from the racks', seconds: 3, anim: 'work_lift', priority: 97, preview: 'A new weapon, and whatever else is worth carrying', enabled: !this.friendly(this.where!.sid), reason: 'These are your lord\'s. He counts them.' });
-    else if (c === T.vault) opt({ id: 'below.vault', label: d.cls === 'thief' ? 'Pick the armoury lock' : 'Break in the armoury door', seconds: d.cls === 'thief' ? 5 : this.heavy() ? 6 : 10, anim: d.cls === 'thief' ? 'kneel' : 'work_axe', priority: 80, preview: d.cls === 'thief' ? 'Quietly' : 'They will hear it', enabled: !this.friendly(this.where!.sid), reason: 'It is your own lord\'s armoury.' });
+    else if (c === T.vault) opt({ id: 'below.vault', label: d.cls === 'thief' ? 'Pick the armory lock' : 'Break in the armory door', seconds: d.cls === 'thief' ? 5 : this.heavy() ? 6 : 10, anim: d.cls === 'thief' ? 'kneel' : 'work_axe', priority: 80, preview: d.cls === 'thief' ? 'Quietly' : 'They will hear it', enabled: !this.friendly(this.where!.sid), reason: 'It is your own lord\'s armory.' });
     void S;
   }
 
@@ -945,7 +989,7 @@ export class Below {
       case 'below.fine': { const p = this.person(g?.held[x.cell ?? 0]); if (!p) return { ok: false }; me.money -= this.fine(p); this.sim.state.touch(me); return this.free(x.cell ?? 0, 'fine'); }
       case 'below.ask': { const p = this.person(g?.held[x.cell ?? 0]); if (p) Z.say(p.id, CRIMES[g!.crimes[x.cell ?? 0]]?.line ?? 'Nothing.', 5); return { ok: true, message: p && g?.keys ? undefined : 'Find the keys, and he is your man.' }; }
       case 'below.gossip': { const n = g!.held.filter((id) => this.person(id)).length; Z.say(g!.men[0], n ? 'Pay a man\'s fine and he is yours. It is all in the book.' : 'Empty. I could let you a cell by the week.', 5); return { ok: true, message: n ? `${n} in the cells. Go up to a cell door to pay what a man owes.` : 'The cells are empty.' }; }
-      case 'below.keys': { this.takeKeys('The keys are cold and heavy, and there are nine of them. The cells, and the armoury.'); return { ok: true }; }
+      case 'below.keys': { this.takeKeys('The keys are cold and heavy, and there are nine of them. The cells, and the armory.'); return { ok: true }; }
       case 'below.chest': {
         if (!g || g.chest) return { ok: false, message: 'It is empty.' };
         g.chest = true;
@@ -954,7 +998,7 @@ export class Below {
         return { ok: true, message: `Fines, fees and somebody's wedding ring: ${formatMoney(n)}.` };
       }
       case 'below.arms': return this.raid();
-      case 'below.vault': { if (g) { g.vault = true; if (this.l && this.plan) Z.doorBook?.pass(this.l.id, vaultDoor(this.plan), 8); this.touch(); if (d.cls !== 'thief') this.noise('The armoury! He is in the armoury!'); } return { ok: true, message: 'The lock gives. Steel, floor to ceiling.' }; }
+      case 'below.vault': { if (g) { g.vault = true; if (this.l && this.plan) Z.doorBook?.pass(this.l.id, vaultDoor(this.plan), 8); this.touch(); if (d.cls !== 'thief') this.noise('The armory! He is in the armory!'); } return { ok: true, message: 'The lock gives. Steel, floor to ceiling.' }; }
       case 'below.hoard': {
         if (!q || q.hoard) return { ok: false };
         q.hoard = true;
@@ -994,10 +1038,14 @@ export class Below {
     if (!g || !d || g.arms) return { ok: false, message: 'The racks are bare.' };
     g.arms = true;
     const got = newWeapon(this.H, this.sim.rng('hero.below'), g.level);
-    this.H.giveLoot('armoury', g.level, 'From the armoury');
-    for (const id of this.present()) { const p = this.person(id); if (p && d.retinue?.includes(id)) { p.lvl = Math.min(40, (p.lvl ?? 1) + 1); delete p.flags.cell; this.sim.state.touch(p); } }
-    this.H.gainXp(30 + g.level * 5, 'the armoury emptied');
-    this.sim.services.standing?.change(this.where!.sid, -6, 'their armoury was robbed');
+    this.H.giveLoot('armoury', g.level, 'From the armory');
+    for (const id of this.present()) { const p = this.person(id); if (p && d.retinue?.includes(id)) { p.lvl = Math.min(40, (p.lvl ?? 1) + 2); p.health.hp = 1; if (p.career === 'soldier') p.career = 'man_at_arms'; delete p.flags.cell; this.sim.state.touch(p);
+      // each with something in his hands now
+      const ag = this.zone?.agent(id) as { draw?: { mainHand: HeldItem; offHand: HeldItem } } | null | undefined, arms = fieldArms(p);
+      if (ag?.draw) { ag.draw.mainHand = arms.main; ag.draw.offHand = arms.off; }
+    } }
+    this.H.gainXp(30 + g.level * 5, 'the armory emptied');
+    this.sim.services.standing?.change(this.where!.sid, -6, 'their armory was robbed');
     this.touch();
     return { ok: true, message: `${got ? `${got}. ${WIELD} ` : ''}${this.present().length ? 'Your people go along the racks like children at a fair.' : 'You take what you can carry.'}` };
   }
@@ -1006,6 +1054,7 @@ export class Below {
     return {
       near: (x, z, r) => this.near(x, z, r),
       ways: (sid) => this.gratings(sid),
+      onward: (what) => this.onward(what),
       inside: () => { const at = this.where; return at ? { kind: at.kind, settlement: at.sid, building: at.bid, captive: !!this.H.data()?.below?.bound } : null; },
       barred: (door) => this.barred(door),
       props: () => this.props(),

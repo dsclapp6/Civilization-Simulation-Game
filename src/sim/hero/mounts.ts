@@ -24,10 +24,10 @@ export interface HorseKind {
 
 export const HORSES: readonly HorseKind[] = [
   { tier: 0, name: 'Old Dapple', about: 'an old plough mare: slow, and nothing on her but a blanket', speed: 0.7, hp: 70, price: 0, level: 1, coat: 0x9d9689, barded: false },
-  { tier: 1, name: 'a rouncey', about: 'a plain riding horse, a good deal quicker than a plough mare; no armour', speed: 0.88, hp: 110, price: 110, level: 2, coat: 0x7a5032, barded: false },
-  { tier: 2, name: 'a courser', about: 'long in the leg and quick: the fastest thing on the road; no armour', speed: 1.04, hp: 130, price: 340, level: 7, coat: 0x3e2a1c, barded: false },
+  { tier: 1, name: 'a rouncey', about: 'a plain riding horse, a good deal quicker than a plough mare; no armor', speed: 0.88, hp: 110, price: 110, level: 2, coat: 0x7a5032, barded: false },
+  { tier: 2, name: 'a courser', about: 'long in the leg and quick: the fastest thing on the road; no armor', speed: 1.04, hp: 130, price: 340, level: 7, coat: 0x3e2a1c, barded: false },
   { tier: 3, name: 'a destrier in a quilted trapper', about: 'a war horse, heavy and brave; the quilting turns arrows and cuts', speed: 0.98, hp: 220, price: 720, level: 13, coat: 0x5a4030, barded: true },
-  { tier: 4, name: 'an armoured destrier', about: 'the best of the great studs, in mail and plate from the ears to the tail', speed: 1.08, hp: 340, price: 1600, level: 21, coat: 0x2a2422, barded: true },
+  { tier: 4, name: 'an armored destrier', about: 'the best of the great studs, in mail and plate from the ears to the tail', speed: 1.08, hp: 340, price: 1600, level: 21, coat: 0x2a2422, barded: true },
 ];
 /** What a hired livery horse goes like, against a good riding horse. */
 export const LIVERY_SPEED = 0.86;

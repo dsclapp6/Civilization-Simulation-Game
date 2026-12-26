@@ -41,6 +41,16 @@ export const RACK_SIZE = 4;
 /** How many of a stall's pieces are the thing the place is known for. */
 export const FAMED_WARES: Record<BazaarTier, number> = { village: 1, town: 3, city: 5 };
 
+/** And how many are harness, whatever else there is: body armour first, then helms and shields. A village has a piece or two. */
+export const ARMOUR_WARES: Record<BazaarTier, number> = { village: 2, town: 4, city: 7 };
+const HARNESS: ReadonlySet<string> = new Set(['body', 'head', 'off']);
+
+/** Where a town's bazaar is kept: under the guildhall; where there is none, in whatever else of the market has a roof. */
+export const BAZAAR_HOMES: readonly string[] = ['guildhall', 'market_hall', 'warehouse', 'market_cross', 'market_stall'];
+/** The counters are kept from eight until seven in the evening. */
+export const SHOP_HOURS: readonly [number, number] = [8 / 24, 19 / 24];
+export function shopOpen(absDay: number): boolean { const t = absDay - Math.floor(absDay); return t >= SHOP_HOURS[0] && t < SHOP_HOURS[1]; }
+
 export interface Ware { index: number; kind: 'item' | 'book'; def?: string; level?: number; by?: ItemInst['by']; price: number; sold: boolean; name?: string }
 
 const BOOK_NAMES = ['The Book of the Sword', 'Vegetius on War', 'The Master\'s Fencing Book', 'The Art of the Bow', 'The Rule of the Temple', 'A Book of Stratagems', 'The Treatise on Jousting', 'Notes of an Old Captain'];
@@ -58,7 +68,9 @@ export function bazaarStock(seed: string, s: Settlement, tier: BazaarTier, week:
     const rarity = rng.weighted<Rarity>(RARITIES, BAZAAR_RARITY[tier]);
     // first the thing the place is known for, if a man of his kind has any use of it
     const famed = craft && i < FAMED_WARES[tier] ? rollItem(rng, cls, rarity === 'legendary' ? 'rare' : rarity, band + 2, taken, undefined, (d) => craftOfItem(d) === craft.craft) : null;
-    const def = famed ?? rollItem(rng, cls, rarity, band + 2, taken);
+    const nth = i - FAMED_WARES[tier];
+    const harness = !famed && nth >= 0 && nth < ARMOUR_WARES[tier] ? rollItem(rng, cls, rarity, band + 2, taken, undefined, (d) => (nth % 2 === 0 ? d.slot === 'body' : HARNESS.has(d.slot))) : null;
+    const def = famed ?? harness ?? rollItem(rng, cls, rarity, band + 2, taken);
     if (!def) continue;
     if (def.rarity === 'legendary') taken.add(def.id);
     const level = Math.min(top, rollLevel(rng, Math.min(top, band + (tier === 'city' ? 1 : 0))));

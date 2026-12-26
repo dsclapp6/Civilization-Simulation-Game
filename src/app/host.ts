@@ -157,7 +157,7 @@ export class AppHost implements UiHost {
       const seed = opts.seed ?? this.env.params.get('seed') ?? randomSeed();
       const t0 = performance.now();
       // new games have the hero pass's highland villages; the option is saved, so the world regenerates the same on load
-      const worldOptions = { highland: true, moreVillages: true, greatCastles: true, famedCities: true, closedWalls: true, greatCities: true };
+      const worldOptions = { highland: true, moreVillages: true, greatCastles: true, famedCities: true, closedWalls: true, greatCities: true, concentric: true, castleLands: true, broad: true };
       const [{ backgroundWorld }, { Simulation }] = await Promise.all([import('../world/background'), import('../sim/sim')]);
       const world = await backgroundWorld(seed, worldOptions);
       const t1 = performance.now();
@@ -271,7 +271,7 @@ export class AppHost implements UiHost {
       profile: params.has('profile') || params.has('debug') || params.has('shots'),
       adaptive: (params.has('adaptive') || (!params.has('shots') && !params.has('autostart'))) && this.settingsObj.adaptiveResolution !== false,
       labels: this.settingsObj.labels,
-      look: this.settingsObj.pixelTextures === false ? 'photo' : 'pixel',
+      look: this.settingsObj.pixelTextures ? 'pixel' : 'photo',
       preserveDrawingBuffer: params.has('shots') || params.has('autostart'),
       devZone: params.has('devzone'),
       fakeObjectives: params.has('fakeobjectives'),

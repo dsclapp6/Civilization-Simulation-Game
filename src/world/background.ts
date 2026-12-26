@@ -1,8 +1,10 @@
 import { prepareEngine } from '../engine/kernels';
 import { World } from './world';
-import type { WorldGenOptions, WorldModel } from './types';
+import { setWorldSize, type WorldGenOptions, type WorldModel } from './types';
 
 export async function backgroundWorld(seed: string, opts?: WorldGenOptions): Promise<WorldModel> {
+  // (the worker sets its own; here the size is that of the land about to come back)
+  setWorldSize(!!opts?.broad);
   const ready = prepareEngine();
   if (typeof Worker !== 'undefined') {
     let worker: Worker | undefined;

@@ -15,6 +15,8 @@ import { fullName, NONE, type Person, type PersonId } from '../state';
 import * as C from './campaign';
 import { xpForTask } from './progress';
 import { drained, gates, gatesHint, gatesSpot, gatesTask, insidePeople, innerGate, keys, letGo, type KeyState } from './inside';
+import { strokeHint, strokeSpot, strokeTask, strokeTick, firstCity, type Stroke, type StrokeBelow } from './stroke';
+import { endNemesis } from './turncoat';
 import type { HeroTask } from './types';
 
 export interface MissionState {
@@ -37,6 +39,8 @@ export interface MissionState {
   heart?: number;
   /** The task is a stroke in a siege under way: a success opens the gates to the host. */
   siege?: boolean;
+  /** throne: his first city, taken from beneath (stroke.ts). */
+  under?: Stroke;
   /** throne, in a city: the keys of the castle's own gate, and who has them (inside.ts). */
   keys?: KeyState;
   /** gates: the gate to be opened; the sergeant was talked away, and how often he was spoken to; how sure the watch is of him; those let in. */
@@ -68,6 +72,8 @@ export interface MissionPorts {
   mounted: boolean;
   band: readonly PersonId[];
   standing(sid: number, by: number, why: string): void;
+  /** What lies under the place (below.ts); absent where nothing does. */
+  below?: StrokeBelow;
   /** Sets the hero down somewhere else (dragged out of a hall he was beaten in). */
   castOut?(x: number, z: number, yaw: number): void;
   done(t: HeroTask): void;
@@ -148,16 +154,25 @@ export function missionOffers(H: C.HeroCore, lord: Person, roll: (salt: string) 
     const s = near[Math.floor(roll('which') * near.length)];
     if (s) out.push(reliefTask(H, lord.id, s, C.targets(H, 1)[0] ? H.foreignHouseOf(C.targets(H, 1)[0].sid) : 0));
   }
-  if (d.level >= 9 && !busy('gates') && roll('drain') < 0.7) {
+  // his first city: the nearest there is, however far, and never by storm (stroke.ts)
+  if (d.level >= 9 && !busy('throne') && !busy('gates')) {
+    const s = w.settlements.filter((q) => q.kind === 'city' && !!H.foreignHouseOf(q.id) && firstCity(H, q.id)).sort((a, b) => Math.hypot(a.x - home.x, a.z - home.z) - Math.hypot(b.x - home.x, b.z - home.z))[0];
+    const task = s ? strokeTask(H, lord.id, s) : null;
+    if (task) out.push(task);
+  }
+  if (d.level >= 9 && !busy('gates') && d.firstCity !== undefined && roll('drain') < 0.7) {
     const t = C.targets(H, 16).filter((q) => drained(w.settlements[q.sid]) && q.level <= d.level + 5);
     const pick = t[Math.floor(roll('city') * t.length)];
-    const task = pick ? gatesTask(H, lord.id, w.settlements[pick.sid]) : null;
+    const s = pick ? w.settlements[pick.sid] : undefined;
+    const task = s ? gatesTask(H, lord.id, s) : null;
     if (task) out.push(task);
   }
   if (d.level >= 12 && !busy('throne')) {
     const t = C.targets(H, 12).filter((q) => ['town', 'city', 'castle'].includes(q.kind) && q.level <= d.level + 5);
     const pick = t[Math.floor(roll('hall') * t.length)];
-    const task = pick ? throneTask(H, lord.id, w.settlements[pick.sid]) : null;
+    // (a lord who has taken in another's man would like that other out of his chair)
+    const old = d.nemesis && H.foreignHouseOf(d.nemesis.sid) ? w.settlements[d.nemesis.sid] : undefined;
+    const task = (old ? throneTask(H, lord.id, old) : null) ?? (pick ? throneTask(H, lord.id, w.settlements[pick.sid]) : null);
     if (task) out.push(task);
   }
   return out;
@@ -182,9 +197,13 @@ export function make(P: MissionPorts, s: Settlement, career: CareerId, level: nu
   return p;
 }
 
+/** The place has fallen meanwhile, by whatever hand (the hall's own rule sees to it). */
+const H0 = (P: MissionPorts, m: MissionState): boolean => !P.H.foreignHouseOf(m.sid);
+
 export function missionTick(P: MissionPorts, t: HeroTask): void {
   const m = t.ms;
   if (!m || t.state !== 'active' || m.stage === 'won' || m.stage === 'lost') return;
+  if (m.under && (H0(P, m) || strokeTick(P, m))) { if (H0(P, m)) throne(P, t, m); return; }
   if (m.kind === 'relief') relief(P, t, m); else if (m.kind === 'gates') gates(P, t, m); else throne(P, t, m);
 }
 
@@ -293,7 +312,7 @@ function throne(P: MissionPorts, t: HeroTask, m: MissionState): void {
     // somebody inside has been paid: the gate he comes to by night is not barred
     if (dist < 400) postern(P, m, s);
     // the castle in a city has a gate of its own, and that one nobody has been paid for
-    keys(P, m, s);
+    if (!m.under) keys(P, m, s);
     if (H.day < m.since || dist > HALL_NEAR) return;
     const n = Math.max(2, (GUARDS[s.kind] ?? 3) - (m.did?.bell ? 1 : 0) - (m.did?.ale ? 1 : 0));
     setOut(P, m, s, n);
@@ -386,7 +405,9 @@ export function win(P: MissionPorts, t: HeroTask, m: MissionState, s: Settlement
   H.notify('quest', text);
   const mil = sim.services.military as { surrender?(settlement: number): boolean; occupy?(settlement: number, by: number): void } | undefined;
   // before the walls stands a host: the gates are opened to it. Else the place changes hands with its lord
-  if (!mil?.surrender?.(m.sid)) { mil?.occupy?.(m.sid, H.houseOfPerson(d.liege)); C.conquered(H, m.sid); }
+  if (!mil?.surrender?.(m.sid)) { mil?.occupy?.(m.sid, H.houseOfPerson(d.liege)); C.conquered(H, m.sid, !!m.under); }
+  if (m.under) d.firstCity = m.sid;
+  if (d.nemesis?.sid === m.sid) endNemesis(H, 'The lord you left has lost his own hall to you. He has nobody to send after you now.');
   void s;
   H.touch();
   P.done(t);
@@ -423,7 +444,7 @@ export function missionEnd(P: Pick<MissionPorts, 'H' | 'zone' | 'combat'>, t: He
   if (!m) return;
   const st = P.H.sim.state;
   if (m.kind !== 'relief') letGo(P.H, m.sid);
-  for (const id of [...m.foes, ...(m.riders ?? []), ...insidePeople(m)]) {
+  for (const id of [...m.foes, ...(m.riders ?? []), ...(m.under?.yard ?? []), ...insidePeople(m)]) {
     const p = st.persons.get(id);
     if (!p || P.combat?.isFighting(id)) continue;
     P.zone?.dismiss?.(id);
@@ -437,6 +458,8 @@ export function missionHint(H: C.HeroCore, t: HeroTask, at: { x: number; z: numb
   const m = t.ms;
   if (!m) return undefined;
   if (m.kind === 'gates') return gatesHint(H, m, at);
+  const first = m.under ? strokeHint(H, m) : undefined;
+  if (first) return first;
   if (m.kind === 'relief') return m.stage === 'on' ? 'Ride them down.' : 'There is no time: take a horse.';
   if (m.keys && !m.keys.open) return m.keys.got ? 'E on the inner gate: you have the keys.' : 'The inner gate is locked. The captain before it has the keys on his belt: cut them from it, buy them, or take them off him.';
   return m.stage === 'on' ? 'Beat him, or get out by the way you came.' : 'In by the gate, and to the hall where he sits. The barracks and the keep have arms in them, if you want better ones.';
@@ -448,6 +471,8 @@ export function missionSpot(H: C.HeroCore, t: HeroTask, at: { x: number; z: numb
   if (!m) return null;
   const s = H.sim.world.settlements[m.sid];
   if (m.kind === 'gates') return gatesSpot(H, m, at);
+  const first = m.under ? strokeSpot(H, m, at) : null;
+  if (first) return first;
   if (m.kind === 'throne' && m.keys && !m.keys.open) { const g = innerGate(H.sim, m.sid); if (g) return { x: g.x, z: g.z, label: m.keys.got ? 'The inner gate' : 'The captain of the watch, and his keys' }; }
   if (m.kind === 'throne') { const b = seatOf(H.sim, m.sid); if (b) return { x: b.x, z: b.z, label: `The hall of ${s?.name ?? ''}` }; }
   return m.stage === 'on' && m.x !== undefined ? { x: m.x, z: m.z!, label: 'The fight' } : s ? { x: s.x, z: s.z, label: s.name } : null;

@@ -64,12 +64,39 @@ export function ovFor(mat: RoofMat): { ov: number; gov: number } {
   }
 }
 
+/**
+ * No street is built all alike: the four models of a kind (Ctx.bucket) differ in what their walls are made of, how they
+ * are framed and what covers them, always within what the culture builds with. The covering keeps its reach (`ovFor`), so
+ * doors and rooms stay where they are.
+ */
+function localLook(ctx: Ctx, o: VernOpts, q: number): { wall: WallKind; upper: WallKind; frame: FrameKind; upperFrame: FrameKind; roofMat: RoofMat } {
+  const s = ctx.s, k = ctx.bucket ?? 0, two = (o.storeys ?? 1) > 1;
+  let wall = o.wall ?? s.homeWall[q], frame = o.frame ?? s.homeFrame[q], roofMat = o.roofMat ?? s.homeRoof[q];
+  let upper = wall, upperFrame = frame;
+  if (!o.wall && !o.frame) {
+    if (wall === 'daub' || wall === 'render') {
+      if (k === 1 && q >= 1) { wall = upper = 'brick'; }                                       // brick laid between the timbers
+      else if (k === 2 && two) { wall = 'rubble'; frame = 'none'; }                             // a stone house below, timber above
+      else if (k === 2 && q >= 1 && frame !== 'cruck') { wall = upper = 'rubble'; frame = upperFrame = 'none'; }
+      else if (k === 3 && frame === 'box') frame = upperFrame = 'square';
+      else if (k === 3 && frame === 'close') { frame = 'fachwerk'; upperFrame = 'fachwerk'; }
+    } else if (wall === 'stone' && k === 1) { wall = 'brick'; upper = 'brick'; }
+    else if (wall === 'stone' && k === 2) upper = 'whitewash';
+    else if (wall === 'rubble' && k === 3) { wall = upper = 'whitewash'; }
+    else if (wall === 'planks' && k === 2) { wall = 'rubble'; if (!two) upper = 'rubble'; }
+  }
+  if (!o.roofMat) {
+    if (roofMat === 'tile' && k === 2) roofMat = 'stoneslate';
+    else if (roofMat === 'slate' && k === 3) roofMat = 'shingle';
+  }
+  return { wall, upper, frame, upperFrame, roofMat };
+}
+
 export function vernacular(ctx: Ctx, o: VernOpts): VernResult {
   const { b, s, r, lod } = ctx;
   const q = Math.max(1, Math.min(3, o.q)) - 1;
-  const wall = o.wall ?? s.homeWall[q];
-  const frame = o.frame ?? s.homeFrame[q];
-  const roofMat = o.roofMat ?? s.homeRoof[q];
+  const look = localLook(ctx, o, q);
+  const { wall, frame, roofMat } = look;
   const { ov, gov } = ovFor(roofMat);
   const storeys = o.storeys ?? 1;
   const leanW = o.lean ? 1.6 : 0;
@@ -116,8 +143,8 @@ export function vernacular(ctx: Ctx, o: VernOpts): VernResult {
   void front;
   const st: StoreyOpts[] = [{ h: wallH, wall, frame, openings: ground, quoins: wall === 'stone' }];
   if (storeys > 1) {
-    const uw = o.upperWall ?? wall;
-    const uf = o.upperFrame ?? (frame === 'box' ? 'close' : frame);
+    const uw = o.upperWall ?? look.upper;
+    const uf = o.upperFrame ?? (look.upperFrame === 'box' ? 'close' : look.upperFrame);
     const ups: Opening[] = [];
     ups.push(...windowRow(axisZ ? 'pz' : 'pz', axisZ ? sideLenOf(rect, 'pz') : L + 0, axisZ ? 1 : (o.frontWindows ?? 3), { w: winW, h: winH * 0.95, y: 0.75, frame: uw === 'stone' ? 'stone' : 'timber', shutters: uw !== 'stone' }));
     ups.push(...windowRow(back, axisZ ? Dp : L, 1, { w: winW * 0.85, h: winH, y: 0.75, frame: uw === 'stone' ? 'stone' : 'timber', shutters: false }));

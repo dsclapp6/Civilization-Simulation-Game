@@ -5,22 +5,24 @@
 //   sow     — seed and cover: the furrow asks for J (drop the seed) or K (cover it) — keep up with it.
 //   steady  — a wound to bind, a pot to stir, a thread to spin: hold J to lift the needle and keep it in the band
 //             as it drifts.
+//   lock    — a lock to pick: press as the pick crosses the pin; a better lock has narrower pins and a quicker spring.
 //   aim     — the bow: hold J to draw (the aim steadies as the string comes back), let go on the mark.
 // Each stroke is scored 0..1 and given to the action runner (`sim.actions.perform`): good strokes finish the bout
-// sooner, and the bout's mean is the worker's hand — more experience, a better piece, a better-bound wound. Not
-// playing is no worse than before. The logic (`MiniLogic`) is pure, for the tests; `MiniGameView` draws it.
-// Work pass (docs/WORK.md): nothing is scored until the player's first key of the bout (ignoring the game costs nothing);
+// sooner, and the bout's mean is the worker's hand — more experience, a better piece, a better-bound wound. The game
+// has to be won: a bout nobody played, or one played badly (sim/actions.ts WIN_HAND), comes to nothing. The logic (`MiniLogic`) is pure, for the tests; `MiniGameView` draws it.
+// Work pass (docs/WORK.md): nothing is scored until the player's first key of the bout;
 // every bout starts a fresh game; while the game is paused keys are taken but play nothing; the card says what the hand
 // has given so far (the bout this much quicker); K is taken only by the game that uses it (seed and cover).
 import { h } from '../core/dom';
 import { keycap } from '../components/widgets';
 import { Learned } from '../core/hints';
 
-export type MiniKind = 'rhythm' | 'sow' | 'steady' | 'aim';
+export type MiniKind = 'rhythm' | 'sow' | 'steady' | 'aim' | 'lock';
 
 /** Which game a bout plays, from its option id and animation (null: nothing to play — rest, talk, waiting). */
 export function miniKindOf(id: string, anim: string): MiniKind | null {
   if (!id || /^(recuperate|sleep|rest|wait|pray|talk|eat|read|wounds)/.test(id) || /\.(wait|hire_on)$/.test(id)) return null;
+  if (/\.pick\.\d$/.test(id)) return 'lock';
   if (/bow|crossbow/.test(anim) || id === 'arms.practise') return 'aim';
   if (id === 'tend' || id === 'bind' || anim === 'kneel' || anim === 'work_stir' || anim === 'work_spin') return 'steady';
   if (/(^|\.)(sow|plant|seed)/.test(id) || anim === 'work_sow') return 'sow';
@@ -33,6 +35,7 @@ export const MINI_TITLE: Record<MiniKind, string> = {
   sow: 'Seed and cover',
   steady: 'Keep a steady hand',
   aim: 'Draw, aim, loose',
+  lock: 'Set the pins',
 };
 
 /** A tiny deterministic generator (the game's look, not the simulation: no sim RNG is touched). */
@@ -69,7 +72,8 @@ export class MiniLogic {
   engaged = false;
   private readonly rnd: () => number;
 
-  constructor(readonly kind: MiniKind, seed = 1, readonly speed = 1) {
+  constructor(readonly kind: MiniKind, seed = 1, readonly speed = 1, grade = 0) {
+    if (kind === 'lock') this.half = 0.1 - 0.016 * grade;
     this.rnd = lcg(seed);
     this.band = 0.2 + this.rnd() * 0.6;
     this.want = this.rnd() < 0.5 ? 'J' : 'K';
@@ -83,7 +87,7 @@ export class MiniLogic {
 
   private stroke(score: number): Stroke {
     const s = Math.max(0, Math.min(1, score));
-    const word = s >= 0.95 ? 'Perfect!' : s >= 0.6 ? 'Good' : s > 0.2 ? 'Rough' : 'Miss';
+    const word = this.kind === 'lock' ? (s >= 0.6 ? 'It sets' : s > 0.2 ? 'Nearly' : 'It slips') : s >= 0.95 ? 'Perfect!' : s >= 0.6 ? 'Good' : s > 0.2 ? 'Rough' : 'Miss';
     this.last = { score: s, word };
     this.strokes++; this.total += s;
     return this.last;
@@ -96,6 +100,7 @@ export class MiniLogic {
     const out: Stroke[] = [];
     this.t += dt;
     switch (this.kind) {
+      case 'lock':
       case 'rhythm': {
         // the needle sweeps there and back in about 1.4 s (faster for the practised hand)
         this.needle += this.dir * dt * 1.45 * this.speed;
@@ -138,6 +143,7 @@ export class MiniLogic {
   press(key: 'J' | 'K'): Stroke[] {
     if (this.uses(key)) this.engaged = true;
     switch (this.kind) {
+      case 'lock':
       case 'rhythm': {
         if (key !== 'J') return [];
         const off = Math.abs(this.needle - this.band);
@@ -207,6 +213,8 @@ export class MiniGameView {
 
   get active(): boolean { return this.logic !== null; }
   get mean(): number { return this.logic?.mean ?? -1; }
+  /** Must this game be won for the bout to count? (The lock has its own rule: app/interior.ts.) */
+  get demands(): boolean { return !!this.logic && this.logic.kind !== 'lock'; }
 
   /** Does the running game use this key (K only for seed and cover)? */
   uses(key: 'J' | 'K'): boolean { return !!this.logic && this.logic.uses(key); }
@@ -221,7 +229,8 @@ export class MiniGameView {
     this.paused = paused;
     if (key !== this.key) {
       this.key = key;
-      this.logic = kind ? new MiniLogic(kind, hashStr(key) + Math.floor(performance.now()), 1) : null;
+      const grade = kind === 'lock' ? Number(action!.id!.slice(-1)) : 0;
+      this.logic = kind ? new MiniLogic(kind, hashStr(key) + Math.floor(performance.now()), 1 + grade * 0.12, grade) : null;
       this.el.classList.toggle('mu-hide', !kind);
       // a new bout starts the tally afresh; a step of the same bout that plays another game keeps it
       const serial = action?.serial ?? -1;
@@ -262,7 +271,7 @@ export class MiniGameView {
     const L = this.logic;
     if (L && L.strokes > 0) {
       const m = L.mean;
-      const t = `Hand ${m >= 0.85 ? 'masterly' : m >= 0.6 ? 'good' : m >= 0.35 ? 'fair' : 'clumsy'} ${Math.round(m * 100)}% · bout ${Math.round(this.saved * 100)}% quicker`;
+      const t = m < 0.4 ? `Hand ${Math.round(m * 100)}% · too clumsy: it will come to nothing` : `Hand ${m >= 0.85 ? 'masterly' : m >= 0.6 ? 'good' : m >= 0.35 ? 'fair' : 'clumsy'} ${Math.round(m * 100)}% · bout ${Math.round(this.saved * 100)}% quicker`;
       if (t !== this.sumText) { this.sumText = t; this.sum.textContent = t; this.sum.className = `mu-mini-sum ${m >= 0.6 ? 'good' : m >= 0.35 ? '' : 'miss'}`; }
     }
     // the steady hand scores every half second: only a slip is worth a word
@@ -275,11 +284,11 @@ export class MiniGameView {
   private build(kind: MiniKind, plough = false): void {
     this.needleEl = this.bandEl = this.keyEl = this.timerEl = this.reticleEl = this.drawEl = null;
     this.stage.className = `mu-mini-stage ${kind}`;
-    if (kind === 'rhythm' || kind === 'steady') {
+    if (kind === 'rhythm' || kind === 'steady' || kind === 'lock') {
       this.bandEl = h('div.mu-mini-band');
       this.needleEl = h('div.mu-mini-needle');
       this.stage.replaceChildren(h('div.mu-mini-track', null, this.bandEl, this.needleEl));
-      this.help.replaceChildren(keycap('J'), kind === 'rhythm' ? plough ? ' press as the needle crosses the gold' : ' strike as the needle crosses the gold' : ' hold to lift — keep it in the band');
+      this.help.replaceChildren(keycap('J'), kind === 'lock' ? ' as the pick crosses the gold' : kind === 'rhythm' ? plough ? ' press as the needle crosses the gold' : ' strike as the needle crosses the gold' : ' hold to lift — keep it in the band');
     } else if (kind === 'sow') {
       this.keyEl = h('div.mu-mini-key');
       this.timerEl = h('div.mu-mini-timer');
@@ -296,7 +305,7 @@ export class MiniGameView {
 
   private draw(L: MiniLogic): void {
     const pc = (v: number): string => `${(Math.max(0, Math.min(1, v)) * 100).toFixed(1)}%`;
-    if (L.kind === 'rhythm' && this.bandEl && this.needleEl) {
+    if ((L.kind === 'rhythm' || L.kind === 'lock') && this.bandEl && this.needleEl) {
       this.bandEl.style.left = pc(L.band - L.half); this.bandEl.style.width = pc(L.half * 2);
       this.needleEl.style.left = pc(L.needle);
     } else if (L.kind === 'steady' && this.bandEl && this.needleEl) {

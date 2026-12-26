@@ -10,6 +10,7 @@ import { STYLES } from './style';
 import { RECIPES } from './recipes';
 import { setEaveReach } from './roof';
 import { bakeShade } from './shading';
+import { growIvy } from './ivy';
 
 export interface NormalizedRequest {
   kind: BuildingKind;
@@ -42,6 +43,8 @@ export interface BuiltAnim {
 export interface BuiltBuilding {
   key: string;
   geos: (THREE.BufferGeometry | null)[];
+  /** Ivy on its walls (ivy.ts), drawn apart with the foliage material; null when it has none. */
+  ivy: THREE.BufferGeometry | null;
   doubleSided: boolean;
   anims: BuiltAnim[];
   flags: FlagSpec[];
@@ -98,6 +101,7 @@ export function requestKey(n: NormalizedRequest): string {
 export function triBudget(kind: BuildingKind, level: number): number {
   if (kind === 'cathedral') return 12000;
   if (kind === 'abbey_church' || kind === 'cloister') return 6500;
+  if (kind === 'keep_stone' || kind === 'gatehouse') return 3800; // (one or two to a castle, and looked up at)
   if (kind === 'cottage' && level <= 2) return level === 1 ? 800 : 900;
   return 3000;
 }
@@ -132,6 +136,7 @@ export function generateBuilding(n: NormalizedRequest): BuiltBuilding {
     try { g = buildOnce(n, rich); } finally { setEaveReach(was); }
     if (i === tries.length - 1 || (g.triangles <= cap && onPlot(g, def))) return g;
     for (const geo of g.geos) geo?.dispose();
+    g.ivy?.dispose();
     for (const a of g.anims) disposeAnim(a);
   }
 }
@@ -150,6 +155,25 @@ function onPlot(g: BuiltBuilding, def: BuildingDef): boolean {
 function disposeAnim(a: BuiltAnim): void {
   a.geo?.dispose();
   for (const c of a.children) disposeAnim(c);
+}
+
+/**
+ * Walls and roofs are laid of patches whose corners do not all meet (a band beside a taller one): hairline cracks let the
+ * dark through at their joints. Each patch is let out a few millimetres in its own plane, so neighbours overlap.
+ */
+function closeSeams(b: MeshBuilder): void {
+  const P = b.pos, OUT = 0.004;
+  for (let t = 0; t < b.triCount; t++) {
+    if ((b.tLayer[t] !== Layer.Wall && b.tLayer[t] !== Layer.Roof) || b.tMat[t] !== Mat.Opaque) continue;
+    const o = t * 9;
+    const cx = (P[o] + P[o + 3] + P[o + 6]) / 3, cy = (P[o + 1] + P[o + 4] + P[o + 7]) / 3, cz = (P[o + 2] + P[o + 5] + P[o + 8]) / 3;
+    const l = Math.max(Math.hypot(P[o] - cx, P[o + 1] - cy, P[o + 2] - cz), Math.hypot(P[o + 3] - cx, P[o + 4] - cy, P[o + 5] - cz), Math.hypot(P[o + 6] - cx, P[o + 7] - cy, P[o + 8] - cz));
+    if (l < 0.35) continue;
+    for (let v = 0; v < 3; v++) {
+      const i = o + v * 3, dx = P[i] - cx, dy = P[i + 1] - cy, dz = P[i + 2] - cz, k = OUT / Math.max(0.05, Math.hypot(dx, dy, dz));
+      P[i] += dx * k; P[i + 1] += dy * k; P[i + 2] += dz * k;
+    }
+  }
 }
 
 function buildOnce(n: NormalizedRequest, rich: number): BuiltBuilding {
@@ -176,6 +200,7 @@ function buildOnce(n: NormalizedRequest, rich: number): BuiltBuilding {
   if (n.breach > 0 && n.construction >= 1) src = applyBreach(src, n.breach, n.kind === 'palisade', info, seed);
   // the shade of the feet and the eaves, baked into the vertex colours (shading.ts; replaces toGeometry's lighter aoHeight term)
   const shadeK = bakeShade(src);
+  closeSeams(src);
   const geos: (THREE.BufferGeometry | null)[] = [];
   let triangles = 0;
   for (let m = 0; m < MAT_COUNT; m++) {
@@ -206,6 +231,7 @@ function buildOnce(n: NormalizedRequest, rich: number): BuiltBuilding {
   return {
     key: requestKey(n),
     geos,
+    ivy: n.lod === 0 && n.construction >= 1 && n.damage < 0.5 ? growIvy(src, n.kind, seed) : null,
     doubleSided: n.construction < 1 || n.damage > 0,
     anims,
     flags: intact ? ctx.out.flags : [],

@@ -80,6 +80,9 @@ export interface ZoneStats {
 
 const GRID_CAP = 24;
 
+/** Those whose level is worth knowing before one draws on them. */
+const FIGHTERS: ReadonlySet<string> = new Set(['soldier', 'man_at_arms', 'knight', 'sergeant', 'archer', 'crossbowman', 'squire', 'lord']);
+
 export class Zone {
   readonly nav: Nav;
   readonly places: Places;
@@ -157,10 +160,24 @@ export class Zone {
     });
     this.fauna = new AnimalSystem(this);
     this.work = new WorkFx((sfx, x, z, gain, reach) => sim.events.emit('noise', { sfx, x, z, gain, reach }));
+    this.work.onKnock = (x, z, yaw, ahead) => sim.services.combat?.tap?.(x, z, yaw, ahead);
     chainStepFx(sim.view, this.work.queue);
     // interiors (docs/INTERIORS.md): the doors' leaves and the people inside the rooms drawn near the player
     this.doors = new DoorBook(sim.state, this.nav.interiors);
     this.nav.interiors.doorShut = (b, d) => this.doors.shut(b, d);
+    // the doors the wall-walk goes through a tower by: they swing open before him, and are barred where no wall comes to them
+    this.nav.onTowerDoor = (b, x, z) => {
+      const l = this.nav.interiors.loaded.get(b);
+      if (!l) return;
+      const o = this.nav.interiors.toLocal(l, x, z, { x: 0, z: 0 });
+      let best = -1, bd = 1.6;
+      l.plan.doors.forEach((d, i) => { const r = Math.hypot(d.x - o.x, d.z - o.z); if (d.y > 5 && r < bd) { bd = r; best = i; } });
+      this.doors.pass(b, best, 1.4);
+    };
+    this.doors.towerWay = (b, l, d) => {
+      const o = this.nav.interiors.toWorld(l, d.x, d.z, { x: 0, z: 0 });
+      return this.nav.walls.passesOf(b).some((q) => q.live && Math.hypot(q.x - o.x, q.z - o.z) < 1.6);
+    };
     this.indoors = new Indoors(this, newIntent());
     this.plateCtx = { state: sim.state, world: sim.world, social: deps.social };
     // conversations refuse people the schedules have asleep indoors (SocialApi.setHooks merges into the current hooks)
@@ -618,6 +635,13 @@ export class Zone {
     d.labelTone = p.tone;
     d.labelRange = p.range;
     d.mark = p.mark;
+    // the strength of a man at arms shows over his head: an outlaw's from afar, an honest soldier's when one stands before him
+    const q = a.person, hero = this.sim.services.hero;
+    const foe = q.career === 'outlaw' || p.tone === 'enemy' || !!q.flags.outlaw;
+    if (hero && (foe || FIGHTERS.has(q.career))) {
+      const l = hero.levelFor(q.id);
+      if (l > 0) { const b = d.badge ?? (d.badge = { level: l }); b.level = l; b.foe = foe; b.hp = undefined; b.struck = undefined; } else d.badge = undefined;
+    } else d.badge = undefined;
     a.plateOn = true;
   }
 

@@ -47,11 +47,12 @@ Wood is for the yard. The smith of {seat} has something for you.
 4. Get up on Old Dapple `mount`
    - Hint: Press X to whistle: she comes to you from anywhere. F beside her puts you in the saddle; F again gets you down.
 
-> **The Armoury**
+> **The Armory**
 >
 > **the smith:** So you are the one who sat Perrin down. The captain says you may have steel. He says it as if it were his.
 > _{smith} goes along the rack with a finger, past the good ones, past the fair ones, and stops at the end._
 > **the smith:** This. It is plain, it is straight, and it has never belonged to anybody important. Bring it back when it is dull and I will put the edge on again. Bring it back in two pieces and I will put you on again.
+> **the smith:** And take this one as well. It is not your trade and you will never be good with it. But the day will come when what you do well is no use, and you will be glad of something you do badly. Tab puts either in your hand.
 > **the smith:** Village work, mind. I make an honest blade. If you ever want a great one you must go to the cities. Each of them is proud of something. They say a shield of {shieldCity} has never been split by one man in one day.
 
 > **Old Dapple**
@@ -72,14 +73,14 @@ There is a bench in every tavern where men with blades sit.
 2. Make a campfire in the open `work`
    - Hint: Go a few steps clear of the houses, hold E on nothing in particular, and choose Make a campfire.
 3. Roast the meat over it `work`
-   - Hint: Press E on the fire. Raw meat can be eaten too, but it may make you ill.
+   - Hint: Press E on the fire. The raw meat in your bag (U) is what goes over it. If you have none left, {tavern} will cut you more: E on them.
 4. Go back to {tavern} `talk`
 
 > **The Bench by the Fire**
 >
 > **the tavern keeper:** New one? Sit. Everybody who carries a blade in {seat} sits on that bench sooner or later, and most of them owe me for it.
 > **the tavern keeper:** Look well at who else sits here. Sellswords. One day you will want men behind you, and this is where they are kept. You will pay them, and they will come when you blow for them.
-> **the tavern keeper:** But you will be hungry before you are a captain. Take this meat. It is raw. You can eat it so, and be sorry all night. Or you can make a fire and learn something.
+> **the tavern keeper:** But you will be hungry before you are a captain. Here: three cuts of raw meat and some wood. Put them in your bag. You can eat the meat as it is, and be sorry all night. Or you can make a fire and learn something. There is no roast without meat to put over it, and nobody else will hand you any: after this you hunt for it, or you buy it.
 
 > **A Cook of Sorts**
 >
@@ -539,7 +540,7 @@ One night on a stone floor.
 
 > **The Vigil**
 >
-> _You kneel on cold stone with your sword on the altar. Somewhere about the third hour you stop feeling your knees. You think about a promise on the green at {seat}, and about who is not kneeling next to you._
+> _You kneel on cold stone with your {arm} on the altar. Somewhere about the third hour you stop feeling your knees. You think about a promise on the green at {seat}, and about who is not kneeling next to you._
 > **Perrin:** I brought your cloak, that is all. It is cold in here.
 > **Perrin:** I asked him, you know. The king's steward. I asked whether there might be two. There is one.
 
@@ -591,7 +592,7 @@ _Your lord goes to war, and you ride at his side._
 {lord} goes to war, and you with him.
 
 1. Ride with {lord}'s host and take a village `march`
-   - Hint: Tell {lord} you are ready (E), or open the story (O).
+   - Hint: Tell {lord} you are ready (E), or open your story (U).
 2. Report to {lord} `talk`
 
 > **First Blood**
@@ -627,7 +628,7 @@ The captain has watched you ride.
 You are to raise and pay your own men.
 
 1. Sign {lord}'s indenture `talk`
-2. Hire at least three men `retinue`
+2. Hire men of your own `retinue`
    - Hint: Press E on a tavern or an alehouse.
 3. Show Maud the company on the green `talk`
 
@@ -712,7 +713,7 @@ No barns, no host.
 A second place for {lord}.
 
 1. Take a second place with {lord}'s host `march`
-   - Hint: Tell {lord} you are ready (E), or open the story (O).
+   - Hint: Tell {lord} you are ready (E), or open your story (U).
 2. Report to {lord} `talk`
 
 > **A Promise**
@@ -745,13 +746,50 @@ Somebody has something to sell, and will sell it only to you.
 
 > **Four People**
 >
-> _They have been laying your place at the table. {captain} has a sheet of paper in front of him, with your armour on it in a list, and he turns it over when you come in._
+> _They have been laying your place at the table. {captain} has a sheet of paper in front of him, with your armor on it in a list, and he turns it over when you come in._
 > **{captain}:** Your horse came home by itself. One has to write these things down. Sit. Eat something. Do not tell me about it yet.
 > **{Hero}:** They were waiting in the lane before I was. They knew the day. Four people knew the day.
 > **{captain}:** I can count, {hero}. I have been trying not to.
 > **Maud:** Perrin was sick in the straw when the mare came in without you. I held his head. I thought, well, he is fond of you.
 
 **Reward:** 60d · 900 experience · 10 renown
+
+### Under the Wall
+
+One bowl more than there was.
+
+1. See {captain}: a man has not come back `talk`
+2. Go in by the drain under the wall of {drain} `under`
+   - Hint: The grating is in the bank outside the wall: press E there. Then along the channel to the far end, and up the ladder. Some people live down in the middle of it.
+3. Let a prisoner out of the dungeon of {drain} `under`
+   - Hint: The hatch is by the great door in the castle yard. The gaoler has the keys.
+4. Go home to {captain} at {seat} `talk`
+
+> **Somebody Is Eating**
+>
+> **{captain}:** Wat Sedge has not come back from {drain}. He went in with a load of onions to count their garrison.
+> **{Hero}:** Dead?
+> **{captain}:** There is a man on the gate there who likes our ale. He says that the kitchen sends down one bowl more than it did. They do not feed the dead.
+> _You have some experience of that bowl._
+> **{captain}:** They watch the gates. Nobody watches the drain. Nobody with a nose. You go in by the bank outside the wall, and you come up in the street like a turnip.
+
+> **Like a Turnip**
+>
+> _The grating lifts. A woman with a basket looks at you, and at the grating, and at you, and decides that she has seen nothing at all._
+
+> **One Bowl Fewer**
+>
+> _He has been scratching days into the wall. He got as far as nineteen and lost his place, and began again._
+> **{Hero}:** Can you walk?
+> _He says that he can run, if somebody will point him at it._
+
+> **Onions**
+>
+> _Wat Sedge has got home before you, by the road, asleep in the back of somebody's cart. He counted forty-one men, and two of them are cousins of his._
+> **{captain}:** You went into that place a second time. On purpose. For Wat.
+> **{Hero}:** He would have done it for the onions.
+
+**Reward:** 70d · 900 experience · 10 renown
 
 ### The Open Gate
 
@@ -810,12 +848,41 @@ Somebody has been going over the wall at night.
 
 **Reward:** 150d · 1000 experience · 20 renown
 
+### From Under the Floor
+
+{lord} wants a city. He has not got a host that could take one.
+
+1. Go to {lord}: he has been looking at a map `talk`
+2. Take {prize} from beneath: the drain, the cells, the armory, the hall `stroke`
+3. Bring {lord} the keys of {prize} `talk`
+
+> **A Map of {prize}**
+>
+> **{lord}:** Every lord I ever envied had a city. {prize} has walls that nobody has got over since my grandfather's time, and he only got over them because he was drunk, and he fell off on the inside.
+> **{captain}:** We have the men to stand outside and shout, my lord.
+> **{Hero}:** I have been under a wall. The drain comes up in their dungeon.
+> **{captain}:** And who is in their dungeon? Ours, half of them. Taken on the road, waiting for somebody to pay. Put a blade in every hand down there and you have a garrison, on the wrong side of the door.
+> **{lord}:** Then open the cells, find where they keep the arms, and go up the stairs. Bring me the man in the chair. Alive, if he will allow it.
+
+> **Up the Stairs**
+>
+> _They come up into the hall behind you, blinking, in other men's helmets. One of them sits down in the great chair to see what it is like. He says that it is not as comfortable as you would think._
+> _Down in the streets of {prize} people are opening their shutters to find out who they belong to this morning._
+
+> **The Keys of {prize}**
+>
+> **{lord}:** It is heavier than I thought it would be.
+> **{captain}:** There are nineteen keys on it, my lord. One is for a pantry.
+> **{lord}:** You went in with what you stood up in, and came out with a city and an army. I shall have to be careful how I thank you. The next place we take is going to be yours.
+
+**Reward:** 200d · 1400 experience · 25 renown · 1 skill point
+
 ### Homage
 
 The third place you take is to be yours.
 
 1. Take a third place with {lord}'s host: it will be yours `march`
-   - Hint: Tell {lord} you are ready (E), or open the story (O).
+   - Hint: Tell {lord} you are ready (E), or open your story (U).
 2. Do homage to {lord} for {held} `talk`
 
 > **Homage**
@@ -835,7 +902,7 @@ _Land of your own, and a name to march under._
 A house needs a sign over the door.
 
 1. Raise your banner in {held} `found`
-   - Hint: Stand in {held}, open the story (O) and press the button.
+   - Hint: Stand in {held}, open your story (U) and press the button.
 
 > **A Banner of Your Own**
 >
@@ -873,12 +940,38 @@ The people of {held} have something to ask their new lord.
 **If charter.grant:** 120d · 20 renown · +25 standing at {held} (you gave them their charter)
 **If charter.tallage:** 450d · −25 standing at {held} (you taxed them and gave nothing)
 
+### Two Tables
+
+{city} has a council, and the council has two ends.
+
+1. Ask {herald} how a city is run `talk`
+2. Walk the streets of {city} `reach`
+   - Hint: A place at war asks questions at its gate: give your word, pay, or stand with its men.
+3. Do a service for one of the noble houses of {city} `favour`
+   - Hint: Go about on foot. Their page will find you.
+4. Go back to {herald} `talk`
+
+> **Two Tables**
+>
+> **the herald:** You have land now, so you will want to know how a city is run. It is quite simple. {city} has a council, and the council has two ends, and at each end there is a family.
+> **the herald:** They have not agreed since the year of the great wind. They cannot fight each other in the open, because of the peace. So they need people who are nobody in particular.
+> **{Hero}:** I am getting tired of being nobody in particular.
+> **the herald:** Then do one of them a service, and be somebody. Walk about. They have very young men who stand at corners and look for swords.
+
+> **One End of the Table**
+>
+> **the herald:** I hear that you were seen in {city}, and by whom, and what they said about it at the other end of the table.
+> **{Hero}:** Is that good?
+> **the herald:** It is a city. It is Tuesday. Next week the other end will want you, and pay better. When you go to war one day, remember which of them opened a gate, and why.
+
+**Reward:** 60d · 900 experience · 10 renown
+
 ### Captain of the March
 
 Nine lords, and not one will follow any of the others.
 
 1. Go to {lord}: he has had letters `talk`
-2. Bring your own company up to six `retinue`
+2. Fill up your own company `retinue`
    - Hint: Press E on a tavern or an alehouse.
 3. Inspect the host with {captain} `talk`
 
@@ -900,7 +993,7 @@ Nine lords, and not one will follow any of the others.
 
 1. Go to {lord}: there is news from {held} `talk`
 2. Lead your host against {rivalSeat}, and take it `own`
-   - Hint: Give {captain} the word (E), or open the story (O).
+   - Hint: Give {captain} the word (E), or open your story (U).
 3. Open the iron box in {rival}'s chamber at {rivalSeat} _(with Maud)_ `reach`
 
 > **Two Farms**
@@ -955,6 +1048,46 @@ Somebody has to tell {lord}.
 
 **Reward:** 700 experience · 5 renown
 
+### The High Seat
+
+The host is his. The men are yours.
+
+1. Settle it with {lord}: whose host is it? `choice`
+2. Fight {lord} for his chair _(only if highSeat.challenge)_ `duel`
+   - Hint: On the green of {seat}. It is to the death, and he knows it.
+3. His household will not have it _(only if highSeat.challenge; with Maud)_ `fight`
+
+> **The High Seat**
+>
+> _{lord} sends the others out of the hall. The letters are on the table, under his hand._
+> **{lord}:** If you go to {court} you go with my men behind you, or you go alone and are hanged. And I cannot give you my men. I swore. So here we are.
+> **{captain}:** He has won you every yard you have, my lord. They would follow him. I only say what they say.
+> **{lord}:** I know what they say. I am old, not deaf.
+> - **Choice: Leave him his chair, and ask him for his blessing**
+>   **{lord}:** Then I shall look out of the window for a month, and if some of my men should happen to be somewhere else, I shall not have counted them.
+>   _He looks out of the window. It is the bravest thing that you ever saw him do._
+> - **Choice: Tell him that the chair is yours, and that he knows it**
+>   _Nobody in the hall breathes. The old man looks at you for a long time, and the odd thing is that he seems relieved._
+>   **{lord}:** I took it from a man too. He was asleep. You might at least let me get my sword.
+>   **{captain}:** On the green, then. In the daylight, where they can all see it.
+
+> **His Chair**
+>
+> _He does not yield. You had thought that he might. He gets up twice, and the second time he has forgotten the sword._
+> **The old lord:** Wolves. Mind the... two packs. Tell him that I...
+> _Then he is only an old man lying on the grass at {seat}, and there is nobody to report to._
+> **{captain}:** Somebody has to say it. The lord is dead. Long live... You will want to sit down, my lord. It is that one. The one with the arms.
+
+> **The Household**
+>
+> _Four of them had eaten at his table for twenty years, and could not have done anything else. You have them buried beside him._
+> **Maud:** You could have asked him again.
+> **{Hero}:** I did ask him.
+> _The host is yours: every spear of it. In the morning they are drawn up in the yard, and it is very quiet, and they are all looking at you to find out what happens next._
+
+**Reward:** 900 experience · 10 renown
+**If highSeat.challenge:** 1 skill point
+
 ## Act VI: The Crown
 
 _One question, and a host behind it._
@@ -990,7 +1123,7 @@ A wolf's head needs a great many friends.
 1. Ask the towns for help: {merchant} `talk`
 2. Ask the Church for help: {hermit} `talk`
 3. Hear from {herald} what the lords say `talk`
-4. Bring your own company up to eight `retinue`
+4. Fill up your own company again `retinue`
    - Hint: Press E on a tavern or an alehouse.
 5. Count heads with {captain} `talk`
 
@@ -1088,7 +1221,7 @@ One man is holding the bridge.
 There is only the city left.
 
 1. Lead your host against {court}, and take it `own`
-   - Hint: Give {captain} the word (E), or open the story (O). If the walls hold, fall back to a camp: E there sends you in by the drain, to lift the bar of a gate from inside.
+   - Hint: Give {captain} the word (E), or open your story (U). If the walls hold, fall back to a camp: E there sends you in by the drain, to lift the bar of a gate from inside.
 
 > **The Postern by the Tannery** _(if perrinEnd.spare)_
 >
@@ -1107,7 +1240,8 @@ There is only the city left.
 A small room, a fire, and a chessboard.
 
 1. Find {king} in {court} _(with Maud)_ `reach`
-2. The crown `choice`
+2. The crown _(only if highSeat.challenge)_ `choice`
+3. The crown _(only if highSeat.challenge)_ `choice`
 
 > **The Small Room**
 >
@@ -1125,6 +1259,18 @@ A small room, a fire, and a chessboard.
 > - **Choice: Leave it on the chair, and rule until the lords can choose**
 >   **{Hero}:** I will sit next to it. When there is nobody left who is hungry on somebody's orders, you can decide who wears it.
 >   **the herald:** The ninth lord says that he knew you would say that. He says that this is why it will be you.
+>   _It stays on the chair for a year, and then one morning they put it on you while you are busy with the accounts._
+
+> **The Crown**
+>
+> _The doors are open. Nine lords are in the hall, and the towns, and the abbey, and a woman from {rivalSeat} who has brought her hay fork. They are all looking at you. There is a gap where one of them ought to be._
+> - **Choice: Put it on**
+>   _It is heavier than the box was. {captain} comes up the hall in his good coat and begins, with some difficulty, to kneel._
+>   **{Hero}:** He would have made a joke about the floor.
+>   **{captain}:** He would, my lord. It is dry, at least.
+> - **Choice: Leave it on the chair, and rule until the lords can choose**
+>   **{Hero}:** I have taken one chair already, and I have not had a night's sleep in it. You can decide who wears that.
+>   **the herald:** The ninth lord says that this is why it will be you.
 >   _It stays on the chair for a year, and then one morning they put it on you while you are busy with the accounts._
 
 **Reward:** 2000 experience · 60 renown · the crown of the realm
@@ -1255,6 +1401,28 @@ Clear the road to {abbey} ahead of the pilgrims. Told by {priest}, from level 3.
 
 **Reward:** 30d · 240 experience · 5 renown
 
+### Eleven Pence
+
+An old woman's son is in the cells for a debt he has paid twice. Told by the old woman, from level 5. _Source: Gaol delivery rolls: many a prisoner stayed in for the gaoler's fees after the debt was paid.._
+
+> **Eleven Pence**
+>
+> **the old woman:** He owed eleven pence for a pig. He paid it. Then he owed eleven pence for the straw that he lay on while they found out that he had paid it.
+> **the old woman:** I have been to the clerk. The clerk says there is no such prisoner. I took him a loaf this morning, so there is.
+> **{Hero}:** Which lord?
+> **the old woman:** Does it matter, dear? They all buy the same locks.
+
+1. Let somebody out of a lord's dungeon `under`
+   - Hint: The hatch is by the great door in the castle yard. Pay the fine, take the gaoler's keys, or pick the lock.
+2. Tell {lady} that he is out `talk`
+
+> **And a Pig**
+>
+> **the old woman:** He came in at the door and asked what there was to eat. I hit him with the ladle. Then I cried a good deal.
+> **the old woman:** Here. It is eleven pence. I want it to go to somebody who earned it, for once. And this was his grandfather's, and he is not to have it, he would only owe somebody for it.
+
+**Reward:** 11d · 420 experience · 6 renown · a great-quest drop
+
 ### Wayland's Smithy
 
 A penny on the capstone of the old barrow, and a better blade by morning. Told by the smith, from level 3. _Source: Wayland's Smithy, a long barrow on the Ridgeway, Oxfordshire._
@@ -1359,7 +1527,7 @@ A merchant wants his silver back from an archer in Lincoln green. Told by the me
 
 ### The Tournament
 
-Two bouts on the meadow at {town}, for a purse and a gold collar. Told by the herald, from level 8 (knighted). _Source: The tournaments of the 12th and 13th centuries; William Marshal._
+Two contests on the meadow at {town}, for a purse and a gold collar. Told by the herald, from level 8 (knighted). _Source: The tournaments of the 12th and 13th centuries; William Marshal._
 
 > **The Tournament**
 >
@@ -1705,7 +1873,7 @@ A widow of {seat} needs a champion. Told by {priest}, from level 6 (knighted), u
 > **The Verdict**
 >
 > _The champion yields with your blade at his throat. The crowd on the green roars and the widow weeps._
-> _Whether God gave the verdict or your sword did, the boundary stone stays where it is._
+> _Whether God gave the verdict or your {arm} did, the boundary stone stays where it is._
 
 > **Mark It**
 >

@@ -24,7 +24,7 @@ describe('a campfire', () => {
   it('is made of firewood in the open, cooks what is in the pack, and burns out', () => {
     const r = rig('fire1');
     r.player!.placeAt(r.at.x, r.at.z);
-    r.me.inventory.firewood = 2; r.me.inventory.meat = 3;
+    r.me.inventory.firewood = 2; r.me.inventory.meat = 3; r.me.inventory.tent = 1;
     const make = optionsOf(r, { kind: 'self' }).find((o) => o.id === 'wilds.fire')!;
     expect(make.enabled, make.reason).toBe(true);
     expect(run(r, make).ok).toBe(true);

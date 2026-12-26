@@ -2,6 +2,8 @@
 // Leadership, terrain, fortifications and morale decide; casualties fall on real people through `combat.harm`
 // (deaths, wounds, captures with ransom). When the player is in the line a detail battle of a representative
 // subset (≤ 60 a side) runs near him through `combat.engage`, while the rest resolves macro-style.
+import { behindWalls } from './answer';
+import { boilAt, engineGuard, engineTrain } from './engines';
 import { applyPlan, assignCompanies, defaultPlan, TASK_CODE } from './plan';
 import { dist } from '../../core/math';
 import { skillLevel } from '../people';
@@ -302,6 +304,9 @@ export function checkContacts(M: Mil): void {
       if (Math.abs(a.x - b.x) > CFG.battleRadius || Math.abs(a.z - b.z) > CFG.battleRadius) continue;
       if (dist(a.x, a.z, b.x, b.z) > CFG.battleRadius) continue;
       if (!M.realm.hostile(a.house, b.house)) continue;
+      if (behindWalls(M, a) || behindWalls(M, b)) continue; // nobody comes out to them
+      const mine = M.meet ? (playerIn(M, a) ? a : playerIn(M, b) ? b : null) : null;
+      if (mine && M.meet!(mine.id, mine === a ? b.id : a.id)) continue;
       startBattle(M, a, b);
       return; // one battle per hour keeps the frame cost flat
     }
@@ -527,6 +532,16 @@ function beginDetail(M: Mil, rec: BattleRec, a: Army, d: Army, mine: Army): void
   const level = M.career.commandLevel();
   const span = commandSpan(level);
   if (span > 0) opts.command = { side: mine === a ? 0 : 1, span };
+  // engines a host has with it are set up behind its line in the open too
+  if (!storm && body) {
+    const f = { x: Math.sin(body.yaw), z: Math.cos(body.yaw) }, list: Array<{ side: number; x: number; z: number }> = [];
+    for (const [side, ar] of [[0, a], [1, d]] as const) for (let i = 0; i < Math.min(2, engineTrain(M, ar)); i++) {
+      const own = ar === mine, along = own ? -26 : 70 + 26, off = i ? -17 : 17;
+      const x = at.x + f.x * along + f.z * off, z = at.z + f.z * along - f.x * off;
+      if (M.world.waterSurfaceAt?.(x, z) == null) list.push({ side, x, z });
+    }
+    if (list.length) opts.engines = list;
+  }
   if (storm) opts.siege = siegeSetup(M, rec, a, detailMine.length, big ? [...detA, ...behind[0].map((id) => M.state.persons.get(id)!)] : detA, detD);
   if (behind[0].length || behind[1].length) {
     opts.reserves = behind;
@@ -545,6 +560,8 @@ function siegeSetup(M: Mil, rec: BattleRec, a: Army, attackers: number, people: 
     rams: Math.min(2, siege?.rams ?? 0),
     ladders: siege?.ladders ? Math.max(2, Math.min(4, Math.round(attackers / 12))) : 0,
     engines: Math.min(3, siege?.trebuchets ?? 0),
+    defEngines: engineGuard(M, rec.siege),
+    boil: boilAt(M, rec.siege),
     mined: (siege?.mine ?? 0) >= 1,
     camp: { x: a.x, z: a.z },
   };

@@ -12,7 +12,14 @@ import { weaponOfKey, rangedOfKey } from './weapons';
 import type { Services } from './services';
 import { shapeWound } from './wounds';
 
+import { suits, type Hand } from './dummies';
+
 export const PROVIDER_ID = 'combat';
+
+/** How a weapon is used: with its point, with its edge or its weight, or it is a bow. */
+export function handOf(w: { id: string; held?: HeldItem }): Hand {
+  return /bow/.test(w.id) ? 'bow' : /spear|lance|pike|javelin/.test(w.id) ? 'point' : 'edge';
+}
 
 /** Training jobs are counted (docs/WORK.md): a drill is this many rounds, a sparring session this many bouts, then it stops. */
 export const PELL_ROUNDS = 6;
@@ -130,15 +137,22 @@ export function createCombatProvider(sv: Services): ActionProvider {
         case 'building': {
           const b = st.buildings.get(target.id);
           if (!b || b.kind !== 'training_yard') break;
+          const body = sv.player?.body(), eq = sv.economy?.inventory(actor).equipment.main, armed = eq ? weaponOfKey(eq) : null;
           const drill = opt({
             id: 'pell', label: 'Drill at the pell', category: 'learn', target, priority: 28, range: 22, seconds: 10, anim: 'attack_overhead',
             mainHand: weaponHeld(actor), repeat: true, bouts: PELL_ROUNDS, preview: `${PELL_ROUNDS} rounds · Melee, Strength and Endurance grow with the practice`,
           });
           if (me.health.hp < 0.45 || sv.book.isHurt(actor)) { drill.enabled = false; drill.reason = 'You are too hurt to drill'; }
           else if (me.needs.hunger < 0.25) { drill.enabled = false; drill.reason = 'Too hungry to drill'; }
+          else if (body && sv.dummies) {
+            const hand = armed ? handOf(armed.def) : 'edge';
+            if (hand === 'bow') { drill.enabled = false; drill.there = true; drill.reason = 'Take a sword or a spear in hand first'; }
+            else if (!sv.dummies.near(body.x, body.z, 2.3, (k) => suits(k, hand), body.yaw)) { drill.enabled = false; drill.there = true; drill.reason = hand === 'point' ? 'Stand before the straw man' : 'Stand before one of the pells'; }
+            else if (hand === 'point') { drill.anim = 'attack_thrust'; drill.label = 'Drill at the straw man'; }
+          }
           out.push(drill);
           // the same drill, offered openly: on until you stop it (or tire)
-          out.push({ ...drill, id: 'pell.keep', label: 'Keep drilling at the pell', priority: 20, bouts: undefined, open: true, preview: 'Round after round until you stop (Q) · Melee, Strength and Endurance grow' });
+          out.push({ ...drill, id: 'pell.keep', label: drill.label.replace('Drill', 'Keep drilling'), priority: 20, bouts: undefined, open: true, preview: 'Round after round until you stop (Q) · Melee, Strength and Endurance grow' });
           const bow = bowOf(actor);
           const shoot = opt({
             id: 'target', label: 'Shoot at the yard target', category: 'learn', target, priority: 26, range: 22, seconds: 9, anim: 'shoot_bow',
@@ -147,6 +161,7 @@ export function createCombatProvider(sv: Services): ActionProvider {
           if (!bow) { shoot.enabled = false; shoot.reason = 'Needs a bow'; }
           else if (bow.arrows < 6) { shoot.enabled = false; shoot.reason = 'Needs at least six arrows'; }
           else if (me.health.hp < 0.45 || sv.book.isHurt(actor)) { shoot.enabled = false; shoot.reason = 'You are too hurt to shoot'; }
+          else if (body && sv.dummies && !sv.dummies.near(body.x, body.z, 14, (k) => k === 'archery_target', body.yaw)) { shoot.enabled = false; shoot.there = true; shoot.reason = 'Stand back from the target and face it'; }
           out.push(shoot);
           break;
         }

@@ -69,10 +69,10 @@ export interface DockEntry {
 /** The hotkey-toggled panels, in the order of the HUD dock: the book of the self, then the realm. */
 export const DOCK_ENTRIES: readonly DockEntry[] = [
   // what is always on the bar first (a hero run shows only its `heroBar` buttons); the rest folds behind *More*
-  { id: 'hero', label: 'Hero: level, gear, skills, upgrades and tasks', key: 'U', panelId: 'hero', request: { panel: 'ext', name: 'hero' }, needs: 'hero', group: 'core', primary: true, short: 'Hero', heroBar: true },
+  { id: 'hero', label: 'You: level, gear and bag, skills and tasks', key: 'U', panelId: 'hero', request: { panel: 'ext', name: 'hero' }, needs: 'hero', group: 'core', primary: true, short: 'Hero', heroBar: true },
   { id: 'builder', label: 'Build: raise, upgrade or repair buildings and set the people of the place to work', key: 'B', panelId: 'builder', request: { panel: 'ext', name: 'builder' }, needs: 'construction', group: 'core', primary: true, notHero: true },
   { id: 'ruler', label: 'Rule: fields, labour, research, men and trade', key: 'U', panelId: 'ruler', request: { panel: 'ext', name: 'ruler' }, needs: 'realm', group: 'core', primary: true, notHero: true },
-  { id: 'inventory', label: 'Inventory', key: 'I', panelId: 'inventory', request: { panel: 'inventory' }, group: 'core', short: 'Bag', primary: true, heroBar: true },
+  { id: 'inventory', label: 'Inventory', key: 'I', panelId: 'inventory', request: { panel: 'inventory' }, group: 'core', short: 'Bag', primary: true, notHero: true },
   { id: 'map', label: 'Map', key: 'M', panelId: 'map', request: { panel: 'map' }, group: 'core', primary: true, short: 'Map', heroBar: true },
   { id: 'journal', label: 'Journal: tasks, the day, people, places', key: 'O', panelId: 'journal', request: { panel: 'journal' }, group: 'core', primary: true, short: 'Story' },
   { id: 'people', label: 'People: live as anyone of your town', key: 'V', panelId: 'liveAs', request: { panel: 'ext', name: 'liveAs' }, group: 'core', notHero: true },

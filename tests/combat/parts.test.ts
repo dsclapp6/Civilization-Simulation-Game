@@ -5,7 +5,7 @@ import { shapeWound } from '../../src/combat/wounds';
 import type { HitLocation } from '../../src/sim/wave3';
 
 describe('hit parts', () => {
-  it('weigh about the same as their region on average, so the balance of armour and weapons stands', () => {
+  it('weigh about the same as their region on average, so the balance of armor and weapons stands', () => {
     const rng = new Rng('parts-avg');
     for (const loc of ['head', 'torso', 'arm_l', 'leg_r'] as HitLocation[]) {
       for (const how of ['slash', 'thrust', 'overhead', 'arrow', 'low'] as const) {

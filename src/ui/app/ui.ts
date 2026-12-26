@@ -57,7 +57,7 @@ function safe<T>(label: string, fn: (e: T) => void): (e: T) => void {
 }
 
 /** The page keys a hero run keeps beside U (the one book of the hero: story, tasks, gear, skills). Tab is the quick menu's, C the command's. */
-const HERO_KEYS: ReadonlySet<PanelKey> = new Set<PanelKey>(['inventory', 'map', 'rest', 'help']);
+const HERO_KEYS: ReadonlySet<PanelKey> = new Set<PanelKey>(['map', 'rest', 'help']);
 
 export class UiApp implements GameUIExt {
   private readonly root = h('div.mu-root');
@@ -170,6 +170,16 @@ export class UiApp implements GameUIExt {
     };
     window.addEventListener('keyup', onKeyUp, true);
     this.offs.push(() => window.removeEventListener('keyup', onKeyUp, true));
+    // the mouse plays the bouts of work as J and K do (the left button the stroke, the right the other hand), while it is looking
+    const mini = (e: MouseEvent, down: boolean): void => {
+      const key = e.button === 0 ? 'J' : e.button === 2 ? 'K' : null;
+      if (!key || !this.hud.mini.active || !document.pointerLockElement || this.stack.top() || this.bound?.game.player.drawn?.()) return;
+      if (down ? this.hud.mini.press(key) : this.hud.mini.release(key)) { e.preventDefault(); if (down) e.stopPropagation(); }
+    };
+    const miniDown = (e: MouseEvent): void => mini(e, true), miniUp = (e: MouseEvent): void => mini(e, false);
+    window.addEventListener('mousedown', miniDown, true);
+    window.addEventListener('mouseup', miniUp, true);
+    this.offs.push(() => { window.removeEventListener('mousedown', miniDown, true); window.removeEventListener('mouseup', miniUp, true); });
     const onResize = (): void => this.applySettings();
     window.addEventListener('resize', onResize);
     this.offs.push(() => window.removeEventListener('resize', onResize));
@@ -286,6 +296,7 @@ export class UiApp implements GameUIExt {
   openPanel(req: PanelRequest): void {
     if (this.screen !== 'game' || !this.bound) return;
     // a hero's journal is the tale he is in (the Hero page's Story)
+    if (req.panel === 'inventory' && isHeroRun(this.bound.game.sim)) req = { panel: 'ext', name: 'hero', data: { tab: 'gear' } };
     if (req.panel === 'journal' && (!req.tab || req.tab === 'objectives') && isHeroRun(this.bound.game.sim)) req = { panel: 'ext', name: 'hero', data: { tab: 'story' } };
     // a scene that is up goes on by itself through all that waits
     if (req.panel === 'ext' && req.name === 'scene' && this.stack.has('scene')) return;
@@ -437,7 +448,7 @@ export class UiApp implements GameUIExt {
       on('objective', (e) => this.onObjective(e)),
       on('careerChanged', (e) => { if (isKnighting(e)) this.knights.push({ person: e.person, from: e.from, at: this.clock }); }),
       on('dayEnd', (e) => this.onDayEnd(e)),
-      on('skip', (e) => { if (e.phase !== 'start' && this.summaryDay !== null) this.showSummarySoon(true); }),
+      on('skip', (e) => { if (e.phase !== 'start' && this.summaryDay !== null) this.showSummarySoon(e.phase !== 'cancel' && !this.bound?.game.sim.hostileNear()); }),
     );
     // "Live as Godwin" in the action wheel (it only asks the UI to open the card)
     try { offs.push(sim.actions.register(liveAsProvider())); } catch (err) { console.error('could not add Live as to the wheel', err); }
@@ -811,6 +822,11 @@ export class UiApp implements GameUIExt {
       const held = !!top && (top.group === 'screen' || top.group === 'dialogue' || top.group === 'trade' || top.escape === 'ignore');
       if (!held && runHotkeys(code, e, this.extCtx)) { e.preventDefault(); e.stopPropagation(); return; }
     }
+    // the task card: 0 opens the whole of what is asked, and 0 closes it again (no pointer needed)
+    if (code === KEYMAP.ui.task && this.screen === 'game' && this.bound && !this.stack.top() && !e.ctrlKey && !e.altKey && !e.metaKey && !isTypingTarget(e.target)) {
+      if (this.hud.tracker.toggle()) { e.preventDefault(); e.stopPropagation(); }
+      return;
+    }
     // owner's pass: [ and ] go straight to the previous / next of your own people (household, House, men in your service), no card
     if ((code === 'BracketLeft' || code === 'BracketRight') && this.screen === 'game' && this.bound && !this.stack.top() && !isHeroRun(this.bound.game.sim)
       && !e.ctrlKey && !e.altKey && !e.metaKey && !isTypingTarget(e.target)) {
@@ -847,8 +863,8 @@ export class UiApp implements GameUIExt {
       // screens (pause, death, birth…) and conversations own the keyboard
       if (top && (top.group === 'screen' || top.group === 'dialogue' || top.group === 'trade' || top.escape === 'ignore')) return false;
       if (this.bound?.game.sim.state.run.phase !== 'alive') return false;
-      // hero pass (docs/HERO.md), and the owner's "fewer buttons": a hero run has three pages (U the hero, his tale and his men, I the
-      // bag, M the map), Z to rest and F1 for help; every other page key does nothing (the pause menu lists those pages)
+      // hero pass (docs/HERO.md), and the owner's "fewer buttons": a hero run has three pages (U the hero, his tale, his gear and bag and his men,
+      // M the map), Z to rest and F1 for help; every other page key does nothing (the pause menu lists those pages)
       const sim = this.bound?.game.sim;
       if (sim && isHeroRun(sim)) {
         const tab = intent.panel === 'ruler' ? 'hero' : null;

@@ -233,7 +233,7 @@ describe('beforehand, for the lord in his hall', () => {
   });
 });
 
-describe('their armoury', () => {
+describe('their armory', () => {
   it('stands in the barracks and the keeps of other lords, and is bare for a while after', () => {
     const t = city('rack-a'), b = { kind: 'barracks', settlement: t.s.id, construction: 1 };
     expect(IN.rackState(t.H, b, undefined)).toEqual({ ready: true });

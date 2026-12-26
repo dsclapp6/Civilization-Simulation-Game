@@ -311,6 +311,8 @@ export class Simulation implements SimContext {
   }
 
   private stepSkip(dt: number): void {
+    // while a save holds the hours' work back the calendar waits for it (on a slow machine days went by with nobody doing anything in them)
+    if (this.saver?.holdingHooks) return;
     let budget = dt * SKIP_DAYS_PER_SECOND;
     while (this.clock.skip && budget > 1e-9) {
       const d = this.clock.advanceDays(Math.min(budget, 1 / 24));

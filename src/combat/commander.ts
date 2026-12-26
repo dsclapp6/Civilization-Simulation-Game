@@ -7,6 +7,7 @@ import { dist, type P2 } from '../core/math';
 import type { Arena, Fight } from './arena';
 import type { Group } from './command';
 import { S } from './fighter';
+import { makePlan, runPlan, type Look } from './tactics';
 
 const THINK_EVERY = 1.6;
 /** After the player's own order, the AI leaves a group alone this long (s). */
@@ -52,6 +53,14 @@ function decide(a: Arena, fight: Fight, side: number, playerActive: boolean): vo
   const scene = fight.scene;
   const attacker = scene ? scene.attackerSide === side : side === 0;
   const defendingWalls = !!scene && !attacker;
+  // in the open field the general has a plan (tactics.ts)
+  if (!scene && fight.t > 1.2) {
+    const L: Look = { cx, cz, ex: E.x, ez: E.z, dirX: d > 0.1 ? (E.x - cx) / d : 0, dirZ: d > 0.1 ? (E.z - cz) / d : 1, d, n, theirs, ratio, morale };
+    const plan = (fight.plans ??= [])[side] ?? (fight.plans[side] = makePlan(a, fight, side, L));
+    const led = runPlan(a, fight, side, plan, L, cmd.groups.filter((g) => g.side === side && g.count > 0 && (g.layer !== 1 || mine.includes(g))), THINK_EVERY);
+    for (let i = mine.length - 1; i >= 0; i--) if (led.has(mine[i])) mine.splice(i, 1);
+    if (!mine.length) return;
+  }
   const lost = ratio < 0.32 && morale < 0.5 && d < 110 && !defendingWalls;
   const dirX = d > 0.1 ? (E.x - cx) / d : 0, dirZ = d > 0.1 ? (E.z - cz) / d : 1;
 

@@ -253,7 +253,7 @@ describe('the keep of the men', () => {
 });
 
 describe('knighting', () => {
-  it('knights a man of the House: horse and armour from his own or the lord\'s stores, or bought', () => {
+  it('knights a man of the House: horse and armor from his own or the lord\'s stores, or bought', () => {
     const { sim, realm, lord, hh, settlement } = scene();
     const squire = aMan(sim, settlement, { age: 20, career: 'squire' });
     sim.state.setHouse(squire, lord.house);

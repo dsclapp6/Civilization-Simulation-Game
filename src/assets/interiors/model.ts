@@ -592,7 +592,7 @@ function drawFurn(b: MeshBuilder, glow: MeshBuilder, f: PFurn, s: CultureStyle, 
         b.taperBox(-hw, 1.45, -hd, hw, Math.max(2.2, h + 0.6), hd, hw * 0.35, hd * 0.35, stone);
         break;
       }
-      case 'anvil': b.box(-0.18, 0, -0.18, 0.18, 0.55, 0.18, 0x5a4634); b.box(-0.12, 0.55, -hd, 0.12, 0.75, hd * 0.7, IRON); b.taperBox(-0.08, 0.6, hd * 0.7, 0.08, 0.72, hd, 0.06, 0.0, IRON); break;
+      case 'anvil': b.box(-0.2, 0, -0.22, 0.2, 0.52, 0.22, 0x5a4634); b.box(-0.09, 0.52, -0.14, 0.09, 0.64, 0.14, shade(IRON, 0.85)); b.box(-0.12, 0.64, -hd, 0.12, 0.8, hd * 0.7, IRON); b.taperBox(-0.08, 0.68, hd * 0.7, 0.08, 0.78, hd, 0.06, 0.0, IRON); break; // (its face at 0.8, where the hammer comes down)
       case 'bellows': b.box(-hw, 0.4, -hd, hw, 0.62, hd, 0x5a3a24); b.box(-hw, 0, -0.05, hw, 0.4, 0.05, dark); b.beam([0, 0.62, hd], [0, 1.3, hd + 0.3], 0.05, 0.05, dark); break;
       case 'trough': case 'manger': case 'vat': case 'tub': case 'tun': {
         const r0 = Math.min(hw, hd);

@@ -130,7 +130,7 @@
     { "id": "melee.sure_footing", "skill": "melee", "level": 5, "name": "Sure Footing", "description": "You keep your feet in mud and on cobbles.", "effects": { "stamina": 0.1 } },
     { "id": "melee.shield_wall", "skill": "melee", "level": 5, "name": "Shield Wall", "description": "You lock shields with your neighbours and hold.", "effects": { "block": 0.1 } },
     { "id": "melee.riposte", "skill": "melee", "level": 10, "name": "Riposte", "description": "A parry opens the way for a quick return.", "effects": { "damage": 0.08 } },
-    { "id": "melee.brutal_strike", "skill": "melee", "level": 10, "name": "Brutal Strike", "description": "Heavy blows that stagger armoured men.", "effects": { "damage": 0.12 } },
+    { "id": "melee.brutal_strike", "skill": "melee", "level": 10, "name": "Brutal Strike", "description": "Heavy blows that stagger armored men.", "effects": { "damage": 0.12 } },
     { "id": "melee.veteran", "skill": "melee", "level": 15, "name": "Veteran", "description": "You have seen worse days than this one.", "effects": { "stamina": 0.2 } },
     { "id": "melee.duellist", "skill": "melee", "level": 15, "name": "Duellist", "description": "You fight best one against one.", "effects": { "accuracy": 0.1 } },
     { "id": "melee.master_at_arms", "skill": "melee", "level": 20, "name": "Master-at-Arms", "description": "You teach the lords' sons.", "effects": { "damage": 0.2 } },
@@ -141,7 +141,7 @@
     { "id": "archery.heavy_draw", "skill": "archery", "level": 10, "name": "Heavy Draw", "description": "Years at the butts have built your back for a war bow. Arrows hit 10% harder.", "effects": { "damage": 0.1 } },
     { "id": "archery.wind_reader", "skill": "archery", "level": 10, "name": "Wind-Reader", "description": "Grass, smoke and banners tell you where the shaft will drift.", "effects": { "accuracy": 0.1 } },
     { "id": "archery.volley_fire", "skill": "archery", "level": 15, "name": "Volley Fire", "description": "On the captain's word your company darkens the sky.", "effects": { "speed": 0.15 } },
-    { "id": "archery.armour_piercer", "skill": "archery", "level": 15, "name": "Armour-Piercer", "description": "Bodkin points find the gap in mail.", "effects": { "damage": 0.15 } },
+    { "id": "archery.armour_piercer", "skill": "archery", "level": 15, "name": "Armor-Piercer", "description": "Bodkin points find the gap in mail.", "effects": { "damage": 0.15 } },
     { "id": "archery.master_bowman", "skill": "archery", "level": 20, "name": "Master Bowman", "description": "Yeomen speak your name with awe.", "effects": { "accuracy": 0.15, "damage": 0.1 } },
     { "id": "archery.deadeye", "skill": "archery", "level": 20, "name": "Deadeye", "description": "You hit what you look at.", "effects": { "accuracy": 0.2 } },
 

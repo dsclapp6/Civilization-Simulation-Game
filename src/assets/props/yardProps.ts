@@ -124,11 +124,11 @@ export const YARD_PROPS: Record<string, Fn> = {
   /** The mason's banker: a block of stone on a bench, one face dressed and squared, rough at the other, chippings round it. */
   stone_banker(b, r, lod) {
     b.box(-0.45, 0, -0.35, 0.45, 0.5, 0.35, { side: COL.stoneDark, top: COL.stoneGrey });
-    b.box(-0.42, 0.5, -0.26, 0.12, 0.92, 0.26, { side: 0xcfc6b2, top: 0xd8d0bd });
-    b.taperBox(0.12, 0.5, -0.27, 0.46, 0.88, 0.27, 0.04, 0.05, 0xa8a08e);
+    b.box(-0.42, 0.5, -0.26, 0.12, 0.92, 0.26, { side: 0x9a917e, top: 0xa39a87 });
+    b.taperBox(0.12, 0.5, -0.27, 0.46, 0.88, 0.27, 0.04, 0.05, 0x857d6b);
     const n = lod === 0 ? 12 : 4;
-    for (let i = 0; i < n; i++) b.box(-0.7 + r() * 1.4, 0, 0.4 + r() * 0.5, -0.64 + r() * 1.4, 0.04 + r() * 0.05, 0.46 + r() * 0.5, 0xc2b9a5);
-    b.box(0.75, 0, -0.35, 1.2, 0.34, 0.1, { side: 0xb8b09c, top: 0xc6bda9 });
+    for (let i = 0; i < n; i++) b.box(-0.7 + r() * 1.4, 0, 0.4 + r() * 0.5, -0.64 + r() * 1.4, 0.04 + r() * 0.05, 0.46 + r() * 0.5, 0x968d7a);
+    b.box(0.75, 0, -0.35, 1.2, 0.34, 0.1, { side: 0x8c8472, top: 0x989080 });
   },
   /** The tanner's beam: a sloping half log with a hide thrown over it to be scraped. */
   hide_beam(b, _r, lod) {

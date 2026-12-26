@@ -163,7 +163,8 @@ function windmillSails(R: number, lod: 0 | 1 | 2, sailCol: number): MeshBuilder 
 export function windmill(ctx: Ctx, def: BuildingDef): void {
   const { s, level: q, b, lod } = ctx;
   void def;
-  const postTop = q >= 2 ? 3.6 : 3.2;
+  // (high enough on its post, and the sails short enough, that they clear the roundhouse and a man's head)
+  const postTop = q >= 2 ? 4.7 : 4.3;
   // Trestle: piers, crosstrees, quarterbars and the main post (static).
   // (in a roundhouse the trestle stands across the diagonals, clear of the door)
   b.push();
@@ -196,7 +197,7 @@ export function windmill(ctx: Ctx, def: BuildingDef): void {
     b.push(); b.translate(0, 0, R); opening(ctx, { side: 'pz', u: 0, w: 0.9, h: 1.85, y: 0.05, kind: 'door', frame: 'timber' }); b.pop();
     roundShell(ctx, 0, 0, R + 0.1, 2.4, 'rubble', { role: 'roundhouse', plinth: 0.05 });
     const lk = roofLook(s.id === 'norse' ? 'turf' : 'thatch', s.thatch);
-    buildCone(b, 0, 0, 2.4, R, 1.1, lod === 0 ? 14 : 8, lk, 0.3, lod);
+    buildCone(b, 0, 0, 2.4, R, 1.7, lod === 0 ? 14 : 8, lk, 0.3, lod);
   } else {
     ctx.out.doors.push({ x: 0, z: 2.9 });
   }
@@ -223,7 +224,7 @@ export function windmill(ctx: Ctx, def: BuildingDef): void {
     // Windshaft nose.
     buck.tube([0, bh * 0.72, bd / 2 - 0.2], [0, bh * 0.72 + 0.12, bd / 2 + 0.5], 0.17, 0.15, 6, 0x4e3a26);
   });
-  const R = q >= 2 ? 7.0 : 6.2;
+  const R = q >= 2 ? 5.7 : 5.2;
   const sailCol = s.id === 'norse' ? 0xd8cfb8 : 0xeee6d2;
   const sails: import('../parts').AnimPart = { pivot: [0, postTop + bh * 0.72 + 0.12, bd / 2 + 0.55], builder: windmillSails(R, lod, sailCol), kind: 'spinZ', speed: 0.9, mat: 'opaque' };
   ctx.out.anims.push({ pivot: [0, postTop, 0], builder: buck, kind: 'yawToWind', speed: 0.2, mat: 'opaque', children: [sails] });

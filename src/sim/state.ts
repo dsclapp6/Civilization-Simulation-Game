@@ -8,6 +8,7 @@
 //  - Indexed fields (household, house, settlement, spouse, title holder, death) must be changed
 //    through the GameState mutators so the derived indexes and dirty flags stay right. Plain
 //    scalar fields (money, hp, skills …) may be written directly, followed by `state.touch(p)`.
+import { seatWallStairs } from './wallStairs';
 import type { BuildingKind } from '../content/types';
 import type {
   CropKind, CultureId, Difficulty, Estate, RankTier, SettlementKind, Sex, SkillId, StatId,
@@ -153,6 +154,9 @@ export interface Person {
   marriedDay: number;
   /** Stat points gained by training on top of natural growth (sim/skills.ts). */
   statBonus?: Partial<StatBlock>;
+  /** One of the wild tribes (sim/wilds/tribes.ts): the mask before his face and the dye of his people. */
+  mask?: 'skull' | 'crow' | 'horn' | 'bark';
+  maskDye?: number;
   /** The hero's multipliers from level, gear, skills and upgrades (sim/hero/might.ts); only the hero has them. */
   might?: Might;
   /** Level 1..40 of anyone else who has faced the hero (the danger of where they live, their trade; sim/hero). */
@@ -523,6 +527,7 @@ export class GameState {
       list.push(b);
       if (p.id > maxPlot) maxPlot = p.id;
     }
+    seatWallStairs(s.buildingsAt.values());
     s.nextBuildingId = maxPlot + 1;
     for (const st of world.strips) {
       s.strips.set(st.id, {

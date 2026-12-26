@@ -4,7 +4,7 @@ import { BUILDINGS } from '../../content/types';
 import type { FortView, SimView } from '../../core/view';
 import type { P2 } from '../../core/math';
 import type { GameState } from '../../sim/state';
-import type { WorldModel } from '../../world/types';
+import { WORLD_SIZE, type WorldModel } from '../../world/types';
 import { CELL, NAV_BUILD_BUDGET_MS } from '../config';
 import { doorStand } from '../geometry';
 import type { MoveResult, NavApi } from '../types';
@@ -12,8 +12,11 @@ import { NavGrid } from './grid';
 import { Obstacles, type ShutGate } from './obstacles';
 import { PathBuf, PathQueue, Pathfinder } from './path';
 import { WallWalk, type WalkMove } from './walls';
-import { Interiors, type InteriorSource, type Loaded } from './interiors';
+import { Interiors, type InteriorSource, type Loaded, type Rung } from './interiors';
 import { Under } from './under';
+
+/** How near the edge of the world a swimmer may come (m). */
+const SEA_EDGE = 60;
 
 // ---------------------------------------------------------------------------------------------
 // Bridge decks (the renderer's deck profile, src/render/water/bridges.ts)
@@ -113,7 +116,20 @@ export class Nav implements NavApi {
     this.walls = new WallWalk(world, state);
     this.interiors = new Interiors(state);
     this.under = new Under(this.interiors);
-    this.obstacles.bodyPush = (pos, r) => this.interiors.push(pos, r, this.moveY);
+    this.obstacles.bodyPush = (pos, r) => {
+      let n = this.interiors.push(pos, r, this.moveY);
+      for (const w of this.works) {
+        const c = Math.cos(w.rot), s = Math.sin(w.rot), dx = pos.x - w.x, dz = pos.z - w.z;
+        const lx = dx * c - dz * s, lz = dx * s + dz * c, hw = w.hw + r, hd = w.hd + r;
+        if (Math.abs(lx) >= hw || Math.abs(lz) >= hd) continue;
+        // out by the nearer side
+        let ox = lx, oz = lz;
+        if (hw - Math.abs(lx) < hd - Math.abs(lz)) ox = lx < 0 ? -hw : hw; else oz = lz < 0 ? -hd : hd;
+        pos.x = w.x + ox * c + oz * s; pos.z = w.z - ox * s + oz * c;
+        n++;
+      }
+      return n;
+    };
   }
 
   // ---- interiors (docs/INTERIORS.md) ----
@@ -122,6 +138,8 @@ export class Nav implements NavApi {
   readonly interiors: Interiors;
   /** Under the ground (docs/INTERIORS.md §Below): while the player is down there it answers every question instead of the country. */
   readonly under: Under;
+  /** Works set across a road (the stakes before a city at war: sim/wilds/fronts.ts): moving bodies go round them. */
+  works: ReadonlyArray<{ x: number; z: number; rot: number; hw: number; hd: number }> = [];
   goUnder(l: Loaded | null): void {
     this.under.at = l;
     this.interiors.setOnly(l);
@@ -211,6 +229,8 @@ export class Nav implements NavApi {
     return d === d ? d : this.world.heightAt(x, z);
   }
 
+  deckAt(x: number, z: number): boolean { return !this.under.at && !Number.isNaN(this.decks.heightAt(x, z)); }
+
   walkable(x: number, z: number): boolean {
     if (this.under.at) return this.under.walkable(x, z);
     if (!this.terrainOk(x, z)) return false;
@@ -226,8 +246,25 @@ export class Nav implements NavApi {
     return Number.isFinite(c) ? Math.max(0.35, Math.min(1.25, Math.pow(1 / c, 0.6))) : 0;
   }
 
+  footing(x: number, z: number): number {
+    if (this.under.at || this.deckAt(x, z)) return 1;
+    const c = this.world.walkCostAt(x, z, true);
+    return Math.max(this.speedFactor(x, z), Number.isFinite(c) ? Math.max(0.35, Math.min(1.25, Math.pow(1 / c, 0.6))) : 0);
+  }
+
+  swimmer = false;
+  private readonly wet = { surface: 0, bed: 0 };
+  waterAt(x: number, z: number): { surface: number; bed: number } | null {
+    if (this.under.at) return null;
+    const s = this.world.waterSurfaceAt(x, z);
+    if (s === null) return null;
+    this.wet.surface = s; this.wet.bed = this.world.heightAt(x, z);
+    return this.wet;
+  }
+
   /** Terrain (water, cliff) test, exact near the edges of impassable cells. */
   terrainOk(x: number, z: number): boolean {
+    if (this.swimmer && x > SEA_EDGE && z > SEA_EDGE && x < WORLD_SIZE - SEA_EDGE && z < WORLD_SIZE - SEA_EDGE && this.world.waterSurfaceAt(x, z) !== null) return true;
     const g = this.grid;
     const i = Math.floor(x / CELL), j = Math.floor(z / CELL);
     if (!g.inWindow(i, j)) return Number.isFinite(this.world.walkCostAt(x, z));
@@ -336,6 +373,37 @@ export class Nav implements NavApi {
     return this.walls.move(x, z, dx, dz, y, out);
   }
 
+  /**
+   * Along the wall-walk through a tower by its doors there (docs/INTERIORS.md): where a body walking at one comes to stand — in the
+   * tower's chamber, or on the wall beyond it when the inside is not at hand; from the chamber out on the wall.
+   */
+  /** Told of the tower doors walked through (they swing open: agents/zone.ts). */
+  onTowerDoor: ((building: number, x: number, z: number) => void) | null = null;
+
+  throughTower(x: number, z: number, y: number, dx: number, dz: number, onWalk: boolean): { x: number; z: number; y: number; onWalk: boolean; building: number; side: number } | null {
+    if (this.under.at) return null;
+    if (!onWalk) {
+      if (this.interiorAt(x, z, y) < 0) return null;
+      const p = this.walls.passAt(x, z, y, dx, dz, true);
+      if (p) this.onTowerDoor?.(p.building, p.x, p.z);
+      return p ? { x: p.ox, z: p.oz, y: p.oy, onWalk: true, building: p.building, side: p.side } : null;
+    }
+    const p = this.walls.passAt(x, z, y, dx, dz, false);
+    if (!p) return null;
+    this.onTowerDoor?.(p.building, p.x, p.z);
+    const l = this.interiors.loaded.get(p.building);
+    if (l && Math.abs(this.interiors.floorAt(p.ix, p.iz, p.y + 0.2) - p.y) < 0.4) return { x: p.ix, z: p.iz, y: p.y, onWalk: false, building: p.building, side: p.side };
+    const on = this.walls.passesOf(p.building).filter((q) => q.live && q !== p).sort((a, b) => (a.nx * dx + a.nz * dz < b.nx * dx + b.nz * dz ? 1 : -1))[0];
+    return on ? { x: on.ox, z: on.oz, y: on.oy, onWalk: true, building: p.building, side: on.side } : null;
+  }
+
+  /** The wall beyond a tower, for one who goes through it without a stop (the guards of a wall: combat/arena.ts), or null. */
+  beyondTower(x: number, z: number, y: number, dx: number, dz: number): { x: number; z: number; y: number } | null {
+    const p = this.under.at ? null : this.walls.passAt(x, z, y, dx, dz, false);
+    const on = p && this.walls.passesOf(p.building).find((q) => q.live && q !== p);
+    return on ? { x: on.ox, z: on.oz, y: on.oy } : null;
+  }
+
   walkTopAt(x: number, z: number, y: number): number { return this.under.at ? NaN : this.walls.heightAt(x, z, y); }
 
   /** The nearest standing place on the ground when (x, z) lies within a wall or tower (a body set down there, or one that jumped from the walk). */
@@ -345,6 +413,17 @@ export class Nav implements NavApi {
     out.x = x; out.z = z;
     return true;
   }
+
+  ladderFoot(x: number, z: number, reach: number): number | null {
+    if (this.under.at) return null;
+    const st = this.walls.stairFootNear(x, z, reach + 1);
+    if (!st?.ladder || Math.hypot(st.ladder.x0 - x, st.ladder.z0 - z) > reach) return null;
+    return st.yaw + Math.PI;
+  }
+
+  onLadder(x: number, z: number, y: number): number | null { return this.under.at || this.interiors.enabled ? this.interiors.ladderAt(x, z, y) : null; }
+
+  rungNear(x: number, z: number, y: number, reach: number): Rung | null { return this.interiors.enabled || this.under.at ? this.interiors.rungNear(x, z, y, reach) : null; }
 
   beneath(): boolean { return this.under.at !== null; }
 

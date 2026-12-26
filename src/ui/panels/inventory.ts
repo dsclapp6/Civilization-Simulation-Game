@@ -1,5 +1,5 @@
-// Inventory (I): what you carry (with weight and value), equipment slots, eat / drink / equip /
-// drop / stash, and the household stores.
+// Inventory: what you carry (with weight and value), equipment slots, eat / drink / equip / drop / stash, and the household
+// stores. A page of its own (I) outside a hero run; in one it is the lower half of the Hero page's gear (panels/hero.ts, U).
 import type { EconomyUiExtras } from '../types';
 import { QUALITY_NAMES, parseItemKey, type EquipSlot, type InventoryView, type ItemStack } from '../../sim/economy/types';
 import { h } from '../core/dom';
@@ -13,12 +13,25 @@ import { every, panelOf } from './base';
 
 type View = 'carried' | 'stores';
 
+/** In a hero run these are worn from the pack of arms, not from the goods. */
+const FOUGHT_WITH: ReadonlySet<EquipSlot> = new Set<EquipSlot>(['main', 'off', 'armour', 'helmet']);
+
+export interface BagView { el: HTMLElement; render(force?: boolean): void }
+
 export function inventoryPanel(ctx: PanelCtx): UiPanel {
   const win = createWindow({ title: 'Inventory', icon: 'bag', size: 'xl', tall: true, onClose: () => ctx.close() });
-  const state: { view: View; selected: string | null; qty: number; signature: string } = { view: 'carried', selected: null, qty: 1, signature: '' };
-  const root = h('div.mu-inv');
-  win.body.append(root);
+  const bag = bagView(ctx, { title: (t) => win.setTitle('Inventory', t) });
+  win.body.append(bag.el);
   win.body.classList.add('flush');
+  return panelOf({ id: 'inventory', group: 'main', pauses: 'menu', backdropCloses: ctx }, win.el, {
+    tick: every(0.6, () => bag.render()),
+  });
+}
+
+/** The goods carried and the stores at home. `inside`: part of another page, which shows what is worn itself. */
+export function bagView(ctx: PanelCtx, opts: { inside?: boolean; title?: (t: string) => void } = {}): BagView {
+  const state: { view: View; selected: string | null; qty: number; signature: string } = { view: 'carried', selected: null, qty: 1, signature: '' };
+  const root = h('div.mu-inv', { class: opts.inside ? 'inside' : '' });
 
   const equippedKeys = (inv: InventoryView): Map<string, EquipSlot> => {
     const m = new Map<string, EquipSlot>();
@@ -46,7 +59,7 @@ export function inventoryPanel(ctx: PanelCtx): UiPanel {
     const worn = equippedKeys(inv);
     const sel = items.find((i) => i.key === state.selected) ?? null;
     if (!sel) state.selected = null;
-    win.setTitle('Inventory', `${weightText(inv.weight)} of ${weightText(inv.capacity)} carried · ${formatMoney(inv.money)} in your purse`);
+    opts.title?.(`${weightText(inv.weight)} of ${weightText(inv.capacity)} carried · ${formatMoney(inv.money)} in your purse`);
 
     // ---- left: equipment and load
     const load = bar(inv.weight > inv.capacity ? 'vermilion' : inv.weight > inv.capacity * 0.85 ? 'gold' : 'green', inv.weight / Math.max(1, inv.capacity));
@@ -92,9 +105,9 @@ export function inventoryPanel(ctx: PanelCtx): UiPanel {
     const detail = sel ? detailPane(sel, worn.get(sel.key)) : h('p.mu-dim.mu-small.mu-ital.mu-center', null, items.length ? 'Select something to see what you can do with it.' : '');
     const right = h('div.mu-inv-right', null, viewTabs.el, h('div.mu-tabbar-rule'),
       h('div.mu-inv-list.mu-scroll', null, rows.length ? rows : empty(state.view === 'carried' ? 'You carry nothing but your clothes.' : 'The household stores are empty.')),
-      h('div.mu-inv-foot', null, h('span.mu-dim.mu-small', null, `${items.length} kinds · worth about ${formatMoney(total)}`)),
+      h('div.mu-inv-foot', null, h('span.mu-dim.mu-small', null, `${items.length} kinds · worth about ${formatMoney(total)}${opts.inside ? ` · you carry ${weightText(inv.weight)} of ${weightText(inv.capacity)}` : ''}`)),
       h('div.mu-inv-detail', null, detail));
-    root.replaceChildren(left, right);
+    if (opts.inside) root.replaceChildren(right); else root.replaceChildren(left, right);
   };
 
   const detailPane = (s: ItemStack, slot: EquipSlot | undefined): HTMLElement => {
@@ -112,7 +125,7 @@ export function inventoryPanel(ctx: PanelCtx): UiPanel {
     const acts: HTMLElement[] = [];
     if (state.view === 'carried') {
       if (food) acts.push(button(g.category === 'drink' ? 'Drink' : 'Eat', { icon: g.category === 'drink' ? 'cup' : 'bread', variant: 'primary', onClick: () => report(ctx.eco.consume(id, s.key, state.qty), `You ${g.category === 'drink' ? 'drink' : 'eat'} ${ctx.describe(s.key, state.qty)}.`) }));
-      if (g.slot && slot === undefined) acts.push(button(g.slot === 'main' || g.slot === 'off' ? 'Wield' : 'Wear', { icon: SLOT_ICON[g.slot], variant: food ? '' : 'primary', onClick: () => report(ctx.eco.equip(id, g.slot as EquipSlot, s.key), `You equip the ${ctx.describe(s.key)}.`) }));
+      if (g.slot && slot === undefined && !(opts.inside && FOUGHT_WITH.has(g.slot))) acts.push(button(g.slot === 'main' || g.slot === 'off' ? 'Wield' : 'Wear', { icon: SLOT_ICON[g.slot], variant: food ? '' : 'primary', onClick: () => report(ctx.eco.equip(id, g.slot as EquipSlot, s.key), `You equip the ${ctx.describe(s.key)}.`) }));
       if (slot !== undefined) acts.push(button('Take off', { icon: SLOT_ICON[slot], onClick: () => report(ctx.eco.equip(id, slot, null), `You put away the ${ctx.describe(s.key)}.`) }));
       acts.push(button('Stash at home', { icon: 'home', tip: 'Move to the household stores', onClick: () => report(ctx.eco.stash(id, s.key, state.qty), `${ctx.describe(s.key, state.qty)} goes into the stores.`) }));
       acts.push(button('Drop', { icon: 'arrow_down', variant: 'danger', tip: 'Leave it on the ground', onClick: () => {
@@ -132,7 +145,5 @@ export function inventoryPanel(ctx: PanelCtx): UiPanel {
   };
 
   render();
-  return panelOf({ id: 'inventory', group: 'main', pauses: 'menu', backdropCloses: ctx }, win.el, {
-    tick: every(0.6, render),
-  });
+  return { el: root, render: (force) => { if (force) state.signature = ''; render(); } };
 }

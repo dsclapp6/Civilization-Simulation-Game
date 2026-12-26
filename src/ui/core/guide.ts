@@ -62,7 +62,7 @@ const k = keyLabel;
 export const HINTS: readonly HintDef[] = [
   {
     id: 'move', icon: 'boot', title: 'Walk and look', keys: [k(KEYMAP.input.forward), k(KEYMAP.input.left), k(KEYMAP.input.back), k(KEYMAP.input.right), 'Alt'],
-    text: 'Walk about with W A S D (Shift sprints) and look with the mouse; click the view once to take it. Alt (Option) frees the cursor to click things and buttons. The wheel steps out to a view over your shoulder. M is the map.',
+    text: 'Walk about with W A S D (Shift sprints) and look with the mouse; click the view once to take it. Alt (Option) frees the cursor for the buttons. A click is a blow; E does everything else. The wheel steps out to a view over your shoulder. M is the map.',
     when: (f) => f.seconds > 2 && f.moved < 8, done: (f) => f.moved >= 8,
   },
   {
@@ -81,8 +81,8 @@ export const HINTS: readonly HintDef[] = [
     when: (f) => !!f.ownsHorse && !f.riding && !f.engaged, done: (f) => !!f.riding, maxSeconds: 26,
   },
   {
-    id: 'heroPages', icon: 'flag', title: 'Three pages and a quick menu', keys: [k(KEYMAP.ui.ruler), k(KEYMAP.ui.inventory), k(KEYMAP.ui.map), k(KEYMAP.hero.quick)], hero: 'only',
-    text: 'What to do next is always in the top left corner, with a gold marker where it is. U is you and your story, I your bag. M is the map: click anywhere on it to set a marker and walk there. Tab is quick: a weapon, a bandage or a bite to eat at the touch of a number.',
+    id: 'heroPages', icon: 'flag', title: 'Two pages and a quick menu', keys: [k(KEYMAP.ui.ruler), k(KEYMAP.ui.map), k(KEYMAP.hero.quick)], hero: 'only',
+    text: 'What to do next is always in the top left corner, with a gold marker where it is. U is you: your story, your gear and your bag. M is the map: click anywhere on it to set a marker and walk there. Tab is quick: a weapon, a bandage or a bite to eat at the touch of a number.',
     when: (f) => f.seconds > 25 && f.interacted > 0 && !f.engaged, done: (f) => f.opened.has('map'), maxSeconds: 24,
   },
   {

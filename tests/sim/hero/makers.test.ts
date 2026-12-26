@@ -68,10 +68,10 @@ describe('what a place is known for', () => {
 
 describe('fit for the work', () => {
   const need = gearFor('knight', 12);
-  it('weighs level, arms, armour, shield and wounds', () => {
+  it('weighs level, arms, armor, shield and wounds', () => {
     const well = { cls: 'knight' as const, level: 12, stats: { attack: need.attack + 1, armour: need.armour + 1 }, hp: 1, shield: 1 };
     expect(fitFor(well, 12).is).toBe('fit');
-    expect(fitFor({ ...well, stats: { attack: need.attack + 1, armour: 5 } }, 12)).toMatchObject({ is: 'hard', word: 'You want better armour first' });
+    expect(fitFor({ ...well, stats: { attack: need.attack + 1, armour: 5 } }, 12)).toMatchObject({ is: 'hard', word: 'You want better armor first' });
     expect(fitFor({ ...well, shield: 0.2, hp: 0.3 }, 12).lacks).toEqual(['your shield mended', 'your wounds healed']);
     expect(fitFor(well, 20).is).toBe('beyond');
     // a beginner with his wooden sword is fit for a beginner's work

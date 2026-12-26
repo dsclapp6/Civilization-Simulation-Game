@@ -165,29 +165,7 @@ export function wallSurface(b: MeshBuilder, L: number, v0: number, v1: number, o
     return;
   }
   switch (o.kind) {
-    case 'stone': case 'rubble': {
-      // Coursed stone as tonal bands with a few joints: reads as masonry at any distance.
-      const ch = o.kind === 'stone' ? 0.72 : 0.62;
-      const rows = Math.min(9, Math.max(1, Math.round(H / ch)));
-      const rh = H / rows;
-      const tones = o.kind === 'stone'
-        ? [c, shade(c, 0.95), shade(c, 1.04), shade(c, 0.98), mixHex(c, 0xb8ad94, 0.25)]
-        : [c, shade(c, 0.9), shade(c, 1.07), mixHex(c, 0x8a7a62, 0.3), shade(c, 0.97), mixHex(c, 0x9aa098, 0.25)];
-      const seed = Math.round(L * 13 + H * 7);
-      for (let r = 0; r < rows; r++) {
-        const va = v0 + r * rh, vb = va + rh;
-        const joints = Math.min(3, 1 + Math.floor(L / 4));
-        let u = u0;
-        for (let k = 0; k < joints; k++) {
-          const ue = k === joints - 1 ? u1 : u + (L / joints) * (0.6 + hashN(seed + r * 7 + k, 5) * 0.8);
-          const e = Math.min(u1, ue);
-          b.quad([u, va, 0], [e, va, 0], [e, vb, 0], [u, vb, 0], tones[Math.floor(hashN(seed + r * 17 + k, 9) * tones.length)]);
-          u = e;
-          if (u >= u1 - 1e-4) break;
-        }
-      }
-      return;
-    }
+    // (stone, rubble and brick are laid piece by piece in the shader, core/masonry.ts: the face itself is one plain field)
     case 'weatherboard': case 'planks': {
       if (o.kind === 'planks') {
         // Vertical boards with alternating tone (stave / plank walls).
@@ -750,6 +728,9 @@ function expand(rc: Rect, j?: Partial<Record<Side, number>>): Rect {
   return { x0: rc.x0 - (j.nx ?? 0), x1: rc.x1 + (j.px ?? 0), z0: rc.z0 - (j.nz ?? 0), z1: rc.z1 + (j.pz ?? 0) };
 }
 
+/** Plastered walls say so: a shaded limewash is easily taken for pale stone. */
+function plasterFlag(w: WallKind): number { return w === 'daub' || w === 'render' || w === 'whitewash' ? F.Plaster : 0; }
+
 export function house(ctx: Ctx, o: HouseOpts): HouseResult {
   const { b, s, lod } = ctx;
   const ph = o.plinthH ?? 0.3;
@@ -784,7 +765,7 @@ export function house(ctx: Ctx, o: HouseOpts): HouseResult {
         b.pop();
         continue;
       }
-      b.state({ layer: Layer.Wall, flags: F.Snow }, () => wallSurface(b, L, 0, st.h, { kind: st.wall, color: col, lod, bands: lod === 1 || rich >= 1 }));
+      b.state({ layer: Layer.Wall, flags: F.Snow | plasterFlag(st.wall) }, () => wallSurface(b, L, 0, st.h, { kind: st.wall, color: col, lod, bands: lod === 1 || rich >= 1 }));
       if (openSides.length) {
         // Inner face of this wall, seen through the open side (darker: interior shade).
         b.state({ layer: Layer.Wall, flags: F.NoAO }, () => {
@@ -850,7 +831,7 @@ export function house(ctx: Ctx, o: HouseOpts): HouseResult {
     enterSide(b, top, g.side, 0);
     // Gable outline in side-frame coordinates (u, v): map world points.
     const poly: V2[] = g.pts.map((p) => toSideUV(top, g.side, p));
-    b.state({ layer: Layer.Wall, flags: F.Snow }, () => wallSurface(b, L, 0, 0, { kind: gw, color: gcol, lod }, poly));
+    b.state({ layer: Layer.Wall, flags: F.Snow | plasterFlag(gw) }, () => wallSurface(b, L, 0, 0, { kind: gw, color: gcol, lod }, poly));
     const apex = Math.max(...poly.map((p) => p[1]));
     if (o.parapet && lod < 2) parapetGable(b, poly, o.parapet, shade(gcol, 0.97), ctx.s.stoneTrim);
     else if (topSt.frame && topSt.frame !== 'none') {
@@ -997,22 +978,29 @@ export function flagPole(ctx: Ctx, x: number, y: number, z: number, h: number, c
 }
 
 /** Round tower body (lathe) with optional conical roof. Returns the top Y. */
-export function roundTower(ctx: Ctx, cx: number, cz: number, r: number, h: number, col: number, opts: { batter?: number; roof?: RoofMat | 'none'; roofH?: number; crenel?: boolean; sides?: number } = {}): number {
+export function roundTower(ctx: Ctx, cx: number, cz: number, r: number, h: number, col: number, opts: { batter?: number; roof?: RoofMat | 'none'; roofH?: number; crenel?: boolean; bands?: ReadonlyArray<readonly [number, number, number]>; head?: number; sides?: number } = {}): number {
   const { b, lod } = ctx;
   const sides = opts.sides ?? (lod === 0 ? 12 : 8);
   const bat = opts.batter ?? 0.25;
   b.push();
   b.translate(cx, 0, cz);
   b.state({ layer: Layer.Wall, flags: F.Snow }, () => {
-    const rows = lod === 0 ? Math.min(4, Math.max(2, Math.round(h / 3))) : 1;
-    const prof: V2[] = [[r + bat, -0.8], [r + bat, 0.2], [r, 1.2]];
-    for (let i = 1; i <= rows; i++) prof.push([r, 1.2 + ((h - 1.2) * i) / rows]);
-    const cols = prof.map((_, i) => shade(col, i % 2 ? 0.97 : 1.02));
+    // the foot battered out, then the drum: in one field between its bands (castleBands), each band standing a finger proud
+    const prof: V2[] = [[r + bat, -0.8], [r + bat, 0.2], [r + bat * 0.35, 1.3], [r, 2.2]];
+    const foot = opts.bands?.find((q) => q[0] < 0);
+    const cols = [foot?.[2] ?? shade(col, 0.96), foot?.[2] ?? shade(col, 0.96), foot?.[2] ?? shade(col, 0.98)];
+    const top0 = h - (opts.head ? 1.0 : 0);
+    for (const [y0, y1, k] of opts.bands ?? []) {
+      if (y0 < 2.3 || y1 > top0 - 0.1) continue;
+      prof.push([r, y0], [r + 0.03, y0], [r + 0.03, y1], [r, y1]);
+      cols.push(col, k, k, k);
+    }
+    prof.push([r, h]); cols.push(shade(col, 1.01));
     b.lathe(prof, sides, cols, { capTop: !opts.crenel });
   });
   b.pop();
   let top = h;
-  if (opts.crenel) top = crenelRing(ctx, cx, cz, r + 0.05, h, col);
+  if (opts.crenel) top = crenelRing(ctx, cx, cz, r + 0.05, h, col, opts.head ?? 0, sides);
   if (opts.roof && opts.roof !== 'none') {
     const look = roofLook(opts.roof, roofTint(opts.roof, ctx.s));
     top = buildCone(b, cx, cz, h, r + (opts.crenel ? 0.1 : 0), opts.roofH ?? r * 2.2, sides, look, 0.25, lod);
@@ -1035,24 +1023,51 @@ export function roundShell(ctx: Ctx, cx: number, cz: number, r: number, h: numbe
   });
 }
 
-/** Ring of merlons on a round tower top. */
-export function crenelRing(ctx: Ctx, cx: number, cz: number, r: number, y: number, col: number): number {
+/** One merlon in a dozen has lost its head to weather or a stone from below: [height kept 0..1]. */
+function merlonLeft(ctx: Ctx, x: number, z: number): number {
+  const h = hashN(ctx.seed + Math.round(x * 13), Math.round(z * 17) + 5);
+  return h < 0.05 ? 0.12 : h < 0.12 ? 0.55 : 1;
+}
+
+/** A merlon: its block, a weathered coping of pale stone over it, and a loop through every other one; broken ones end ragged. */
+function merlonBlock(ctx: Ctx, x0: number, x1: number, z0: number, z1: number, y: number, h: number, col: number, keep: number, slit: boolean): void {
+  const { b, lod } = ctx;
+  if (keep < 1) { b.taperBox(x0, y, z0, x1, y + h * keep, z1, (x1 - x0) * 0.16, (z1 - z0) * 0.08, { side: shade(col, 0.96), top: shade(col, 1.04) }, 'b'); return; }
+  const cap = lod === 0 && h > 0.6 ? 0.2 : 0;
+  b.box(x0, y, z0, x1, y + h - cap, z1, { side: col, top: shade(col, 1.06) }, cap ? 'b t' : 'b');
+  if (!cap) return;
+  b.taperBox(x0 - 0.03, y + h - cap, z0 - 0.02, x1 + 0.03, y + h, z1 + 0.02, (x1 - x0) * 0.14, (z1 - z0) * 0.42, { side: shade(col, 1.1), top: shade(col, 1.14) }, 'b');
+  if (slit) { const m = (x0 + x1) / 2; b.quad([m - 0.045, y + 0.02, z1 + 0.012], [m + 0.045, y + 0.02, z1 + 0.012], [m + 0.045, y + h - cap - 0.12, z1 + 0.012], [m - 0.045, y + h - cap - 0.12, z1 + 0.012], DARK); }
+}
+
+/** Ring of merlons on a round tower top. `head`: how far the parapet stands out over the drum on corbels (machicolations). */
+export function crenelRing(ctx: Ctx, cx: number, cz: number, r: number, y: number, col: number, head = 0, sides = 0): number {
   const { b, lod } = ctx;
   const n = lod === 0 ? Math.max(6, Math.round((r * Math.PI * 2) / 1.4)) : 6;
-  const segs = lod === 0 ? Math.max(12, n * 2) : 8;
+  const segs = sides || (lod === 0 ? Math.max(12, n * 2) : 8);
+  const o = r + head;
   b.state({ layer: Layer.Wall, flags: F.Snow }, () => {
     b.push();
     b.translate(cx, 0, cz);
-    b.lathe([[r - 0.06, y - 0.35], [r + 0.2, y - 0.35], [r + 0.2, y + 0.25], [r - 0.25, y + 0.25], [r - 0.25, y + 0.05]], segs,
-      [shade(col, 0.8), shade(col, 0.97), shade(col, 1.05), shade(col, 0.75), shade(col, 0.7)], { capTop: true });
+    b.lathe([[r - 0.06, y - 0.4], [o + 0.2, y - 0.4], [o + 0.2, y + 0.25], [r - 0.25, y + 0.25], [r - 0.25, y + 0.05]], segs,
+      [shade(col, head ? 0.45 : 0.8), shade(col, 0.99), shade(col, 1.05), shade(col, 0.75), shade(col, 0.7)], { capTop: true });
     b.pop();
     if (lod < 2) {
+      if (head && lod === 0) {
+        const m = segs;
+        for (let i = 0; i < m; i++) {
+          b.push(); b.translate(cx, 0, cz); b.rotY(Math.PI / 2 - ((i + 0.5) / m) * Math.PI * 2);
+          b.taperBox(-0.13, y - 1.05, r - 0.12, 0.13, y - 0.38, o + 0.16, 0, 0, shade(col, 0.95), 'nz t');
+          b.pop();
+        }
+      }
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2;
+        const x = cx + Math.cos(a) * o, z = cz + Math.sin(a) * o;
         b.push();
-        b.translate(cx + Math.cos(a) * r, y + 0.25, cz + Math.sin(a) * r);
+        b.translate(x, 0, z);
         b.rotY(Math.PI / 2 - a);
-        b.box(-0.24, 0, -0.25, 0.24, 0.75, 0.2, { side: col, top: shade(col, 1.06) });
+        merlonBlock(ctx, -0.33, 0.33, -0.25, 0.2, y + 0.25, 0.85, col, merlonLeft(ctx, x, z), i % 2 === 0);
         b.pop();
       }
     }
@@ -1067,14 +1082,17 @@ export function crenelLine(ctx: Ctx, x0: number, x1: number, z: number, y: numbe
   const per = opts.period ?? 1.5;
   const mw = opts.merlon ?? 0.9;
   const h = opts.h ?? 0.85;
+  const stone = t >= 0.4;
   b.state({ layer: Layer.Wall, flags: F.Snow }, () => {
     b.box(x0, y - 0.05, z - t, x1, y + 0.55, z, { side: col, top: shade(col, 1.05) });
     if (lod >= 2) return;
     const phase = opts.phase ?? (per - mw) / 2;
-    for (let u = x0 + phase; u < x1 - 1e-3; u += per) {
+    let i = 0;
+    for (let u = x0 + phase; u < x1 - 1e-3; u += per, i++) {
       const a = Math.max(x0, u), c = Math.min(x1, u + mw);
       if (c - a < 0.1) continue;
-      b.box(a, y + 0.55, z - t, c, y + 0.55 + h, z, { side: shade(col, 1.0), top: shade(col, 1.06) }, 'b');
+      if (stone) merlonBlock(ctx, a, c, z - t, z, y + 0.55, h, col, merlonLeft(ctx, u, z), i % 2 === 0);
+      else b.box(a, y + 0.55, z - t, c, y + 0.55 + h, z, { side: shade(col, 1.0), top: shade(col, 1.06) }, 'b');
     }
   });
 }

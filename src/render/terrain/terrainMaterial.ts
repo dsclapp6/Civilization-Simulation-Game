@@ -23,6 +23,8 @@ export interface TerrainUniforms extends BuildAreaUniforms {
   /** Canopy albedo for distant woodland, and the distance over which it takes over. */
   uCanopy: { value: THREE.Color };
   uCanopyDist: { value: number };
+  /** How far the standing grass reaches round the camera (m): the turf under it is as dark as its roots; 0 = no grass. */
+  uTurf: { value: number };
 }
 
 export function createTerrainUniforms(worldSize: number): TerrainUniforms {
@@ -39,6 +41,7 @@ export function createTerrainUniforms(worldSize: number): TerrainUniforms {
     uSnowLine: { value: 900 },
     uCanopy: { value: new THREE.Color(0.06, 0.12, 0.03) },
     uCanopyDist: { value: 1500 },
+    uTurf: { value: 0 },
     ...createBuildAreaUniforms(),
   };
 }
@@ -69,9 +72,23 @@ const GLSL_TERRAIN_SURF = /* glsl */ `
     vec2 uv = vec2(vTWorld.x, -vTWorld.z);
     vec3 col = vec3(0.0), nrm = vec3(0.0);
     float ws = 0.0;
-    if (w0 > 0.01) { vec2 q = surfUV(0, uv); col += surfColor(0, q) * w0; nrm += surfRelief(0, q) * w0; ws += w0; }
-    if (w1 > 0.01) { vec2 q = surfUV(1, uv); col += surfColor(1, q) * w1; nrm += surfRelief(1, q) * w1; ws += w1; }
-    if (w2 > 0.01) { vec2 q = surfUV(2, uv); col += surfColor(2, q) * w2; nrm += surfRelief(2, q) * w2; ws += w2; }
+    // the earth shows through worn turf, and through the litter of a wood, in ragged patches
+    float worn = smoothstep(0.6, 0.86, tNoise(uv * 0.42) * 0.62 + tNoise(uv * 1.7 + 5.2) * 0.38);
+    w2 += (w0 * 0.55 + w1 * 0.4) * worn; w0 *= 1.0 - 0.55 * worn; w1 *= 1.0 - 0.4 * worn;
+    // where two grounds meet, stones and tufts of the one stand out of the other instead of a grey blur between them
+    float hs = tNoise(uv * 5.3) * 0.6 + tNoise(uv * 13.0) * 0.4;
+    vec3 ha = vec3(w0 + w1, w2, w3 + w4) + vec3(hs, 1.0 - hs, 0.5) * 0.45 * step(vec3(0.01), vec3(w0 + w1, w2, w3 + w4));
+    float hm = max(ha.x, max(ha.y, ha.z)) - 0.28;
+    vec3 hb = max(ha - hm, vec3(0.0));
+    hb *= (w0 + w1 + w2 + w3 + w4) / max(1e-3, hb.x + hb.y + hb.z);
+    float gg = hb.x / max(1e-3, w0 + w1), gf = hb.z / max(1e-3, w3 + w4);
+    w0 *= gg; w1 *= gg; w2 = hb.y; w3 *= gf; w4 *= gf;
+    // a photo laid in tiles shows its grid: a second copy, turned and larger, takes over in drifts
+    mat2 turn = mat2(0.809, 0.588, -0.588, 0.809);
+    float drift = smoothstep(0.35, 0.65, tNoise(uv * 0.31 + 2.4));
+    if (w0 > 0.01) { vec2 q = surfUV(0, uv), q2 = turn * q * 0.73; col += mix(surfColor(0, q), surfColor(0, q2), drift) * w0; nrm += mix(surfRelief(0, q), surfRelief(0, q2), drift) * w0; ws += w0; }
+    if (w1 > 0.01) { vec2 q = surfUV(1, uv), q2 = turn * q * 0.73; col += mix(surfColor(1, q), surfColor(1, q2), drift) * w1; nrm += mix(surfRelief(1, q), surfRelief(1, q2), drift) * w1; ws += w1; }
+    if (w2 > 0.01) { vec2 q = surfUV(2, uv), q2 = turn * q * 0.73; col += mix(surfColor(2, q), surfColor(2, q2), drift) * w2; nrm += mix(surfRelief(2, q), surfRelief(2, q2), drift) * w2; ws += w2; }
     if (w3 > 0.01) { vec2 q = surfUV(3, uv); col += surfColor(3, q) * w3; nrm += surfRelief(3, q) * w3; ws += w3; }
     if (w4 > 0.01) { vec2 q = surfUV(4, uv); col += surfColor(4, q) * w4; nrm += surfRelief(4, q) * w4; ws += w4; }
     if (w6 > 0.01) { vec2 q = surfUV(6, uv); col += surfColor(6, q) * w6; nrm += surfRelief(6, q) * w6; ws += w6; }
@@ -90,6 +107,9 @@ const GLSL_TERRAIN_SURF = /* glsl */ `
       col += c * w5; worldN += rn * w5; ws += w5;
     }
     if (ws > 0.0) {
+      // (worn turf takes the colour of the earth, not a green earth)
+      float el = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+      diffuseColor.rgb = mix(diffuseColor.rgb, el * vec3(1.32, 0.95, 0.62), clamp(w2 - wSoil * keep, 0.0, 1.0) * 0.75 * sf);
       diffuseColor.rgb *= mix(vec3(1.0), col / ws, sf);
       vec3 vn = normalize((viewMatrix * vec4(normalize(worldN), 0.0)).xyz);
       normal = normalize(mix(normal, vn, sf));
@@ -131,6 +151,7 @@ uniform float uWorldSize;
 uniform float uSnowLine;
 uniform vec3 uCanopy;
 uniform float uCanopyDist;
+uniform float uTurf;
 ${far ? 'uniform sampler2D uMask;' : ''}
 ${BUILD_TINT_PARS}
 varying vec4 vTMat;
@@ -170,6 +191,13 @@ float mlSnowAmt = 0.0;
     float mott = (tNoise(vTWorld.xz * 1.15) - 0.5) * 0.12 + (tNoise(vTWorld.xz * 0.27 + 7.3) - 0.5) * 0.14;
     // Dry gold at exposed crowns, cooler greens in the hollows.
     base *= 1.0 + mott * nearG * (vec3(0.45) + vec3(1.15, 0.54, -0.26) * grassW);
+  }
+  // turf is never one green: lush in the damp, straw where it dries out, in drifts of ten and of forty metres
+  if (grassW > 0.0 && uOverlayStrength < 0.999) {
+    float dry = tNoise(vTWorld.xz * 0.11 + 3.1) * 0.55 + tNoise(vTWorld.xz * 0.024 + 11.7) * 0.45;
+    base *= mix(vec3(1.0), mix(vec3(0.84, 0.86, 0.72), vec3(1.2, 0.98, 0.8), smoothstep(0.28, 0.72, dry)), grassW * (1.0 - uOverlayStrength));
+    // under standing grass the ground is as dark as the roots
+    if (uTurf > 0.0) base *= 1.0 - 0.34 * grassW * (1.0 - forestW * 0.5) * (1.0 - smoothstep(uTurf * 0.55, uTurf, camD));
   }
   // snow: settles on flat, exposed ground first; patchy while thin; always on high peaks
   float flatness = smoothstep(0.55, 0.88, vTUp);

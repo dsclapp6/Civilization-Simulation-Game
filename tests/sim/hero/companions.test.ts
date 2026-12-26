@@ -102,3 +102,16 @@ describe('stay, follow, and the pigeon', () => {
     expect(d.posts![a.id]).toMatchObject({ state: 'stay', sid: to.id });
   });
 });
+
+describe('a rare friend', () => {
+  it('is one of the people of the place, comes for good, and only once', () => {
+    const { d, H, s, told } = rig('town');
+    expect(CM.rareFriend(H, s.id, 0)).toBeNull();
+    const p = CM.rareFriend(H, s.id, 1)!;
+    expect(p.culture).toBe(s.culture);
+    expect(p.lvl).toBeGreaterThan(d.level);
+    expect(d.sworn).toContain(p.id);
+    expect(told.join()).toContain('throws in his lot with you');
+    expect(CM.rareFriend(H, s.id, 1)).toBeNull();
+  });
+});

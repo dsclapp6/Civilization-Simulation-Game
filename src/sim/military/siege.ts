@@ -2,6 +2,7 @@
 // (`advancement.houseHas(house, 'trebuchet')`). Walls and keeps are the settlement's own buildings: damage
 // goes to `BuildingState.damage` (`touchBuilding`). A siege ends by surrender terms, by storm, or when the
 // besiegers go home.
+import { engineCities, engineTrain, giveEngine } from './engines';
 import { RATION } from '../economy/diet';
 import { skillLevel } from '../people';
 import { NONE, type BuildingState, type HouseId, type Person } from '../state';
@@ -185,6 +186,12 @@ export class SiegeSystem {
     if (adv && (M.techBonus(a.house, 'siege.trebuchet') > 0 || adv.houseHas(a.house, 'trebuchet')) && age >= CFG.siege.trebuchetDays && men >= 60 && crewed) {
       rec.trebuchets = Math.min(3, 1 + Math.floor(men / 160));
     }
+    // a host out of a city that builds them brings its engines along: a couple of days to put them up
+    const train = engineTrain(M, a);
+    if (train > rec.trebuchets && age >= 2) {
+      rec.trebuchets = train;
+      if (a.men.includes(M.playerId)) M.notify(`${train === 1 ? 'Our engine is' : `Our ${train} engines are`} up and throwing at the walls.`, 'info', M.playerId);
+    }
     // mining needs men who know stone: masons and miners among the troops
     if (rec.mine < 1 && age >= 2) {
       let miners = 0;
@@ -297,6 +304,7 @@ export class SiegeSystem {
     // ordered the day the host arrives is not a bare charge when the plan has a ram crew and ladder squads)
     const works = siegeWorks(a.plan ?? defaultPlan(M, a));
     if (rec.rams === 0) rec.rams = works.rams;
+    rec.trebuchets = Math.max(rec.trebuchets, engineTrain(M, a));
     rec.ladders = rec.ladders || works.ladders > 0;
     rec.lastAssault = M.day;
     a.stance = 'charge';
@@ -355,6 +363,8 @@ export class SiegeSystem {
       // terms: an indemnity from the town's stores and purses
       a.funds += wealth * 0.25;
     }
+    // the engineers of a city that is taken work for whoever took it
+    if (engineCities(M.world).has(sid)) { giveEngine(M, a.house, 2); if (a.men.includes(M.playerId)) M.notify(`The engineers of ${M.placeName(sid)} are ours now, and two of their engines.`, 'gain', M.playerId); }
     const aid = a.id;
     // the conqueror holds the place for a while (politics settles the titles at the peace)
     M.data.occupied[sid] = { by: a.house, until: M.day + 28 };

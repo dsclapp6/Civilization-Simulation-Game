@@ -12,7 +12,7 @@ export interface Spoils { items: Drop[]; pence: number; goods: Array<{ key: stri
 
 type Carried = ReadonlyArray<readonly [good: string, chance: number, from: number, to: number]>;
 const CARRIED: Record<BodyKind, Carried> = {
-  outlaw: [['bread', 0.45, 1, 2], ['salt_meat', 0.2, 1, 2], ['bandage', 0.22, 1, 1], ['torch', 0.25, 1, 2], ['leather', 0.12, 1, 1], ['iron', 0.12, 1, 1], ['ale', 0.15, 1, 1]],
+  outlaw: [['bread', 0.45, 1, 2], ['salt_meat', 0.2, 1, 2], ['bandage', 0.22, 1, 1], ['torch', 0.25, 1, 2], ['lockpick', 0.14, 1, 1], ['leather', 0.12, 1, 1], ['iron', 0.12, 1, 1], ['ale', 0.15, 1, 1]],
   levy: [['bread', 0.5, 1, 2], ['cheese', 0.25, 1, 1], ['bandage', 0.18, 1, 1], ['cloth', 0.1, 1, 1], ['iron', 0.1, 1, 1], ['torch', 0.12, 1, 1]],
   archer: [['arrow', 0.9, 4, 12], ['bread', 0.4, 1, 2], ['bandage', 0.2, 1, 1], ['leather', 0.18, 1, 1], ['yarn', 0.2, 1, 2]],
   man_at_arms: [['bread', 0.4, 1, 2], ['salt_meat', 0.25, 1, 2], ['bandage', 0.35, 1, 2], ['iron', 0.35, 1, 2], ['leather', 0.25, 1, 1]],

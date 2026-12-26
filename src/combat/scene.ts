@@ -17,18 +17,20 @@ import type { WallStation } from '../agents/types';
 import { BUILDINGS } from '../content/types';
 import { clamp, dist, hash3, type P2 } from '../core/math';
 import { Muster } from './muster';
+import { innerWardGate } from '../core/wards';
 import { gateFace, RAM_STRIKE, RAM_TOUCH } from '../core/ram';
 import type { SiegeWorkDrawItem } from '../core/view';
 import { breachOf, GATE_BROKEN_AT } from '../sim/military/alert';
 import { guardStep, holdStatus } from './hold';
 import { waitingOf } from './reserves';
+import { ENGINE_REACH, Engines } from './engines';
+import type { Shot } from './projectiles';
 import { SiegeEvents } from './siegeEvents';
 import type { SiegeSetup, SiegeStatus, WallSide } from '../sim/military/war';
 import { compassWord } from '../sim/placenames';
 import type { BuildingState } from '../sim/state';
 import { gap, type Arena, type Fight } from './arena';
 import { D, R, S, T, type Fighter } from './fighter';
-import { ballisticPitch } from './projectiles';
 import { RANGED } from './weapons';
 
 
@@ -47,7 +49,6 @@ const RAM_WALL = 0.026, RAM_STAKES = 0.05;
 const OVER = 5;
 const LADDER_SPEED = 1.2;
 const CLIMB_SPEED = 0.8;
-const ENGINE_PERIOD = 15;
 const ENGINE_BLOW = 0.055;
 const ROLE_PERIOD = 2;
 const DROP_AFTER = 12;
@@ -92,6 +93,8 @@ export interface Work {
   way?: P2[];
   /** A ram set not to the gate but to a length of wall (docs/WAR.md §What gives way). */
   wall?: SceneWall;
+  /** An engine: the side it belongs to (absent: the besiegers'). */
+  own?: number;
   /** A ram that waits behind the first, and takes its place if that one is broken. */
   second?: boolean;
 }
@@ -142,6 +145,8 @@ export class SiegeScene {
   readonly pushers = new Set<Fighter>();
   /** What nobody planned: volleys, a sortie, stones from the gate (siegeEvents.ts). */
   readonly events: SiegeEvents;
+  /** The engines of both sides (engines.ts). */
+  readonly engines: Engines;
 
   constructor(private readonly arena: Arena, readonly fight: Fight, readonly setup: SiegeSetup) {
     const camp = setup.camp;
@@ -154,6 +159,7 @@ export class SiegeScene {
     this.campX = camp?.x ?? fight.at.x;
     this.campZ = camp?.z ?? fight.at.z;
     this.events = new SiegeEvents(arena, fight, this);
+    this.engines = new Engines(arena, fight, this);
     this.scan();
   }
 
@@ -176,9 +182,12 @@ export class SiegeScene {
       this.walls.push({ b, kind: b.kind === 'watchtower' ? 'tower' : b.kind, x: b.x, z: b.z, rot: b.rot, hw: def.w / 2, hd: def.d / 2, top: a.groundY(b.x, b.z) + h, ox, oz });
     }
     // the gate the besiegers meet: the gatehouse nearest their camp
+    // (in a castle of two rings, the outer one's)
     let best = Infinity;
+    const home = a.env.ctx.world.settlements.find((x) => x.id === this.sid);
+    const ward = home ? innerWardGate(home.kind, home.x, home.z, this.walls.filter((w) => w.kind === 'gatehouse').map((w) => w.b)) : -1;
     for (const w of this.walls) {
-      if (w.kind !== 'gatehouse') continue;
+      if (w.kind !== 'gatehouse' || w.b.id === ward) continue;
       const d = dist(w.x, w.z, this.campX, this.campZ);
       if (d < best) { best = d; this.gate = w; }
     }
@@ -608,6 +617,31 @@ export class SiegeScene {
       w.phase = 'idle';
       w.cool = 6 + i * 3;
     }
+    // and those of the place, where there is room for them within the walls
+    for (const at of this.yards(Math.min(this.setup.defEngines ?? 0, 3), toward)) {
+      const w = this.newWork(this.works.length % 2 === 0 ? 'mangonel' : 'trebuchet', at.x, at.z, toward + Math.PI);
+      w.own = this.defenderSide;
+      w.phase = 'idle';
+      w.cool = 8 + this.arena.rng.next() * 6;
+    }
+    this.engines.assign();
+  }
+
+  /** Open ground within the walls behind the gate, a few steps from any house, for the defenders' engines. */
+  private yards(n: number, toward: number): P2[] {
+    const out: P2[] = [];
+    if (n <= 0) return out;
+    const list = this.arena.env.ctx.state.buildingsAt.get(this.sid) ?? [], m = this.gateBack(0);
+    const fx = Math.sin(toward), fz = Math.cos(toward), rx = Math.cos(toward), rz = -Math.sin(toward);
+    for (let back = 16; back <= 64 && out.length < n; back += 4) for (const side of [-9, 9, -17, 17, -26, 26, 0]) {
+      if (out.length >= n) break;
+      const x = m.x + fx * back + rx * side, z = m.z + fz * back + rz * side;
+      if (out.some((q) => dist(q.x, q.z, x, z) < 12) || this.arena.env.ctx.world?.waterSurfaceAt?.(x, z) != null) continue;
+      if (this.walls.some((w) => (x - w.x) * w.ox + (z - w.z) * w.oz > -7 && dist(x, z, w.x, w.z) < w.hw + 9)) continue;
+      if (list.some((b) => { const d = BUILDINGS[b.kind]; return d && dist(b.x, b.z, x, z) < Math.hypot(d.w, d.d) / 2 + 2.6; })) continue;
+      out.push({ x, z });
+    }
+    return out;
   }
 
   /** The task of the crew being picked in `makeWorks` (a `T`). */
@@ -710,7 +744,7 @@ export class SiegeScene {
       switch (w.kind) {
         case 'ram': busy = this.stepRam(w, dt) || busy; break;
         case 'ladder': busy = this.stepLadder(w, dt) || busy; break;
-        default: busy = this.stepEngine(w, dt) || busy;
+        default: busy = this.engines.step(w, dt) || busy;
       }
     }
     this.stepWall(dt);
@@ -755,6 +789,7 @@ export class SiegeScene {
         }
       }
     }
+    this.engines.assign();
     // a ladder is up: two men from the reserve take the stations beside it
     for (const w of this.works) {
       if (w.kind !== 'ladder' || w.phase !== 'up' || !w.station) continue;
@@ -1063,40 +1098,17 @@ export class SiegeScene {
 
   // ---- engines ----
 
-  private stepEngine(w: Work, dt: number): boolean {
-    w.cool -= dt;
-    if (w.phase === 'batter') {
-      // the arm swings through, then settles
-      w.swing += dt / 2.2;
-      if (w.swing >= 1) { w.swing = 0; w.phase = 'idle'; }
-      return true;
-    }
-    if (w.cool > 0) return true;
-    // pick a segment of the wall (a different one each throw, the near ones first)
-    const targets = this.walls.filter((s) => s.kind !== 'tower' || (s.b.kind === 'watchtower' && s.b.damage < 0.9));
-    if (targets.length === 0) { w.cool = 30; return false; }
-    const near = targets.filter((s) => dist(s.x, s.z, w.x, w.z) < 140).sort((p, q) => dist(p.x, p.z, w.x, w.z) - dist(q.x, q.z, w.x, w.z));
-    const pool = near.length ? near.slice(0, 5) : targets;
-    const tgt = pool[hash3(w.id, Math.floor(this.t), 3) % pool.length];
-    const a = this.arena;
-    const ox = w.x, oy = w.y + 4.5, oz = w.z;
-    // (now and then one goes over the wall and into the houses behind it)
-    const house = hash3(w.id, Math.floor(this.t), 9) % OVER === 0 ? this.houseBehind(tgt) : null;
-    const tx = house ? house.x : tgt.x + tgt.ox * 1.2, tz = house ? house.z : tgt.z + tgt.oz * 1.2, ty = house ? a.groundY(house.x, house.z) + 2 : a.groundY(tgt.x, tgt.z) + 3.5;
-    const dx = tx - ox, dz = tz - oz, d = Math.hypot(dx, dz);
-    const speed = 46;
-    const pitch = ballisticPitch(d, ty - oy, speed);
-    const yaw = Math.atan2(dx, dz);
-    const cp = Math.cos(pitch);
-    a.env.proj.launch({
-      kind: 'stone', x: ox, y: oy, z: oz, vx: Math.sin(yaw) * cp * speed, vy: Math.sin(pitch) * speed, vz: Math.cos(yaw) * cp * speed,
-      shooter: -1, side: this.attackerSide, fight: this.fight.id, dmg: 0, ap: 0, weapon: 'stone', range: 400, noDrag: true,
-    });
-    w.yaw = yaw;
-    w.phase = 'batter';
-    w.swing = 0;
-    w.cool = ENGINE_PERIOD * (0.85 + (hash3(w.id, Math.floor(this.t), 5) % 30) / 100);
-    return true;
+  /** The storm's clock (s). */
+  clock(): number { return this.t; }
+
+  /** Where a stone thrown at the walls from here goes: a different length of them each time, the near ones first; now and then over them. */
+  wallMark(x: number, z: number, roll: number): { x: number; y: number; z: number } | null {
+    const targets = this.walls.filter((s) => (s.kind !== 'tower' || s.b.kind === 'watchtower') && s.b.damage < 0.9);
+    const near = targets.filter((s) => { const d = dist(s.x, s.z, x, z); return d < ENGINE_REACH[1] && d > ENGINE_REACH[0]; }).sort((p, q) => dist(p.x, p.z, x, z) - dist(q.x, q.z, x, z)).slice(0, 5);
+    if (!near.length) return null;
+    const tgt = near[roll % near.length], a = this.arena;
+    const house = hash3(roll, Math.floor(this.t), 9) % OVER === 0 ? this.houseBehind(tgt) : null;
+    return house ? { x: house.x, z: house.z, y: a.groundY(house.x, house.z) + 2 } : { x: tgt.x + tgt.ox * 1.2, z: tgt.z + tgt.oz * 1.2, y: a.groundY(tgt.x, tgt.z) + 3.5 };
   }
 
   /** A house within a stone's throw behind this part of the wall. */
@@ -1107,17 +1119,6 @@ export class SiegeScene {
       return d > 10 && d < 60 && (dx * w.ox + dz * w.oz) < -6;
     });
     return list.length ? list[hash3(this.sid, Math.floor(this.t), 11) % list.length] : null;
-  }
-
-  /** A hundredweight of stone among men: whoever it finds is not on his feet afterwards. */
-  private stoneStrikes(x: number, z: number): void {
-    const a = this.arena;
-    for (const side of this.fight.sides) for (const f of side.members) {
-      const d = f.active ? dist(f.x, f.z, x, z) : 99;
-      if (d > 2.6) continue;
-      if (f.person && d < 1.7) a.env.book.inflict(f.person, shapeFall(a, f, 1.7), 'a stone from an engine', 'battle');
-      if (f.active && !f.onWall) a.knockDown(f, 2.2);
-    }
   }
 
   /** It has gone over the wall: a roof takes it, and the second or third brings the house down. */
@@ -1133,17 +1134,18 @@ export class SiegeScene {
   }
 
   /** A stone lands: any wall within a few metres takes the blow. */
-  stoneLanded(x: number, z: number): void {
-    const a = this.arena;
+  stoneLanded(s: Shot): void {
+    const a = this.arena, x = s.x, z = s.z;
+    this.engines.land(s);
+    a.env.ctx.events?.emit('noise', { sfx: 'crash', x, z, gain: 0.6, reach: 170, pitch: 1.25 });
+    // (those within do not throw at their own walls)
+    if (s.side !== this.attackerSide) return;
     let hit: SceneWall | null = null;
     let best = 6.5;
     for (const w of this.walls) {
       const d = dist(w.x, w.z, x, z) - Math.max(w.hw, w.hd) * 0.6;
       if (d < best) { best = d; hit = w; }
     }
-    a.env.fx.add('dust', x, a.groundY(x, z) + 0.5, z, 1.8);
-    a.env.ctx.events?.emit('noise', { sfx: 'crash', x, z, gain: 0.6, reach: 170, pitch: 1.25 });
-    this.stoneStrikes(x, z);
     if (!hit) { this.onTheHouses(x, z); return; }
     this.damage(hit.b, ENGINE_BLOW * (hit.b.kind === 'watchtower' ? 4 : hit.kind === 'palisade' ? 1.8 : hit.kind === 'gatehouse' ? 0.6 : 1));
     a.env.fx.add('impact', hit.x, a.groundY(hit.x, hit.z) + 3, hit.z, 2.2);
@@ -1219,6 +1221,7 @@ export class SiegeScene {
     switch (f.role) {
       case R.Sortie: return this.events.direct(f);
       case R.Ram: return this.crewStep(a, f, fight);
+      case R.Engine: return this.engines.crewStep(f);
       case R.Ladder: return this.bearerStep(a, f, fight);
       case R.Climb: f.wantSpeed = 0; return true;
       case R.Wall: return this.wallmanStep(a, f, fight);
@@ -1429,7 +1432,7 @@ export class SiegeScene {
     let rams = 0, ladders = 0, engines = 0, stationed = 0, onWalls = 0, breaches = 0;
     for (const w of this.works) {
       if (w.state === 'broken') continue;
-      if (w.kind === 'ram') rams++; else if (w.kind === 'ladder') { if (w.phase === 'up') ladders++; } else engines++;
+      if (w.kind === 'ram') rams++; else if (w.kind === 'ladder') { if (w.phase === 'up') ladders++; } else if (this.engines.sideOf(w) === this.attackerSide) engines++;
     }
     for (const st of this.stations) if (st.holder && st.holder.active) stationed++;
     for (const f of this.fight.sides[this.attackerSide].members) if (f.active && f.onWall) onWalls++;

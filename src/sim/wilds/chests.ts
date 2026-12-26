@@ -31,7 +31,7 @@ const COIN: Record<ChestKind, readonly [number, number]> = { poor: [0, 4], plain
 
 /** What sort of chest it is, by the house and the room it stands in. */
 export function chestKind(kind: string, room: string): ChestKind {
-  if (/armoury/.test(room)) return 'arms';
+  if (/armou?ry/.test(room)) return 'arms';
   if (GREAT.has(kind)) {
     if (/royal|lord's|solar/.test(room)) return 'rich';
     if (/council|muniment|great hall|the hall|the chamber/.test(room)) return 'good';

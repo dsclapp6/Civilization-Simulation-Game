@@ -146,10 +146,11 @@ export function findInteractables(zone: Zone, x: number, z: number, yaw: number,
     push({ kind: 'animal', id: an.id }, an.x, an.z, Math.sqrt(d2), zone.fauna.labelOf(an), -0.2);
   }
   // what lies and grows in the open country, and the wagons on the road (sim/wilds)
-  for (const w of zone.wildThings(x, z, range)) push({ kind: 'item', id: w.id }, w.x, w.z, Math.hypot(w.x - x, w.z - z), w.label, w.first ? -2.2 : w.kind === 'carcass' || w.kind === 'body' ? -0.6 : w.kind === 'berries' ? -0.9 : -0.1);
+  for (const w of zone.wildThings(x, z, range)) push(w.scatter ? { kind: 'scatter', id: w.id } : { kind: 'item', id: w.id }, w.x, w.z, Math.hypot(w.x - x, w.z - z), w.label, w.first ? -2.2 : w.kind === 'carcass' || w.kind === 'body' ? -0.6 : w.kind === 'berries' ? -0.9 : -0.1);
   // (underground there is nothing else: no house, no tree, no field)
   if (zone.below) return best(out);
   // building doors
+  const inRoom = zone.indoors.drawn.find((r) => r.inside)?.id ?? -1;
   const ix = indexFor(zone);
   const door = zone.door;
   ix.buildings?.around(x, z, range + 8, (i) => {
@@ -174,8 +175,11 @@ export function findInteractables(zone: Zone, x: number, z: number, yaw: number,
         door.x = w.x; door.z = w.z;
       }
     }
+    // a tent: once inside it, the bed at the back is what one uses
+    if (b.kind === 'tent' && Math.hypot(x - b.x, z - b.z) < 2.5) { door.x = b.x - Math.sin(b.rot) * 1.2; door.z = b.z - Math.cos(b.rot) * 1.2; }
     // distance to the door or to the footprint, whichever is nearer
-    const dd = Math.hypot(door.x - x, door.z - z);
+    // standing in its room he is at it, wherever its door is: a counter, a tavern's bar
+    const dd = inRoom === b.id ? Math.min(2.4, Math.hypot(door.x - x, door.z - z)) : Math.hypot(door.x - x, door.z - z);
     const c = Math.cos(b.rot), s = Math.sin(b.rot);
     const lx = (x - b.x) * c - (z - b.z) * s, lz = (x - b.x) * s + (z - b.z) * c;
     const ex = Math.max(0, Math.abs(lx) - def.w / 2), ez = Math.max(0, Math.abs(lz) - def.d / 2);

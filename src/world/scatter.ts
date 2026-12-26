@@ -3,11 +3,13 @@ import { hash01 as _hash01, pointInPolygon } from '../core/math';
 import { smoothstep as _smoothstep } from '../core/noise';
 import { Biome as _Biome, CHUNKS_PER_SIDE, CHUNK_SIZE, type ScatterItem, type ScatterKind } from './types';
 import * as G from './grid';
+import { onWorldSize } from './types';
 import { pointInQuad } from './geom';
 import { BCOLS, BUCKET, Csr } from './terrainmodel';
 import type { World } from './world';
 
-const { CELL, N } = G;
+let { CELL, N } = G;
+onWorldSize(() => { ({ CELL, N } = G); });
 const hash01 = _hash01, smoothstep = _smoothstep, Biome = _Biome;
 const INV_B = 1 / BUCKET;
 const MAX_CACHE = 2000;
@@ -389,6 +391,7 @@ export class Scatter {
         const kind: ScatterKind = r < 0.5 ? 'rock_small' : r < 0.82 ? 'rock_large' : 'boulder';
         const scale = 0.7 + 0.8 * hash01(i, j, 143), room = Math.max(2, (STONE_R[kind] ?? 0.5) * scale + 0.8);
         if (hasFeatures && (nearRoad(x, z, room) || nearPlot(x, z, room) || inStrip(x, z))) continue;
+        if (s.opts.broad && kind !== 'rock_small' && this.w.settlements.some((t) => t.walls && Math.hypot(t.x - x, t.z - z) < t.radius && pointInPolygon(x, z, t.walls))) continue; // (no crag left standing in a city's streets)
         push(kind, x, z, scale, hash01(i, j, 145) * 6.283, Math.floor(hash01(i, j, 147) * 3));
       }
     }

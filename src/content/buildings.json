@@ -71,5 +71,5 @@
   "barracks":      { "name": "Barracks",         "cat": "defence",  "w": 14, "d": 7,  "maxLevel": 3, "blocks": true },
   "archery_butts": { "name": "Archery butts",    "cat": "defence",  "w": 20, "d": 10, "maxLevel": 1, "blocks": false },
   "training_yard": { "name": "Training yard",    "cat": "defence",  "w": 16, "d": 12, "maxLevel": 2, "blocks": false },
-  "tent":          { "name": "Tent",             "cat": "camp",     "w": 3,  "d": 3,  "maxLevel": 2, "blocks": false }
+  "tent":          { "name": "Tent",             "cat": "camp",     "w": 7,  "d": 7,  "maxLevel": 2, "blocks": false }
 }

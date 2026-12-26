@@ -10,6 +10,7 @@ import { itemScore, itemsFor } from '../sim/hero/catalog';
 import { cannotTake, skillNodes, type SkillHolder } from '../sim/hero/skills';
 import type { GearSlot, HeroSave, ItemDef } from '../sim/hero/types';
 import { militaryContext } from '../sim/military';
+import { giveEngine } from '../sim/military/engines';
 import type { Simulation } from '../sim/sim';
 import { fullName } from '../sim/state';
 import { planAttack } from './campaign';
@@ -91,6 +92,10 @@ export function assaultGame(s: Pick<Session, 'sim' | 'campaign'>, cls: AssaultCl
   d.home = pair.from;
   // (there is a war on: he has served some years, and is a match for the men on those walls)
   outfit(sim, cls, LEVEL);
+  // a great assault has engines on both sides: two behind the camp, one within the walls
+  const M = militaryContext(sim), house = (id: number): number => sim.state.persons.get(id)?.house ?? 0;
+  giveEngine(M, house(pair.lord), 2);
+  giveEngine(M, M.realm.holderOf(pair.target), 1);
   // an hour before the sun
   const day = Math.floor(sim.absDay), sun = daylight(toDate(day).season).sunrise * 24;
   sim.state.clock.absDay = day + (sun - BEFORE_DAWN) / 24;
@@ -114,7 +119,7 @@ export function assaultWords(sim: Simulation, target: number, cls: AssaultClass)
     text: [
       `You are ${me ? fullName(me) : 'a soldier'}, ${cls === 'archer' ? 'an archer' : 'a man-at-arms'} in the host of ${lord ? fullName(lord) : 'your lord'}: ${n} men, camped a bowshot from ${t?.name ?? 'the castle'}. Behind that wall there are a hundred and sixty more, and they have watched our fires all night.`,
       'In a little while it is first light. The host forms up before the camp and walks to its line, and you with it: go to the mark, and stand in your place until the trumpets sound. Then the ram goes to the gate and the ladders to the wall. Get in, by the gate or over the top; clear the walls and the yard; take the keep.',
-      `Your pack has bandages, salves and torches (U opens it in the fight; a torch will burn a tower or a hall). ${cls === 'archer' ? 'You have your bow and a hundred and twenty arrows; shoot the men off the walk before you climb.' : 'You have your sword and shield, and a heavier thing for armoured men.'} When half of them are down it is enough to beat the man who holds the place, before his hall. Leave when you like: it is saved, and goes on where you left it.`,
+      `Your pack has bandages, salves and torches (U opens it in the fight; a torch will burn a tower or a hall). ${cls === 'archer' ? 'You have your bow and a hundred and twenty arrows; shoot the men off the walk before you climb.' : 'You have your sword and shield, and a heavier thing for armored men.'} When half of them are down it is enough to beat the man who holds the place, before his hall. Leave when you like: it is saved, and goes on where you left it.`,
     ].join('\n\n'),
   };
 }

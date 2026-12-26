@@ -8,17 +8,21 @@ import { installCombat } from '../../../src/combat';
 import { installPlayer } from '../../../src/player';
 import { installEconomy } from '../../../src/sim/economy';
 import { installHero } from '../../../src/sim/hero';
+import * as TC from '../../../src/sim/hero/turncoat';
 import { CHAPTERS } from '../../../src/sim/hero/script';
 import { installSocial } from '../../../src/sim/social';
+import { installPolitics } from '../../../src/sim/politics';
+import { installTerritory } from '../../../src/sim/territory';
 import type { ActionOption } from '../../../src/sim/actions';
 import { newSim } from '../helpers';
 
 const BASE = 32_000_000_000;
 
-function rig(seed = 'below-1') {
+function rig(seed = 'below-1', lords = false) {
   const sim = newSim({ preset: 'small', seed, start: 'hero' });
   const social = installSocial(sim);
   const economy = installEconomy(sim, { social });
+  if (lords) { installPolitics(sim, { economy, social }); installTerritory(sim, { economy, social }); }
   const zone = installAgents(sim, { economy, social });
   const player = installPlayer(sim, { zone, economy, social });
   const combat = installCombat(sim, { economy, social, zone, player });
@@ -316,5 +320,75 @@ describe('kept with the game', () => {
     expect(r.zone.below).toBeTruthy();
     expect(r.below.barred(0)).not.toBe('');
     expect(kept.bound.kept.bag.length).toBeGreaterThan(0);
+  });
+});
+
+describe('ransom or oath', () => {
+  const held = (seed: string) => {
+    const r = rig(seed, true), d = r.save(), me = r.sim.state.persons.get(r.me)!;
+    // a castle, and he sworn to another lord than the one who holds it
+    const s = r.s, holder = r.sim.services.territory!.ownerOf!(s.id)!.lord;
+    const other = [...r.sim.state.titles.values()].map((t) => r.sim.state.persons.get(t.holder)).find((p) => p && !p.death && p.id !== holder && p.id !== r.me && p.settlement !== s.id)!;
+    expect(other, 'another lord').toBeTruthy();
+    d.liege = other.id; d.home = other.settlement; d.story!.places.seat = other.settlement;
+    const take = (money: number) => { me.money = money; expect(r.hero.debug.capture(s.id)).toBe(true); r.run(0.6); r.below.answer('up'); };
+    const call = () => { r.act(28, 'below.call'); r.run(14, () => r.below.meeting()?.title === 'The gaoler'); r.below.answer('terms'); return r.below.meeting()!; };
+    return { ...r, d, m: me, castle: s, take, call };
+  };
+  it('a purse that is long enough buys him out by the front door; a short one does not', () => {
+    const r = held('below-r1');
+    r.take(5000);
+    const arms = { ...r.d.below!.bound!.kept.equip }, q = r.call();
+    expect(q.title).toBe('What you are worth');
+    expect(q.options[0].enabled).toBe(true);
+    const liege = r.d.liege;
+    r.below.answer('pay'); r.run(0.5);
+    expect(r.d.below!.bound).toBeUndefined();
+    expect(r.below.inside()).toBeNull();
+    expect(r.m.money).toBeLessThan(5000); expect(r.m.money).toBeGreaterThan(0);
+    expect(r.d.equip).toEqual(arms);
+    expect(r.d.liege).toBe(liege);
+    expect(r.d.below!.escapes ?? 0).toBe(0);
+    const p = held('below-r1'); p.take(3);
+    expect(p.call().options[0].enabled).toBe(false);
+  });
+  it('his oath costs nothing on the day: another lord, another home, and the old lord is after him', () => {
+    const r = held('below-r1'), S = r.d.story!, old = r.d.liege, oldHome = r.d.home, lord = r.sim.services.territory!.ownerOf!(r.castle.id)!.lord;
+    r.take(3); r.call();
+    r.below.answer('oath');
+    expect(r.below.meeting()!.title).toBe('An oath');
+    r.below.answer('swear'); r.run(0.5);
+    expect(r.below.inside()).toBeNull();
+    expect(r.d.liege).toBe(lord);
+    expect(r.d.home).toBe(r.sim.state.persons.get(lord)!.settlement);
+    expect(r.d.foes).toContain(old);
+    expect(r.d.nemesis).toMatchObject({ lord: old, sid: oldHome });
+    expect(r.d.tide!.foes.some((f) => f.lord === old)).toBe(true);
+    // the tale is told in the new lord's hall, and the old lord is the rival in it
+    expect(S.places.seat).toBe(r.d.home);
+    if (S.places.rivalSeat === oldHome) expect(S.cast.rival).toBe(old);
+    // and it lasts until he is dead
+    r.sim.state.persons.get(old)!.death = { day: r.sim.absDay, cause: 'battle' } as never;
+    TC.nemesisTick({ data: () => r.d, sim: r.sim, notify: () => undefined, touch: () => undefined } as never);
+    expect(r.d.nemesis).toBeUndefined();
+    expect(r.d.tide!.foes.some((f) => f.lord === old)).toBe(false);
+  });
+});
+
+describe('from under the floor', () => {
+  it('the tale sets the errand going when its turn comes, and goes on when the city is taken', () => {
+    const r = rig('stroke-a', true), d = r.save(), S = d.story!;
+    r.hero.debug.xp(60_000);
+    S.scenes.length = 0;
+    S.ch = CHAPTERS.findIndex((c) => c.id === 'floorboards'); S.chId = 'floorboards'; S.step = 1;
+    r.run(1.5);
+    const prize = S.places.prize ?? -1;
+    if (prize < 0) { expect(S.step).toBe(2); return; } // (no such city in this land: passed over)
+    const t = d.tasks.find((q) => q.ms?.under)!;
+    expect(t?.ms?.sid).toBe(prize);
+    expect(S.step).toBe(1);
+    d.firstCity = prize; t.state = 'done';
+    r.run(1.5);
+    expect(S.step).toBe(2);
   });
 });

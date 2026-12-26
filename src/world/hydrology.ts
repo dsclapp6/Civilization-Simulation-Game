@@ -3,13 +3,16 @@ import { MinHeap } from '../core/heap';
 import { smoothstep as _smoothstep } from '../core/noise';
 import type { P2 } from '../core/math';
 import * as G from './grid';
+import { onWorldSize } from './types';
 import { distanceTransform, labelComponents, shareThreshold, slopeField } from './grid';
 import { chaikin } from './geom';
 import { lap, lapReset, type GenState, type RiverGen } from './state';
 import type { Lake } from './types';
 
 // Local copies of imported bindings (cheap in hot loops under any module loader).
-const { CELL, N, NN, D8L, D8X, D8Z } = G;
+let { CELL, N, NN } = G;
+onWorldSize(() => { ({ CELL, N, NN } = G); });
+const { D8L, D8X, D8Z } = G;
 const smoothstep = _smoothstep;
 
 interface Chain {

@@ -11,6 +11,7 @@ import { AID_MEN, aidCount, treatyDay } from './treaties';
 import { followers } from './company';
 import type { HeroSave } from './types';
 import { MAX_LEVEL } from './types';
+import { menAtLevel, nextMenLevel } from './progress';
 
 /** What the campaign side needs of the hero runtime (index.ts). */
 export interface HeroCore {
@@ -187,28 +188,30 @@ export function titleOfPlace(sim: Simulation, sid: number): Title | undefined {
 }
 
 /** A place the liege's host took with the hero in the task: counted, and from the third on given to him. */
-export function conquered(H: HeroCore, sid: number): void {
+export function conquered(H: HeroCore, sid: number, /** Won for his lord and nobody else: it does not count towards a place of his own. */ forLord = false): void {
   const d = H.data();
   const me = H.me();
   if (!d || !me) return;
-  d.conquests = (d.conquests ?? 0) + 1;
+  if (!forLord) d.conquests = (d.conquests ?? 0) + 1;
   const s = H.sim.world.settlements[sid];
   const name = s?.name ?? 'the place';
   const t = titleOfPlace(H.sim, sid);
   const pol = H.sim.services.politics as { bestow?(title: number, to: PersonId, liege: PersonId, why: string): { ok: boolean; reason?: string } } | undefined;
-  if (d.conquests < OWN_FROM) {
+  const alone = d.liege === d.person; // (he serves nobody: usurp.ts)
+  if ((forLord || (d.conquests ?? 0) < OWN_FROM) && !alone) {
     // the lordship goes to his lord, and so do its flags (sim/heraldry.ts)
     if (t && d.liege && t.holder !== d.liege) pol?.bestow?.(t.id, d.liege, NONE, 'won by the sword');
-    const left = OWN_FROM - d.conquests;
+    if (forLord) { H.notify('gain', `${name} is your lord's, and everybody knows who gave it to him.`); d.renown += 20; H.touch(); return; }
+    const left = OWN_FROM - (d.conquests ?? 0);
     H.notify('gain', `${name} is your lord's. ${left === 1 ? 'Win him one more place' : `Win him ${left} more places`} and the next will be given to you.`);
     H.touch();
     return;
   }
-  const r = t && pol?.bestow ? pol.bestow(t.id, me.id, d.liege, 'won by his sword') : { ok: false, reason: 'no lordship' };
+  const r = t && pol?.bestow ? pol.bestow(t.id, me.id, alone ? NONE : d.liege, 'won by his sword') : { ok: false, reason: 'no lordship' };
   if (r.ok) {
     d.held = [...new Set([...(d.held ?? []), sid])];
     d.renown += 10;
-    H.notify('gain', `${name} is yours! Your lord gives you ${t!.name} to hold of him. Its rents come to you, and its men will answer you.`);
+    H.notify('gain', alone ? `${name} is yours! Its rents come to you, and its men will answer you.` : `${name} is yours! Your lord gives you ${t!.name} to hold of him. Its rents come to you, and its men will answer you.`);
   } else H.notify('info', `${name} is taken, but there is no lordship there to give.`);
   H.touch();
 }
@@ -271,7 +274,13 @@ export function retinueWage(H: HeroCore): number {
 export function retinueCap(H: HeroCore): number {
   const d = H.data();
   if (!d) return 0;
-  return Math.min(24, 4 + Math.floor(d.level / 4) + 4 * heldPlaces(H).length + AID_MEN * aidCount(H));
+  return Math.min(24, menAtLevel(d.level) + 2 * heldPlaces(H).length + AID_MEN * aidCount(H));
+}
+
+/** He leads as many as he can: how many, and what would bring more. */
+export function fullWords(H: HeroCore): string {
+  const n = retinueCap(H), next = nextMenLevel(H.data()?.level ?? 1);
+  return `You can lead ${n} ${n === 1 ? 'man' : 'men'}${next ? `: another at level ${next}` : ''}. A place of your own brings two more.`;
 }
 
 /** Why the hero cannot hire now, or null. */
@@ -282,7 +291,7 @@ export function cannotHire(H: HeroCore, kind: HireKind): string | null {
   if (d.level < HIRE_LEVEL && heldPlaces(H).length === 0) return `Sellswords follow a name: come back at level ${HIRE_LEVEL}, or with a place of your own.`;
   const def = HIRE[kind];
   if (d.level < HIRE_LEVEL + def.level * 2 && heldPlaces(H).length === 0) return `${def.label[0].toUpperCase()}${def.label.slice(1)} wants a captain of level ${HIRE_LEVEL + def.level * 2}.`;
-  if (aliveRetinue(H).length >= retinueCap(H)) return `You can keep ${retinueCap(H)} men (more with levels and with places of your own).`;
+  if (aliveRetinue(H).length >= retinueCap(H)) return fullWords(H);
   if (me.money < def.price) return `${formatMoney(def.price)} to hire ${def.label}; you have ${formatMoney(me.money)}.`;
   return null;
 }

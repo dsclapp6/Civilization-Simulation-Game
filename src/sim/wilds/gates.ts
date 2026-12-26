@@ -11,6 +11,7 @@ import { amendsFor, HATED, type StandingRuntime } from '../standing';
 import { NONE, type Person, type PersonId } from '../state';
 import type { Wave3Deps } from '../wave3deps';
 import type { Meeting } from './parties';
+import type { Fronts } from './fronts';
 
 interface Post { key: string; settlement: number; x: number; z: number; yaw: number; men: PersonId[]; shown: boolean }
 type Note = (kind: 'info' | 'gain' | 'loss' | 'warn' | 'danger' | 'quest', text: string) => void;
@@ -32,6 +33,8 @@ export class Gates {
   /** A city he has fought or slipped his way into: it is not asked again till he has left it. */
   private slipped = -1;
   quiet: () => boolean = () => false;
+  /** The cities at war, whose gates are not open to a stranger for the levy alone (fronts.ts). */
+  fronts: Fronts | null = null;
 
   constructor(
     private readonly sim: Simulation, private readonly deps: Wave3Deps, private readonly standing: StandingRuntime, private readonly notify: Note,
@@ -43,6 +46,13 @@ export class Gates {
   insideOf(x: number, z: number): number {
     const s = this.sim.world.nearestSettlement(x, z);
     return s.walls && s.gates?.length && (s.kind === 'city' || s.kind === 'town') && pointInPolygon(x, z, s.walls) ? s.id : -1;
+  }
+
+  /** He is on a horse that has no leave to go in there. */
+  private horseBarred(s: number): boolean {
+    if (!this.deps.player?.mounted?.()) return false;
+    const h = this.standing.horse(s);
+    return h.needed && !h.held;
   }
 
   private postsNear(x: number, z: number): Post[] {
@@ -74,7 +84,7 @@ export class Gates {
       const s = this.sim.world.settlements[p.settlement];
       const rng = this.sim.rng('wilds');
       const hero = this.sim.services.hero?.levelFor(this.sim.state.run.playerId) ?? 1;
-      for (let i = 0; i < 2; i++) {
+      for (let i = 0; i < (s.kind === 'city' ? 4 : 3); i++) {
         const q = createPerson(this.sim.state, rng, {
           culture: s.culture, sex: 'm', age: rng.range(24, 46), day: this.sim.absDay, settlement: s.id, settlementName: s.name, house: NONE,
           career: i === 0 ? 'sergeant' : 'soldier', stage: 1, tier: 3, estate: 'free',
@@ -88,8 +98,8 @@ export class Gates {
     const o = { x: 0, z: 0 };
     this.alive(p).forEach((id, i) => {
       if (zone.agent(id)) return;
-      const side = i % 2 ? 2.6 : -2.6;
-      let x = p.x - Math.cos(p.yaw) * side, z = p.z + Math.sin(p.yaw) * side;
+      const side = i % 2 ? 2.6 : -2.6, back = i < 2 ? 0 : 2.6;
+      let x = p.x - Math.cos(p.yaw) * side - Math.sin(p.yaw) * back, z = p.z + Math.sin(p.yaw) * side - Math.cos(p.yaw) * back;
       if (!zone.nav.walkable(x, z) && zone.nav.nearestWalkable(x, z, 6, o)) { x = o.x; z = o.z; }
       zone.summon!(id, x, z, p.yaw, { main: 'bill', off: 'none' });
       zone.command(id, { kind: 'perform', anim: 'idle', mainHand: 'bill', seconds: 1e7 });
@@ -186,12 +196,12 @@ export class Gates {
 
   private ask(gate: Post, me: Person): void {
     const t = this.standing.toll(gate.settlement);
-    if (!t || (t.paid && !t.barred) || warAt(this.sim, gate.settlement)) return;
+    if (!t || (t.paid && !t.barred && !this.horseBarred(gate.settlement)) || warAt(this.sim, gate.settlement)) return;
     this.asked = gate;
     const w = this.alive(gate)[0];
     if (w) {
       this.deps.zone?.command(w, { kind: 'face', target: me.id });
-      this.deps.zone?.say(w, t.barred ? 'Not you. The gate is shut to you.' : 'Halt! The levy, before you pass.', 4);
+      this.deps.zone?.say(w, t.barred ? 'Not you. The gate is shut to you.' : !t.paid && this.fronts?.strict(gate.settlement) ? 'Stand where you are! Who sends you?' : this.horseBarred(gate.settlement) ? 'Halt! No horses in the streets without a permit.' : 'Halt! The levy, before you pass.', 4);
     }
     this.sim.events.emit('ui', { panel: 'ext', name: 'meet' });
   }
@@ -200,24 +210,24 @@ export class Gates {
   private entered(inside: number, near: readonly Post[]): void {
     const t = this.standing.toll(inside);
     const post = near.find((p) => p.settlement === inside);
-    if (!t || (t.paid && !t.barred) || !post || warAt(this.sim, inside)) return;
+    if (!t || (t.paid && !t.barred && !this.horseBarred(inside)) || !post || warAt(this.sim, inside)) return;
     // he came by so fast that nobody had time to ask: they call him back first
     if (post.key !== this.refused && this.deps.zone?.agent(this.alive(post)[0] ?? 0)) { this.ask(post, this.me()!); return; }
     this.runIn(post, t);
   }
 
-  private runIn(post: Post, t: { pence: number; barred: boolean }): void {
+  private runIn(post: Post, t: { pence: number; barred: boolean; paid: boolean }): void {
     this.dodging = { post, t: 0 };
-    this.notify('danger', t.barred ? 'The gate was shut to you. The wardens are coming!' : `You have not paid the levy (${formatMoney(t.pence)}). Go back to the warden, or fight him.`);
+    this.notify('danger', t.barred ? 'The gate was shut to you. The wardens are coming!' : t.paid ? 'You have no permit for the horse. Get down, or ride out again, or the wardens will have you off it.' : `You have not paid the levy (${formatMoney(t.pence)}). Go back to the warden, or fight him.`);
     const w = this.alive(post)[0];
-    if (w) this.deps.zone?.say(w, 'You there! Stop! The levy!', 3);
+    if (w) this.deps.zone?.say(w, t.paid ? 'You there! Off that horse!' : 'You there! Stop! The levy!', 3);
   }
 
   private chase(inside: number, far: number, b: { x: number; z: number }, me: Person): void {
     const c = this.dodging!;
     c.t += TICK;
     const t = this.standing.toll(c.post.settlement);
-    if (inside !== c.post.settlement || !t || (t.paid && !t.barred)) { this.dodging = null; return; }
+    if (inside !== c.post.settlement || !t || (t.paid && !t.barred && !this.horseBarred(inside))) { this.dodging = null; return; }
     if (c.t < (t.barred ? 1.5 : GRACE) || far < LET) return;
     this.dodging = null;
     this.slipped = c.post.settlement;
@@ -233,20 +243,23 @@ export class Gates {
   private arrived(s: number): void {
     const t = this.standing.toll(s);
     const me = this.me();
-    if (!t || !me || t.barred || t.paid) return;
-    if (me.money < t.pence) { this.slipped = s; return; }
-    me.money -= t.pence;
+    if (!t || !me || t.barred) return;
+    const ridden = this.horseBarred(s), due = (t.paid ? 0 : t.pence) + (ridden ? this.standing.horse(s).bribe : 0);
+    if (!due) return;
+    if (me.money < due) { this.slipped = s; return; }
+    if (ridden) this.standing.permitHorse(s, 0);
+    me.money -= due;
     this.sim.state.touch(me);
     this.standing.payToll(s);
-    this.notify('loss', `You paid ${formatMoney(t.pence)} at the gate of ${this.sim.world.settlements[s].name}.`);
+    this.notify('loss', `You paid ${formatMoney(due)} at the gate of ${this.sim.world.settlements[s].name}${ridden ? ', for yourself and to have the horse let in' : ''}.`);
   }
 
   meeting(): Meeting | null {
     const g = this.asked;
     const me = this.me();
     if (!g || !me || underArms(this.sim) || warAt(this.sim, g.settlement)) return null;
-    const t = this.standing.toll(g.settlement);
-    if (!t || (t.paid && !t.barred)) return null;
+    const t = this.standing.toll(g.settlement), ridden = this.horseBarred(g.settlement);
+    if (!t || (t.paid && !t.barred && !ridden)) return null;
     const s = this.sim.world.settlements[g.settlement];
     const st = this.standing.of(s.id);
     if (t.barred) {
@@ -256,6 +269,32 @@ export class Gates {
         options: [
           { id: 'amends', label: `Pay amends: ${formatMoney(fine)}`, detail: 'For the widows, and for the reeve. They will not love you for it, but the gate will open.', enabled: me.money >= fine, reason: 'You have not so much.', tone: 'primary' },
           { id: 'leave', label: 'Turn away', enabled: true },
+        ],
+      };
+    }
+    const war = t.paid ? null : this.fronts?.strict(s.id);
+    if (war) {
+      return {
+        key: `gate${g.key}w`, title: `The gate of ${s.name}`, who: 'Spears are lowered at you', icon: 'shield',
+        line: `We are at war with ${war.foe.name}, and their spies come in all coats. No stranger passes.`,
+        options: [
+          { id: 'word', label: 'Give your word that you are no spy', detail: war.heard ? 'They have heard you today, and did not believe it.' : 'They may believe you. If they do not, they will not hear it again today.', enabled: !war.heard, reason: 'They have heard you today.', tone: 'primary' },
+          { id: 'spy', label: `Slip the sergeant ${formatMoney(war.bribe)}`, detail: 'He is sure he knows your face.', enabled: me.money >= war.bribe, reason: 'You have not so much.' },
+          { id: 'leave', label: 'Turn away', detail: 'There are other ways into a city than its gate.', enabled: true },
+        ],
+      };
+    }
+    if (ridden) {
+      const h = this.standing.horse(s.id), levy = t.paid ? 0 : t.pence, foot = t.paid ? 0 : Math.ceil(t.pence / 2);
+      const with_ = levy ? `, with the levy of ${formatMoney(levy)}` : '';
+      return {
+        key: `gate${g.key}h`, title: `The gate of ${s.name}`, who: 'The warden takes hold of your bridle', icon: 'horse',
+        line: 'No strange horse goes in without the reeve\'s permit. They foul the streets, and they trample children.',
+        options: [
+          { id: 'permit', label: `Buy a permit: ${formatMoney(h.permit + levy)}`, detail: `Sealed by the reeve, good for ninety days${with_}.`, enabled: me.money >= h.permit + levy, reason: 'You have not so much.', tone: 'primary' },
+          { id: 'bribe', label: `Slip him ${formatMoney(h.bribe + levy)}`, detail: `He looks the other way, today only${with_}.`, enabled: me.money >= h.bribe + levy, reason: 'You have not so much.' },
+          { id: 'foot', label: foot ? `Leave the horse, and pay ${formatMoney(foot)}` : 'Leave the horse here', detail: 'It waits by the gate, and comes when you whistle outside the walls.', enabled: me.money >= foot, reason: 'You have not so much.' },
+          { id: 'leave', label: 'Not today', enabled: true },
         ],
       };
     }
@@ -289,6 +328,33 @@ export class Gates {
       this.asked = null; this.dodging = null;
       this.deps.zone?.say(w, amends ? 'The reeve has your silver. Go in, and go softly.' : 'Pass, and keep the peace.', 4);
       return { ok: true, message: amends ? 'The gate opens.' : `You pay the levy of ${formatMoney(price)}. ${s.name} is open to you today.` };
+    }
+    if (id === 'word' || id === 'spy') {
+      const war = this.fronts?.strict(s.id);
+      if (!war) return { ok: false, message: 'The warden has turned away.' };
+      if (id === 'word' && !this.fronts!.plead(s.id)) {
+        this.deps.zone?.say(w, 'That is what the last one said. Off with you!', 4);
+        this.refused = g.key; this.asked = null;
+        return { ok: true, message: 'They do not believe you. The gate stays shut.' };
+      }
+      if (id === 'spy') { if (me.money < war.bribe) return { ok: false, message: 'You have not so much.' }; me.money -= war.bribe; this.sim.state.touch(me); }
+      this.standing.payToll(s.id);
+      this.asked = null; this.dodging = null;
+      this.deps.zone?.say(w, id === 'word' ? 'You have an honest face. Go in, and keep off the walls.' : 'Of course! My cousin. Let him by.', 4);
+      return { ok: true, message: `The spears go up. ${s.name} is open to you today.` };
+    }
+    if (id === 'permit' || id === 'bribe' || id === 'foot') {
+      const h = this.standing.horse(s.id), levy = !t || t.paid ? 0 : t.pence;
+      const price = id === 'foot' ? Math.ceil(levy / 2) : levy + (id === 'permit' ? h.permit : h.bribe);
+      if (me.money < price) return { ok: false, message: 'You have not so much.' };
+      if (id === 'foot') { const r = this.deps.player?.dismount?.(); if (r && !r.ok) return { ok: false, message: r.reason ?? 'Not now.' }; }
+      me.money -= price;
+      this.sim.state.touch(me);
+      if (id !== 'foot') this.standing.permitHorse(s.id, id === 'permit' ? 90 : 0);
+      this.standing.payToll(s.id);
+      this.asked = null; this.dodging = null;
+      this.deps.zone?.say(w, id === 'permit' ? 'All in order. Walk him, mind, no galloping.' : id === 'bribe' ? 'What horse? I see no horse.' : 'We will keep an eye on him. In you go.', 4);
+      return { ok: true, message: id === 'permit' ? `The permit is yours: ${formatMoney(price)}. Your horse may go into ${s.name} for ninety days.` : id === 'bribe' ? `${formatMoney(price)} changes hands. Your horse may go in today.` : `Your horse stays at the gate.${price ? ` You pay ${formatMoney(price)}.` : ''}` };
     }
     this.refused = g.key;
     this.asked = null;

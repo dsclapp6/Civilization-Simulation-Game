@@ -21,7 +21,7 @@ export interface ObjectiveTarget {
 export interface ObjectiveStep {
   /** Imperative, concrete, one line: "Reap the barley on your family's east strip". */
   text: string;
-  /** How, when it isn't obvious: "Stand on the strip and press E (or click it)". */
+  /** How, when it isn't obvious: "Stand on the strip and press E". */
   hint?: string;
   done: boolean;
   /** For counted steps ("Reap 4 sections: 1/4"). */

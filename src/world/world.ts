@@ -7,6 +7,7 @@ import {
   type BiomeId, type County, type Deposit, type GroundId, type Kingdom, type MacroGrid, type ScatterItem, type Settlement, type WorldModel,
 } from './types';
 import * as G from './grid';
+import { onWorldSize } from './types';
 import type { GenState } from './state';
 import { BCOLS, BUCKET, Csr, TerrainModel } from './terrainmodel';
 import type { LayoutCtx } from './layout/common';
@@ -14,12 +15,35 @@ import { Rng } from '../core/rng';
 import { Scatter } from './scatter';
 import { distPointSeg, pointInQuad } from './geom';
 
-const { CELL, N } = G;
+let { CELL, N } = G;
+onWorldSize(() => { ({ CELL, N } = G); });
 const smoothstep = _smoothstep, Biome = _Biome, Ground = _Ground;
 const INV_B = 1 / BUCKET;
 
 const ROAD_COST = [0.85, 0.75, 0.6, 0.5];
 const ROAD_BLEND = 3.2;
+/** The steepest a graded road climbs, how far it is cut down or banked up for it (m), and over what length it comes to that from its ends. */
+const GRADE = 0.17, CUT = 7, EASE = 26;
+/**
+ * A road up a broken hillside is dug and banked to an even climb (`WorldGenOptions.broad`): half way between the least line above the ground
+ * and the greatest below it that nowhere climb faster than GRADE. Its two ends stay where they were, for the roads it meets there.
+ */
+function grade(pts: readonly { x: number; z: number }[], hv: Float32Array): void {
+  const n = pts.length;
+  if (n < 4) return;
+  const at = new Float64Array(n);
+  for (let i = 1; i < n; i++) at[i] = at[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+  let steep = false;
+  for (let i = 1; i < n && !steep; i++) steep = Math.abs(hv[i] - hv[i - 1]) > GRADE * (at[i] - at[i - 1]);
+  if (!steep) return;
+  const hi = Float64Array.from(hv), lo = Float64Array.from(hv);
+  for (let i = 1; i < n; i++) { const g = GRADE * (at[i] - at[i - 1]); hi[i] = Math.max(hi[i], hi[i - 1] - g); lo[i] = Math.min(lo[i], lo[i - 1] + g); }
+  for (let i = n - 2; i >= 0; i--) { const g = GRADE * (at[i + 1] - at[i]); hi[i] = Math.max(hi[i], hi[i + 1] - g); lo[i] = Math.min(lo[i], lo[i + 1] + g); }
+  for (let i = 1; i < n - 1; i++) {
+    const w = Math.min(1, Math.min(at[i], at[n - 1] - at[i]) / EASE), d = (hi[i] + lo[i]) / 2 - hv[i];
+    hv[i] += Math.max(-CUT, Math.min(CUT, d)) * w;
+  }
+}
 
 /** Smooth value noise in [0, 1] (bilinear over a hashed lattice); drives ground-type patches. */
 function softNoise(x: number, z: number): number {
@@ -140,6 +164,7 @@ export class World implements WorldModel {
         for (let i = 1; i < pts.length - 1; i++) t[i] = hv[i - 1] * 0.25 + hv[i] * 0.5 + hv[i + 1] * 0.25;
         for (let i = 0; i < pts.length; i++) hv[i] = Math.max(base[i] - 1.6, Math.min(base[i] + 1.6, t[i]));
       }
+      if (s.opts.broad) grade(pts, hv);
       for (let i = 0; i + 1 < pts.length; i++, q++) {
         this.rdX0[q] = pts[i].x; this.rdZ0[q] = pts[i].z;
         this.rdDx[q] = pts[i + 1].x - pts[i].x; this.rdDz[q] = pts[i + 1].z - pts[i].z;
@@ -413,14 +438,14 @@ export class World implements WorldModel {
     return n < 0.5 ? Ground.Meadow : Ground.Grass;
   }
 
-  walkCostAt(x: number, z: number): number {
+  walkCostAt(x: number, z: number, level = false): number {
     const s = this.s;
     if (x < 0 || z < 0 || x >= WORLD_SIZE || z >= WORLD_SIZE) return Infinity;
     const k = this.cell(x, z);
     const b = s.biome[k];
     const feat = this.featureAt(x, z);
     const sl = G.bilerp(s.slope, x, z);
-    const slopeMul = sl > 0.95 ? Infinity : 1 + 3 * smoothstep(0.1, 0.55, sl);
+    const slopeMul = sl > 0.95 ? Infinity : level ? 1 : 1 + 3 * smoothstep(0.1, 0.55, sl);
     if (feat === F_ROAD) {
       if (this.fFlags & 2) return 2;
       if (this.fFlags & 1) return ROAD_COST[this.fRoadKind];

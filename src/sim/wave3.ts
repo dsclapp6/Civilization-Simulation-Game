@@ -67,6 +67,8 @@ export interface FightResult {
 export type FightIntent = 'kill' | 'subdue';
 
 export interface CombatApi {
+  /** Additive: a practice blow of somebody's lands `ahead` metres before him: the post gives to it (combat/dummies.ts). */
+  tap?(x: number, z: number, yaw: number, ahead: number): void;
   /** A fight in the detail zone near the player (people are summoned if not already agents). */
   engage(sides: FightSide[], opts?: { at?: P2; yieldAllowed?: boolean; reason?: string; intent?: FightIntent }): number;
   isFighting(person: PersonId): boolean;
@@ -74,6 +76,10 @@ export interface CombatApi {
   mustering?(): boolean;
   /** Off-screen harm for macro battles, raids, accidents: rolls a wound by intensity 0..1. */
   harm(person: PersonId, intensity: number, cause: string): HarmResult;
+  /** Additive: so many points of health gone at a stroke, no wound to show for it (drowning, a bite in the water); the number is shown. */
+  hurt?(person: PersonId, points: number, cause: string): void;
+  /** Additive: a number drawn in the world like those of a fight. */
+  show?(x: number, y: number, z: number, n: number, tone: 'blow' | 'crit' | 'hurt'): void;
   /** Fire in the place the defenders stand for: it takes the heart out of them (docs/WAR.md §Fire and rebuilding). */
   dismay?(settlement: number, by: number): void;
   /** Someone in a fight is struck off his feet by a thing that fell on him. */
@@ -417,6 +423,8 @@ export interface HappeningsApi {
  * done to its people, its beasts and its travellers moves it, and a part of it spreads to the rest of its land.
  */
 export interface StandingApi {
+  /** Additive (docs/WAR.md §Cities at war): he may pass this place's gates today, as if the levy were paid. */
+  payToll?(settlement: number): void;
   /** What this place thinks of the player, −100 … 100 (its own memory and its land's together). */
   of(settlement: number): number;
   /** The same for the whole land (the county) the place lies in. */
@@ -431,7 +439,7 @@ export interface StandingApi {
 }
 
 /** Something lying or growing in the open country that can be taken (src/sim/wilds), as the zone's interactables list it. */
-export interface WildThing { id: number; x: number; z: number; label: string; kind: 'berries' | 'carcass' | 'body' | 'wagon' | 'fire' | 'below' | 'chest'; /** Comes before the people standing by it (a wagon with nobody left to guard it). */ first?: boolean }
+export interface WildThing { /** It is a bush of the world's own scatter (`id` is the scatter's), not a thing of this module. */ scatter?: boolean; id: number; x: number; z: number; label: string; kind: 'berries' | 'carcass' | 'body' | 'wagon' | 'fire' | 'below' | 'chest'; /** Comes before the people standing by it (a wagon with nobody left to guard it). */ first?: boolean }
 export interface WildsApi {
   /** Things within `range` of a point (for the interact scan). */
   near(x: number, z: number, range: number): readonly WildThing[];
@@ -453,6 +461,23 @@ export interface WildsApi {
   /** Additive: other people's camps by the road ('traders', 'pilgrims', 'envoys', 'robbers', 'soldiers'): one made near the player (its id, or 0), and those there are. */
   camp?(kind: string, ahead?: number): number;
   camps?(): ReadonlyArray<{ id: number; kind: string; label: string; x: number; z: number; state: string }>;
+  /** Additive: the fish (wilds/waters.ts): a swimmer's blow at what is before him. */
+  waters?: { strike(): boolean };
+  /** Additive (docs/ROADS.md §The garrison): the player does something he should not where he stands; true when a guard saw it (and is on him). */
+  wrong?(what: 'door' | 'chest' | 'blow' | 'barracks' | 'theft'): boolean;
+  /** Additive (docs/HERO.md §Nights): where the player would sleep if he lay down now, and how safe it is. */
+  berth?(): import('./wilds/nights').Berth | null;
+  /** Additive (docs/WAR.md §Cities at war): which places are at war; men of `foe` come against the hero's own town, before this gate. */
+  wars?(): ReadonlyArray<{ a: number; b: number }>;
+  assault?(home: number, foe: number, gate: { x: number; z: number; yaw: number }, done: (held: boolean, there: boolean) => void): boolean;
+  /** Additive (docs/HERO.md §The two houses): what he is doing for one of a city's noble houses, how many such things he has done, and whether a city has two. */
+  errand?(): { sid: number; title: string; text: string; hint: string; x: number; z: number; house: string } | null;
+  served?(): number;
+  twoHouses?(settlement: number): boolean;
+  /** Additive (docs/ROADS.md §The horse's load): what the hero's horse carries, and what it costs her and him in pace. */
+  packs?: { mask(): number; pace(): number; stride(): number; weight(): number };
+  /** Additive (docs/ROADS.md §Tents): the tents about a walker, whose canvas stops him. */
+  tents?: { about(x: number, z: number): ReadonlyArray<{ x: number; z: number; rot: number; level: number }> };
 }
 
 /** What lies under the castles and the cities (docs/INTERIORS.md §Below; src/sim/hero/below.ts): the dungeons, the sewers and their ways in. */
@@ -461,6 +486,8 @@ export interface BelowApi {
   near(x: number, z: number, range: number): readonly WildThing[];
   /** The two ends of the drain under a city's wall: the grating in the bank outside, and the one in a street within. */
   ways?(settlement: number): { out: { x: number; z: number; yaw: number }; inn: { x: number; z: number; yaw: number } } | null;
+  /** Down there: the way on for whoever opens the cells (stroke.ts): the drain in the roof, the keys, the next cell, the racks, the stair. */
+  onward?(what: 'cross' | 'cells' | 'arms' | 'up'): { x: number; z: number; label: string } | null;
   /** Where he is, or null above ground. */
   inside(): { kind: 'dungeon' | 'sewer'; settlement: number; building: number; captive: boolean } | null;
   /** Why a door down there will not open to him, or '' when it does. */

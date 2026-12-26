@@ -24,7 +24,7 @@ export type DirMode = (typeof D)[keyof typeof D];
 export const T = { None: 0, Loose: 1, Ram: 2, Ladders: 3, Charge: 4, Reserve: 5 } as const;
 
 /** What a man is doing in a storm (scene.ts): nothing special, pushing a ram, carrying a ladder, climbing one, holding a place on the wall, keeping by the lord before his hall, or out of the gate in a sortie (siegeEvents.ts). */
-export const R = { None: 0, Ram: 1, Ladder: 2, Climb: 3, Wall: 4, Stairs: 5, Guard: 6, Sortie: 7 } as const;
+export const R = { None: 0, Ram: 1, Ladder: 2, Climb: 3, Wall: 4, Stairs: 5, Guard: 6, Sortie: 7, Engine: 8 } as const;
 
 /** The line of a blow or a guard. */
 export type Line = 'high' | 'mid' | 'low';
@@ -257,7 +257,7 @@ export class Fighter {
   /** Kind of fighting man for the groups: 0 foot, 1 archers, 2 horse. */
   gk: 0 | 1 | 2 = 0;
   /** 1 = takes the player's orders; 0 = follows his side's commander (the AI). */
-  layer: 0 | 1 = 0;
+  layer: 0 | 1 | 2 | 3 = 0;
   /** What the group's order asks of this man this step (filled by FightCommand.update). */
   dMode: DirMode = 0;
   /** The place in the formation (or the rally point of a retreat) and the facing to keep there. */
@@ -291,6 +291,8 @@ export class Fighter {
   jobT = 0;
   /** His height is set by the storm (on a station, on a ladder) rather than by the ground under him. */
   yFixed = false;
+  /** On the wall-walk with no storm about: he goes along it as it runs (arena.ts alongWalk). */
+  freeWalk = false;
   /** The storm he is in (set when the fight begins), so the arena need not look it up each step. */
   sc: import('./scene').SiegeScene | null = null;
 
@@ -299,6 +301,8 @@ export class Fighter {
 
   // ---- tallies ----
   hitsLanded = 0;
+  /** The player has struck him in this fight (his level and health then show even in the press of a battle). */
+  struck = false;
   hitsTaken = 0;
   kills = 0;
   killedBy: number | null = null;

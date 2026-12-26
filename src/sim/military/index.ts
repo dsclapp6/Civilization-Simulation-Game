@@ -11,7 +11,8 @@ import type { Simulation } from '../sim';
 import {
   addMan, armiesOf, detailOf, disband, giveOrder, nearestSettlementId, raise, removeMen, settlementPoint, upkeepDay, viewOf,
 } from './armies';
-import { battleInfo, checkContacts, defendersOf, onFightEnded, retaskStorm, fallBack, soundRetreat, stepBattles, takeUp } from './battle';
+import { answers, hopeAgainst, sitsStill } from './answer';
+import { battleInfo, checkContacts, defendersOf, onFightEnded, retaskStorm, fallBack, soundRetreat, startBattle, stepBattles, takeUp } from './battle';
 import { defaultPlan, planEffect } from './plan';
 import { fortBonus } from './siege';
 import { dailyCampaign, defendHour, hourlyArmies, queueHour, thinkHour } from './campaign';
@@ -76,7 +77,8 @@ export function installMilitary(sim: Simulation, deps: Wave3Deps): MilitaryRunti
       // one frame never carries the whole hour: the daily jobs, the armies' movement, their thinking, their keep and contacts are shards
       if (shard === 0) {
         ensureHooks();
-        if (h === 5) queueHour(M);
+        if (h % 3 === 0) M.time('day.answers', () => answers(M));
+        else if (h === 5) queueHour(M);
         else if (h === 8) M.career.daily();
         else if (h === 11) defendHour(M);
         else if (h === 14) M.time('day.captives', () => tickCaptives(M));
@@ -192,6 +194,14 @@ export function installMilitary(sim: Simulation, deps: Wave3Deps): MilitaryRunti
       return a ? fallBack(M, a, from) : { ok: false, reason: 'No such army' };
     },
     surrender: (settlement) => M.sieges.yieldTo(settlement),
+    onMeet(fn) { M.meet = fn; },
+    fieldBattle(armyId, foeId) {
+      const a = M.army(armyId), d = M.army(foeId);
+      if (!a || !d || a.engaged || d.engaged) return { ok: false, reason: 'There is nobody to fight' };
+      startBattle(M, a, d, { fixed: true });
+      return { ok: true };
+    },
+    hopeAgainst(armyId, sid) { const a = M.army(armyId); return !a ? 0 : sitsStill(M, sid) ? 1 : hopeAgainst(M, a, sid); },
     stormNow(armyId, muster) {
       const a = M.army(armyId);
       if (!a) return { ok: false, reason: 'No such army' };

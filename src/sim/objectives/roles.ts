@@ -55,7 +55,7 @@ export function meetPerson(O: Obj, me: Person, head: Person | undefined): Person
 }
 
 export function enabledOption(O: Obj, me: Person, target: TargetRef, re: RegExp): ActionOption | undefined {
-  return O.sim.actions.list(me.id, target).find((o) => o.enabled && re.test(o.id));
+  return O.sim.actions.list(me.id, target).find((o) => (o.enabled || o.there) && re.test(o.id));
 }
 
 function homeXZ(O: Obj, me: Person): { x: number; z: number } {

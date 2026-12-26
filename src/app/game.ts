@@ -96,6 +96,7 @@ export async function start(root: AppRoot, host: AppHost, request?: 'continue' |
       if (!r.ok) g.sim.events.emit('notify', { kind: 'warn', text: commandRefusal(r.reason) });
     },
     drawn: () => !!host.session?.services.player.drawn?.(),
+    aiming: () => { const c = host.session?.services.player.hud()?.combat?.state; return c === 'draw' || c === 'aim' || c === 'reload'; },
     simple: () => !!host.session?.sim.services.hero?.active(),
     mounted: () => !!host.session?.services.player.mounted?.(),
     pace: () => host.session?.services.player.hud()?.speed ?? 0,
@@ -105,10 +106,15 @@ export async function start(root: AppRoot, host: AppHost, request?: 'continue' |
       const r = g?.player.callHorse?.();
       if (g && r && !r.ok) g.sim.events.emit('notify', { kind: 'warn', text: r.reason ?? 'There is no horse to call.' });
     },
+    autorun: () => {
+      const g = host.game();
+      const r = g?.player.runToMark?.();
+      if (g && r && !r.ok) g.sim.events.emit('notify', { kind: 'info', text: r.reason ?? 'You cannot run there now.' });
+    },
     toggleWeapon: () => { const p = host.session?.services.player; p?.setDrawn?.(!p.drawn?.()); },
     pointerMove: (x, y) => { host.session?.services.player.pointerMove?.(x, y); },
     pointerLeave: () => host.session?.services.player.pointerLeave?.(),
-    pointerClick: (x, y) => { host.session?.services.player.pointerClick?.(x, y); },
+    drawToStrike: () => { host.session?.services.player.drawToStrike?.(); },
     cursor: () => {
       const hov = host.session?.services.player.hover?.();
       return hov ? cursorCss(hov.cursor) : '';
@@ -155,6 +161,8 @@ export async function start(root: AppRoot, host: AppHost, request?: 'continue' |
   // ---- fighting from the keyboard: with steel out and the mouse at rest, turn to the nearest foe ----
   const faceFoe = (dt: number, s: Session): void => {
     if (!s.services.player.drawn?.() || performance.now() - input.lastMouseMove < 1500) return;
+    // (a bow is pointed by the hand that holds it: nothing pulls the sight off the mark)
+    if (s.services.player.hud()?.combat?.ranged) return;
     const me = s.services.player.body();
     const arena = (s.sim.services.combat as unknown as { arena?: { fighters: Array<{ personId: number; x: number; z: number; side: number; fight: number; isPlayer: boolean; st: number }> } } | undefined)?.arena;
     if (!me || !arena) return;
@@ -218,6 +226,7 @@ export async function start(root: AppRoot, host: AppHost, request?: 'continue' |
       if (step && g.player.travel()?.phase === 'travelling' && s.renderer.getCameraMode() !== 'map') s.renderer.setCameraMode('map');
       if (s !== viewSession) { viewSession = s; s.renderer.setViewDistance(host.settings().viewDistance ?? 0); }
       s.renderer.setHeadBob(host.settings().headBob !== false);
+      g.player.setLeading?.(host.settings().trail !== false);
       const intent = steerCamera(input.read(dt), dt, s);
       faceFoe(dt, s);
       const t1 = performance.now();

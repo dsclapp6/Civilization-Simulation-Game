@@ -30,8 +30,11 @@ const REBUILD_EVERY = 0.5;
 
 export interface Group {
   side: number;
-  layer: 0 | 1;
+  /** 0 the side's own commander's, 1 the player's, 2 and 3 the general's detached parties (tactics.ts). */
+  layer: 0 | 1 | 2 | 3;
   gk: 0 | 1 | 2;
+  /** × the pace of a march (a party sent round, a line that gives ground at a run). */
+  haste?: number;
   order: GroupOrderKind;
   formation: Formation;
   /** Where the order points (advance, move, hold at, retreat to), or null. */
@@ -131,19 +134,19 @@ export class FightCommand {
   setup(playerSide: number, span: number): void {
     this.playerSide = playerSide;
     this.span = span;
-    const mk = (side: number, layer: 0 | 1, gk: 0 | 1 | 2): Group => ({
+    const mk = (side: number, layer: 0 | 1 | 2 | 3, gk: 0 | 1 | 2): Group => ({
       side, layer, gk, order: 'hold', formation: gk === 1 ? 'loose' : 'line', at: null, target: 0, via: null, then: null, ax: 0, az: 0, yaw: 0, members: [],
       cx: 0, cz: 0, count: 0, engaged: false, lockedT: -99, cohesion: 1, morale: 1, orderT: 0, byPlayer: false, formed: false,
     });
     for (let s = 0; s < this.fight.sides.length; s++) {
       for (const gk of [0, 1, 2] as const) {
-        this.groups.push(mk(s, 0, gk));
+        this.groups.push(mk(s, 0, gk), mk(s, 2, gk), mk(s, 3, gk));
         if (s === playerSide) this.groups.push(mk(s, 1, gk));
       }
     }
   }
 
-  find(side: number, layer: 0 | 1, gk: 0 | 1 | 2): Group | undefined {
+  find(side: number, layer: 0 | 1 | 2 | 3, gk: 0 | 1 | 2): Group | undefined {
     for (const g of this.groups) if (g.side === side && g.layer === layer && g.gk === gk) return g;
     return undefined;
   }
@@ -261,7 +264,7 @@ export class FightCommand {
   }
 
   private moveAnchor(g: Group, dt: number): void {
-    const speed = ANCHOR_SPEED[g.gk] * clamp(0.5 + g.cohesion, 0.45, 1);
+    const speed = ANCHOR_SPEED[g.gk] * clamp(0.5 + g.cohesion, 0.45, 1) * (g.haste ?? 1);
     switch (g.order) {
       case 'follow': {
         const L = this.leaderOf(g);
@@ -326,7 +329,7 @@ export class FightCommand {
         f.dEngage = g.order === 'move' ? 1.6 : g.order === 'hold' ? (wall ? 3.0 : 4.2) : g.order === 'follow' ? 5.5 : (wall ? 3.5 : 7);
         if (g.gk === 1) f.dEngage = 14;
         f.dLeash = g.order === 'move' ? 2.5 : g.order === 'hold' ? (wall ? 4 : 7) : g.order === 'follow' ? 9 : (wall ? 5 : 10);
-        f.dSpeed = g.order === 'follow' && (g.pace ?? 0) > speed ? g.pace! * 1.12 : wall ? speed * 0.85 : speed;
+        f.dSpeed = g.order === 'follow' && (g.pace ?? 0) > speed ? g.pace! * 1.12 : (wall ? speed * 0.85 : speed) * (g.haste ?? 1);
         f.dGuard = wall && g.order !== 'move';
         const sd = Math.hypot(f.dx - f.x, f.dz - f.z);
         f.dHurry = sd > 6;

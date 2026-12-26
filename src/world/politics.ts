@@ -4,10 +4,13 @@ import type { CultureId } from '../core/domain';
 import type { Rng } from '../core/rng';
 import { Biome as _Biome } from './types';
 import * as G from './grid';
+import { onWorldSize } from './types';
 import type { GenState } from './state';
 
 // Local copies of imported bindings (cheap in hot loops under any module loader).
-const { CELL, N, NN, D8L, D8X, D8Z } = G;
+let { CELL, N, NN } = G;
+onWorldSize(() => { ({ CELL, N, NN } = G); });
+const { D8L, D8X, D8Z } = G;
 const Biome = _Biome;
 void CELL;
 

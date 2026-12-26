@@ -24,8 +24,8 @@ export const BINDS: readonly BindDef[] = [
   { code: 'KeyQ', label: 'Class skill', group: 'Fighting' },
   { code: 'KeyV', label: 'Peak skill', group: 'Fighting' },
   { code: 'KeyC', label: 'Command: your men, or the battle', group: 'Fighting' },
-  { code: 'KeyU', label: 'You: story, tasks, gear, skills', group: 'Pages' },
-  { code: 'KeyI', label: 'Bag', group: 'Pages' },
+  { code: 'KeyU', label: 'You: story, tasks, gear, bag, skills', group: 'Pages' },
+  { code: 'Digit0', label: 'Task: open and close what is asked of you', group: 'Pages' },
   { code: 'KeyM', label: 'Map', group: 'Pages' },
 ];
 

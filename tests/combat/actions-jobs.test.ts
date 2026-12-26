@@ -25,7 +25,9 @@ describe('counted training', () => {
     bagAdd(me.inventory, 'longbow#1', 1);
     bagAdd(me.inventory, 'arrow#1', 24);
     const yb = r.sim.state.buildings.get(yard)!;
-    r.player!.placeAt(yb.x + 2, yb.z + 2);
+    // (before a pell, and in the line of the target: he drills at the thing he stands at)
+    r.sim.view.setSource('worldProps', () => [{ id: 1, kind: 'pell', x: yb.x + 2, z: yb.z + 3.4, rot: 0, scale: 1 }, { id: 2, kind: 'archery_target', x: yb.x + 2, z: yb.z + 10, rot: Math.PI, scale: 1 }]);
+    r.player!.placeAt(yb.x + 2, yb.z + 2, 0);
     r.sim.step(1 / 20);
     const opts = r.sim.actions.list(pid, { kind: 'building', id: yard });
     const pell = opts.find((o) => o.id === 'pell')!;

@@ -370,7 +370,14 @@ export function furnish(pc: PlanCtx): void {
             const pr = partition(pc, b, k, r, 'x', at, (r.z0 + r.z1) / 2 + 0.2, true);
             if (pr) { add(pr[0], 'hall', 'the house end'); add(pr[1], 'byre', 'the byre'); } else add(r, 'hall', 'the house');
           } else if (kind === 'school') add(r, 'school', 'the schoolroom');
-          else if (kind === 'barracks') add(r, b.ys.length > 1 ? 'guard' : 'dorm', b.ys.length > 1 ? 'guardroom' : 'barrack room');
+          else if (kind === 'barracks') {
+            // the armory at the end away from the door
+            const main2 = b.ys.length > 1 ? 'guard' : 'dorm', called = b.ys.length > 1 ? 'guardroom' : 'barrack room';
+            const px = (door ? door.x : 0) < (r.x0 + r.x1) / 2, w = Math.min(4.4, (r.x1 - r.x0) * 0.36);
+            const pr = r.x1 - r.x0 > 9 ? partition(pc, b, k, r, 'x', px ? r.x1 - w : r.x0 + w, r.z0 + (r.z1 - r.z0) * 0.5) : null;
+            if (!pr) add(r, main2, called);
+            else { add(pr[px ? 0 : 1], main2, called); add(pr[px ? 1 : 0], 'armoury', 'the armory'); }
+          }
           else if (kind === 'weaver') add(r, 'loom', 'the weaving shop');
           else if (kind === 'alehouse') add(r, 'tap', 'the alehouse');
           else if (b.ys.length === 1 && (r.x1 - r.x0) > 5.2) {
@@ -409,12 +416,12 @@ export function furnish(pc: PlanCtx): void {
             case 'throne': add(r, 'throneroom', 'the throne room'); break;
             case 'kitchen': add(r, 'greatkitchen', 'the great kitchen'); break;
             case 'buttery': add(r, k === 0 ? 'store' : 'servants', k === 0 ? 'the buttery' : 'the servants\' chamber'); break;
-            case 'guard': add(r, k === 0 ? 'armoury' : 'guest', k === 0 ? 'the armoury' : 'the guest chamber'); break;
+            case 'guard': add(r, k === 0 ? 'armoury' : 'guest', k === 0 ? 'the armory' : 'the guest chamber'); break;
             default: add(r, k === 0 ? 'council' : 'royalchamber', k === 0 ? 'the council chamber' : 'the royal chamber');
           }
           break;
         }
-        case 'guildhall': add(r, k === 0 ? 'undercroft' : 'council', k === 0 ? 'the undercroft' : 'the guild hall'); break;
+        case 'guildhall': add(r, k === 0 ? 'bazaar' : 'council', k === 0 ? 'the bazaar' : 'the guild hall'); break;
         case 'market_hall': add(r, b.ys[k] > 2 ? 'council' : 'store', b.ys[k] > 2 ? 'the council chamber' : 'the market'); break;
         case 'tavern': {
           if (!isMain) { add(r, b.hs[0] > 3 ? 'stable' : 'store', b.hs[0] > 3 ? 'the stable' : 'store'); break; }
@@ -487,7 +494,7 @@ export function furnish(pc: PlanCtx): void {
           break;
         }
         case 'motte': add(r, k === 0 ? 'store' : 'guard', k === 0 ? 'the keep' : 'the fighting floor'); break;
-        case 'tower': add(r, top && k > 0 ? 'roof' : 'guard', top && k > 0 ? 'the tower top' : k === 0 ? 'the guardroom' : 'the upper chamber'); break;
+        case 'tower': add(r, top && k > 0 ? 'roof' : b.ys[k] > 5 ? 'wallroom' : 'guard', top && k > 0 ? 'the tower top' : k === 0 ? 'the guardroom' : b.ys[k] > 5 ? 'the wall chamber' : 'the upper chamber'); break;
         case 'gatehouse': {
           // the room over the passage (no floor of its own in the recipe, between the towers) is the winch room
           const winch = b.shell.noFloor && b.role !== 'tower' && b.ys[k] > 3;
@@ -573,6 +580,26 @@ function fillRoom(pc: PlanCtx, f: Fill, type: string): void {
       f.row('px', 'shelf', 2, 1.2, 0.4, 1.8, undefined, undefined, 0.2, 0.8);
       f.wall('nx', 0.3, 'crates', 0.8, 0.6, 0.7);
       f.wall('nx', 0.75, 'barrel', 0.55, 0.55, 0.85);
+      break;
+    }
+    case 'bazaar': {
+      // the shop of a city (docs/HERO.md §Bazaars): counters across the room with a keeper behind each, harness and arms on the wall at their
+      // backs, cloth and boxes on the shelves of the short walls, and the floor before them left to the buyers
+      const n = Math.max(1, Math.min(4, Math.floor((f.w - 1.2) / 3.2))), z = f.r.z0 + Math.min(2.5, f.d * 0.42);
+      for (let i = 0; i < n; i++) {
+        const x = f.r.x0 + f.w * (i + 0.5) / n;
+        if (!f.put('counter', x, z, 0, 2.1, 0.62, 0.95)) continue;
+        f.spot(x, z - 0.8, 0, 'sell');
+        f.spot(x + (i % 2 ? 0.5 : -0.5), z + 0.95, Math.PI, 'stand');
+      }
+      for (let i = 0; i < n; i++) {
+        const at = (i + 0.5) / n;
+        f.wall('nz', at, i % 2 ? 'weapon_rack' : 'shelf', 1.5, 0.32, 1.9);
+        if (i < n - 1) f.wall('nz', (i + 1) / n, 'armour', 0.6, 0.6, 1.9);
+      }
+      f.wall('px', 0.72, 'weapon_rack', 1.4, 0.32, 1.8); f.wall('nx', 0.72, 'shelf', 1.4, 0.4, 1.8);
+      f.wall('px', 0.3, 'chest', 1.0, 0.55, 0.6); f.wall('nx', 0.3, 'crates', 0.9, 0.7, 0.9);
+      f.torch('nx', 0.5); f.torch('px', 0.5);
       break;
     }
     case 'store': case 'cellar': case 'undercroft': case 'vestibule': {
@@ -806,7 +833,7 @@ function fillRoom(pc: PlanCtx, f: Fill, type: string): void {
         const ax = Math.sin(fg.yaw), az = Math.cos(fg.yaw);
         f.put('bellows', fg.x - Math.cos(fg.yaw) * 1.1, fg.z + Math.sin(fg.yaw) * 1.1, fg.yaw, 0.6, 1.0, 0.7, true, false);
         const ax2 = fg.x + ax * 1.7, az2 = fg.z + az * 1.7;
-        if (f.put('anvil', ax2, az2, fg.yaw, 0.35, 0.7, 0.75)) f.spot(ax2 + ax * 0.0 + Math.cos(fg.yaw) * 0.75, az2 - Math.sin(fg.yaw) * 0.75, fg.yaw - H, 'work');
+        if (f.put('anvil', ax2, az2, fg.yaw, 0.35, 0.7, 0.8)) f.spot(ax2 + Math.cos(fg.yaw) * 0.6, az2 - Math.sin(fg.yaw) * 0.6, fg.yaw - H, 'work');
         f.put('trough', fg.x + Math.cos(fg.yaw) * 1.4, fg.z - Math.sin(fg.yaw) * 1.4 + az * 0.3, fg.yaw, 0.9, 0.4, 0.55);
       }
       f.wall('px', 0.5, 'rack', 1.4, 0.3, 1.6);
@@ -941,6 +968,8 @@ function fillRoom(pc: PlanCtx, f: Fill, type: string): void {
       f.torch('nx', 0.15); f.torch('px', 0.85);
       break;
     }
+    // the chamber the wall-walk goes through: nothing stands in the way
+    case 'wallroom': f.torch('nx', 0.12); f.torch('px', 0.88); break;
     case 'roof': {
       // the top of a tower or a keep: open to the sky, a brazier and a rack of spears for the watch
       f.wall('nz', 0.2, 'weapon_rack', 1.0, 0.3, 1.6, 0.35);

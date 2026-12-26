@@ -391,6 +391,9 @@ export class CameraRig {
   setAim(on: boolean, heldSeconds = 0): void { this.aimWant = on; this.aimHeld = on ? heldSeconds : 0; }
   private aimHeld = 0;
 
+  /** The water a swimmer is in: its surface, and whether he is under it (null on land). */
+  water: { surface: number; under: boolean } | null = null;
+
   /** Jump to the end of any running mode transition. */
   skipTransition(): void { this.transFrom = null; }
   /** He is somewhere else all at once (down a stair, out of a drain): the camera is with him at once, not on its way. */
@@ -560,6 +563,11 @@ export class CameraRig {
     const pos = this.tmp.set(head.x + dir.x * allowed, head.y + dir.y * allowed, head.z + dir.z * allowed);
     const ground = this.env.heightAt(clamp(pos.x, 0, this.env.worldSize), clamp(pos.z, 0, this.env.worldSize));
     if (pos.y < ground + 0.45) pos.y = ground + 0.45;
+    // a swimmer: the view stays over the water with him, and goes under when he dives
+    if (this.water) {
+      const s = this.water.surface;
+      if (this.water.under) pos.y = Math.max(ground + 0.3, Math.min(pos.y, s - 0.4)); else pos.y = Math.max(pos.y, s + 0.45);
+    }
     // pulled in close by a wall: look over the character's head down the way ahead instead of
     // filling the screen with the back of it
     const close = want > 4 ? smoothstep(4.5, 1.6, allowed) : 0;

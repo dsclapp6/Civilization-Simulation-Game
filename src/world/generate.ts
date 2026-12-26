@@ -11,7 +11,7 @@ import { CELL, N } from './grid';
 import { newState, type GenOptions } from './state';
 import { generateTerrain } from './terrain';
 import { TerrainModel } from './terrainmodel';
-import type { WorldGenOptions, WorldModel } from './types';
+import { setWorldSize, type WorldGenOptions, type WorldModel } from './types';
 import { World } from './world';
 
 export type { WorldGenOptions } from './types';
@@ -26,7 +26,7 @@ export function generateWorld(seed: string, opts: WorldGenOptions = {}): WorldMo
 /** Same as generateWorld but returns the concrete World (timings, diagnostics, internals). */
 export function buildWorld(seed: string, opts: WorldGenOptions = {}): World {
   const options: GenOptions = {
-    kingdoms: Math.max(2, Math.min(8, Math.round(opts.kingdoms ?? 7))),
+    kingdoms: Math.max(2, Math.min(8, Math.round(opts.kingdoms ?? (opts.broad ? 8 : 7)))),
     sparse: opts.sparse ?? false,
     ...(opts.highland ? { highland: true } : {}),
     ...(opts.moreVillages ? { moreVillages: true } : {}),
@@ -34,7 +34,11 @@ export function buildWorld(seed: string, opts: WorldGenOptions = {}): World {
     ...(opts.famedCities ? { famedCities: true } : {}),
     ...(opts.closedWalls ? { closedWalls: true } : {}),
     ...(opts.greatCities ? { greatCities: true } : {}),
+    ...(opts.concentric ? { concentric: true } : {}),
+    ...(opts.castleLands ? { castleLands: true } : {}),
+    ...(opts.broad ? { broad: true } : {}),
   };
+  setWorldSize(!!opts.broad);
   const rng = new Rng(`world:${seed}`);
   const s = newState(seed, options, rng);
   const t0 = now();

@@ -226,7 +226,7 @@ export function eatAtHome(E: Econ, p: Person): { ok: boolean; message: string } 
   if (!hh) return { ok: false, message: 'You have no household.' };
   const foods = bagEntries(hh.stores).filter(([k]) => GOODS[parseItemKey(k).good]?.food && GOODS[parseItemKey(k).good].category !== 'livestock');
   // bread or flat cakes first, then cheese, vegetables and a little ale
-  const order = [...MEALS, 'berries', 'bread', 'cheese', 'eggs', 'vegetables', 'meat', 'fish', 'salt_meat', 'ale', 'honey'];
+  const order = [...MEALS, 'berries', 'apples', 'mushrooms', 'bread', 'cheese', 'eggs', 'nuts', 'vegetables', 'meat', 'fish', 'salt_meat', 'ale', 'honey'];
   foods.sort((a, b) => order.indexOf(parseItemKey(a[0]).good) - order.indexOf(parseItemKey(b[0]).good));
   let ate = 0;
   for (const [k, have] of foods) {
@@ -270,11 +270,11 @@ function autoEat(E: Econ, p: Person): void {
   if (foods.length === 0) {
     // nothing in the pack: in the home village the family table is not far
     const hh = E.hhOf(p);
-    if (hh && hh.settlement === p.settlement && eatAtHome(E, p).ok) E.notify('You eat at the family table.', 'info', p.id);
+    if (hh && hh.settlement === p.settlement && eatAtHome(E, p).ok && !E.sim.clock.skip) E.notify('You eat at the family table.', 'info', p.id);
     return;
   }
   // bread and cheese before ale and vegetables
-  const order = [...MEALS, 'berries', 'bread', 'cheese', 'meat', 'fish', 'salt_meat', 'eggs', 'vegetables', 'honey', 'ale'];
+  const order = [...MEALS, 'berries', 'apples', 'mushrooms', 'bread', 'cheese', 'nuts', 'meat', 'fish', 'salt_meat', 'eggs', 'vegetables', 'honey', 'ale'];
   foods.sort((a, b) => order.indexOf(parseItemKey(a).good) - order.indexOf(parseItemKey(b).good));
   let ate = 0;
   for (const k of foods) {

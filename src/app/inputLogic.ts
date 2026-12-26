@@ -22,6 +22,8 @@ export interface FrameIntent {
   togglePause: boolean;
   /** The whistle (X) was pressed: call your horse. F only mounts and dismounts. */
   callHorse: boolean;
+  /** The auto-run (R) was pressed. */
+  autorun: boolean;
   /** Turn the view by keys this frame: −1 left … +1 right (← / →, and A / D while they turn rather than step aside). */
   turn: number;
   /** The sideways keys as they are held (A / D and ← / →, −1..1), whatever they do in the street: the map pans with them. */
@@ -70,7 +72,7 @@ export class InteractTracker {
 export class InputMapper {
   private readonly tracker = new InteractTracker();
   private readonly tap = { tap: false, openWheel: false, held: 0 };
-  private readonly intent: FrameIntent = { input: { ...EMPTY_INPUT }, openWheel: false, speed: null, togglePause: false, callHorse: false, turn: 0, side: 0 };
+  private readonly intent: FrameIntent = { input: { ...EMPTY_INPUT }, openWheel: false, speed: null, togglePause: false, callHorse: false, autorun: false, turn: 0, side: 0 };
 
   /**
    * `keysTurn`: A and D steer (they turn the view, and the body with it: on the spot standing still, in a curve on the move)
@@ -93,6 +95,7 @@ export class InputMapper {
     i.interactHeld = this.tap.held;
     i.mount = pressed.has(KEYMAP.input.mount);
     this.intent.callHorse = pressed.has(KEYMAP.input.whistle);
+    this.intent.autorun = pressed.has(KEYMAP.input.autorun);
     i.dodge = pressed.has(KEYMAP.input.dodge);
     i.cancel = !ctx.simple && pressed.has(KEYMAP.input.cancel);
     i.skill = pressed.has(KEYMAP.hero.skill1) ? 1 : pressed.has(KEYMAP.hero.skill2) ? 2 : undefined;
@@ -117,6 +120,7 @@ export class InputMapper {
     this.intent.speed = null;
     this.intent.togglePause = false;
     this.intent.callHorse = false;
+    this.intent.autorun = false;
     this.intent.turn = 0;
     this.intent.side = 0;
   }
@@ -163,68 +167,48 @@ export interface MouseCtx {
   onView: boolean;
   /** The weapon is drawn: the buttons strike and guard. */
   drawn: boolean;
+  /** The browser will not hand over the pointer: the buttons strike and guard all the same. */
+  denied?: boolean;
 }
 
 export interface MouseOut {
   /** Ask the browser to lock the pointer (the mouse is taken for looking). */
   lock: boolean;
-  /** A left click on the world while the cursor is free: walk there and act. */
-  click: { x: number; y: number } | null;
-  /** A left tap while looking, unarmed: do what E would do on the thing under the crosshair. */
-  act: boolean;
+  /** The weapon is in its sheath and the left button asks for a blow: draw it. */
+  draw: boolean;
 }
-
-/** A press this far (pixels of travel) or this long (s) is a drag or a hold, not a click. */
-export const CLICK_SLOP = 8;
-export const CLICK_SECONDS = 0.7;
 
 export class MouseModes {
   state: LookState = 'wait';
-  /** Left and right buttons as the combat module sees them (only while the pointer is locked and the weapon drawn). */
+  /** Left and right buttons as the combat module sees them. The left one is the same as J: it never walks him anywhere. */
   attack = false;
   block = false;
-  private left: { x: number; y: number; moved: number; t: number } | null = null;
-  /** The press that took the mouse: its release is no click and no blow. */
-  private swallow = false;
-  private readonly out: MouseOut = { lock: false, click: null, act: false };
+  private readonly out: MouseOut = { lock: false, draw: false };
 
   private fresh(): MouseOut {
     const o = this.out;
-    o.lock = false; o.click = null; o.act = false;
+    o.lock = false; o.draw = false;
     return o;
   }
 
-  down(button: number, x: number, y: number, c: MouseCtx, now: number): MouseOut {
+  down(button: number, c: MouseCtx): MouseOut {
     const o = this.fresh();
     if (!c.active || !c.onView) return o;
-    if (this.state !== 'free' && !c.locked) {
-      // the click that takes the mouse
+    if (!c.locked && !c.denied) {
+      // the click that takes the mouse (a cursor freed with Alt or Esc comes back the same way): no blow
       this.state = 'wait';
       o.lock = true;
-      this.swallow = true;
       return o;
     }
-    this.swallow = false;
-    if (button === 0) {
-      if (this.state !== 'free' && c.drawn) this.attack = true;
-      else this.left = { x, y, moved: 0, t: now };
-    } else if (button === 2 && this.state !== 'free' && c.drawn) this.block = true;
+    if (!c.locked) o.lock = true;
+    if (button === 0) { this.attack = true; o.draw = !c.drawn; }
+    else if (button === 2 && c.drawn) this.block = true;
     return o;
   }
 
-  up(button: number, x: number, y: number, c: MouseCtx, now: number): MouseOut {
-    const o = this.fresh();
-    if (button === 0) {
-      this.attack = false;
-      const l = this.left;
-      this.left = null;
-      if (this.swallow) { this.swallow = false; return o; }
-      if (l && c.active && c.onView && l.moved <= CLICK_SLOP && now - l.t <= CLICK_SECONDS) {
-        if (this.state === 'free') o.click = { x, y };
-        else if (c.locked) o.act = true;
-      }
-    } else if (button === 2) this.block = false;
-    return o;
+  up(button: number): void {
+    if (button === 0) this.attack = false;
+    else if (button === 2) this.block = false;
   }
 
   /**
@@ -236,11 +220,6 @@ export class MouseModes {
     if (this.attack && !(buttons & 1)) this.attack = false;
   }
 
-  /** Mouse travel (pixels) while a left press is pending: too much and it is a drag, not a click. A locked pointer travels freely. */
-  travel(dx: number, dy: number, locked: boolean): void {
-    if (this.left && !locked) this.left.moved += Math.abs(dx) + Math.abs(dy);
-  }
-
   /** Does moving the mouse turn the view now? */
   orbiting(c: MouseCtx): boolean { return c.active && c.locked; }
 
@@ -248,7 +227,7 @@ export class MouseModes {
   toggle(): 'lock' | 'unlock' {
     if (this.state === 'free') { this.state = 'wait'; return 'lock'; }
     this.state = 'free';
-    this.attack = false; this.block = false; this.left = null;
+    this.attack = false; this.block = false;
     return 'unlock';
   }
 
@@ -269,7 +248,7 @@ export class MouseModes {
 
   /** The window lost the focus, a panel opened, the weapon went away: forget every button. */
   clear(): void {
-    this.attack = false; this.block = false; this.left = null; this.swallow = false;
+    this.attack = false; this.block = false;
   }
 }
 

@@ -9,7 +9,7 @@ describe('the royal castle', () => {
   it('has a feasting hall, a throne room behind it, a kitchen with fires to cook at, and rooms above', () => {
     const p = interiorPlan('palace', 2, 'anglo', 0)!;
     const names = p.rooms.map((r) => r.name);
-    for (const n of ['the feasting hall', 'the throne room', 'the great kitchen', 'the buttery', 'the armoury', 'the council chamber', 'the royal chamber', 'the guest chamber']) expect(names).toContain(n);
+    for (const n of ['the feasting hall', 'the throne room', 'the great kitchen', 'the buttery', 'the armory', 'the council chamber', 'the royal chamber', 'the guest chamber']) expect(names).toContain(n);
     const at = (n: string) => p.rooms.find((r) => r.name === n)!;
     const hall = at('the feasting hall'), throne = at('the throne room');
     expect(hall.ceil - hall.y).toBeGreaterThan(10);

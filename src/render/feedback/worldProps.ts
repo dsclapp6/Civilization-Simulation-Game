@@ -5,15 +5,17 @@
 // carried-off ones sink away, so a stook being set up or a log being taken reads as an event.
 import * as THREE from 'three';
 import { hash01 } from '../../core/math';
-import type { WorldPropView } from '../../core/view';
+import type { PropKnock, WorldPropView } from '../../core/view';
 import type { AssetLibrary, InstancedKit, PropKind } from '../../assets/types';
 import { YARD_PILE_KINDS } from '../../assets/props/yardProps';
 import { WORK_PILE_KINDS } from '../../assets/props/workProps'; // F1 work pass: kinds whose count is their stage
 
 const GROW_S = 0.5;
 const LEAVE_S = 0.4;
+/** Seconds a struck thing rocks, and a struck quintain swings. */
+const KNOCK_S = 1.3, KNOCK_SPIN_S = 4;
 /** Seed buckets per kind (model variety); others use one. */
-const VARIETY: Partial<Record<string, number>> = { stook: 4, sheaf: 3, hay_cock: 3, stump: 2, logs: 2, stone_pile: 2, carcass_hook: 2, carcass_hanging: 2, log_pile: 2, meat_joints: 2, berry_bush: 3 };
+const VARIETY: Partial<Record<string, number>> = { stook: 4, sheaf: 3, hay_cock: 3, stump: 2, logs: 2, stone_pile: 2, carcass_hook: 2, carcass_hanging: 2, log_pile: 2, meat_joints: 2, berry_bush: 3, forage: 3 };
 /** Kinds whose `count` picks a pile size (civilization pass: bricks, clay, salt, trunks, squared timber, straw). */
 const PILES = new Set(['woodpile', 'sack_pile', 'stone_pile', 'logs', 'plank_pile', 'brick_stack', 'clay_heap', 'salt_heap', 'log_pile', 'timber_stack', 'straw_bundles']);
 // F1 work pass (docs/WORK.md): garden beds (count = their stage) and the fresh results of crafts grow with their count too
@@ -35,6 +37,8 @@ interface Placed {
   leaving: number;
   /** Index in its group's meshes (−1 = not placed yet). */
   slot: number;
+  /** It has been struck: the way, how far over, and the seconds since. */
+  hit?: { dx: number; dz: number; give: number; spin: boolean; t: number };
 }
 
 interface Group {
@@ -57,6 +61,9 @@ export class WorldPropsLayer {
   private readonly q = new THREE.Quaternion();
   private readonly p = new THREE.Vector3();
   private readonly s = new THREE.Vector3();
+  private readonly tilt = new THREE.Quaternion();
+  private readonly axis = new THREE.Vector3();
+  private readonly rocking = new Set<Placed>();
   private readonly up = new THREE.Vector3(0, 1, 0);
   /** Props drawn (stats/tests). */
   count = 0;
@@ -69,6 +76,14 @@ export class WorldPropsLayer {
   find(id: number): { x: number; y: number; z: number; kind: string; scale: number } | null {
     const p = this.placed.get(id);
     return p ? { x: p.x, y: p.y, z: p.z, kind: p.kind, scale: p.scale } : null;
+  }
+
+  /** Something struck it. */
+  knock(k: PropKnock): void {
+    const p = this.placed.get(k.id);
+    if (!p) return;
+    p.hit = { dx: k.dx, dz: k.dz, give: k.give, spin: !!k.spin, t: 0 };
+    this.rocking.add(p);
   }
 
   private groupKey(v: WorldPropView): string {
@@ -145,7 +160,11 @@ export class WorldPropsLayer {
       k = 1 + (c + 1) * Math.pow(u - 1, 3) + c * Math.pow(u - 1, 2);
     }
     const s = Math.max(0, p.scale * k);
-    this.q.setFromAxisAngle(this.up, p.rot);
+    let rot = p.rot;
+    const hit = p.hit;
+    if (hit?.spin) rot += hit.give * 7 * (1 - Math.exp(-hit.t * 1.5)) * Math.max(0, 1 - hit.t / KNOCK_SPIN_S) + 0;
+    this.q.setFromAxisAngle(this.up, rot);
+    if (hit && !hit.spin) this.q.premultiply(this.tilt.setFromAxisAngle(this.axis.set(hit.dz, 0, -hit.dx), hit.give * Math.exp(-hit.t * 4.2) * Math.sin(Math.min(1, hit.t * 14) * Math.PI / 2) * Math.cos(hit.t * 17)));
     return this.m.compose(this.p.set(p.x, p.y - sink, p.z), this.q, this.s.set(s, s, s));
   }
 
@@ -195,6 +214,14 @@ export class WorldPropsLayer {
         const mat = this.matrixFor(p);
         for (const mesh of g.meshes) { mesh.setMatrixAt(p.slot, mat); mesh.instanceMatrix.needsUpdate = true; }
       }
+    }
+    for (const p of this.rocking) {
+      p.hit!.t += dt;
+      if (p.leaving >= 0 || p.hit!.t > (p.hit!.spin ? KNOCK_SPIN_S : KNOCK_S)) { p.hit = undefined; this.rocking.delete(p); }
+      const g = this.groups.get(p.group);
+      if (!g || g.dirty || p.slot < 0) continue;
+      const mat = this.matrixFor(p);
+      for (const mesh of g.meshes) { mesh.setMatrixAt(p.slot, mat); mesh.instanceMatrix.needsUpdate = true; }
     }
     let total = 0;
     for (const g of this.groups.values()) {

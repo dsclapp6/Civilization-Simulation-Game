@@ -175,7 +175,7 @@ export function dungeonPlan(great: boolean): InteriorPlan {
   b.furn('grate', 5.1, -7.6, 1.1, 1.1, 0.06, 0, false);
   b.mark('drain', 5.0, -6.7, NZ); b.mark('rack', 2.0, -5.6, PX);
   // ---- the armoury vault, behind a locked door ----
-  b.room('the armoury', k1 + WALL, g1, rz0, gz0 - WALL);
+  b.room('the armory', k1 + WALL, g1, rz0, gz0 - WALL);
   const vault = b.door(9.65, gz0, 0, 1, 1.1, { color: 0x4a3a2a });
   b.furn('weapon_rack', 8.2, rz0 + 0.3, 2.2, 0.45, 1.8, 0, true, 0, 0.1); b.furn('weapon_rack', 11.2, rz0 + 0.3, 2.2, 0.45, 1.8, 0, true, 0, 0.6);
   b.furn('armour', g1 - 0.6, -6.4, 0.6, 0.6, 1.8, NX); b.furn('armour', g1 - 0.6, -4.4, 0.6, 0.6, 1.8, NX, true, 0, 0.8);

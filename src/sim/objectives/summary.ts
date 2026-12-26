@@ -180,6 +180,12 @@ function tomorrowLines(O: Obj, me: Person, logDay: number): string[] {
   }
   const open = O.active().filter((o) => o.source === 'chore');
   if (open.length > 0) out.push(T('text', 'sum.tomorrow.open', { title: open[0].title.charAt(0).toLowerCase() + open[0].title.slice(1) }));
+  if (O.state.run.hero) {
+    // nobody sets a hero his chores: what is before him is his tale
+    const c = O.sim.services.hero?.tale?.(), step = c?.steps.find((q) => !q.done);
+    if (c && step) out.push(`${c.title}: ${step.text}`);
+    return out.slice(0, 6);
+  }
   out.push(T('text', 'sum.tomorrow.chores'));
   return out.slice(0, 6);
 }
@@ -214,7 +220,7 @@ export function buildSummary(O: Obj): DaySummary | null {
   const goods = Object.entries(log.goods).map(([label, amount]) => ({ label, amount: Math.round(amount * 10) / 10 })).sort((a, b) => b.amount - a.amount).slice(0, 6);
   return {
     day: log.day, work: workLines(log), earned: Math.round(earned * 100) / 100, spent: Math.round(spent * 100) / 100, goods, skills, stats,
-    objectivesDone: log.done.slice(0, 8), household: householdLines(O, me), tomorrow: tomorrowLines(O, me, log.day),
+    objectivesDone: log.done.slice(0, 8), household: O.state.run.hero ? [] : householdLines(O, me), tomorrow: tomorrowLines(O, me, log.day),
   };
 }
 

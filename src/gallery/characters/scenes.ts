@@ -229,7 +229,7 @@ export const ANIM_DZ = 9;
 /** Clips laid out in time (?scene=strip&anim=attack_slash:3,dodge:1&main=sword&off=none): a row each, eight moments from left to right. */
 export function stripScene(o: SceneOptions): SceneDef {
   resetIds();
-  const chars: CharActor[] = [], labels: Label[] = [];
+  const chars: CharActor[] = [], labels: Label[] = [], props: THREE.Object3D[] = [];
   const list = (o.anim || 'attack_slash:3').split(',');
   const N = 8;
   list.forEach((entry, r) => {
@@ -246,11 +246,15 @@ export function stripScene(o: SceneOptions): SceneDef {
       const seed = hash3(it.id, 7919) & 0x7fffffff, tempo = 0.94 + ((seed >>> 3) % 13) * 0.01, at = anim.startsWith('attack') ? (t - (seed % 17) * 0.13) / tempo : t;
       it.animTime = at;
       chars.push({ item: it, tick: () => { it.animTime = at; } });
+      if (anim === 'work_hammer' || anim === 'work_sledge') {
+        const a = P.anvil(), d = anim === 'work_hammer' ? 0.6 : 0.78, y = o.solo?.yaw ?? 0.9;
+        a.position.set(it.x + Math.sin(y) * d, 0, it.z + Math.cos(y) * d); a.rotation.y = y; props.push(a);
+      }
     }
     labels.push({ x: -((N - 1) / 2) * 1.75 - 1.3, y: 1, z: -r * 2.6, text: `${anim} ${v}`, small: true });
   });
   const mid = ((list.length - 1) * 2.6) / 2;
-  return { name: 'strip', chars, animals: [], props: [], labels, camera: { pos: [0, 4.2 + mid * 1.1, 9.5 + mid * 0.6], target: [0, 0.7, -mid] }, shadow: { x: 0, z: -mid, r: 10 } };
+  return { name: 'strip', chars, animals: [], props, labels, camera: { pos: [0, 4.2 + mid * 1.1, 9.5 + mid * 0.6], target: [0, 0.7, -mid] }, shadow: { x: 0, z: -mid, r: 10 } };
 }
 
 export function ridersScene(o: SceneOptions): SceneDef {

@@ -131,10 +131,10 @@ describe('late for the schedule', () => {
     expect(easy.jog).toBe(false);
     expect(Math.max(...easy.speeds)).toBeLessThan(2.0);
     // behind, but a brisk walk would do: hurried, not run
-    const behind = trip(true, 80, 52, 24);
+    const behind = trip(true, 80, 30, 24);
     expect(behind.jog).toBe(false);
     expect(Math.max(...behind.speeds)).toBeLessThanOrEqual(2.0);
-    expect(Math.max(...behind.speeds)).toBeGreaterThan(1.3);
+    expect(Math.max(...behind.speeds)).toBeGreaterThan(Math.max(1.3, mean * 1.05));
     expect(behind.anims.every((x) => x === 'walk' || x === 'carry_walk')).toBe(true);
   }, 60000);
 

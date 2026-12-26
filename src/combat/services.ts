@@ -22,6 +22,8 @@ export interface Services {
   assault(actor: PersonId, victim: PersonId): ActionOutcome;
   /** Blows and arrows that land outside a fight, and the fright they cause (freestrike.ts). */
   free?: import('./freestrike').FreeStrike;
+  /** What stands to be hit in the training yards. */
+  dummies?: import('./dummies').Dummies;
   /** The player challenges a fighting man to single combat, to the yield (no crime). */
   challenge(actor: PersonId, other: PersonId): ActionOutcome;
 }

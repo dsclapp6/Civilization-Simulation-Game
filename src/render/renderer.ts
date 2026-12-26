@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { clamp, smoothstep } from '../core/math';
 import { DAYS_PER_SEASON } from '../core/time';
-import type { CharacterDrawItem, AnimalDrawItem, BannerView, TorchView, BuildingView, FortView, PloughingView, SiegeWorkDrawItem, PortraitSpec, SimView, StripView, ViewMode, WorldMarker, WorldPropView } from '../core/view';
+import type { CharacterDrawItem, AnimalDrawItem, BannerView, TorchView, BuildingView, FortView, PloughingView, SiegeWorkDrawItem, PortraitSpec, SimView, StripView, SwimmerView, ViewMode, WorldMarker, WorldPropView } from '../core/view';
 import type { AssetLibrary } from '../assets/types';
 import type { WorldModel } from '../world/types';
 import { GpuTimer, Pacing, startScale } from './pacing';
@@ -20,7 +20,7 @@ import { CameraRig } from './camera/cameraRig';
 import { FirstPerson, type EyeLayer } from './firstPerson';
 import { TerrainSystem } from './terrain/terrainSystem';
 import { WaterSystem } from './water/waterSystem';
-import { VegetationSystem } from './vegetation/vegetationSystem';
+import { VegetationSystem, coverRadius } from './vegetation/vegetationSystem';
 import { BuildingSystem } from './buildings';
 import { FieldSystem } from './fields';
 import { RoadSystem } from './roads';
@@ -35,9 +35,13 @@ import { loadSurfaceTextures, surfaceSizeFor, type SurfaceLook } from '../assets
 import { WorldPropsLayer } from './feedback/worldProps';
 import { VillageFlags } from './vegetation/villageFlags';
 import { BeaconLayer } from './feedback/beacons';
+import { TrailLayer } from './feedback/trail';
 import { Flames } from './feedback/flames';
 import { INDOOR_LIGHTS } from '../assets/core/materials';
 import { FloaterLayer } from './feedback/floaters';
+import { LevelBadges } from './feedback/badges';
+import { FishLayer } from './water/fish';
+import { BirdLayer } from './birds';
 import { Nameplates } from './feedback/nameplates';
 import { HoverLayer } from './feedback/hover';
 import { QuestMarks } from './feedback/marks';
@@ -127,6 +131,10 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
   const bootSea = new THREE.MeshBasicMaterial();
   const terrain = new TerrainSystem(world, palette, bootSea, terrainSettings(quality));
   const water = new WaterSystem(world, palette, terrain.mask);
+  const fish = new FishLayer();
+  scene.add(fish.root);
+  const birds = new BirdLayer();
+  scene.add(birds.root);
   water.shared.uPixel.value = look === 'pixel' ? 1 : 0;
   terrain.seaMaterial = water.seaMaterial;
   bootSea.dispose();
@@ -144,11 +152,13 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
   const worldProps = new WorldPropsLayer(assets, heightAt);
   const flags = new VillageFlags(assets, heightAt);
   const beacons = new BeaconLayer(heightAt, true);
+  const trail = new TrailLayer(heightAt);
   const flames = new Flames(assets, heightAt);
   const floaters = new FloaterLayer();
   const interiors = new InteriorLayer(assets, buildings);
   let interiorView: (() => InteriorsView | null) | null = null;
   const plates = new Nameplates(true);
+  const badges = new LevelBadges();
   // civilization pass: quest marks over people, the builder's ghost, orders on the ground
   const marks = new QuestMarks();
   const ghost = new GhostLayer(world, assets, heightAt);
@@ -168,6 +178,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
   let hoverStripsVer = -1;
   // nameplates are DOM overlays (never depth-tested): hide those of people behind houses
   plates.occluded = (from, to) => buildings.occludes(from, to);
+  badges.occluded = plates.occluded;
   marks.occluded = (from, to) => buildings.occludes(from, to);
   const precip = new Precipitation(quality.rainDrops, quality.snowFlakes);
   const overlayTex = buildMapOverlay(world);
@@ -176,7 +187,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
   terrain.uniforms.uMapBase.value = mapBaseTex;
   const mapLabels = new MapLabels(world);
   const overlayScene = new THREE.Scene();
-  overlayScene.add(plates.scene, beacons.labelScene, mapLabels.scene);
+  overlayScene.add(plates.scene, badges.scene, beacons.labelScene, mapLabels.scene);
   let showingMap = false;
 
   const rig = new CameraRig(1, {
@@ -207,7 +218,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
   (globalThis as { __world?: unknown }).__world = { scene, renderer, post: () => post };
 
   scene.add(sky.stars, sky.dome, terrain.root, water.root, roads.root, vegetation.root, buildings.root, fields.root, dynamic.root,
-    falls.root, worldProps.root, flags.root, flames.root, flames.posts, hover.root, beacons.root, precip.rain, precip.snow, marks.root, ghost.root, orders.root, deposits.root, siege.root, interiors.root);
+    falls.root, worldProps.root, flags.root, flames.root, flames.posts, hover.root, beacons.root, trail.mesh, precip.rain, precip.snow, marks.root, ghost.root, orders.root, deposits.root, siege.root, interiors.root);
 
   /** All that is above ground. */
   const country: THREE.Object3D[] = [flames.posts, sky.stars, sky.dome, terrain.root, water.root, roads.root, vegetation.root, buildings.root, fields.root, worldProps.root, flags.root, precip.rain, precip.snow, deposits.root, siege.root];
@@ -312,7 +323,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
       dayFraction: clock.dayFraction, season: clock.season, seasonProgress, absDay: clock.absDay,
       cloud: weather.cloud, rain: weather.rain, snow: weather.snow, fog: weather.fog,
     }, palette, atmo);
-    if (look === 'pixel') gradePixelLook(atmo);
+    gradePixelLook(atmo, look === 'pixel' ? 1 : 0.6);
     // down in a dungeon: no sun, no sky, no weather; what light there is comes from the torches and the braziers
     const down = !!interiorView?.()?.rooms.some((r) => r.at);
     if (down !== under) {
@@ -321,6 +332,10 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
       rig.cut();
     }
     if (under) darken(atmo);
+    // under the water: a green dusk that closes in after a few metres
+    const swimmer = view.player()?.water ?? null;
+    rig.water = swimmer;
+    if (swimmer?.under) drown(atmo);
 
     // camera
     const vm = view.mode();
@@ -420,6 +435,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     // canopy colour follows the seasonal foliage tint (darker: crowns are partly in shadow)
     terrain.uniforms.uCanopy.value.setHex(seasonHex[season]).lerp(tmpColor.setHex(seasonHex[next]), smoothstep(0.6, 1, seasonProgress)).multiplyScalar(0.42);
     terrain.uniforms.uCanopyDist.value = quality.vegFar;
+    terrain.uniforms.uTurf.value = coverRadius({ grass: quality.vegGrass });
 
     assets.setEnvironment({
       time, season: clock.season, seasonProgress, snowCover: weather.snowCover,
@@ -483,6 +499,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     flags.root.visible = streetView;
     beacons.root.visible = streetView && !under;
     hover.root.visible = streetView;
+    for (const k of view.drainKnocks?.() ?? []) worldProps.knock(k);
     worldProps.update(view.worldProps?.() ?? NO_PROPS, view.worldPropsVersion?.() ?? 0, dt);
     if (streetView) flags.update(view.banners?.() ?? NO_BANNERS, view.bannersVersion?.() ?? 0, weather.windX, weather.windZ, dt);
     flames.root.visible = streetView; flames.posts.visible = streetView && !under;
@@ -492,12 +509,18 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     });
     const pl = view.player();
     beacons.update(view.worldMarkers?.() ?? NO_MARKERS, camera, pl && pl.alive ? pl : null, dt, height, streetView && mapBlend < 0.5 && !under);
+    trail.update(view.lead?.() ?? null, dt, streetView && mapBlend < 0.3 && !under, atmo.day);
     const tfl = performance.now();
     const fl = view.drainFloaters?.();
     if (fl && fl.length && streetView) floaters.spawn(fl, camera);
     floaters.update(dt, camera, height);
     floaterMs = performance.now() - tfl;
     plates.update(streetView ? chars : [], camera, width, height, showLabels && mapBlend < 0.3);
+    const swimmers = streetView ? view.swimmers?.() ?? [] : [];
+    fish.update(swimmers, dt);
+    birds.update(streetView ? view.flyers?.() ?? [] : [], dt);
+    for (const f of swimmers) if (f.badge) badgeItem.set(f);
+    badges.update(streetView ? (swimmers.some((f) => f.badge) ? [...chars, badgeItem.item] : chars) : [], camera, view.player()?.level ?? 1, showLabels && mapBlend < 0.3 && view.player()?.drawn !== false);
     marks.root.visible = streetView;
     marks.update(streetView ? chars : [], camera, height, dt, streetView && mapBlend < 0.6);
     ghost.update(dt);
@@ -507,7 +530,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     feedbackMs = performance.now() - tf;
     // (none falls under a roof)
     const roofed = under || buildings.isInside() ? 0 : 1;
-    precip.update(camera, dt, time, weather.rain * roofed, weather.snow * roofed, weather.windX, weather.windZ, 0.25 + 0.75 * atmo.day, worldRatio * height / 1080, above);
+    precip.update(camera, dt, time, swimmer?.under ? 0 : weather.rain * roofed, swimmer?.under ? 0 : weather.snow * roofed, weather.windX, weather.windZ, 0.25 + 0.75 * atmo.day, worldRatio * height / 1080, above);
     if (showLabels && mapBlend > 0.02) {
       if (!showingMap) overlayScene.add(mapLabels.scene);
       mapLabels.update(camera.position.y, heightAt, view.mapMarkers(), mapBlend);
@@ -754,8 +777,12 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
       flames.dispose();
       flags.dispose();
       beacons.dispose();
+      trail.dispose();
       floaters.dispose();
       plates.dispose();
+      badges.dispose();
+      fish.dispose();
+      birds.dispose();
       hover.dispose();
       marks.dispose();
       ghost.dispose();
@@ -813,6 +840,23 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     },
   };
   return api;
+}
+
+/** One of the big fish, as the level badges want it (they are made for people). */
+const badgeItem = {
+  item: { id: -77, x: 0, y: 0, z: 0, anim: 'swim', highlight: 0, look: { height: 0.5 }, badge: undefined } as unknown as CharacterDrawItem,
+  set(f: SwimmerView): void { const i = this.item; i.x = f.x; i.y = f.y; i.z = f.z; i.badge = f.badge; },
+};
+
+function drown(a: AtmosphereState): void {
+  const day = Math.max(0.12, a.day);
+  a.fogColor.setRGB(0.035 * day, 0.16 * day, 0.17 * day);
+  a.skyTop.setRGB(0.1 * day, 0.34 * day, 0.34 * day); a.skyHorizon.copy(a.fogColor);
+  a.fogDensity = 0.075;
+  a.sunFog.setRGB(0, 0, 0);
+  a.mistDensity = 0;
+  a.lightIntensity *= 0.55;
+  a.hemiSky.setRGB(0.42, 0.7, 0.68); a.hemiGround.setRGB(0.16, 0.26, 0.24);
 }
 
 /** The air of a place under the ground: black beyond the reach of its fires, a little cold light so that a way can be found. */

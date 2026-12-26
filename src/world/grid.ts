@@ -1,10 +1,11 @@
 // Raster helpers for the macro grid (512 x 512, 31.25 m cells; index = j * N + i, i = east, j = south).
 import { raster } from '../engine/kernels';
-import { MACRO_CELL, MACRO_RES } from './types';
+import { MACRO_CELL, MACRO_RES, onWorldSize, WORLD_SIZE } from './types';
 
-export const N = MACRO_RES;
-export const CELL = MACRO_CELL;
-export const NN = N * N;
+export let N = MACRO_RES;
+export let CELL = MACRO_CELL;
+export let NN = N * N;
+onWorldSize(() => { N = MACRO_RES; CELL = MACRO_CELL; NN = N * N; });
 
 /** D8 neighbour offsets: dx, dz and step length in cells. */
 export const D8X = [1, -1, 0, 0, 1, 1, -1, -1];
@@ -144,7 +145,7 @@ export function slopeField(h: ArrayLike<number>): Float32Array {
  */
 export class HashGrid {
   private cells: (number[] | undefined)[];
-  constructor(readonly size: number, readonly cols = Math.ceil(16000 / size) + 2) {
+  constructor(readonly size: number, readonly cols = Math.ceil(WORLD_SIZE / size) + 2) {
     this.cells = new Array<number[] | undefined>(cols * cols);
   }
 

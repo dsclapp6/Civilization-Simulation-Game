@@ -5,7 +5,7 @@
 import type { HeroRuntime, HeroView, ItemRow } from '../../sim/hero';
 import { RARITY_LABEL } from '../../sim/hero/catalog';
 import { BEAST_DROPS, FOE_DROPS } from '../../sim/hero/loot';
-import { UPGRADES, abilityDef, upgradeCost } from '../../sim/hero/progress';
+import { UPGRADES, abilityDef, opensAtLevel, tierLevel, upgradeCost, upgradeLevel } from '../../sim/hero/progress';
 import { cannotTake, pathsOf, skillNodes } from '../../sim/hero/skills';
 import { heroClothing, heroVisual, sheathOf, type HeroVisual } from '../../sim/hero/visual';
 import type { HeldItem, PortraitSpec } from '../../core/view';
@@ -17,13 +17,15 @@ import { h } from '../core/dom';
 import { icon, type IconName } from '../core/icons';
 import type { PanelCtx, UiPanel } from '../app/panel';
 import { panelOf } from './base';
+import { bagView, type BagView } from './inventory';
+import { TREE_H, TREE_W, nodeIcon, treeBackdrop, treePlan } from './skillTree';
 import { registerPanel } from './extRegistry';
 
 export const HERO_PANEL = 'hero';
-export type HeroTab = 'story' | 'hero' | 'gear' | 'skills' | 'upgrades' | 'tasks' | 'men' | 'war' | 'bazaar';
+export type HeroTab = 'story' | 'hero' | 'gear' | 'skills' | 'upgrades' | 'tasks' | 'men' | 'letters' | 'war' | 'bazaar';
 
 export const STAT_LABEL: Record<StatKey, string> = {
-  attack: 'Attack', armour: 'Armour', hp: 'Health', stamina: 'Stamina', crit: 'Critical chance', critDmg: 'Critical damage',
+  attack: 'Attack', armour: 'Armor', hp: 'Health', stamina: 'Stamina', crit: 'Critical chance', critDmg: 'Critical damage',
   dodge: 'Dodge', accuracy: 'Accuracy', stealth: 'Stealth', backstab: 'Backstab', speed: 'Speed', block: 'Block', thrift: 'Lean living',
   regen: 'Regeneration', multishot: 'Extra arrows', lifesteal: 'Life drain', holy: 'Holy wrath', dread: 'Dread', haggle: 'Haggling',
   learning: 'Learning', carry: 'Pack places',
@@ -112,15 +114,24 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
   let tab: HeroTab = want.tab ?? (hero?.view()?.story?.scene ? 'story' : 'hero');
   let giver = want.giver ?? 0;
   let bagFilter: 'all' | GearSlot = 'all';
-  const win = createWindow({ title: 'Hero', subtitle: 'The story, level, gear, skills and tasks', icon: 'swords', size: 'lg', onClose: () => ctx.close() });
+  let goods: BagView | null = null;
+  /** The skill whose words are shown beside the tree. */
+  let skillSel = '';
+  const win = createWindow({ title: 'Hero', subtitle: 'The story, level, gear and bag, skills and tasks', icon: 'swords', size: 'xl', tall: true, onClose: () => ctx.close() });
   const content = h('div.mu-scroll.mu-hero', null);
-  const note = h('p.mu-small', { style: { minHeight: '1.2em', margin: '6px 0 0' } });
+  const note = h('p.mu-small.mu-hero-note');
   const head = h('div.mu-hero-head');
 
   const say = (r: { ok: boolean; reason?: string; message?: string }): void => {
     note.textContent = r.ok ? (r.message ?? 'Done.') : (r.reason ?? 'Not now.');
     note.style.color = r.ok ? 'var(--green)' : 'var(--vermilion)';
     render();
+  };
+
+  /** The next level that opens something, and what. */
+  const nextOpens = (level: number): HTMLElement | null => {
+    for (let l = level + 1; l <= 40; l++) { const o = opensAtLevel(l); if (o.length) return h('div.mu-small.mu-dim', null, `Level ${l}: ${o.join('; ')}`); }
+    return null;
   };
 
   const headRow = (v: HeroView): HTMLElement[] => {
@@ -131,7 +142,8 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
         h('div.mu-grow', null,
           h('div', null, h('b', null, `${v.className}, level ${v.level}`), v.peak ? h('span.mu-dim.mu-small', null, ` · ${pathsOf(v.cls).find((p) => p.id === v.peak)?.name ?? ''}`) : null),
           xp.el,
-          h('div.mu-small.mu-dim', null, v.level >= 40 ? 'The highest level' : `${v.xp} of ${v.next} experience to level ${v.level + 1}`)),
+          h('div.mu-row.mu-gap-6.mu-hero-xpline', null, h('span.mu-small.mu-dim', null, v.level >= 40 ? 'The highest level' : `${v.xp} of ${v.next} experience to level ${v.level + 1}`),
+            nextOpens(v.level))),
         chip(formatMoney(Math.floor(v.money)), 'gold', 'coin', 'Your purse'),
         chip(`Renown ${v.renown}`, 'lapis', 'star', 'Lords hear of you: others take you into service at 10 + 2 × your level'),
         v.points ? chip(`${v.points} skill point${v.points === 1 ? '' : 's'}`, 'green', 'sparkle') : null),
@@ -143,12 +155,13 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
   const heroTab = (v: HeroView): HTMLElement[] => {
     const m = v.might;
     const out: HTMLElement[] = [];
-    const lord = v.liege
+    const alone = !!v.liege && v.liege.id === sim.state.run.playerId;
+    const lord = alone ? h('div', null, 'Lord of ', h('b', null, v.home || 'your lands'), ', and sworn to nobody.') : v.liege
       ? h('div', null, 'Sworn to ', h('b', null, v.liege.name), v.liege.place ? ` of ${v.liege.place}` : '', '.')
       : h('div.mu-bad', null, 'You serve no lord. Swear fealty to one (E on a lord) to have missions, leave and a home.');
     const leave = v.deserter
       ? h('div.mu-bad.mu-bold', null, 'Deserter: your lord\'s men will take up arms against you at home.')
-      : v.liege ? h('div.mu-small', null, v.permitTo > sim.absDay ? `You have leave to travel until day ${Math.floor(v.permitTo)}.` : 'No leave to travel: ask your lord before you leave his lands, or be named a deserter.') : null;
+      : alone ? h('div.mu-small', null, 'You come and go as you please.') : v.liege ? h('div.mu-small', null, v.permitTo > sim.absDay ? `You have leave to travel until day ${Math.floor(v.permitTo)}.` : 'No leave to travel: ask your lord before you leave his lands, or be named a deserter.') : null;
     const f = v.fall;
     const fallLine = h('div.mu-small.mu-hero-fall', null,
       h('b', null, 'The price of a fall: '), `a fifth of your purse and a rank of your skills, the blows (damage) first.`,
@@ -156,7 +169,7 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
       f && f.debt ? ` The next ${f.debt === 1 ? 'skill point goes' : `${f.debt} skill points go`} to pay for it.` : '',
       f?.last ? ` Last time (day ${Math.floor(f.last.day)}): ${f.last.pence ? `${formatMoney(f.last.pence)} and ` : ''}${f.last.rank}.` : '');
     out.push(heading('Your service', 'crown'), h('div.mu-card', { style: { padding: '8px 12px' } }, lord, leave, h('div.mu-small.mu-dim', null, `Home: ${v.home || '—'} · ${v.kills} slain · ${v.deaths} fallen`), fallLine));
-    if (v.liege && !v.deserter) out.push(h('div.mu-row.mu-gap-6', { style: { margin: '6px 0' } },
+    if (v.liege && !alone && !v.deserter) out.push(h('div.mu-row.mu-gap-6', { style: { margin: '6px 0' } },
       button('Ask leave to travel', { size: 'small', icon: 'signpost', tip: 'Only in your lord\'s presence: E on him. 8 days.', onClick: () => say({ ok: false, reason: 'Ask him to his face: walk to your lord and press E on him.' }) })));
     const rows: Array<[string, string]> = [
       ['Health', `×${(m.hp).toFixed(2)}`], ['Damage', `×${m.dmg.toFixed(2)}`], ['Damage taken', `×${m.ward.toFixed(2)}`], ['Stamina', `×${m.stamina.toFixed(2)}`],
@@ -168,6 +181,8 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
     if (m.lifesteal) rows.push(['Life drain', `${Math.round(m.lifesteal * 100)}%`]);
     if (m.holy) rows.push(['Holy wrath', `+${Math.round(m.holy * 100)}%`]);
     if (m.dread) rows.push(['Dread', `${Math.round(m.dread * 100)}%`]);
+    const bl = hero!.blessing?.();
+    if (bl) out.push(h('div.mu-card', { style: { padding: '8px 12px' } }, h('b', null, 'Blessed: '), `a saint has an eye on you until ${bl.until - sim.absDay < 0.5 ? 'later today' : 'this time tomorrow'}. It is counted in below.`));
     out.push(heading('What you can do', 'swords'), h('dl.mu-kv.mu-hero-kv', null, rows.flatMap(([a, b]) => [h('dt', null, a), h('dd', null, b)])));
     out.push(heading('Skills in a fight', 'bolt'));
     if (!v.abilities.length) out.push(empty('No skills yet: spend points in the tree (the Skills tab). The first tier of the trunk gives your Q skill.', { icon: 'sparkle' }));
@@ -185,7 +200,7 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
         return h('tr', null, h('td', null, f.label), h('td', null, pct(f.item)), h('td', null, pct(f.item * rare)), h('td', null, pct(f.item * f.rarity[3] / tot)),
           h('td', null, `${pct(f.purse)} · ${f.coin[0]}–${f.coin[1]}d+`));
       }))));
-    out.push(h('div.mu-small.mu-dim', null, `Beasts: ${Object.values(BEAST_DROPS).map((b) => `${b.label.toLowerCase()} — ${b.goods.map((g) => `${g.good === 'hide' ? 'a hide' : 'meat'} ${pct(g.chance)}`).join(', ')}`).join(' · ')}. Chests, armouries and your lord's rewards give more and better. Mythic relics lie only in the hidden caches.`));
+    out.push(h('div.mu-small.mu-dim', null, `Beasts: ${Object.values(BEAST_DROPS).map((b) => `${b.label.toLowerCase()} — ${b.goods.map((g) => `${g.good === 'hide' ? 'a hide' : 'meat'} ${pct(g.chance)}`).join(', ')}`).join(' · ')}. Chests, armories and your lord's rewards give more and better. Mythic relics lie only in the hidden caches.`));
     return out;
   };
 
@@ -302,75 +317,119 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
     if (!ok) dollSvg.innerHTML = paperDoll(vis, drawn);
   }
 
-  const gearTab = (v: HeroView): HTMLElement[] => {
-    const worn: HTMLElement[] = [];
-    for (const e of v.equip) {
-      if (!e.item) { worn.push(h('div.mu-prow.mu-hero-empty', null, h('span.mu-prow-ico', null, icon(SLOT_ICON[e.slot], 18)), h('div.mu-prow-main.mu-dim', null, `${SLOT_LABEL[e.slot]}: nothing`))); continue; }
-      worn.push(itemLine(e.item, [button('Take off', { size: 'small', variant: 'ghost', onClick: () => say(hero!.unequip(e.slot)) })]));
+  /** The slots round the figure, as they sit on a body: head to foot on the left, what the hands and the throat bear on the right. */
+  const LEFT: readonly GearSlot[] = ['head', 'cloak', 'body', 'hands', 'feet'];
+  const RIGHT: readonly GearSlot[] = ['amulet', 'main', 'off', 'ring'];
+  const slotTile = (v: HeroView, slot: GearSlot): HTMLElement => {
+    const it = v.equip.find((e) => e.slot === slot)?.item ?? null;
+    const spare = v.bag.filter((i) => !i.equipped && i.slot === slot);
+    const better = spare.some((i) => !i.cannot && i.score > (it?.score ?? 0));
+    const el = h('button.mu-gslot', { type: 'button', class: `${it ? it.rarity : 'none'}${bagFilter === slot ? ' sel' : ''}`,
+      tip: it ? `${it.name}\n${statsLine(it.stats)}` : `${SLOT_LABEL[slot]}: nothing`, 'aria-label': `${SLOT_LABEL[slot]}: ${it?.name ?? 'nothing'}` },
+      h('span.mu-gslot-ico', null, icon(SLOT_ICON[slot], 24)),
+      h('span.mu-gslot-main', null, h('span.mu-gslot-slot', null, SLOT_LABEL[slot]), h('span.mu-gslot-name', null, it ? it.name : 'Nothing'), it ? h('span.mu-gslot-lvl', null, `Level ${it.level}`) : null),
+      better ? h('span.mu-gslot-up', { tip: 'There is a better one in your pack' }, icon('arrow_up', 13)) : null);
+    el.addEventListener('click', () => { bagFilter = bagFilter === slot ? 'all' : slot; render(); });
+    return el;
+  };
+  /** What changes if he puts this on instead of what he wears there. */
+  const change = (it: ItemRow, worn: ItemRow | null | undefined): HTMLElement | null => {
+    const parts: HTMLElement[] = [];
+    for (const k of new Set([...Object.keys(it.stats), ...Object.keys(worn?.stats ?? {})]) as Set<StatKey>) {
+      const d = Math.round(((it.stats[k] ?? 0) - (worn?.stats[k] ?? 0)) * 10) / 10;
+      if (d) parts.push(h('span', { class: d > 0 ? 'mu-good' : 'mu-bad' }, `${d > 0 ? '+' : '−'}${Math.abs(d)} ${STAT_LABEL[k]}`));
     }
+    return parts.length ? h('div.mu-prow-sub.mu-gchange', null, ...parts.slice(0, 5)) : null;
+  };
+  /** The pack is laid out by what a thing is for. */
+  const GROUPS: ReadonlyArray<readonly [GearSlot, string]> = [['main', 'Weapons'], ['off', 'Shields and the off hand'], ['body', 'Body armor'], ['head', 'Helmets'], ['hands', 'Gloves'], ['feet', 'Boots'],
+    ['cloak', 'Cloaks'], ['ring', 'Rings'], ['amulet', 'Amulets']];
+
+  const gearTab = (v: HeroView): HTMLElement[] => {
     dollView = v;
     const out: HTMLElement[] = [
-      heading('Worn', 'armour', h('span.mu-small.mu-dim', null, `${v.here.name}${v.here.smith ? ' · a smithy' : ''}${v.here.market ? ' · a market' : ''}`)),
-      h('div.mu-hero-wornwrap', null, h('div.mu-hero-wornlist', null, ...worn), dollCard),
+      h('div.mu-gear', null, h('div.mu-gear-col', null, ...LEFT.map((s) => slotTile(v, s))), dollCard, h('div.mu-gear-col.right', null, ...RIGHT.map((s) => slotTile(v, s)))),
     ];
-    const filters: Array<'all' | GearSlot> = ['all', 'main', 'off', 'head', 'body', 'hands', 'feet', 'cloak', 'ring', 'amulet'];
-    const sel = h<HTMLSelectElement>('select.mu-input', { 'aria-label': 'Show' }, filters.map((f) => h('option', { value: f, selected: f === bagFilter }, f === 'all' ? 'Everything' : SLOT_LABEL[f])));
-    sel.addEventListener('change', () => { bagFilter = sel.value as typeof bagFilter; render(); });
-    out.push(heading(`Pack (${v.bag.length} of ${v.bagCap})`, 'bag', sel));
-    const bag = v.bag.filter((i) => !i.equipped && (bagFilter === 'all' || i.slot === bagFilter)).sort((a, b) => b.score - a.score);
-    if (!bag.length) out.push(empty('Nothing else in your pack. Men you beat, chests on the summits, armouries of places taken and your lord\'s rewards fill it.', { icon: 'bag' }));
-    for (const it of bag) {
-      const worn = v.equip.find((e) => e.slot === it.slot)?.item;
-      const better = worn ? it.score - worn.score : it.score;
-      out.push(itemLine(it, [
-        better > 0 && !it.cannot ? chip('better', 'green', 'arrow_up') : null,
-        button('Wear', { size: 'small', icon: 'check', disabled: !!it.cannot, tip: it.cannot ?? 'Take it up', onClick: () => say(hero!.equip(it.uid)) }),
-        button(`Sell ${formatMoney(Math.round(it.value * (v.might.sell ?? 1)))}`, { size: 'small', icon: 'coin', disabled: v.here.settlement < 0 || it.rarity === 'mythic', tip: v.here.settlement < 0 ? 'In a village or a town' : 'To the market here', onClick: () => say(hero!.sell(it.uid)) }),
-        button('Reforge', { size: 'small', icon: 'anvil', disabled: !v.here.smith, tip: v.here.smith ? 'One level up, for silver' : 'At a smithy', onClick: () => say(hero!.reforge(it.uid)) }),
-        button('', { size: 'small', icon: 'cross', class: 'icon', variant: 'ghost', disabled: it.rarity === 'mythic' || it.rarity === 'legendary', tip: 'Take it apart for its iron, leather and cloth', onClick: () => say(hero!.salvage(it.uid)) }),
-      ].filter((x): x is HTMLElement => !!x)));
+    const sel = bagFilter === 'all' ? null : v.equip.find((e) => e.slot === bagFilter)?.item;
+    if (sel) out.push(itemLine(sel, [
+      ...(v.here.shop === 'smith' ? [button('Reforge', { size: 'small', icon: 'anvil', tip: 'One level up, for silver', onClick: () => say(hero!.reforge(sel.uid)) })] : []),
+      button('Take off', { size: 'small', variant: 'ghost', onClick: () => say(hero!.unequip(sel.slot)) })]));
+    const spare = v.bag.filter((i) => !i.equipped);
+    const chips = h('div.mu-gfilter', { role: 'group', 'aria-label': 'Show' }, ...([['all', 'Everything'], ...GROUPS] as ReadonlyArray<readonly ['all' | GearSlot, string]>).map(([id, name]) => {
+      const n = id === 'all' ? spare.length : spare.filter((i) => i.slot === id).length;
+      const b = h('button.mu-gchip', { type: 'button', class: bagFilter === id ? 'sel' : n ? '' : 'none', tip: name, 'aria-label': `${name}: ${n}` }, icon(id === 'all' ? 'bag' : SLOT_ICON[id], 16), h('span.mu-num', null, String(n)));
+      b.addEventListener('click', () => { bagFilter = id; render(); });
+      return b;
+    }));
+    out.push(heading(`Arms and armor in your pack (${v.bag.length} of ${v.bagCap})`, 'armour', chips));
+    if (!spare.some((i) => bagFilter === 'all' || i.slot === bagFilter)) out.push(empty(bagFilter === 'all' ? 'Nothing but what you wear. Men you beat, chests, armories and your lord\'s rewards fill it.' : 'Nothing of that kind in your pack.', { icon: 'bag' }));
+    for (const [slot, name] of GROUPS) {
+      if (bagFilter !== 'all' && bagFilter !== slot) continue;
+      const items = spare.filter((i) => i.slot === slot).sort((a, b) => b.score - a.score);
+      if (!items.length) continue;
+      out.push(h('div.mu-ggroup', null, icon(SLOT_ICON[slot], 14), name));
+      const worn = v.equip.find((e) => e.slot === slot)?.item;
+      for (const it of items) {
+        const row = itemLine(it, [
+          it.score > (worn?.score ?? 0) && !it.cannot ? chip('better', 'green', 'arrow_up') : null,
+          button('Wear', { size: 'small', icon: 'check', disabled: !!it.cannot, tip: it.cannot ?? 'Take it up', onClick: () => say(hero!.equip(it.uid)) }),
+          button(`Sell ${formatMoney(Math.round(it.value * (v.might.sell ?? 1)))}`, { size: 'small', icon: 'coin', disabled: !v.here.shop || it.rarity === 'mythic', tip: v.here.shop ? 'Over this counter' : 'In the bazaar of a town, or to a smith', onClick: () => say(hero!.sell(it.uid)) }),
+          v.here.shop === 'smith' ? button('Reforge', { size: 'small', icon: 'anvil', tip: 'One level up, for silver', onClick: () => say(hero!.reforge(it.uid)) }) : null,
+          button('', { size: 'small', icon: 'cross', class: 'icon', variant: 'ghost', disabled: it.rarity === 'mythic' || it.rarity === 'legendary', tip: 'Take it apart for its iron, leather and cloth', onClick: () => say(hero!.salvage(it.uid)) }),
+        ].filter((x): x is HTMLElement => !!x));
+        const d = change(it, worn);
+        if (d) row.querySelector('.mu-prow-main')?.append(d);
+        out.push(row);
+      }
     }
-    // reforge the worn ones too
-    if (v.here.smith) {
-      out.push(heading('At the forge', 'anvil'));
-      for (const e of v.equip) if (e.item) out.push(h('div.mu-row.mu-gap-6.mu-small', null, h('span.mu-grow', null, `${e.item.name} (level ${e.item.level})`),
-        button('Reforge', { size: 'small', icon: 'anvil', onClick: () => say(hero!.reforge(e.item!.uid)) })));
-    }
+    goods ??= bagView(ctx, { inside: true });
+    goods.render();
+    out.push(heading('Food and goods', 'bag'), goods.el);
     return out;
   };
 
   // ---- skills ----
 
   const skillsTab = (v: HeroView): HTMLElement[] => {
-    const nodes = skillNodes(v.cls);
+    const nodes = skillNodes(v.cls), paths = pathsOf(v.cls), plan = treePlan(nodes, paths);
     const holder = { cls: v.cls, level: v.level, points: v.points, skills: v.skills, peak: v.peak };
-    const nodeEl = (id: string): HTMLElement => {
-      const n = nodes.find((x) => x.id === id)!;
-      const r = v.skills[id] ?? 0;
-      const why = cannotTake(holder, id);
-      const full = r >= n.ranks;
-      const el = h('div.mu-hero-node', { class: `${full ? 'full' : r > 0 ? 'some' : ''}${why && !full ? ' locked' : ''}${n.ability ? ' ability' : ''}`, tip: `${n.desc}${why && !full ? `\n${why}` : ''}` },
-        h('div.mu-hero-node-name', null, n.ability ? icon('bolt', 13) : null, n.name),
-        h('div.mu-hero-node-ranks', null, `${r}/${n.ranks}`),
-        h('div.mu-hero-node-desc', null, n.ability ? `${abilityDef(n.ability)?.name}: ${abilityDef(n.ability)?.desc ?? ''}` : statsLine(n.per, 3)));
-      if (!why && !full) { el.classList.add('can'); el.addEventListener('click', () => say(hero!.learn(id))); }
-      return el;
-    };
-    const out: HTMLElement[] = [
-      h('p.mu-small.mu-ink2', null, `A point a level. The trunk is shared; the first two tiers of each path are open to all; the third and fourth — the peak — to one path only, chosen by the first point you spend there; above the peak, Mastery at level 28 and the Crown at 35. Skill books from the bazaars give points of their own. ${v.points ? `${v.points} to spend.` : 'No points to spend.'}`),
-      heading('Trunk', 'tree'),
-      h('div.mu-hero-tier', null, nodes.filter((n) => !n.path).map((n) => nodeEl(n.id))),
-    ];
-    const cols = pathsOf(v.cls).map((p) => {
-      const closed = !!v.peak && v.peak !== p.id;
-      return h('div.mu-hero-path', { class: closed ? 'closed' : v.peak === p.id ? 'peak' : '' },
-        h('h4', null, p.name), h('div.mu-small.mu-dim.mu-ital', null, p.blurb),
-        ...[1, 2, 3, 4, 5, 6].map((t) => h('div.mu-hero-tier.col', null, h('span.mu-hero-tierno', null, t === 6 ? 'Crown (35)' : t === 5 ? 'Mastery (28)' : t >= 3 ? `Peak ${t}` : `Tier ${t}`), nodes.filter((n) => n.path === p.id && n.tier === t).map((n) => nodeEl(n.id)))));
-    });
-    out.push(heading('Paths', 'sparkle'), h('div.mu-hero-paths', null, cols));
-    out.push(h('div.mu-row.mu-gap-6', { style: { marginTop: '8px' } }, h('span.mu-grow.mu-small.mu-dim', null, 'Unlearn everything at a church or an abbey, for 20d a level.'),
-      button('Unlearn', { size: 'small', icon: 'refresh', disabled: !v.here.abbey, tip: v.here.abbey ? 'A night\'s vigil' : 'At a church or an abbey', onClick: () => say(hero!.respec()) })));
-    return out;
+    const rank = (id: string): number => v.skills[id] ?? 0;
+    if (!nodes.some((n) => n.id === skillSel)) skillSel = (nodes.find((n) => !cannotTake(holder, n.id)) ?? nodes[0]).id;
+    const pct = (x: number, of: number): string => `${(x / of * 100).toFixed(2)}%`;
+    const art = h('div.mu-stree-art');
+    art.innerHTML = `<svg viewBox="0 0 ${TREE_W} ${TREE_H}" aria-hidden="true">${treeBackdrop(v.cls, plan, (id) => rank(id) > 0, (p) => !v.peak || v.peak === p)}</svg>`;
+    const stage = h('div.mu-stree', null, art);
+    for (const s of plan.spots) {
+      const n = nodes.find((x) => x.id === s.id)!, r = rank(n.id), full = r >= n.ranks, why = full ? null : cannotTake(holder, n.id);
+      const early = v.level < tierLevel(n.tier), shut = n.tier >= 3 && !!v.peak && v.peak !== n.path;
+      const el = h('button.mu-tnode', { type: 'button', 'aria-label': `${n.name}, ${r} of ${n.ranks}`,
+        class: `${full ? 'full' : r > 0 ? 'some' : ''}${!why && !full ? ' can' : ''}${why && !r ? ' locked' : ''}${shut ? ' shut' : ''}${n.ability ? ' ability' : ''}${n.tier === 6 ? ' crown' : ''}${skillSel === n.id ? ' sel' : ''}`,
+        style: { left: pct(s.x, TREE_W), top: pct(s.y, TREE_H), width: pct(s.r * 2, TREE_W) } },
+        h('span.mu-tnode-disc', null, icon(nodeIcon(n), 19)),
+        early && !r ? h('span.mu-tnode-lock', null, icon('lock', 9), String(tierLevel(n.tier))) : h('span.mu-tnode-rank', null, `${r}/${n.ranks}`),
+        h('span.mu-tnode-name', null, n.name));
+      el.addEventListener('click', () => { skillSel = n.id; render(); });
+      el.addEventListener('dblclick', () => { if (!cannotTake(holder, n.id)) say(hero!.learn(n.id)); });
+      stage.append(el);
+    }
+    for (const c of plan.crowns) stage.append(h('span.mu-stree-head', { class: v.peak && v.peak !== c.path ? 'shut' : '', style: { left: pct(c.x, TREE_W) } }, paths.find((p) => p.id === c.path)!.name));
+    // the words of the one looked at
+    const n = nodes.find((x) => x.id === skillSel)!, r = rank(n.id), full = r >= n.ranks, why = full ? null : cannotTake(holder, n.id);
+    const ab = n.ability ? abilityDef(n.ability) : undefined, path = paths.find((p) => p.id === n.path);
+    const side = h('div.mu-stree-side', null,
+      h('div.mu-stree-pts', null, h('b', null, String(v.points)), h('span', null, v.points === 1 ? 'point to spend' : 'points to spend')),
+      h('div.mu-stree-card', null,
+        h('div.mu-small.mu-dim', null, path ? `${path.name} · ${n.tier === 6 ? 'the crown' : n.tier === 5 ? 'mastery' : n.tier >= 3 ? 'the peak' : 'the bough'}` : 'The roots'),
+        h('h4', null, n.name), h('div.mu-stree-pips', null, ...Array.from({ length: n.ranks }, (_, i) => h('i', { class: i < r ? 'on' : '' }))),
+        h('p', null, n.desc.replace(/^[A-Z]: /, '').replace(/^./, (c) => c.toUpperCase())),
+        ab ? h('p.mu-small', null, h('b', null, `${ab.name}: `), ab.desc) : null,
+        Object.keys(n.per).length ? h('p.mu-small.mu-ink2', null, `${n.ranks > 1 ? 'Each rank: ' : ''}${statsLine(n.per)}`) : null,
+        button(full ? 'Mastered' : r ? 'Learn another rank' : 'Learn', { icon: full ? 'check' : why ? 'lock' : 'sparkle', variant: 'primary', disabled: !!why || full, onClick: () => say(hero!.learn(n.id)) }),
+        why ? h('p.mu-small.mu-bad', null, why) : null),
+      path ? h('p.mu-small.mu-dim.mu-ital', null, path.blurb) : null,
+      h('p.mu-small.mu-dim', null, v.peak ? `You climbed the ${paths.find((p) => p.id === v.peak)?.name} bough: the tops of the others are closed.` : 'You can climb only one bough to its top. The low branches are open to all.'),
+      button('Unlearn everything', { size: 'small', icon: 'refresh', variant: 'ghost', disabled: !v.here.abbey, tip: v.here.abbey ? 'A night\'s vigil, 20d a level' : 'At a church or an abbey, 20d a level', onClick: () => say(hero!.respec()) }));
+    return [h('div.mu-streewrap', null, h('div.mu-stree-main', null, stage), side)];
   };
 
   // ---- upgrades ----
@@ -380,14 +439,14 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
     for (const u of UPGRADES) {
       const r = v.upgrades[u.id] ?? 0;
       const cost = Math.round(upgradeCost(u, r) * (v.might.buy ?? 1));
-      const maxed = r >= u.max;
+      const maxed = r >= u.max, green = !maxed && v.level < upgradeLevel(r);
       out.push(h('div.mu-prow', null,
         h('span.mu-prow-ico', null, icon('trend_up', 18)),
         h('div.mu-prow-main', null,
           h('div.mu-prow-name', null, h('b', null, u.name), h('span.mu-dim.mu-small', null, ` · ${r} of ${u.max}`)),
           h('div.mu-prow-sub', null, `${u.desc} Each rank: ${statsLine(u.per)}.`)),
-        button(maxed ? 'Mastered' : `Buy ${formatMoney(cost)}`, { size: 'small', icon: 'coin', variant: 'primary', disabled: maxed || v.money < cost || v.here.settlement < 0,
-          tip: maxed ? 'Nothing more to learn' : v.money < cost ? 'Not enough money' : v.here.settlement < 0 ? 'In a village or a town' : `Rank ${r + 1}`, onClick: () => say(hero!.buyUpgrade(u.id)) })));
+        button(maxed ? 'Mastered' : green ? `Level ${upgradeLevel(r)}` : `Buy ${formatMoney(cost)}`, { size: 'small', icon: 'coin', variant: 'primary', disabled: maxed || green || v.money < cost || v.here.settlement < 0,
+          tip: maxed ? 'Nothing more to learn' : green ? `Taught from level ${upgradeLevel(r)}` : v.money < cost ? 'Not enough money' : v.here.settlement < 0 ? 'In a village or a town' : `Rank ${r + 1}`, onClick: () => say(hero!.buyUpgrade(u.id)) })));
     }
     return out;
   };
@@ -442,7 +501,7 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
 
   const bazaarTab = (v: HeroView): HTMLElement[] => {
     const bz = v.bazaar;
-    if (!bz) return [empty('Nothing for sale here. Every town and city keeps a bazaar, and villages a market or a smith: arms and armour for your kind, new every week, and in towns the books of arms that teach.', { icon: 'coin' }), ...makersList(v)];
+    if (!bz) return [empty('Nothing for sale here. Every town and city keeps a bazaar under its guildhall, and a village has its smith, who sells plain work.', { icon: 'coin' }), ...makersList(v)];
     const out: HTMLElement[] = [heading(bz.rack ? `The smith's rack at ${bz.name}` : `The bazaar of ${bz.name}`, 'coin', h('span.mu-small.mu-dim', null, `${bz.tier === 'city' ? 'A city market: the rarest pieces' : bz.tier === 'town' ? 'A town market' : bz.rack ? 'Village work' : 'A village market'} · new stock each week · you have ${formatMoney(v.money)}`))];
     if (bz.known) out.push(h('p.mu-small.mu-ink2', null, `${bz.known}. ${bz.tier === 'village' ? 'A village smith works to level 10; past that you must go to the towns.' : bz.tier === 'town' ? 'A town\'s smiths work to level 24; past that you must go to the cities.' : 'What it is known for its smiths also better for less.'}`));
     const books = bz.wares.filter((w) => w.kind === 'book');
@@ -453,7 +512,7 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
         button(b.sold ? 'Sold' : `Buy ${formatMoney(b.price)}`, { size: 'small', icon: 'coin', variant: 'primary', disabled: b.sold || v.money < b.price, onClick: () => say(hero!.buy(b.index)) })));
     }
     out.push(...forgeList(v));
-    out.push(heading('Arms and armour', 'armour'));
+    out.push(heading('Arms and armor', 'armour'));
     const items = bz.wares.filter((w) => w.kind === 'item' && w.item).sort((a, b) => (b.item!.score - a.item!.score));
     if (!items.length) out.push(empty('The stalls are bare this week.', { icon: 'bag' }));
     for (const w of items) {
@@ -536,14 +595,14 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
   const warTab = (v: HeroView): HTMLElement[] => {
     const w = v.war;
     const out: HTMLElement[] = [];
-    const toOwn = Math.max(0, w.ownFrom - w.conquests);
+    const toOwn = Math.max(0, w.ownFrom - w.conquests), alone = !!v.liege && v.liege.id === sim.state.run.playerId;
     out.push(heading('Conquests', 'castle'), h('div.mu-card', { style: { padding: '8px 12px' } },
-      h('div', null, h('b', null, `${w.conquests} place${w.conquests === 1 ? '' : 's'} taken`), ` with your lord's host.`),
-      h('div.mu-small.mu-ink2', null, toOwn > 1
+      h('div', null, h('b', null, `${w.conquests} place${w.conquests === 1 ? '' : 's'} taken`), alone ? '.' : ` with your lord's host.`),
+      h('div.mu-small.mu-ink2', null, alone ? 'You serve nobody. Every place your host takes is yours, and its men with it.' : toOwn > 1
         ? `Help take ${toOwn - 1} more place${toOwn - 1 === 1 ? '' : 's'}, and the ${w.ownFrom === 3 ? 'third' : `${w.ownFrom}th`} one taken is given to you to hold: its rents and its men are yours. The first ones he sends you against are villages.`
         : toOwn === 1 ? 'The next place you help take is given to you to hold: its rents and its men are yours.'
           : 'Every place you help take from now on is given to you to hold.'),
-      h('div.mu-small.mu-dim', null, `Your lord's garrison at ${v.home || 'his seat'}: ${w.garrison} ${w.garrison === 1 ? 'man' : 'men'}. The lads of the place drill and join it every few days.`)));
+      h('div.mu-small.mu-dim', null, `${alone ? 'Your' : 'Your lord\'s'} garrison at ${v.home || 'his seat'}: ${w.garrison} ${w.garrison === 1 ? 'man' : 'men'}. The lads of the place drill and join it every few days.`)));
     out.push(heading(`Your places (${w.held.length})`, 'crown'));
     if (!w.held.length) out.push(empty('Nothing of your own yet.', { icon: 'crown' }));
     for (const p of w.held) out.push(h('div.mu-prow', null, h('span.mu-prow-ico', null, icon('home', 18)),
@@ -552,7 +611,7 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
     if (w.tide.foes.length) {
       out.push(heading('Who is after you', 'swords'));
       for (const f of w.tide.foes) out.push(h('div.mu-prow', null, h('span.mu-prow-ico', null, icon('swords', 18)),
-        h('div.mu-prow-main', null, h('div.mu-prow-name', null, h('b', null, f.by)), h('div.mu-prow-sub', null, `Holds ${f.place}. His men look for you on the roads for ${f.days} day${f.days === 1 ? '' : 's'} more, or until you have a treaty there.`))));
+        h('div.mu-prow-main', null, h('div.mu-prow-name', null, h('b', null, f.by)), h('div.mu-prow-sub', null, f.nemesis ? `The lord you left, at ${f.place}. His riders look for you for as long as he lives.` : `Holds ${f.place}. His men look for you on the roads for ${f.days} day${f.days === 1 ? '' : 's'} more, or until you have a treaty there.`))));
     }
     if (w.tide.word.length) {
       out.push(heading('Letters and word of the wars', 'scroll'));
@@ -565,15 +624,15 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
       h('div.mu-prow-main', null, h('div.mu-prow-name', null, h('b', null, t.name), ' ', chip(t.word, t.kind === 'aid' ? 'gold' : t.kind === 'trade' ? 'lapis' : '')),
         h('div.mu-prow-sub', null, t.stopped ? 'Stopped: your lords are at war' : `${formatMoney(Math.round(t.pays * 7))} a week · ${formatMoney(Math.round(t.paid))} so far`))));
     if (w.rentTotal > 0) out.push(h('div.mu-small.mu-dim', null, `Rents so far: ${formatMoney(Math.round(w.rentTotal))}.`));
-    out.push(heading('Counsel your lord', 'flag'));
-    out.push(h('p.mu-small.mu-ink2', null, `A man who has served well is heard. Urging a war costs ${8} renown (you need ${w.urgeCost}; you have ${v.renown}). The host marches at once and you ride with it.`));
+    out.push(heading(alone ? 'Send out your host' : 'Counsel your lord', 'flag'));
+    out.push(h('p.mu-small.mu-ink2', null, alone ? 'You name the place, your towns send their men, and you ride at the head of them.' : `A man who has served well is heard. Urging a war costs ${8} renown (you need ${w.urgeCost}; you have ${v.renown}). The host marches at once and you ride with it.`));
     if (w.urgeWhy) out.push(h('p.mu-small.mu-dim.mu-ital', null, w.urgeWhy));
-    if (!w.targets.length) out.push(empty('No place outside your lord\'s realm within a week\'s ride.', { icon: 'flag' }));
+    if (!w.targets.length) out.push(empty(alone ? 'No place that is not yours within a week\'s ride.' : 'No place outside your lord\'s realm within a week\'s ride.', { icon: 'flag' }));
     for (const t of w.targets) out.push(h('div.mu-prow', null, h('span.mu-prow-ico', null, icon(t.kind === 'city' || t.kind === 'castle' ? 'castle' : 'home', 18)),
       h('div.mu-prow-main', null, h('div.mu-prow-name', null, h('b', null, t.name), ' ', chip(t.kind, t.kind === 'village' || t.kind === 'hamlet' ? '' : 'vermilion')),
         h('div.mu-prow-sub', null, `${(t.dist / 1000).toFixed(1)} km from his seat · danger level ${t.level}`)),
-      button('Urge an attack', { size: 'small', icon: 'swords', variant: 'primary', disabled: !!w.urgeWhy, tip: w.urgeWhy ?? `March on ${t.name}`, onClick: () => say(hero!.urge(t.sid)) })));
-    out.push(heading('Your lord\'s host', 'castle'));
+      button(alone ? 'March' : 'Urge an attack', { size: 'small', icon: 'swords', variant: 'primary', disabled: !!w.urgeWhy, tip: w.urgeWhy ?? `March on ${t.name}`, onClick: () => say(hero!.urge(t.sid)) })));
+    out.push(heading(alone ? 'Your host' : 'Your lord\'s host', 'castle'));
     out.push(h('p.mu-small.mu-ink2', null, 'A besieging host lives on what it carries: the town starves, and so can you. Send a cart of bread and salt meat to keep it before the walls.'));
     out.push(h('div.mu-row.mu-gap-6', null,
       ...[60, 240, 960].map((d) => button(`Send ${formatMoney(d)}`, { size: 'small', icon: 'box', disabled: v.money < d, onClick: () => say(hero!.resupply(d)) }))));
@@ -616,7 +675,7 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
       const sel = h('select.mu-input', { 'aria-label': 'Where they are to meet you' }, ...m.calls.map((q) => h('option', { value: String(q.dest), selected: q.dest === sendTo }, q.name))) as HTMLSelectElement;
       sel.addEventListener('change', () => { sendTo = Number(sel.value); render(); });
       out.push(heading('Send a pigeon', 'scroll'));
-      out.push(h('p.mu-small.mu-ink2', null, 'It finds the men you left elsewhere and tells them where to meet you. You pay the bird, and their food and drink for the way.'));
+      out.push(h('p.mu-small.mu-ink2', null, 'A bird finds the men you left elsewhere and tells them where to meet you. Birds go up from a dovecote or a tavern, or out of your own cage (Letters).'));
       out.push(h('div.mu-row.mu-gap-6', null, h('span.mu-small', null, 'All of them to'), sel,
         button(`Send · ${formatMoney(c.cost)}`, { size: 'small', variant: 'primary', disabled: v.money < c.cost, onClick: () => say(hero!.pigeon('all', c.dest < 0 ? 'here' : c.dest)) })));
     }
@@ -628,6 +687,29 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
     return out;
   };
 
+  // the birds (sim/hero/post.ts): what they brought, what he can send with one, and the cage
+  const fresh = new Set<number>();
+  const lettersTab = (v: HeroView): HTMLElement[] => {
+    for (const l of hero!.post.view().letters) if (!l.read) fresh.add(l.id);
+    hero!.post.read();
+    const p = hero!.post.view(), out: HTMLElement[] = [], alone = v.liege?.id === sim.state.run.playerId;
+    const row = (ico: Parameters<typeof icon>[0], name: string, sub: string, b: HTMLElement | null): HTMLElement =>
+      h('div.mu-prow', null, h('span.mu-prow-ico', null, icon(ico, 18)), h('div.mu-prow-main', null, h('div.mu-prow-name', null, h('b', null, name)), h('div.mu-prow-sub', null, sub)), b);
+    const send = (label: string, run: () => { ok: boolean; reason?: string; message?: string }, off?: string | null): HTMLElement => button(label, { size: 'small', variant: 'primary', disabled: !!(p.why ?? off), tip: p.why ?? off ?? undefined, onClick: () => say(run()) });
+    out.push(heading('Send a bird', 'scroll'));
+    out.push(row('box', `Your cage: ${p.cage} bird${p.cage === 1 ? '' : 's'}`, p.house ? `You stand at the birds of ${p.house}: send as many as you like, and take some with you.` : 'From here one goes out of the cage. At a dovecote or a tavern they are to be had.',
+      p.house ? button('Take one · 1d', { size: 'small', disabled: p.cage >= 3 || v.money < 1, onClick: () => say(hero!.post.buy()) }) : null));
+    if (p.raid && !p.raid.ready) out.push(row('castle', `To ${p.raid.home}`, `Men of ${p.raid.foe} are coming${p.raid.in > 0 ? `, in about ${Math.max(1, Math.round(p.raid.in * 24))} hours` : ''}. Tell them to bar the gate.`, send('Warn them', () => hero!.post.write('ready'))));
+    for (const q of p.prices) out.push(row('coin', `To the reeve of ${q.name}`, `${formatMoney(q.pence)} on your head, for ${q.days} day${q.days === 1 ? '' : 's'} more. Pay it, and nobody comes for you.`, send(`Pay ${formatMoney(q.pence)}`, () => hero!.post.write('pay', q.sid), v.money < q.pence ? 'Your purse is too light.' : null)));
+    if (v.war.retinue > 0) out.push(row('users', 'To your men', 'Tell those you left elsewhere where to meet you.', button('Who, and where', { size: 'small', onClick: () => { tab = 'men'; render(); } })));
+    if (v.liege || alone) out.push(row('crown', alone ? 'To your reeve' : `To ${v.liege!.name}`, 'Ask what there is to know: wars, hosts, and how it goes at home.', send('Ask for news', () => hero!.post.write('news'))));
+    out.push(heading('What the birds brought', 'quill'));
+    if (!p.letters.length) out.push(empty('Nothing yet.', { icon: 'scroll' }));
+    for (const l of p.letters) out.push(h('div.mu-card', { style: { padding: '7px 11px', margin: '4px 0' } },
+      h('div.mu-small.mu-dim', null, `From ${l.from} · ${sinceWord(sim.absDay - l.day)}`, fresh.has(l.id) ? ' ' : null, fresh.has(l.id) ? chip('new', 'gold') : null), h('div', null, l.text)));
+    return out;
+  };
+
   // owner's pass: only the pages that have something on them; upgrades stand under the skills, the war and the market when there is one
   const first = hero?.view();
   const showWar = !!first && (tab === 'war' || first.war.conquests > 0 || first.war.held.length > 0 || first.war.tide.word.length > 0 || !!first.story?.buttons.length);
@@ -635,12 +717,13 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
   const tabBar = tabs([
     { id: 'story', label: 'Story', icon: 'book', tip: 'The tale: chapters, side quests, the chronicle' },
     { id: 'hero', label: 'Hero', icon: 'user', tip: 'Level, stats, your lord' },
-    { id: 'gear', label: 'Gear', icon: 'armour', tip: 'What you wear and carry' },
+    { id: 'gear', label: 'Gear and bag', icon: 'bag', tip: 'What you wear, your pack, and the goods you carry' },
     { id: 'skills', label: 'Skills', icon: 'sparkle', tip: 'The class tree, and what money can teach you' },
     { id: 'tasks', label: 'Tasks', icon: 'scroll', tip: 'Missions, jobs, abbey tasks' },
     ...(showMen ? [{ id: 'men', label: 'Men', icon: 'users' as const, tip: 'Who follows you, who stays where, and a pigeon to call them' }] : []),
+    { id: 'letters', label: 'Letters', icon: 'scroll' as const, tip: 'What the birds brought, and what you can send with one' },
     ...(showWar ? [{ id: 'war', label: 'War', icon: 'castle' as const, tip: 'Conquests, your places, your treaties' }] : []),
-    ...(first?.bazaar || tab === 'bazaar' ? [{ id: 'bazaar', label: 'Bazaar', icon: 'coin' as const, tip: 'Buy arms, armour and books of arms in a town' }] : []),
+    ...(first?.bazaar || tab === 'bazaar' ? [{ id: 'bazaar', label: first?.bazaar?.rack ? 'The smith' : 'Bazaar', icon: 'coin' as const, tip: 'What is for sale over this counter' }] : []),
   ], tab, (id) => { tab = id as HeroTab; note.textContent = ''; if (id !== 'tasks') giver = 0; render(); });
 
   function render(): void {
@@ -650,7 +733,7 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
     tabBar.set(tab === 'upgrades' ? 'skills' : tab);
     tabBar.badge('skills', v.points || null);
     tabBar.badge('story', v.story?.scene ? '!' : null);
-    const rows = tab === 'story' ? storyTab(v) : tab === 'hero' ? heroTab(v) : tab === 'gear' ? gearTab(v) : tab === 'skills' || tab === 'upgrades' ? [...skillsTab(v), ...upgradesTab(v)] : tab === 'men' ? menTab(v) : tab === 'war' ? warTab(v) : tab === 'bazaar' ? bazaarTab(v) : tasksTab(v);
+    const rows = tab === 'story' ? storyTab(v) : tab === 'hero' ? heroTab(v) : tab === 'gear' ? gearTab(v) : tab === 'skills' || tab === 'upgrades' ? [...skillsTab(v), ...upgradesTab(v)] : tab === 'men' ? menTab(v) : tab === 'letters' ? lettersTab(v) : tab === 'war' ? warTab(v) : tab === 'bazaar' ? bazaarTab(v) : tasksTab(v);
     const keep = content.scrollTop;
     content.replaceChildren(...rows);
     content.scrollTop = keep;
@@ -659,12 +742,11 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
 
   win.body.classList.add('mu-hero-page'); // only the page itself scrolls, under its head and tabs
   win.body.append(head, tabBar.el, content, note);
-  win.showFoot(h('span.mu-dim.mu-small.mu-ital', null, 'Q and V use your skills in a fight.'), h('div.mu-grow'), button('Close', { onClick: () => ctx.close() }));
   render();
   let sig = '';
   ctx.interval(500, () => {
     const s = `${hero?.version() ?? 0}|${Math.floor(sim.absDay * 24)}`;
-    if (s !== sig) { sig = s; render(); }
+    if (s !== sig) { sig = s; render(); } else if (tab === 'gear') goods?.render();
   });
   return panelOf({ id: HERO_PANEL, pauses: 'menu', backdropCloses: ctx }, win.el, {
     dispose: () => { dollRo?.disconnect(); if (dollRaf) cancelAnimationFrame(dollRaf); },

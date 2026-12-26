@@ -7,7 +7,7 @@ import type { MoveResult, NavApi, ZoneAgent, ZoneAnimal, ZoneApi } from '../agen
 import type { AnimalKind } from '../core/domain';
 import { angleDiff, clamp, dist, hash3, yawTo, type P2 } from '../core/math';
 import type { Rng } from '../core/rng';
-import type { AnimalDrawItem, AnimState, CharacterDrawItem, HeldItem, SiegeWorkDrawItem } from '../core/view';
+import type { AnimalDrawItem, AnimState, CharacterDrawItem, FloatText, HeldItem, SiegeWorkDrawItem } from '../core/view';
 import type { SimContext } from '../sim/context';
 import type { EconomyApi } from '../sim/economy/types';
 import type { SimEvents } from '../sim/events';
@@ -19,6 +19,7 @@ import type { BattleGroupView, FightIntent, FightResult, FightSide, GroupKey, Gr
 import type { SiegeStatus, WarEngageOpts } from '../sim/military/war';
 import { think } from './ai';
 import { commanderStep } from './commander';
+import { FieldGround } from './engines';
 import { FightCommand } from './command';
 import { SiegeScene } from './scene';
 import { BEASTS, BEAST_KEY_BASE, Fighter, R, S, normAngle, turnTo, type Line } from './fighter';
@@ -33,7 +34,7 @@ const LANCE_FULL_SPEED = 9.5;
 import { beatenOff, checkHold, type Hold } from './hold';
 import { feed, freshMen, LONGER, LONGEST, waitingOf, type FreshMen } from './reserves';
 import { ARMOUR, RANGED, SHIELDS, WEAPONS, couchWeight, couchable, type ArmourDef, type AttackKey } from './weapons';
-import { LOCATION_NAMES, WoundBook, maxHpOf, shapeWound } from './wounds';
+import { LOCATION_NAMES, POINTS, WoundBook, maxHpOf, shapeWound } from './wounds';
 import type { HitLocation } from '../sim/wave3';
 
 export interface FightSideState { faction: string; members: Fighter[] }
@@ -61,6 +62,10 @@ export interface Fight {
   cmd?: FightCommand;
   /** The storm: walls, gate, ram, ladders and the men on the wall stations; absent in the open field. */
   scene?: SiegeScene;
+  /** The two generals' plans in the open field, by side (tactics.ts). */
+  plans?: import('./tactics').SidePlan[];
+  /** Throwing engines brought to a battle in the open (engines.ts `FieldGround`). */
+  field?: FieldGround;
   /** A place is being fought for: when it is taken (hold.ts). */
   hold?: Hold;
   /** The rest of both hosts, who come up as men fall (reserves.ts). */
@@ -101,6 +106,8 @@ export interface ArenaEnv {
   fightEnded?(fight: Fight, result: FightResult): void;
   /** The player's blow met nobody of his fight: whoever else stands in its path (freestrike.ts). */
   strikeFree?(f: Fighter, reach: number, yaw: number, arc: number, dmg: number): Fighter | true | null;
+  /** It met nobody at all: a thing that stands to be hit (dummies.ts)? */
+  strikeThing?(f: Fighter, reach: number, yaw: number, arc: number): boolean;
   /** An arrow met a beast outside any fight, or a person who was only standing by. */
   shotBeast?(an: ZoneAnimal, dmg: number, shooter: Fighter | null, fromX: number, fromZ: number): void;
   shotBystander?(person: PersonId, shooter: Fighter): void;
@@ -150,6 +157,8 @@ export const BEAST_CORPSE_BASE = 30_000_000;
 
 interface BodyExtras { dx: number; dz: number; dy: number }
 interface BeastBody { x: number; z: number; y: number; yaw: number; dx: number; dz: number; dy: number; dead?: boolean }
+
+const NO_NUMBERS: readonly FloatText[] = [];
 
 export class Arena {
   readonly fighters: Fighter[] = [];
@@ -221,6 +230,14 @@ export class Arena {
     return g;
   }
 
+  private readonly numbers: FloatText[] = [];
+  /** A blow's cost in health, to be drawn where it fell. */
+  number(v: Fighter, n: number, tone: 'blow' | 'crit' | 'hurt'): void {
+    if (this.numbers.length < 24) this.numbers.push({ x: v.x + (this.numbers.length % 3 - 1) * 0.15, y: v.y + v.height + 0.1, z: v.z, text: String(n), tone });
+  }
+  show(x: number, y: number, z: number, n: number, tone: 'blow' | 'crit' | 'hurt'): void { if (this.numbers.length < 24) this.numbers.push({ x, y, z, text: String(n), tone }); }
+  drainNumbers(): readonly FloatText[] { return this.numbers.length ? this.numbers.splice(0) : NO_NUMBERS; }
+
   makePerson(p: Person): Fighter {
     const env = this.env;
     // everyone the hero meets has a level: the danger of where they live and their trade (sim/hero), fixed once
@@ -255,7 +272,7 @@ export class Arena {
     f.height = info.height;
     // a beast of a wild far country is as much harder as the men there (hero/might.ts's numbers)
     const lvl = Math.max(1, an.level ?? 1);
-    f.beastMax = info.hp * (0.9 + 0.2 * ((hash3(an.id, 5) % 100) / 100)) * (1 + 0.075 * (lvl - 1));
+    f.beastMax = info.hp * POINTS * (0.9 + 0.2 * ((hash3(an.id, 5) % 100) / 100)) * (1 + 0.075 * (lvl - 1));
     f.beastDmg = 1 + 0.055 * (lvl - 1);
     f.beastHp = f.beastMax;
     f.str = 10; f.agi = 11; f.end = 10; f.melee = 4; f.per = 12;
@@ -360,6 +377,7 @@ export class Arena {
     if (fight.intent === 'subdue') this.startSubdue(fight, opts.subdueSide);
     if (opts.command || opts.siege || opts.reason === 'battle' || opts.reason === 'storm') this.startCommand(fight, sides, opts);
     if (opts.siege) this.startScene(fight, opts.siege);
+    else if (opts.engines?.length) fight.field = new FieldGround(this, fight, opts.engines);
     if (fight.scene && opts.reserves?.some((r) => r.length > 0)) {
       fight.fresh = freshMen(fight, opts.reserves, opts.fielded);
       fight.maxSeconds += Math.min(LONGEST, LONGER * opts.reserves.reduce((n, r) => n + r.length, 0));
@@ -607,7 +625,7 @@ export class Arena {
         let x: number, z: number, yaw: number, y: number;
         const agent = f.person ? zone?.agent(f.personId) ?? null : null;
         const beast = f.isAnimal ? this.beasts.get(f.animalId) ?? null : null;
-        if (agent) { x = agent.x; z = agent.z; y = agent.y; yaw = agent.yaw; }
+        if (agent) { x = agent.x; z = agent.z; y = agent.y; yaw = agent.yaw; f.freeWalk = f.onWall = this.upOnWalk(x, z, y); }
         else if (beast) { const b = beast as unknown as BeastBody; x = b.x; z = b.z; y = b.y; yaw = b.yaw; }
         else {
           const off = (mi - (side.members.length - 1) / 2) * 1.9;
@@ -667,6 +685,8 @@ export class Arena {
   }
 
   /** Is a fighter hostile to another (different side of the same fight)? */
+  /** Is he fighting against the player? */
+  private foeOfPlayer(f: Fighter): boolean { const me = this.byKey.get(this.env.ctx.state.run.playerId); return !!me && this.hostile(f, me); }
   hostile(a: Fighter, b: Fighter): boolean { return a !== b && a.fight !== 0 && a.fight === b.fight && a.side !== b.side; }
 
   // ---------------------------------------------------------------------------------------------
@@ -712,6 +732,7 @@ export class Arena {
     for (const fight of this.fights.values()) {
       if (fight.ended) continue;
       fight.scene?.step(dt);
+      fight.field?.step(dt);
       if (fight.cmd) { fight.cmd.update(dt); if (!fight.scene?.muster) commanderStep(this, fight, dt); }
     }
     const list = this.fighters;
@@ -750,7 +771,8 @@ export class Arena {
       // the navigation knows whether he stands on a wall-walk (the stairs, a ladder's top, a tower), and he may walk along it
       if (b.walk && !f.onWall) f.onWall = true;
       // (a body at the station's height inside the gatehouse or a tower — the walk runs into its chamber — is still up on the wall)
-      else if (!b.walk && f.onWall && !(f.station && Math.abs(b.y - f.station.y) < 1.4)) {
+      // (so is one in the chamber of a tower the walk goes through)
+      else if (!b.walk && f.onWall && !(f.station && Math.abs(b.y - f.station.y) < 1.4) && !(!f.station && b.y > this.groundY(b.x, b.z) + 5)) {
         if (f.station?.holder === f) f.station.holder = null;
         f.onWall = false;
         f.station = null;
@@ -1046,7 +1068,7 @@ export class Arena {
       const hunger = f.person.needs.hunger;
       r *= 0.5 + 0.5 * clamp(hunger * 1.5, 0, 1);
       // heavy armour tires
-      r *= clamp(1 - f.gear.worn * 0.007, 0.6, 1);
+      r *= clamp(1 - f.gear.worn * 0.0035, 0.75, 1);
     }
     f.stamina = clamp(f.stamina + r * dt, 0, f.staminaMax);
   }
@@ -1113,7 +1135,7 @@ export class Arena {
     const w = f.gear.weapon;
     const key = mv.key;
     const a = w.attacks[key];
-    const cost = (mv.own ? 6 : a.stamina) * (1 + f.gear.worn * 0.012) * (mv.breath ?? 1);
+    const cost = (mv.own ? 6 : a.stamina) * (1 + f.gear.worn * 0.006) * (mv.breath ?? 1);
     if (f.stamina < cost * 0.25) return false;
     f.stamina = Math.max(0, f.stamina - cost);
     f.staminaIdle = 0;
@@ -1308,6 +1330,11 @@ export class Arena {
       const rate = (st === S.Windup || st === S.Recover ? 4.5 : 9.5) * clamp(1 + 0.02 * (f.agi - 10), 0.7, 1.3);
       f.yaw = turnTo(f.yaw, f.wantYaw, rate * dt);
     }
+    if (f.freeWalk) {
+      if (Math.abs(sp) > 1e-3) this.alongWalk(f, dx * sp * dt, dz * sp * dt);
+      f.vx = (f.x - f.px) / dt; f.vz = (f.z - f.pz) / dt;
+      return;
+    }
     if (f.yFixed) {
       // on a ladder, a wall station or the wall-walk: the storm sets his height; on the walk he may step along it
       if (f.onWall && f.station && Math.abs(sp) > 1e-3) this.walkTheWall(f, dx * sp * dt, dz * sp * dt);
@@ -1338,6 +1365,26 @@ export class Arena {
   }
 
   /** A step along the wall-walk: only along the wall, and not far from the station he came to. */
+  /** Does he stand on a wall-walk (outside a storm, whose scene keeps its own men up there)? */
+  private upOnWalk(x: number, z: number, y: number): boolean {
+    const top = y > this.groundY(x, z) + 1.6 ? this.nav?.walkTopAt?.(x, z, y) ?? NaN : NaN;
+    return top === top && Math.abs(top - y) < 0.8;
+  }
+  private readonly walkOut = { x: 0, z: 0, y: 0, blocked: false, fell: false };
+  /** A step along the wall-walk: held to it by the parapets, and on through a tower to the wall beyond it. */
+  private alongWalk(f: Fighter, dx: number, dz: number): void {
+    const nav = this.nav, o = this.walkOut;
+    if (!nav?.walkMove) return;
+    nav.walkMove(f.x, f.z, dx, dz, f.y, o);
+    if (o.fell) { f.freeWalk = f.onWall = false; f.y = this.groundY(f.x, f.z); return; }
+    const t = o.blocked ? f.target : null;
+    if (t) {
+      const far = nav.beyondTower?.(f.x, f.z, f.y, dx, dz);
+      if (far && Math.hypot(far.x - t.x, far.z - t.z) < Math.hypot(f.x - t.x, f.z - t.z) - 1) { f.x = far.x; f.z = far.z; f.y = far.y; return; }
+    }
+    f.x = o.x; f.z = o.z; f.y += clamp(o.y - f.y, -0.12, 0.12);
+  }
+
   private walkTheWall(f: Fighter, dx: number, dz: number): void {
     const st = f.station!;
     const tx = Math.cos(st.yaw), tz = -Math.sin(st.yaw);
@@ -1772,6 +1819,11 @@ export class Arena {
     d.aimPitch = f.st === S.Aim || f.st === S.Draw || f.st === S.Shoot ? f.pitch : undefined;
     d.lookYaw = 0;
     d.highlight = 0;
+    if (f.person) {
+      const b = d.badge ?? (d.badge = { level: 1 });
+      b.level = f.person.lvl ?? f.person.might?.level ?? 1;
+      b.hp = clamp(f.person.health.hp, 0, 1); b.max = f.maxHp; b.foe = this.foeOfPlayer(f); b.struck = f.struck;
+    }
     d.carry = 'none';
     d.back = f.gear.ranged && !f.rangedOut() ? 'quiver' : 'none';
   }
@@ -1915,12 +1967,12 @@ export class Arena {
   /** The siege works of every storm (the `siegeWorks` view source). */
   siegeWorkDraws(): readonly SiegeWorkDrawItem[] {
     let n = 0;
-    for (const f of this.fights.values()) if (f.scene && !f.ended) n++;
+    for (const f of this.fights.values()) if ((f.scene || f.field) && !f.ended) n++;
     if (n === 0) return NO_WORKS;
-    if (n === 1) { for (const f of this.fights.values()) if (f.scene && !f.ended) return f.scene.draws(); }
+    if (n === 1) { for (const f of this.fights.values()) if ((f.scene || f.field) && !f.ended) return (f.scene ?? f.field)!.draws(); }
     const out = this.workView;
     out.length = 0;
-    for (const f of this.fights.values()) if (f.scene && !f.ended) for (const d of f.scene.draws()) out.push(d);
+    for (const f of this.fights.values()) if ((f.scene || f.field) && !f.ended) for (const d of (f.scene ?? f.field)!.draws()) out.push(d);
     return out;
   }
   private readonly workView: SiegeWorkDrawItem[] = [];

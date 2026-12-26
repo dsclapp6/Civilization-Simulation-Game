@@ -13,7 +13,7 @@ const TOWN_CRAFTS: readonly Craft[] = ['helms', 'leather', 'crossbows', 'cloaks'
 const VILLAGE_CRAFTS: readonly Craft[] = ['leather', 'bows', 'knives', 'cloaks', 'shields', 'polearms', 'helms'];
 
 export const CRAFT_WORD: Record<Craft, string> = {
-  shields: 'shields', blades: 'swords', plate: 'plate armour', mail: 'mail', helms: 'helms', hammers: 'axes, maces and hammers', polearms: 'spears and lances',
+  shields: 'shields', blades: 'swords', plate: 'plate armor', mail: 'mail', helms: 'helms', hammers: 'axes, maces and hammers', polearms: 'spears and lances',
   bows: 'bows', knives: 'knives', crossbows: 'crossbows', leather: 'leather', cloaks: 'cloaks and cloth', jewels: 'rings and jewels',
 };
 

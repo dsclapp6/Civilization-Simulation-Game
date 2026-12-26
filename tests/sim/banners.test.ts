@@ -72,7 +72,7 @@ describe('livery', () => {
   const arms = { field: 0x24439b, charge: 0xe8d44a, pattern: 5 };
   // (the mock world keeps no garrisons: a grown man of no arms takes the spear)
   const soldier = () => { const p = [...st.persons.values()].find((x) => !x.death && x.sex === 'm' && !x.flags.player && !st.houses.get(x.house)?.heraldry && (sim.absDay - x.birthDay) / 16 > 20 && (sim.absDay - x.birthDay) / 16 < 50)!; p.career = 'soldier'; return p; };
-  it('a man who bears arms for a lord wears his colours; his armour is what it was', () => {
+  it('a man who bears arms for a lord wears his colours; his armor is what it was', () => {
     const p = soldier();
     expect(liveryOf(st, p, () => arms)).toEqual(arms);
     const plain = buildLook(st, p, sim.absDay), look = buildLook(st, p, sim.absDay, undefined, arms);

@@ -4,6 +4,7 @@ import { newSim } from '../helpers';
 import { FakeZone } from '../../player/fakes';
 import type * as C from '../../../src/sim/hero/campaign';
 import * as MI from '../../../src/sim/hero/missions';
+import * as SK from '../../../src/sim/hero/stroke';
 import type { HeroSave, HeroTask } from '../../../src/sim/hero/types';
 
 interface Fight { id: number; sides: Array<{ faction: string; people: number[] }>; reason?: string }
@@ -194,5 +195,51 @@ describe('the lord in his hall', () => {
     expect(tries).toBeGreaterThan(1);
     expect(tries).toBeLessThan(6);
     expect(t.lost).toHaveLength(0);
+  });
+});
+
+describe('his first city, from under its floor', () => {
+  it('drain, cells, armory, stair, court and hall, and the city is his lord\'s', () => {
+    const t = rig('stroke-a', 10);
+    const home = t.sim.state.persons.get(t.sim.state.run.playerId)!.settlement;
+    t.d.liege = t.sim.state.residentsOf(home).find((p) => p.id !== t.me.id)!.id;
+    const s = t.sim.world.settlements.find((q) => SK.strokable(t.H, q.id));
+    expect(s, 'no city').toBeTruthy();
+    if (!s) return;
+    expect(SK.firstCity(t.H, s.id)).toBe(true);
+    const task = SK.strokeTask(t.H, t.d.liege, s)!, m = task.ms!;
+    let at: { kind: 'dungeon' | 'sewer'; sid: number } | null = null, held = 5, armed = false, crowded = 0, relief = 0;
+    t.P.below = { where: () => at, crowd: () => { crowded++; }, held: () => held, armed: () => armed, relief: (n) => { relief = n; } };
+    const tick = () => MI.missionTick(t.P, task);
+    tick(); expect(m.under!.step).toBe('drain');
+    at = { kind: 'sewer', sid: s.id }; tick(); expect(m.under!.step).toBe('sewer');
+    at = { kind: 'dungeon', sid: s.id }; tick(); expect(m.under!.step).toBe('cells'); expect(crowded).toBe(1);
+    armed = false; held = 0; tick(); expect(m.under!.step).toBe('arms');
+    armed = true; tick(); expect(m.under!.step).toBe('stair'); expect(relief).toBe(3);
+    // up, beside the great door
+    const b = MI.seatOf(t.sim, s.id)!;
+    at = null; t.P.at = { x: b.x + 20, y: 0, z: b.z, yaw: 0 };
+    tick(); expect(m.under!.step).toBe('yard');
+    expect(m.under!.yard!.length).toBeGreaterThanOrEqual(4);
+    expect(m.stage).toBe('go');
+    // carried off, and up again another day: nobody of those is there any more, and another guard turns out
+    const first = [...m.under!.yard!], agent = t.zone.agent.bind(t.zone);
+    t.fights.length = 0;
+    t.P.zone!.agent = ((id: number) => (first.includes(id) ? null : agent(id))) as never;
+    tick(); expect(m.under!.step).toBe('stair');
+    tick(); expect(m.under!.step).toBe('yard');
+    expect(m.under!.yard!.some((id) => first.includes(id))).toBe(false);
+    t.P.zone!.agent = agent;
+    for (const id of m.under!.yard!) t.down(id);
+    t.fights.length = 0;
+    tick(); expect(m.under!.step).toBe('hall');
+    const lord = m.lord ?? (tick(), m.lord)!, a = t.zone.agent(lord)!;
+    t.P.at = { x: a.x + 2, y: a.y, z: a.z, yaw: 0 }; tick(); expect(m.stage).toBe('on');
+    t.down(lord); tick();
+    expect(m.stage).toBe('won');
+    expect(t.taken).toEqual([s.id]);
+    expect(t.d.firstCity).toBe(s.id);
+    expect(t.d.conquests ?? 0).toBe(0); // (his lord's, and not one of the three that earn him his own)
+    expect(SK.firstCity(t.H, s.id)).toBe(false);
   });
 });

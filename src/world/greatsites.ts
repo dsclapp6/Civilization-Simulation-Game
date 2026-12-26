@@ -3,15 +3,20 @@
 // cut back in high steps of bare rock, and a gentle ramp runs down from its front.
 import { hash01 } from '../core/math';
 import * as G from './grid';
+import { onWorldSize } from './types';
 import { Biome } from './types';
 import type { GenState } from './state';
 
-const { CELL, N, NN } = G;
+let { CELL, N, NN } = G;
+onWorldSize(() => { ({ CELL, N, NN } = G); });
 const cx = (k: number): number => ((k % N) + 0.5) * CELL;
 const cz = (k: number): number => (Math.floor(k / N) + 0.5) * CELL;
 
 /** A level shelf cut into a hillside. */
 export interface Shelf { x: number; z: number; r: number; level: number; seed: number }
+
+/** How wide the shelf is: a broad land's cities need more of it. */
+export function shelfRadius(s: GenState): number { return s.opts.broad ? 410 : 330; }
 
 /** How far beyond its rim a shelf can still reshape the ground (m). */
 export const SHELF_REACH = 170;
@@ -87,6 +92,7 @@ export function shoreNear(s: GenState, x0: number, z0: number, reach: number, ri
 /** The best mountainside for a city within `reach` of a point: a wall of rock to cut into behind, a way up from open ground in front. */
 export function mountainNear(s: GenState, x0: number, z0: number, reach: number, lakeDist: Float32Array, clear: (x: number, z: number) => boolean): (Found & { level: number }) | null {
   let best: (Found & { level: number }) | null = null;
+  const r = shelfRadius(s);
   const { mainland, height, coastDist, waterDist } = s;
   for (let k = 0; k < NN; k++) {
     if (k % N % 3 !== 0 || ((k / N) | 0) % 3 !== 0 || !mainland[k] || height[k] < 50 || height[k] > 520 || waterDist[k] < 430 || coastDist[k] < 700 || lakeDist[k] < 520) continue;
@@ -97,16 +103,16 @@ export function mountainNear(s: GenState, x0: number, z0: number, reach: number,
     const ring = new Array<number>(16);
     for (let q = 0; q < 16; q++) {
       const a = (q / 16) * Math.PI * 2;
-      ring[q] = at(height, x + Math.cos(a) * 330, z + Math.sin(a) * 330);
+      ring[q] = at(height, x + Math.cos(a) * r, z + Math.sin(a) * r);
       if (ring[q] < low) { low = ring[q]; front = q; }
     }
     const fa = (front / 16) * Math.PI * 2;
     const level = Math.max(low + 4, (low + at(height, x + Math.cos(fa) * 200, z + Math.sin(fa) * 200)) / 2);
-    const out = at(height, x + Math.cos(fa) * 800, z + Math.sin(fa) * 800);
+    const out = at(height, x + Math.cos(fa) * (r + 470), z + Math.sin(fa) * (r + 470));
     if (Math.abs(level - out) / 470 > 0.24) continue;
     let walls = 0, high = 0, falls = 0;
     for (let q = 0; q < 16; q++) {
-      const a = (q / 16) * Math.PI * 2, back = at(height, x + Math.cos(a) * 430, z + Math.sin(a) * 430) - level;
+      const a = (q / 16) * Math.PI * 2, back = at(height, x + Math.cos(a) * (r + 100), z + Math.sin(a) * (r + 100)) - level;
       if (back > 30) walls++;
       if (back > high) high = back;
       if (ring[q] < level - 22) falls++;

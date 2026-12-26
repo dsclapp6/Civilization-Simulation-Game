@@ -30,8 +30,22 @@ arms from a bazaar give extra skill points (below).
 - Levels 1 to 40. You get xp from kills (more for foes above your level), odd jobs, missions, abbey tasks and great tasks.
   A task's xp is capped at your level + 2, so a letter carried at level 1 does not jump you five levels.
 - Every level: one skill point, more health and stamina, full health.
+- The climb is steep: a level asks `120 × level^1.5 + 30 × level` xp (`src/sim/hero/progress.ts`), so level 10 is a good many days' work and 30 a career.
 - Money buys upgrades in any settlement (Hero page, U): Vigour, Second Wind, Lean Living (hunger and thirst come slower),
   Physician's Care, A Bigger Pack, Haggling, Fleet Foot, Hawk's Eye, Iron Skin, Studies.
+
+## What a level opens
+
+Levels are gates, not only numbers. The Hero page says what the next one opens, and a line says it when you get there (`opensAtLevel`).
+
+| What | From level |
+|---|---|
+| Gear of the seven tiers | 1, 3, 7, 14, 22, 30, 36 (`TIER_LEVEL`) |
+| Men at your back | one at 1, two at 4, three at 7, four at 10, five at 13, six at 17, up to fourteen at 38 (`MEN_LEVEL`). Everyone counts: hired, sworn, or lent |
+| Men you may hire | levies 4, archers 6, men-at-arms 10, knights 18 (`HIRE_OPENS`) |
+| The ranks of a bought upgrade | the first at 4, then every three levels |
+
+The story never waits on this: men the tale gives you come whatever your level.
 
 ## Items
 
@@ -153,6 +167,16 @@ A piece of a place's own craft bears its name ("a steel heater shield of Balgor"
 stops more and stands 1.4 times the hacking before it splits), costs more, and is cheaper to better in that city. Smiths can only work so high: a village to level 10, a town to 24, a city to 40.
 The Bazaar part of the Hero page lists what the places you know are known for.
 
+## Hitpoints and levels
+
+- You start with about a hundred points of health; levels, skills and gear add to it. A blow shows its number in the world: white for one you give, gold for a critical, red for one you take.
+- Everyone you fight wears a small shield with a number over his head: his level. It is green to red by how he compares with you.
+- **Where you are decides.** The land by your home is level 1 to 3 and it climbs with the distance (`landLevel`); a city is harder than its fields. Weapons and armour that foes carry follow
+  their level (`gearQuality`), and so does what falls from them.
+- **Highwaymen are the exception**: each has a level of his own, scattered round the land's (`robberLevel` in `src/sim/wilds/parties.ts`), so read the badges before you answer.
+
+You start with 24 pence. That buys a few meals and not much else.
+
 ## Fit for the task, and levels by place
 
 - **Places** have levels: a city's men are harder than the men of the land about it. The place line in the HUD shows the level, amber when it is hard for
@@ -160,6 +184,16 @@ The Bazaar part of the Hero page lists what the places you know are known for.
 - **Beasts** have levels too, with the land they live in: "Grey wolf, level 9" is bigger and hits harder.
 - **Tasks** weigh your level, arms, armour, shield and wounds against the work (`src/sim/hero/fit.ts`) and say what is short: "You want better armour
   and your shield mended first". Nothing stops you from going. The tale leads you through places in order; in the open world that is up to you.
+
+## Skills
+
+The class tree is drawn as a tree (`src/ui/panels/skillTree.ts`): the first skills are its roots, three paths are its boughs, the peaks are among the leaves. What you know is lit from the root up,
+what you may learn next glows, the rest is bare wood with a lock on it.
+
+## Shops
+
+There is no buying out of the air. In a **city** go into the bazaar and up to the counter; in a **village** the smithy sells, of a lower tier (`bazaarOf`, `shop`). Shops shut at night. U shows
+the bazaar page only while you stand in one.
 
 ## The price of a fall
 
@@ -198,7 +232,7 @@ What you wear shows on your man, in the world and on the Gear tab (`src/sim/hero
   at the right hip, a mace, axe or hammer hangs from the belt, and a bow, crossbow or polearm goes across the back.
 - **Rarity shows.** Rare and better pieces brighten the blade; legendary and mythic ones get gilt hilts, a gilt rim and boss
   on the shield and studs on its face. Cloaks, hoods and surcoats follow the worn pieces' colours.
-- **The Gear tab has your man in 3D** beside the worn list: drag to turn him, the arrows turn him a step, and "Sheathe" /
+- **The Gear tab has your man in 3D** with the slots round him, head to foot, and the bag sorted under them: drag to turn him, the arrows turn him a step, and "Sheathe" /
   "Draw" shows him armed or with everything put away. It redraws the moment you equip something. (`src/render/portrait.ts`
   renders him in a small scene of his own with the main renderer and copies the pixels into the panel.)
 
@@ -313,6 +347,44 @@ A common blade is good for about 260 blows into flesh, an uncommon one for 1.4 t
 does the wood of the yard. Below 45% it cuts a little worse; at nothing it breaks, and is no use until a smith has mended it. A shield wears by the
 blows it stops (docs/WAR.md §Sword and shield). Held up with nothing striking it, it loses nothing.
 
+## Swimming
+
+Deep water carries you (`src/player/swim.ts`). Swim with the walking keys, **Space** dives, and below you swim where you look. The bar at the top of the screen is your breath: when it
+is gone you drown quickly. Mail tires you. Horses refuse deep water and wait on the bank. Shoals scatter from you and can be caught; a pike in the rivers, a wels in the lakes and a shark in the sea come at
+one who stays long (`src/sim/wilds/waters.ts`).
+
+## Nights
+
+A day awake tires you, and a tired man has less breath (`src/sim/wilds/nights.ts`). A fight wakes you up for as long as it lasts, and then it comes back. Sleep mends it: your own bed or a
+bed at an inn wholly, a bed of brush nearly, the bare ground badly. **Where you lie matters**: a road near by, open ground and a fire bring men in the night; trees, a rock at your back, water and
+men on watch keep them away. The card tells you how good the place is before you lie down.
+
+## The wild tribes
+
+In the deep woods and on the high ground live peoples who bow to no lord (`src/sim/wilds/tribes.ts`). Some go masked, all fight with knives, and each is as strong as its country is hard. A few
+come down on whoever goes through their woods. A hearth that you break stays cold for a season, and what they had taken is there to be found.
+
+## Blessings
+
+There are clergy in the churches. In your own lord's towns they will bless you for a small offering (2d): one small gift for a day, a different one by the day and the church.
+
+## Letters
+
+Every place keeps pigeons: in a dovecote, or under the eaves of its tavern (`src/sim/hero/post.ts`). Press **E** there, or open **U, Letters**.
+
+- **You send**: word to men you left elsewhere, a question to your lord, the price on your head to the reeve who set it, a warning to your town. You can carry three birds in a cage and let one go
+  from anywhere. Without a bird, and away from a bird house, you call nobody.
+- **You receive**: a pigeon comes down to you. An enemy gathering against your town, a price on your head, how it went without you.
+- **A price on your head** comes when you fall on people, or on a patrol, and somebody gets away or looks on. Until it is paid or forgotten (24 days) men ride out for it. If nobody got away, nobody tells.
+- **Your town attacked.** Once the first work of the tale is behind you (level 3 in the open world) it happens at random, days apart. A letter warns you some hours ahead; the horn sounds; the gold
+  trail leads to the place. The two lines wait for you a while, and the enemy keeps a second line back. Warned, your men hold it more often without you. Lost, three roofs burn.
+
+## The two houses
+
+In a walled city two noble families agree about nothing (`src/sim/wilds/nobles.ts`). Walk its streets on foot and a page finds you. He asks for one of four things: stand with his house in a brawl,
+carry a letter past the other's men, fetch a seal out of the other's hall, bring a cousin out of the dungeon. You may take a brawl to the other house instead. The steward pays at the door. What you do for one is
+done against the other. Three services, and the city is open to you: no toll, and your horse goes in. Fall far enough with one, and its bravos wait for you after dark.
+
 ## Side arms
 
 Anyone may carry another calling's weapon: an archer a blade, a thief a spear, a knight a bow. It is a **side arm**. It has half its attack, none of
@@ -351,10 +423,12 @@ gear. Only a city's smiths make rare pieces, for twice the stuff.
 `src/sim/hero/companions.ts`. **C** opens *Men*, wherever you have any; in a battle it is battle mode.
 
 - **At the tavern** the lord's own men drink. Each can be hired **for a week**, in his lord's colours, after which he goes home; or **for good**, for about
-  twelve times as much. Spearmen from level 3, the better ones later. Where you are hated nobody comes.
+  twelve times as much. Levies from level 4, the better ones later, and never more than your level lets you lead (§What a level opens). Where you are hated nobody comes.
 - **Stay here / Follow me**, one by one or all. A man told to stay is there when you come back, weeks later.
 - **Call him** when he is within earshot (450 m). Farther off, **send a pigeon**: choose a place or your own camp fire, pay the bird and his
   food and drink for the way, and he walks there.
+
+Very rarely a side quest ends with somebody who wants to come with you: one for each people, with a weapon and a way of fighting that nobody else has.
 
 ## Keys
 
@@ -365,18 +439,20 @@ One key, one thing. **Settings → Controls** binds any of them to another key; 
 | **W S A D** | Forward, back, left, right. With **W** held, A and D bend round; alone they turn you where you stand; with the weapon drawn they step aside |
 | Mouse, or **← →** | Turn the view |
 | **Shift** | Run (gallop on a horse) |
+| **R** | Run by yourself to the place marked on the map; any step of your own stops it |
 | **F** | Horse: mount, dismount |
 | **X** | Whistle for your horse: one press |
 | **E** | Do, talk, take; hold it for every choice |
 | **Tab** | Quick menu: weapons, healing, food |
 | **Z** | Sleep or wait |
 | **G** | Draw or put away the weapon |
-| Left button or **J** | Strike; hold for a heavy blow |
+| Left button or **J** | Strike; hold for a heavy blow. With the weapon put away it is drawn for the blow. A click never walks you anywhere |
 | Right button or **K** | Guard (with a bow: draw) |
 | **Space** | Dodge |
 | **Q** / **V** | Your two skills |
 | **C** | Command: your men, or the battle |
-| **U** · **I** · **M** | You (story, tasks, gear, skills) · bag · map |
+| **0** | What to do now: opens the card in the top left corner, and closes it |
+| **U** · **M** | You (story, tasks, gear and bag, skills, letters, war) · map. **I** opens the same page at the bag |
 | **Alt** / **Esc** | Free the cursor / close a page, or open the menu |
 
 In battle mode, **4 to 7** choose a group. The keys of the other books (ledger, family, realm, builder, ruler, *live as*) do nothing in

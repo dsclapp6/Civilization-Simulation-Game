@@ -178,7 +178,7 @@ function makeBlocks(kind: BuildingKind, shells: ShellRec[]): Block[] {
     if (sh.round) {
       // a round block: the room is the square inscribed in its inner face; the masonry round it is solid (makeWalls)
       const R = sh.round.r;
-      const rin = R - Math.min(wallThickness(sh.walls[0], kind), R * 0.35);
+      const rin = R - Math.min(wallThickness(sh.walls[0], kind), kind === 'tower' ? 0.4 : R * 0.35);
       const half = rin / Math.SQRT2 + 0.12;
       const cx = sh.round.cx + sh.ox, cz = sh.round.cz + sh.oz;
       round = { cx, cz, r: R, rin };
@@ -190,7 +190,7 @@ function makeBlocks(kind: BuildingKind, shells: ShellRec[]): Block[] {
     const fp = (r0.x1 - r0.x0) * (r0.z1 - r0.z0);
     const tower = sh.role === 'tower' || (hs[0] > 7.5 && fp < 60 && sh.hs.length === 1 && hs[0] > 1.4 * Math.max(r0.x1 - r0.x0, r0.z1 - r0.z0));
     // a small tower's walls are thin enough inside for its ladders (the stone of its outer face is the model's)
-    if (tower && !round && short < 4.5) t = Math.min(t, 0.4);
+    if (tower && !round && (short < 4.5 || kind === 'tower')) t = Math.min(t, 0.4);
     const open = sh.open.map((o) => o as Side[]);
     const inner = rects.map((r, i) => innerRect(r, t, open[i] ?? []));
     const roof = sh.roof;
@@ -253,6 +253,11 @@ function towerFloors(pc: PlanCtx): void {
       if (bi >= 0) want[bi] = by; else want.push(by);
       const up = Math.max(...want);
       if (top - up > 7.5) want.push((up + top) / 2);
+    }
+    // a wall tower has a floor where the wall-walk runs through it, at the sill of its doors there
+    if (pc.kind === 'tower') {
+      const d = (pc.out.doorways ?? []).find((q) => q.y > 5);
+      if (d) { for (let i = want.length - 1; i >= 0; i--) if (want[i] < d.y + 2.7) want.splice(i, 1); want.push(d.y); }
     }
     // no flight longer than a man climbs in one go: split any rise over 4.6 m evenly
     want.sort((a, c) => a - c);
@@ -679,18 +684,21 @@ function fitStair(pc: PlanCtx, b: Block, k: number, lo: PRect, hi: PRect, rise: 
     { kind: 'ladder', slope: 2.6, w: 0.6 },
     // straight up through a hatch, in a turret or a tower too small for a flight
     { kind: 'ladder', slope: 5, w: 0.55 },
+    // bolt upright in a corner, where a wall tower has a door in every wall
+    ...(pc.kind === 'tower' ? [{ kind: 'ladder' as const, slope: 14, w: 0.48 }] : []),
   ];
   // a hatch ladder flat against a wall may stand beside a doorway's way through (not in it): the doorway's zone less its margins
   let relax = 0;
   const free = (r: PRect, lvl: number): boolean => !pc.clear.some((c) => c.level === lvl && overlaps(c, r, 0.02 + (c.stair ? 0 : relax))) && !pc.plan.stairs.some((s) => overlaps(s, r, -0.2));
   for (const tk of tryKinds) {
-    relax = tk.slope >= 5 ? 0.34 : 0;
+    relax = tk.slope >= 14 ? 0.46 : tk.slope >= 5 ? 0.34 : 0;
+    const stand = tk.slope >= 14 ? 0.22 : 0.3;
     const run = rise / tk.slope;
     // along each wall, from each end, nearest the back of the building first
     const cands: PStair[] = [];
     for (const axis of ['x', 'z'] as const) {
       const len = axis === 'x' ? both.x1 - both.x0 : both.z1 - both.z0;
-      const clr = tk.slope >= 5 ? 0.5 : tk.kind === 'ladder' ? 0.7 : 0.9;
+      const clr = tk.slope >= 14 ? 0.68 : tk.slope >= 5 ? 0.5 : tk.kind === 'ladder' ? 0.7 : 0.9;
       if (len < run + clr + 0.1) continue;
       for (const wallSide of [-1, 1]) {
         for (const dir of [1, -1] as const) {
@@ -709,11 +717,11 @@ function fitStair(pc: PlanCtx, b: Block, k: number, lo: PRect, hi: PRect, rise: 
     // the foot needs room below and the head room above
     cands.sort((p, q) => stairScore(p) - stairScore(q));
     for (const st of cands) {
-      const ce = tk.slope >= 5 ? 0.5 : 0.8;
+      const ce = tk.slope >= 14 ? 0.68 : tk.slope >= 5 ? 0.5 : 0.8;
       const foot = stairEnd(st, 0, ce), head = stairEnd(st, 1, ce);
       if (!free(st, levelLo) || !free(foot, levelLo) || !free(head, levelHi) || !free(st, levelHi)) continue;
       // a body must stand at the foot and at the head, clear of the walls
-      if (!contains(insetRect(both, 0.3), (foot.x0 + foot.x1) / 2, (foot.z0 + foot.z1) / 2) || !contains(insetRect(hi, 0.3), (head.x0 + head.x1) / 2, (head.z0 + head.z1) / 2)) continue;
+      if (!contains(insetRect(both, stand), (foot.x0 + foot.x1) / 2, (foot.z0 + foot.z1) / 2) || !contains(insetRect(hi, stand), (head.x0 + head.x1) / 2, (head.z0 + head.z1) / 2)) continue;
       // not over a hearth
       if (pc.out.chimneys?.some((c) => !c.outside && c.y0 < b.ys[k + 1] && contains(st, c.x, c.z, 0.8))) continue;
       return st;
@@ -959,7 +967,8 @@ function finish(pc: PlanCtx): void {
       ? { x0: st.dir > 0 ? st.x0 + len * k0 : st.x0, x1: st.dir > 0 ? st.x1 : st.x1 - len * k0, z0: st.z0, z1: st.z1 }
       : { x0: st.x0, x1: st.x1, z0: st.dir > 0 ? st.z0 + len * k0 : st.z0, z1: st.dir > 0 ? st.z1 : st.z1 - len * k0 };
     // a stone flight is solid to the ground under it
-    plan.outside.push({ ...r, y0: -1, y1: st.y0 + (st.y1 - st.y0) * k0 - 0.05 });
+    // (a level stretch: a hand lower, so one coming up the flight before it does not stub against its edge)
+    plan.outside.push({ ...r, y0: -1, y1: st.y1 === st.y0 ? st.y0 - 0.45 : st.y0 + (st.y1 - st.y0) * k0 - Math.max(0.05, (Math.abs(st.y1 - st.y0) / len) * 0.5 - 0.2) });
   }
   // under a flight inside: solid for a body on the floor below, past the first fifth of it
   for (const st of plan.stairs) {

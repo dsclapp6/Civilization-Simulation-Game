@@ -87,15 +87,31 @@ function mix(a: number, b: number, t: number): number {
   return (Math.round(ar + (br - ar) * t) << 16) | (Math.round(ag + (bg - ag) * t) << 8) | Math.round(ab + (bb - ab) * t);
 }
 
+/** A ring of leaves from one root: each folded along its rib and curling over at the tip, the two halves catching the light apart. */
 function rosette(b: MeshBuilder, n: number, len: number, rise: number, w: number, col: number, y0 = 0, salt = 1): void {
   for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 + h01(i, 1, salt) * 0.5;
-    const dx = Math.cos(a), dz = Math.sin(a);
-    const l = len * (0.8 + h01(i, 2, salt) * 0.4);
-    const base: V = [dx * 0.03, y0, dz * 0.03];
-    const tip: V = [dx * l, y0 + rise, dz * l];
-    const mid: V = [dx * l * 0.55, y0 + rise * 0.9, dz * l * 0.55];
-    b.quad(base, [mid[0] - dz * w, mid[1], mid[2] + dx * w], tip, [mid[0] + dz * w, mid[1], mid[2] - dx * w], col);
+    const a = (i / n) * Math.PI * 2 + h01(i, 1, salt) * 0.9;
+    const dx = Math.cos(a), dz = Math.sin(a), l = len * (0.7 + h01(i, 2, salt) * 0.5), up = rise * (0.75 + h01(i, 4, salt) * 0.6);
+    const base: V = [dx * 0.02, y0, dz * 0.02], rib: V = [dx * l * 0.5, y0 + up * 0.72, dz * l * 0.5], tip: V = [dx * l, y0 + up * 0.62, dz * l];
+    const e = l * 0.58, k = 0.9 + h01(i, 5, salt) * 0.3;
+    const one: V = [dx * e - dz * w, y0 + up, dz * e + dx * w], two: V = [dx * e + dz * w, y0 + up * 0.94, dz * e - dx * w];
+    b.quad(base, one, tip, rib, tone(col, k)); b.quad(base, rib, tip, two, tone(col, k * 0.76));
+  }
+}
+
+function tone(c: number, k: number): number {
+  const f = (v: number): number => Math.max(0, Math.min(255, Math.round(v * k)));
+  return (f((c >> 16) & 255) << 16) | (f((c >> 8) & 255) << 8) | f(c & 255);
+}
+
+/** A bush of single small leaves on the ground, heaped to a dome. */
+function leafy(b: MeshBuilder, x: number, z: number, r: number, h: number, n: number, size: number, col: number, salt: number): void {
+  for (let i = 0; i < n; i++) {
+    const u = 1 - ((i + 0.5) / n) * 0.92, a = i * 2.39996 + salt, q = Math.sqrt(1 - u * u), nx = Math.cos(a) * q, nz = Math.sin(a) * q;
+    const p: V = [x + nx * r, u * h, z + nz * r], t = a + (h01(i, 1, salt) - 0.5) * 2.2, s = size * (0.8 + h01(i, 2, salt) * 0.5);
+    const cx = Math.cos(t), cz = Math.sin(t), drop = q * 0.6 - 0.15;
+    b.quad([p[0], p[1], p[2]], [p[0] + cx * s * 0.5 - cz * s * 0.32, p[1] + s * 0.16, p[2] + cz * s * 0.5 + cx * s * 0.32], [p[0] + cx * s, p[1] - s * drop, p[2] + cz * s],
+      [p[0] + cx * s * 0.5 + cz * s * 0.32, p[1] + s * 0.16, p[2] + cz * s * 0.5 - cx * s * 0.32], tone(col, (0.62 + u * 0.42) * (0.88 + h01(i, 3, salt) * 0.28)));
   }
 }
 
@@ -112,7 +128,7 @@ const BUILD: Record<CropKind, (b: MeshBuilder, stage: number) => void> = {
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2;
       const c: V = [Math.cos(a) * 0.12, 0.12 + s * 0.06, Math.sin(a) * 0.12];
-      b.blob(c[0], c[1], c[2], 0.17, 0.12 + s * 0.03, 0.17, col, 0.35, 0, i + 3);
+      leafy(b, c[0], c[2], 0.16, 0.2 + s * 0.08, 12, 0.11, col, i + 3);
     }
     if (s === 2) for (let i = 0; i < 5; i++) {
       const x = Math.cos(i * 1.3) * 0.2, z = Math.sin(i * 1.3) * 0.2, y = 0.32 + (i % 2) * 0.04;
@@ -150,8 +166,9 @@ const BUILD: Record<CropKind, (b: MeshBuilder, stage: number) => void> = {
   cabbage: (b, s) => {
     b.swayFn = (_x, y) => 0.02 * Math.min(1, y / 0.3);
     const outer = s >= 3 ? 0x6f8f6a : 0x6f9a50;
-    rosette(b, s === 0 ? 4 : 6, [0.08, 0.2, 0.25, 0.27][s], [0.05, 0.12, 0.14, 0.12][s], [0.04, 0.08, 0.1, 0.11][s], outer);
-    if (s >= 2) b.blob(0, s === 3 ? 0.16 : 0.12, 0, s === 3 ? 0.17 : 0.11, s === 3 ? 0.15 : 0.1, s === 3 ? 0.17 : 0.11, 0x8fae7a, 0.12, 0, 5);
+    rosette(b, s === 0 ? 5 : 8, [0.08, 0.2, 0.27, 0.32][s], [0.06, 0.13, 0.15, 0.13][s], [0.03, 0.07, 0.09, 0.11][s], outer);
+    if (s >= 1) rosette(b, 6, [0, 0.12, 0.18, 0.2][s], [0, 0.17, 0.2, 0.2][s], [0, 0.05, 0.07, 0.08][s], tone(outer, 1.14), 0.02, 5);
+    if (s >= 2) leafy(b, 0, 0, s === 3 ? 0.13 : 0.08, s === 3 ? 0.25 : 0.19, 14, s === 3 ? 0.13 : 0.09, 0x93b27c, 9);
   },
   onions: (b, s) => {
     const H = [0.1, 0.28, 0.38, 0.25][s];
@@ -182,7 +199,7 @@ const BUILD: Record<CropKind, (b: MeshBuilder, stage: number) => void> = {
   },
   turnips: (b, s) => {
     b.swayFn = (_x, y) => 0.03 * Math.min(1, y / 0.3);
-    rosette(b, s === 0 ? 3 : 6, [0.07, 0.18, 0.24, 0.24][s], [0.06, 0.16, 0.2, 0.18][s], [0.03, 0.06, 0.07, 0.07][s], 0x72a844, 0, 7);
+    rosette(b, s === 0 ? 4 : 9, [0.07, 0.17, 0.23, 0.25][s], [0.07, 0.2, 0.26, 0.24][s], [0.02, 0.04, 0.05, 0.055][s], 0x6a9a42, 0, 7);
     if (s >= 2) {
       b.blob(0, 0.03, 0, s === 3 ? 0.1 : 0.07, 0.06, s === 3 ? 0.1 : 0.07, 0xe6e0d6, 0.12, 0, 2);
       b.blob(0, 0.08, 0, s === 3 ? 0.08 : 0.055, 0.03, s === 3 ? 0.08 : 0.055, 0x9a5a8a, 0.1, 0, 3);

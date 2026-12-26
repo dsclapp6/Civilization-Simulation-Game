@@ -6,13 +6,27 @@ import type { CultureId, SettlementKind } from '../core/domain';
 import type { P2 } from '../core/math';
 
 /** Continent edge length in metres (square map from 0..WORLD_SIZE on x and z). */
-export const WORLD_SIZE = 16000;
+export let WORLD_SIZE = 16000;
 /** Macro grid resolution (cells per side) and cell size in metres. */
-export const MACRO_RES = 512;
-export const MACRO_CELL = WORLD_SIZE / MACRO_RES; // 31.25 m
+export let MACRO_RES = 512;
+export let MACRO_CELL = WORLD_SIZE / MACRO_RES; // 31.25 m (32 m in a broad land)
 /** Scatter/streaming chunk size in metres. */
 export const CHUNK_SIZE = 64;
-export const CHUNKS_PER_SIDE = WORLD_SIZE / CHUNK_SIZE; // 250
+export let CHUNKS_PER_SIDE = WORLD_SIZE / CHUNK_SIZE; // 250 (320 in a broad land)
+/** The size of a land made with WorldGenOptions.broad. One land is in memory at a time: its size is set before it is made or restored, and
+ *  whatever was worked out from the old one is worked out again (onWorldSize). The tests' and older saves' lands keep the first size. */
+export const BROAD_SIZE = 20480;
+const BROAD_RES = 640;
+const sized: Array<() => void> = [];
+/** Runs `fn` now and whenever the size of the land changes: for values a module keeps that follow from it. */
+export function onWorldSize(fn: () => void): void { sized.push(fn); fn(); }
+export function setWorldSize(broad: boolean): void {
+  const size = broad ? BROAD_SIZE : 16000;
+  if (size === WORLD_SIZE) return;
+  WORLD_SIZE = size; MACRO_RES = broad ? BROAD_RES : 512;
+  MACRO_CELL = WORLD_SIZE / MACRO_RES; CHUNKS_PER_SIDE = WORLD_SIZE / CHUNK_SIZE;
+  for (const fn of sized) fn();
+}
 export const SEA_LEVEL = 0;
 
 export const Biome = {
@@ -261,8 +275,8 @@ export interface WorldModel {
   groundAt(x: number, z: number): GroundId;
   /** 0..1 woodland density. */
   forestAt(x: number, z: number): number;
-  /** Walking cost multiplier (1 = open grass, <1 roads, >1 rough; Infinity = impassable deep water/cliff). */
-  walkCostAt(x: number, z: number): number;
+  /** Walking cost multiplier (1 = open grass, <1 roads, >1 rough; Infinity = impassable deep water/cliff). With `level`, what the ground itself costs, the steepness left out (the body feels that for itself). */
+  walkCostAt(x: number, z: number, level?: boolean): number;
   /** Deterministic, cached vegetation/rock scatter for a chunk (chunk coords 0..CHUNKS_PER_SIDE-1). */
   scatterInChunk(cx: number, cz: number): readonly ScatterItem[];
   settlementAt(x: number, z: number): Settlement | null;
@@ -272,6 +286,8 @@ export interface WorldModel {
 }
 
 export interface WorldGenOptions {
+  /** A broad land (Dec 2026): 20.5 km from edge to edge instead of 16, an eighth kingdom, more of everything. */
+  broad?: boolean;
   /** Number of kingdoms (6–8). */
   kingdoms?: number;
   /** Lower settlement density for fast tests. */
@@ -294,4 +310,10 @@ export interface WorldGenOptions {
   /** The great cities each in its own ground (world/greatsites.ts): a few on the water, one cut into a mountainside, the rest on the plain, and
    *  more villages between them. Saved with the game like `highland`: older saves keep the land they have. */
   greatCities?: boolean;
+  /** Great lords' castles in two rings of walls, a low one before a high one, each with its towers and gatehouse (docs/WAR.md). Saved with the
+   *  game like `highland`: older saves keep the castles they have. */
+  concentric?: boolean;
+  /** A castle lives off its own land (docs/WAR.md §What a castle is made of): kitchens and stores within, and outside the gate a home farm with
+   *  cottages, a barn, a byre and fields. Saved with the game like `highland`: older saves keep the castles they have. */
+  castleLands?: boolean;
 }

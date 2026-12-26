@@ -75,7 +75,7 @@
   },
   "tests": [
     { "career": "archer", "label": "Archer: Strength 10 to draw the war bow and Archery 3", "stats": { "str": 10 }, "skills": { "archery": 3 }, "kit": ["bow"], "sex": "m", "minAge": 15, "maxAge": 60 },
-    { "career": "man_at_arms", "label": "Man-at-arms: Strength 12, Endurance 10, Melee 4 and armour (own or issued)", "stats": { "str": 12, "end": 10 }, "skills": { "melee": 4 }, "kit": ["armour"], "sex": "m", "minAge": 16, "maxAge": 50 },
+    { "career": "man_at_arms", "label": "Man-at-arms: Strength 12, Endurance 10, Melee 4 and armor (own or issued)", "stats": { "str": 12, "end": 10 }, "skills": { "melee": 4 }, "kit": ["armour"], "sex": "m", "minAge": 16, "maxAge": 50 },
     { "career": "sergeant", "label": "Mounted sergeant: the above, Riding 4 and your own horse", "stats": { "str": 12, "end": 10 }, "skills": { "melee": 4, "riding": 4 }, "kit": ["armour", "horse"], "sex": "m", "minAge": 18, "maxAge": 50 }
   ]
 }

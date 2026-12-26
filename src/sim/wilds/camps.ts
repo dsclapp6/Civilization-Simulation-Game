@@ -56,6 +56,7 @@ export const CAMP_DISHES: ReadonlyArray<{ id: string; label: string; needs: Arra
   { id: 'roast', label: 'Roast the meat on a spit', needs: [{ good: 'meat', n: 1 }], out: 'roast_meat', per: 1, max: 4, pot: false, seconds: 5, doing: 'roast' },
   { id: 'fish', label: 'Grill the fish', needs: [{ good: 'fish', n: 1 }], out: 'fish_dish', per: 1, max: 4, pot: false, seconds: 4, doing: 'grill' },
   { id: 'stew', label: 'Stew meat with roots', needs: [{ good: 'meat', n: 1 }, { good: 'vegetables', n: 1 }], out: 'stew', per: 2, max: 3, pot: true, seconds: 7, doing: 'stew' },
+  { id: 'mushroom_stew', label: 'Stew mushrooms and roots', needs: [{ good: 'mushrooms', n: 1 }, { good: 'vegetables', n: 1 }], out: 'pottage', per: 2, max: 3, pot: true, seconds: 6, doing: 'boil' },
   { id: 'pottage', label: 'Boil a pottage', needs: [{ good: 'vegetables', n: 1 }], out: 'pottage', per: 2, max: 3, pot: true, seconds: 6, doing: 'boil' },
   { id: 'porridge', label: 'Boil porridge', needs: [{ good: 'oats', n: 0.2 }], out: 'porridge', per: 2, max: 3, pot: true, seconds: 5, doing: 'boil' },
 ];
@@ -110,7 +111,7 @@ export class Camps {
   // ---- tents ----
 
   /** `fine`: a pavilion in colours, for envoys and soldiers; else plain canvas. */
-  private pitch(x: number, z: number, rot: number, fine = false): number {
+  pitch(x: number, z: number, rot: number, fine = false): number {
     const st = this.sim.state;
     const near = this.sim.world.nearestSettlement(x, z);
     const id = st.nextBuildingId++;
@@ -123,7 +124,7 @@ export class Camps {
     st.touchBuilding(b);
     return id;
   }
-  private strike(id: number): void {
+  strike(id: number): void {
     const st = this.sim.state;
     const b = st.buildings.get(id);
     if (!b || b.kind !== 'tent') return;
@@ -136,7 +137,9 @@ export class Camps {
 
   // ---- the player's own fire ----
 
-  own(): readonly OwnCamp[] { return this.save().fires; }
+  /** The hero's rolled tent and the horse that carries it (packs.ts). */
+  packs: import('./packs').Packs | null = null;
+  own(): OwnCamp[] { return this.save().fires; }
   cooked(): number { return this.save().cooked; }
 
   /** Why no fire can be made here, or null. */
@@ -175,9 +178,13 @@ export class Camps {
     return { ok: true, message: 'The sticks catch. You have a fire.' };
   }
 
+  /** A tent whose fire is out: it is still his (tents.ts). */
+  left: (tent: number) => void = (id) => this.strike(id);
+
   private douse(f: OwnCamp, quiet = false): void {
     const d = this.save();
-    if (f.tent) this.strike(f.tent);
+    // (burnt out by itself: the tent stands on until he takes it down)
+    if (f.tent && quiet) this.strike(f.tent); else if (f.tent) this.left(f.tent);
     const i = d.fires.indexOf(f);
     if (i >= 0) d.fires.splice(i, 1);
     this.touched(); this.key = '';
@@ -622,7 +629,8 @@ export class Camps {
     if (f.own) {
       const own = f.own;
       opt({ id: 'wilds.rest', label: 'Rest by the fire', seconds: 0, category: 'rest', priority: 64, preview: 'You are warm here, and your hurts mend' });
-      if (!own.tent) opt({ id: 'wilds.tent', label: 'Pitch your tent', seconds: 6, anim: 'work_hammer', mainHand: 'hammer', priority: 58, preview: 'Out of the rain, for the night' });
+      const roll = this.packs?.tent() ?? null;
+      if (!own.tent && roll) opt({ id: 'wilds.tent', label: 'Pitch your tent', seconds: 6, anim: 'work_hammer', mainHand: 'hammer', priority: 58, enabled: roll !== 'far', reason: 'Your tent is on your horse: whistle for her (X).', preview: 'Out of the rain, for the night' });
       opt({ id: 'wilds.sleep', label: 'Sleep until dawn', seconds: 0, category: 'rest', priority: dayPart(this.sim.absDay) === 'night' ? 86 : 50, preview: own.tent ? 'In your tent, by your fire' : 'Rolled in your cloak, by your fire' });
       const room = own.until - this.sim.absDay < BURN_MAX - BURN * 0.5;
       const wood = this.have(me, 'firewood') >= 1;
@@ -684,10 +692,11 @@ export class Camps {
       }
       case 'wilds.tent': {
         if (fraction < 1 || !f.own) return { ok: false };
+        if (this.packs && !this.packs.takeTent()) return { ok: false, message: 'You have no tent here.' };
         const b = this.deps.player?.body();
         const a = b ? Math.atan2(f.x - b.x, f.z - b.z) : 0;
         const o2 = { x: 0, z: 0 };
-        let x = f.x + Math.sin(a) * 4.2, z = f.z + Math.cos(a) * 4.2;
+        let x = f.x + Math.sin(a) * 5.4, z = f.z + Math.cos(a) * 5.4;
         const nav = this.deps.zone?.nav;
         if (nav && !nav.walkable(x, z) && nav.nearestWalkable(x, z, 6, o2)) { x = o2.x; z = o2.z; }
         f.own.tent = this.pitch(x, z, Math.atan2(f.x - x, f.z - z));
@@ -701,7 +710,7 @@ export class Camps {
         this.touched();
         return { ok: true, message: 'The fire leaps up.' };
       }
-      case 'wilds.douse': if (f.own) this.douse(f.own, true); return { ok: true, message: 'You kick earth over the embers.' };
+      case 'wilds.douse': if (f.own?.tent) this.packs?.stowTent(); if (f.own) this.douse(f.own, true); return { ok: true, message: 'You kick earth over the embers.' };
       default: break;
     }
     if (!c) return null;

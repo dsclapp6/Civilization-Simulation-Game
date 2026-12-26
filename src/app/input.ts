@@ -12,7 +12,7 @@ import type { GameRenderer } from '../render/types';
 import { EMPTY_INPUT, KEYMAP, type InputState } from '../player/types';
 import { canon } from '../player/keybinds';
 import type { Speed } from '../core/time';
-import { InputMapper, MouseModes, WheelGesture, effectiveButton, escapeFor, mouseLook, scrollsByItself, wheelPixels, type LookState, type MouseCtx, type MouseOut } from './inputLogic';
+import { InputMapper, MouseModes, WheelGesture, effectiveButton, escapeFor, mouseLook, scrollsByItself, wheelPixels, type LookState, type MouseCtx } from './inputLogic';
 
 export interface InputHost {
   /** A panel or menu has the focus: movement and the camera must not react. */
@@ -30,6 +30,8 @@ export interface InputHost {
   togglePause(): void;
   /** The weapon is drawn (G, or a fight began). */
   drawn(): boolean;
+  /** A bow or a crossbow is up: the arrow keys point it, slowly. */
+  aiming?(): boolean;
   /** A hero run: few keys. The clock is not hurried or stopped by keys, and walking off is what stops a job of work. */
   simple?(): boolean;
   /** Civilization pass: the player is riding. */
@@ -38,13 +40,15 @@ export interface InputHost {
   pace?(): number;
   /** X, the whistle: send for the player's horse (`PlayerApi.callHorse`). */
   callHorse?(): void;
+  /** R: run to the mark (`PlayerApi.runToMark`). */
+  autorun?(): void;
   /** G: draw or put away the weapon. */
   toggleWeapon(): void;
   /** The free cursor is over the world at this client position, or has left it. */
   pointerMove(x: number, y: number): void;
   pointerLeave(): void;
-  /** A left click on the world: walk there and act. */
-  pointerClick(x: number, y: number): void;
+  /** The left button with the weapon in its sheath: draw it for a blow (not in the middle of a piece of work). */
+  drawToStrike(): void;
   /** The CSS cursor the thing under the pointer asks for ('' = the plain arrow). */
   cursor(): string;
 }
@@ -182,8 +186,8 @@ export class InputLayer {
         // the buttons strike and guard only when the mouse is looking (never for the click that took it); with the
         // weapon drawn, J and K do the same from the keyboard alone. A tap of J pressed and let go between two frames
         // (a slow frame) still counts: held for this frame, let go the next, so the strike is not lost
-        attack: (this.locked && this.modes.attack) || (this.host.drawn() && (this.down.has(KEYMAP.input.strike) || this.pressed.has(KEYMAP.input.strike))),
-        block: (this.locked && this.modes.block) || (this.host.drawn() && this.down.has(KEYMAP.input.guard)),
+        attack: ((this.locked || this.denied) && this.host.drawn() && (this.modes.attack || this.clicked)) || (this.host.drawn() && (this.down.has(KEYMAP.input.strike) || this.pressed.has(KEYMAP.input.strike))),
+        block: ((this.locked || this.denied) && this.modes.block) || (this.host.drawn() && this.down.has(KEYMAP.input.guard)),
         aim: r && mode === 'follow' ? this.cameraRay(r) : null,
         riding: !!this.host.mounted?.(),
         simple: !!this.host.simple?.(),
@@ -197,7 +201,13 @@ export class InputLayer {
     );
     // turning by keys, in the street view
     if (r && mode === 'follow' && !mapView) {
-      const want = intent.turn * turnRate(this.host.pace?.() ?? 0, !!this.host.mounted?.());
+      const aiming = !!this.host.aiming?.();
+      const want = intent.turn * turnRate(this.host.pace?.() ?? 0, !!this.host.mounted?.()) * (aiming ? 0.3 : 1);
+      if (aiming) {
+        // the point of the arrow up and down by the arrow keys (a touchpad often sleeps while a key is held)
+        const lift = (this.down.has('ArrowDown') ? 1 : 0) - (this.down.has('ArrowUp') ? 1 : 0);
+        if (lift) { r.orbit(0, lift * dt * 0.45); if (!this.down.has(KEYMAP.input.forward) && !this.down.has(KEYMAP.input.back)) intent.input.forward = 0; }
+      }
       this.turnVel += (want - this.turnVel) * (1 - Math.exp(-dt * (want ? TURN_EASE_IN : TURN_EASE_OUT)));
       if (!want && Math.abs(this.turnVel) < 0.02) this.turnVel = 0;
       if (this.turnVel) {
@@ -212,8 +222,8 @@ export class InputLayer {
     if (intent.togglePause) this.host.togglePause();
     if (intent.openWheel) this.host.openWheel();
     if (intent.callHorse) this.host.callHorse?.();
-    // a tap of the left button while looking, unarmed: the same as E on what is under the crosshair
-    if (this.actTap) { this.actTap = false; if (!mapView && !this.host.drawn()) intent.input.interact = true; }
+    if (intent.autorun) this.host.autorun?.();
+    this.clicked = false;
 
     // the free cursor: what is under it, and what the pointer looks like
     const free = !mapView && !this.locked && this.modes.state === 'free';
@@ -247,7 +257,7 @@ export class InputLayer {
   }
 
   private ctx(onView: boolean): MouseCtx {
-    return { active: this.active(), drawn: this.host.drawn(), locked: this.locked, onView };
+    return { active: this.active(), drawn: this.host.drawn(), locked: this.locked, onView, denied: this.denied };
   }
 
   /** The pointer is ours whenever the mouse should look: after a click when the browser demands one, at once after a key press. */
@@ -262,7 +272,7 @@ export class InputLayer {
     const now = performance.now();
     if (now - this.lastLockTry < 300) return;
     this.lastLockTry = now;
-    try { (this.surface.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => { /* denied: dragging still turns the camera */ }); } catch { /* old browsers throw instead */ }
+    try { (this.surface.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => { this.denied = !this.locked; }); } catch { /* old browsers throw instead */ }
   }
 
   private exitLock(): void {
@@ -349,8 +359,11 @@ export class InputLayer {
       if (this.buttonOf(e) === 0 && !this.host.travelling()) this.mapDragging = true;
       return;
     }
-    const out = this.modes.down(this.buttonOf(e), e.clientX, e.clientY, this.ctx(true), performance.now() / 1000);
-    this.apply(out);
+    const out = this.modes.down(this.buttonOf(e), this.ctx(true));
+    if (out.lock) this.requestLock();
+    if (out.draw) this.host.drawToStrike();
+    // (a press let go again between two frames is a blow all the same)
+    if (this.modes.attack) this.clicked = true;
   }
 
   /** The button as the game sees it: a ctrl-click on a Mac is the right button, and a ctrl-click that began as one ends as one. */
@@ -366,16 +379,12 @@ export class InputLayer {
     const button = this.buttonOf(e, true);
     if (button === 0) this.mapDragging = false;
     if (this.host.captured() || !this.host.inGame()) { this.modes.clear(); return; }
-    const out = this.modes.up(button, e.clientX, e.clientY, this.ctx(this.onView(e)), performance.now() / 1000);
-    this.apply(out);
+    this.modes.up(button);
   }
-
-  private apply(out: MouseOut): void {
-    if (out.lock) this.requestLock();
-    if (out.act) this.actTap = true;
-    if (out.click) this.host.pointerClick(out.click.x, out.click.y);
-  }
-  private actTap = false;
+  /** The left button went down since the last frame. */
+  private clicked = false;
+  /** The browser refused the pointer the last time it was asked. */
+  private denied = false;
 
   /** When the mouse last moved (performance.now ms): fighting from the keyboard turns to the foe only while it rests. */
   lastMouseMove = -1e9;
@@ -393,7 +402,6 @@ export class InputLayer {
       if (this.mapDragging && !this.host.travelling()) r.pan(dx, dy);
       return;
     }
-    this.modes.travel(dx, dy, this.locked);
     if (this.modes.orbiting(this.ctx(true))) {
       const s = this.host.settings();
       const look = mouseLook(dx, dy, s.mouseSensitivity, s.invertY);
@@ -435,6 +443,7 @@ export class InputLayer {
   private onLockChange(): void {
     const was = this.locked;
     this.locked = document.pointerLockElement === this.surface;
+    if (this.locked) this.denied = false;
     if (!was && this.locked) this.modes.gained();
     if (was && !this.locked) {
       const byUs = this.weReleasedLock;

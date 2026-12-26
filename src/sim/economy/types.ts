@@ -338,6 +338,9 @@ export interface PloughDay {
   spans: ReadonlyArray<readonly [number, number]>;
 }
 
+/** One of a town's main supplies: how much there is, how much it would like to have, and how many days it lasts (0: not eaten or burnt). */
+export interface SupplyLine { good: string; name: string; unit: string; stock: number; target: number; days: number }
+
 export interface EconomyApi {
   // goods
   goods(): readonly GoodDef[];
@@ -410,6 +413,9 @@ export interface EconomyApi {
   deliveries?(household: HouseholdId): ReadonlyArray<{ good: string; qty: number; arrive: number; from: number }>;
   /** Units of a good the market of a settlement has in stock now (0 where there is no market). Additive (A4). */
   stockAt?(settlement: number, good: string): number;
+  /** Additive (docs/WORKSHOPS.md §The town's stores): the main supplies laid up in a place with a market of its own, and something brought in to them. */
+  supplies?(settlement: number): SupplyLine[];
+  deliver?(settlement: number, good: string, qty: number): void;
   perk(id: string): PerkDef | undefined;
   perkChoices(person: PersonId): PerkChoice[];
   choosePerk(person: PersonId, perkId: string): Result;

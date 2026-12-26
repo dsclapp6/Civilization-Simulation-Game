@@ -58,7 +58,7 @@ export function companyOffers(H: HeroCore, sid: number): CompanyOffer[] {
     const base = (Object.keys(mix) as HireKind[]).reduce((n, k) => n + mix[k] * HIRE[k].price, 0);
     return {
       index: i, name: NAMES[Math.floor(hash01(sid * 31 + i, week, 71) * NAMES.length)], mix, size, level, days: CONTRACT_DAYS,
-      price: Math.round(base * SHARE * (1 + level / 25)), need: s.kind === 'village' || s.kind === 'hamlet' ? 3 : 4 + i * 4,
+      price: Math.round(base * SHARE * (1 + level / 25)), need: s.kind === 'village' || s.kind === 'hamlet' ? 8 : 10 + i * 5,
     };
   });
 }

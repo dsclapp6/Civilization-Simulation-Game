@@ -145,6 +145,23 @@ export function addStock(E: Econ, mid: number, good: string, qty: number): void 
   rec.s[i] = Math.max(0, Math.round((rec.s[i] + qty) * 100) / 100);
 }
 
+/** The supplies a town lives by, in the order its reeve counts them. */
+const SUPPLIES = ['wheat', 'barley', 'bread', 'meat', 'fish', 'cheese', 'ale', 'firewood', 'iron', 'planks', 'cloth', 'leather'] as const;
+
+/** What lies in the common store of a place that has a market of its own (docs/WORKSHOPS.md §The town's stores). */
+export function suppliesOf(E: Econ, sid: number): Array<{ good: string; name: string; unit: string; stock: number; target: number; days: number }> {
+  if (E.marketFor(sid) !== sid) return [];
+  const { stock, target } = marketStocks(E, sid);
+  const out: Array<{ good: string; name: string; unit: string; stock: number; target: number; days: number }> = [];
+  for (const g of SUPPLIES) {
+    const i = MACRO_INDEX[g];
+    if (i === undefined) continue;
+    const cover = GOODS[g].supply ? 0 : (COVER[g] ?? 5);
+    out.push({ good: g, name: GOODS[g].name, unit: (GOODS[g].unit ?? '').split(' of ')[0], stock: stock[i], target: target[i], days: cover && target[i] > 0 ? (stock[i] / target[i]) * cover : 0 });
+  }
+  return out;
+}
+
 const GOOD_ORDER: Record<string, number> = Object.fromEntries(GOOD_LIST.map((g, i) => [g.id, i]));
 
 /** Static local price factors of a settlement (±11%, fish cheaper at ports, wood cheaper in forest, and what the district has plenty of or lacks: region.ts), by good order. */
@@ -443,8 +460,8 @@ export const MARKET_BUILDINGS: ReadonlySet<string> = new Set(['market_hall', 'ma
 
 /** What is sold over the board on a village green (sim/wilds/stalls.ts): food and drink, plain clothes, and the small things of the road. */
 export const VILLAGE_STALL: ReadonlySet<string> = new Set([
-  'bread', 'cheese', 'eggs', 'milk', 'meat', 'salt_meat', 'fish', 'vegetables', 'berries', 'honey', 'ale', 'flour', 'salt', 'pottage', 'roast_meat',
-  'clothes', 'cloak', 'cloth', 'linen', 'wool', 'leather', 'firewood', 'tallow', 'candle', 'bandage', 'salve', 'torch', 'arrow', 'dagger', 'pot', 'sack', 'basket',
+  'bread', 'cheese', 'eggs', 'milk', 'meat', 'salt_meat', 'fish', 'vegetables', 'berries', 'apples', 'mushrooms', 'nuts', 'honey', 'ale', 'flour', 'salt', 'pottage', 'roast_meat',
+  'clothes', 'cloak', 'cloth', 'linen', 'wool', 'leather', 'firewood', 'tallow', 'candle', 'bandage', 'salve', 'torch', 'lockpick', 'arrow', 'dagger', 'pot', 'sack', 'basket',
 ]);
 
 function tagsOf(E: Econ, sid: number): Set<string> {
@@ -643,7 +660,7 @@ function stockLine(E: Econ, v: Venue, key: ItemKey, actor: Person | null): Marke
 }
 
 /** Small things for the road that are never out of stock, however far from where they are made. */
-const EVERYWHERE: ReadonlySet<string> = new Set(['torch', 'bandage', 'salve', 'arrow', 'bolt', 'flour', 'sack', 'basket', 'bucket', 'pot']);
+const EVERYWHERE: ReadonlySet<string> = new Set(['torch', 'lockpick', 'bandage', 'salve', 'arrow', 'bolt', 'flour', 'sack', 'basket', 'bucket', 'pot']);
 
 /** The lines (what the partner sells and buys) for a market, shop or trader, priced for `actor`. */
 export function partnerLines(E: Econ, partner: TradePartnerRef, actor: Person | null): MarketLine[] {

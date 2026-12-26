@@ -21,6 +21,7 @@ import { ageYears, type BuildingState, type GameState, type Person } from '../si
 import { sampleWeather, type WeatherSample } from '../sim/weather';
 import { CHUNK_SIZE, CHUNKS_PER_SIDE, type ScatterItem, type Strip, type WorldModel } from '../world/types';
 import { doorStand, frontPoint, type DoorPoint } from './geometry';
+import { Itineraries, type RoundKind } from './itinerary';
 import { DETOUR, MAX_HURRY, WALK_BASE, walkSpeed } from './pace';
 import { Places, type SettlementPlaces } from './places';
 import { siteSpot, type SiteSpot, type SiteWork } from './sites';
@@ -135,7 +136,7 @@ function reset(o: Intent): void {
 
 type Where =
   | 'strip' | 'door' | 'home' | 'pasture' | 'wood' | 'market' | 'church' | 'manor' | 'guard' | 'drill' | 'walls'
-  | 'well' | 'green' | 'cloister' | 'garden' | 'stroll' | 'errand' | 'road';
+  | 'well' | 'green' | 'cloister' | 'garden' | 'stroll' | 'errand' | 'road' | 'offduty';
 
 interface Work {
   where: Where;
@@ -234,11 +235,15 @@ const ROTA: Partial<Record<CareerId, readonly Work[]>> = {
     W('guard', 'idle', 'On guard', { main: 'spear', off: 'shield_heater' }),
     W('walls', 'walk', 'On patrol', { main: 'spear' }),
     W('drill', 'attack_slash', 'Drilling the levy', { main: 'sword' }),
+    W('offduty', 'idle', 'Off duty'),
   ],
   soldier: [
     W('guard', 'idle', 'On guard', { main: 'spear' }),
     W('walls', 'walk', 'On patrol', { main: 'spear' }),
     W('drill', 'attack_slash', 'At drill', { main: 'spear' }),
+    W('walls', 'walk', 'On patrol', { main: 'spear' }),
+    W('offduty', 'idle', 'Off duty'),
+    W('offduty', 'idle', 'Off duty'),
   ],
   sergeant: [
     W('walls', 'walk', 'Walking the walls', { main: 'sword' }),
@@ -249,6 +254,7 @@ const ROTA: Partial<Record<CareerId, readonly Work[]>> = {
     W('drill', 'draw_bow', 'Archery practice', { main: 'longbow' }),
     W('walls', 'walk', 'On watch on the walls', { main: 'longbow' }),
     W('door', 'work_hammer', 'Fletching arrows', { kinds: ['carpenter', 'smithy'], main: 'dagger' }),
+    W('offduty', 'idle', 'Off duty'),
   ],
   lord: [
     W('manor', 'idle', 'Holding court in the hall'),
@@ -432,10 +438,15 @@ export class Schedule {
   /** Who has which round of a yard, by yard and half day: nobody works at an anvil that is taken. */
   private readonly rosters = new Map<string, Map<number, number>>();
 
+  private readonly jobs: Itineraries;
+  /** The part of the day places are being given out for (day × 4 + morning, afternoon, evening). */
+  private part = 0;
+
   constructor(deps: ScheduleDeps) {
     this.state = deps.state; this.world = deps.world; this.places = deps.places; this.economy = deps.economy; this.sites = deps.sites;
     this.held = deps.held; this.alert = deps.alert; this.posts = deps.posts; this.teams = deps.teams;
     this.yards = workYards(deps.world, deps.state);
+    this.jobs = new Itineraries(this.yards, (key, person, n) => this.slot(key, person, n), (home, sp, p) => { const g = this.gardenSpot(home, sp, p); return g ? { x: g.x, z: g.z } : null; });
   }
 
   // ---- public ----
@@ -1071,6 +1082,7 @@ export class Schedule {
     const bounds: Array<[number, number]> = [[T.chore + 0.02, T.mealA], [T.mealB, mid], [mid, T.bed]];
     this.fromUntil(o, day, bounds[seg][0], bounds[seg][1]);
     if (wet > 0.35 || j(day % 6 + seg * 3) < 0.25) { this.atHome(o, home, true, 'home', 'Indoors by the fire'); return; }
+    if (this.jobsRound('elder', p, o, day, seg, home, sp, 'home', 'Pottering about')) return;
     const choice = j(day % 5 + seg * 7);
     if (choice < 0.55) {
       // sit at the door
@@ -1176,6 +1188,7 @@ export class Schedule {
       // hero pass (docs/HERO.md): a livelier evening
       const soldier = p.career === 'soldier' || p.career === 'man_at_arms' || p.career === 'archer' || p.career === 'sergeant';
       const barracks = soldier ? sp.first('barracks') ?? sp.first('gatehouse') : null;
+      if (barracks && j(day % 5 + 40) < 0.45 && this.jobsRound('soldier', p, o, day, 2, home, sp, 'walk', 'Off duty')) return;
       if (barracks && j(day % 5 + 40) < 0.45) {
         doorStand(barracks, this.door2, 1.6);
         const slot = Math.floor(hash01(p.id, 41) * 6);
@@ -1202,12 +1215,19 @@ export class Schedule {
       }
     }
     if (wet > 0.4 || cold || j(day % 4 + 20) < 0.4) { this.atHome(o, home, true, 'home', 'Indoors by the fire'); return; }
+    if (age >= 14 && this.jobsRound('evening', p, o, day, 2, home, sp, 'home', 'The end of the day')) return;
     this.homeYard(p, home, sp, o, 95);
     o.activity = 'home';
     const r = j(day % 3 + 30);
     if (r < 0.45) { o.label = 'Chatting at the door'; o.anim = 'talk'; o.group = (home?.id ?? 0) * 3 + (day % 3); o.mode = Mode.Stay; }
     else if (r < 0.7) { o.label = 'Resting at the door'; o.anim = 'sit'; o.seat = 0.4; o.yaw = home ? home.rot : 0; }
     else { o.label = 'Tending the garden'; o.anim = 'work_dig'; o.main = 'spade'; }
+  }
+
+  /** The part of the day a stretch of it lies in. */
+  private partOf(o: Intent): number {
+    const m = (o.from + o.until) / 2, d = Math.floor(m);
+    return d * 4 + (m - d < 0.5 ? 0 : m - d < 0.72 ? 1 : 2);
   }
 
   private alehouseSpot(p: Person, ale: BuildingState, o: Intent, sp: SettlementPlaces, indoors: boolean): void {
@@ -1217,14 +1237,26 @@ export class Schedule {
       o.x = this.door2.x; o.z = this.door2.z; o.yaw = this.door2.yaw; o.indoors = true;
       return;
     }
+    // a seat at the tables while there is one, else a place standing among the drinkers by the door; when both are full, inside
+    const seats = this.yards.of(ale)?.seats ?? [];
+    this.part = this.partOf(o);
+    const k = seats.length ? this.slot(`seats:${ale.id}`, p.id, seats.length) : -1;
+    if (k >= 0) {
+      this.setRounds(o, [seats[k]], 0);
+      o.activity = 'alehouse'; o.label = 'At the alehouse'; o.building = ale.id; o.seat = seats[k].seat ?? 0.45;
+      return;
+    }
+    const q = this.slot(`stand:${ale.id}`, p.id, 6);
+    if (q < 0) {
+      doorStand(ale, this.door2);
+      o.x = this.door2.x; o.z = this.door2.z; o.yaw = this.door2.yaw; o.indoors = true;
+      return;
+    }
     const def = BUILDINGS[ale.kind];
-    const slot = Math.floor(hash01(p.id, 120) * 9);
-    const lx = -def.w / 2 + 1.2 + (slot % 5) * (def.w - 2.4) / 4;
-    const depth = 1.2 + Math.floor(slot / 5) * 1.3 + hash01(p.id, 121) * 0.7;
-    frontPoint(ale, lx, def.d / 2 + depth, this.door2, 0);
-    o.x = this.door2.x; o.z = this.door2.z; o.yaw = ale.rot + (hash01(p.id, 122) - 0.5) * 1.6; o.indoors = false;
-    o.main = 'cup';
-    if (slot < 3) { o.anim = 'sit'; o.seat = 0.45; o.yaw = ale.rot; o.x -= Math.sin(ale.rot) * 0.55; o.z -= Math.cos(ale.rot) * 0.55; } else { o.anim = 'talk'; o.group = ale.id * 5 + (slot % 3); }
+    const a = ((q % 3) / 3) * Math.PI * 2 + 0.5;
+    frontPoint(ale, (q < 3 ? 1.9 : 4.6) + Math.sin(a) * 0.8, def.d / 2 + (q < 3 ? 5.2 : 6.6) + Math.cos(a) * 0.8, this.door2, 0);
+    o.x = this.door2.x; o.z = this.door2.z; o.yaw = ale.rot + a + Math.PI; o.indoors = false;
+    o.main = 'cup'; o.anim = 'talk'; o.group = ale.id * 5 + (q < 3 ? 0 : 1);
     void sp;
   }
 
@@ -1246,7 +1278,7 @@ export class Schedule {
     const key = `${id}:${day * 2 + (morning ? 0 : 1)}`;
     let taken = this.rosters.get(key);
     if (!taken) {
-      if (this.rosters.size > 500) this.rosters.clear();
+      if (this.rosters.size > 4000) this.rosters.clear();
       taken = new Map(); this.rosters.set(key, taken);
     }
     let i = taken.get(p.id) ?? -1;
@@ -1263,6 +1295,38 @@ export class Schedule {
     if (!r) return false;
     this.setRounds(o, r.stops, r.seconds);
     o.label = r.label; o.building = y.building;
+    return true;
+  }
+
+  /**
+   * One of the `n` places of a thing (a seat, a lane of the butts, a side of the gate) for this part of the day: the same one for as long as
+   * it lasts, and nobody else's. −1 when they are all taken.
+   */
+  private slot(name: string, person: number, n: number): number {
+    const key = `${name}@${this.part}`;
+    let taken = this.rosters.get(key);
+    if (!taken) {
+      if (this.rosters.size > 4000) this.rosters.clear();
+      taken = new Map(); this.rosters.set(key, taken);
+    }
+    const mine = taken.get(person);
+    if (mine !== undefined) return mine < n ? mine : -1;
+    if (taken.size >= n) return -1;
+    const used = new Set(taken.values());
+    const k0 = Math.floor(hash01(person, n, 97) * n);
+    for (let i = 0; i < n; i++) { const k = (k0 + i) % n; if (!used.has(k)) { taken.set(person, k); return k; } }
+    return -1;
+  }
+
+  /** A round of small jobs or pastimes of the person's own (itinerary.ts); false when there is nothing here to go round. */
+  private jobsRound(kind: RoundKind, p: Person, o: Intent, day: number, part: number, home: BuildingState | null, sp: SettlementPlaces | null, activity: Activity, label: string): boolean {
+    if (!sp) return false;
+    this.part = day * 4 + part;
+    const stops = this.jobs.of(kind, p, day, part, home, sp);
+    if (stops.length < 2) return false;
+    this.clearLook(o);
+    this.setRounds(o, stops, 0);
+    o.activity = activity; o.label = label; o.building = -1;
     return true;
   }
 
@@ -1293,6 +1357,7 @@ export class Schedule {
         if (this.applySite(p, o, site, day)) return;
       }
     }
+    if (age >= 16 && sp && (c === 'merchant' || c === 'shopkeeper') && this.keepsBazaar(p, o, sp)) return;
     // the economy decides when it can
     const spot = this.economySpot(p, day);
     if (spot && spot.kind !== 'none') {
@@ -1332,6 +1397,19 @@ export class Schedule {
         o.indoors = !!home;
       }
     }
+  }
+
+  /** Four of a town's traders keep the counters of the bazaar under its guildhall, market day or not; the rest have their stalls. */
+  private keepsBazaar(p: Person, o: Intent, sp: SettlementPlaces): boolean {
+    const hall = sp.all(['guildhall'])[0];
+    if (!hall) return false;
+    this.part = this.day * 4 + (this.dayHalf ? 0 : 1);
+    if (this.slot(`bazaar:${hall.id}`, p.id, 4) < 0) return false;
+    this.offRounds(o);
+    doorStand(hall, this.door2);
+    o.x = this.door2.x; o.z = this.door2.z; o.yaw = this.door2.yaw; o.building = hall.id; o.indoors = true;
+    o.activity = 'work'; o.label = 'Keeping the bazaar'; o.anim = 'talk'; o.mode = Mode.Stay;
+    return true;
   }
 
   /** Puts the person at their place on the site and at its work. */
@@ -1379,11 +1457,21 @@ export class Schedule {
         else if (s.anim !== 'idle' && s.anim !== 'talk') {
           if (!this.takeRound(p, o, b, day, this.dayHalf, p.career, b === home ? p.career : undefined) && this.yards.of(b)) this.helpAt(p, o, b);
         }
+        if (!o.indoors && o.mode === Mode.Stay && o.building === b.id) this.byDoor(p, o, b);
       }
     }
     if (s.kind === 'pasture') { o.mode = Mode.Wander; o.radius = 6; }
     void home; void sp;
     return true;
+  }
+
+  /** One of the places to either side of a door for those who have no other by it; indoors when they are all taken. */
+  private byDoor(p: Person, o: Intent, b: BuildingState): void {
+    this.part = this.day * 4 + (this.dayHalf ? 0 : 1);
+    const k = this.slot(`door:${b.id}`, p.id, 6);
+    if (k < 0) { this.offRounds(o); o.indoors = true; return; }
+    frontPoint(b, (k % 2 ? 1 : -1) * (1.0 + Math.floor(k / 2) * 1.05), BUILDINGS[b.kind].d / 2 + 0.7, this.door2, 0);
+    o.x = this.door2.x; o.z = this.door2.z;
   }
 
   /** One more pair of hands than the yard has work for: fetching and carrying between the door and the pile. */
@@ -1413,6 +1501,7 @@ export class Schedule {
     const r = hash01(p.id, day % 8 + 150 + (morning ? 0 : 20));
     o.activity = 'home';
     if (wet > 0.45 || !home) { this.atHome(o, home, true, 'home', 'Spinning by the fire'); return; }
+    if (this.jobsRound('home', p, o, day, morning ? 0 : 1, home, sp, 'home', 'About the house and yard')) return;
     if (r < 0.2 && sp) {
       // to the well to fetch water and gossip
       const well = sp.first('well');
@@ -1454,9 +1543,11 @@ export class Schedule {
     o.activity = 'market';
     const mc = sp.marketCentre;
     o.indoors = false; o.building = -1;
-    if (seller && sp.stalls.length) {
+    this.part = day * 4 + (morning ? 0 : 1);
+    const st = seller && sp.stalls.length ? this.slot(`stall:${sp.settlement.id}`, p.id, sp.stalls.length) : -1;
+    if (st >= 0) {
       // behind a stall (counter on the +z face; the keeper stands at the back)
-      const stall = sp.stalls[Math.floor(hash01(p.id, 180) * sp.stalls.length) % sp.stalls.length];
+      const stall = sp.stalls[st];
       frontPoint(stall, 0, -0.35, this.door2, 0);
       o.x = this.door2.x; o.z = this.door2.z; o.yaw = stall.rot;
       o.label = 'Selling at the market'; o.anim = hash01(p.id, day + 181) < 0.5 ? 'idle' : 'talk'; o.main = 'none'; o.carry = 'none';
@@ -1518,7 +1609,7 @@ export class Schedule {
         if (this.takeRound(p, o, b, day, this.half(f), wk.main === 'dagger' ? 'fletcher' : GUESTS.has(p.career) && b.kind === 'smithy' ? 'grinder' : p.career)) return true;
         if (wk.anim === 'work_hammer' || wk.anim === 'work_saw' || wk.anim === 'work_stir' || wk.anim === 'work_knead' || wk.anim === 'work_spin') { if (this.yards.of(b)) { this.helpAt(p, o, b); return true; } }
         // smiths and the like stand a little to one side of the door, in front of the work
-        o.x += Math.cos(b.rot) * (hash01(key, 8) - 0.5) * 2.2; o.z -= Math.sin(b.rot) * (hash01(key, 8) - 0.5) * 2.2;
+        if (o.mode === Mode.Stay) this.byDoor(p, o, b);
         return true;
       }
       case 'home': return this.homeWork(p, o, home, sp, wk);
@@ -1579,10 +1670,16 @@ export class Schedule {
       case 'guard': {
         const gates = sp.gates();
         const gh = sp.first('gatehouse');
-        const post = (hash01(key, 26) < 0.45 && (gh || gates.length)) ? 0 : hash01(key, 26) < 0.75 ? 1 : 2;
+        this.part = day * 4 + (this.dayHalf ? 0 : 1);
+        const gate = hash01(key, 26) < 0.55 && (gh || gates.length) ? this.slot(gh ? `gate:${gh.id}` : `gate:s${s.id}`, key, gh ? 4 : Math.max(1, gates.length) * 2) : -1;
+        const post = gate >= 0 ? 0 : hash01(key, day * 2 + 26) < 0.6 ? 1 : 2;
         if (post === 0 && (gh || gates.length)) {
-          if (gh) { doorStand(gh, this.door2, 0.4); const side = hash01(key, 27) < 0.5 ? -1 : 1; o.x = this.door2.x + Math.cos(gh.rot) * side * 3.3; o.z = this.door2.z - Math.sin(gh.rot) * side * 3.3; o.yaw = gh.rot; o.building = gh.id; }
-          else { const g = gates[Math.floor(hash01(key, 28) * gates.length) % gates.length]; o.x = g.x + 2; o.z = g.z + 2; o.yaw = hash01(key, 29) * 6.28; }
+          if (gh) { doorStand(gh, this.door2, 0.4); const side = (gate % 2 ? 1 : -1) * (gate < 2 ? 3.3 : 4.7); o.x = this.door2.x + Math.cos(gh.rot) * side; o.z = this.door2.z - Math.sin(gh.rot) * side; o.yaw = gh.rot; o.building = gh.id; }
+          else {
+            // one on each side of the way through, looking out
+            const g = gates[Math.floor(gate / 2) % gates.length], out = Math.atan2(g.x - s.x, g.z - s.z), side = gate % 2 ? 2.4 : -2.4;
+            o.x = g.x + Math.cos(out) * side; o.z = g.z - Math.sin(out) * side; o.yaw = out;
+          }
           o.label = 'Guarding the gate'; o.activity = 'guard';
           return true;
         }
@@ -1602,6 +1699,7 @@ export class Schedule {
         o.x = (well?.x ?? s.x) + (hash01(key, 31) - 0.5) * 6; o.z = (well?.z ?? s.z) + (hash01(key, 32) - 0.5) * 6;
         return true;
       }
+      case 'offduty': return this.jobsRound('soldier', p, o, day, this.dayHalf ? 0 : 1, home, sp, 'walk', wk.label) || this.walls(p, o, sp);
       case 'cloister': return this.cloisterWork(p, o, sp, wk);
       case 'garden': return this.homeWork(p, o, home, sp, wk);
       case 'stroll': {
@@ -1632,9 +1730,11 @@ export class Schedule {
   }
 
   private townLabour(p: Person, o: Intent, sp: SettlementPlaces, home: BuildingState | null): boolean {
+    if (this.jobsRound('labour', p, o, this.day, this.dayHalf ? 0 : 1, home, sp, 'work', 'Portering')) return true;
     const b = sp.choose(['warehouse', 'dock', 'market_hall', 'guildhall', 'barn'], p.id);
     o.activity = 'work';
-    if (b) {
+    this.part = this.day * 4 + (this.dayHalf ? 0 : 1);
+    if (b && this.slot(`haul:${b.id}`, p.id, 3) >= 0) {
       doorStand(b, this.door2, 0.8);
       o.x = this.door2.x; o.z = this.door2.z; o.yaw = this.door2.yaw; o.building = b.id;
       o.anim = 'work_lift'; o.carry = 'sack'; o.label = 'Hauling goods'; o.mode = Mode.Errand;
@@ -1649,6 +1749,9 @@ export class Schedule {
     this.homeYard(p, home, sp, o, 190);
     o.building = home.id;
     o.activity = 'work'; o.label = wk.label; o.anim = wk.anim; o.main = wk.main ?? 'none'; o.off = wk.off ?? 'none'; o.carry = wk.carry ?? 'none';
+    this.part = this.day * 4 + (this.dayHalf ? 0 : 1);
+    // (two trades in one house: one bench before the door, and the other works within)
+    if (this.yards.of(home, p.career) && this.slot(`craft:${home.id}`, p.id, 1) < 0) { this.atHome(o, home, true, 'work', wk.label); return true; }
     if (this.takeRound(p, o, home, this.day, this.dayHalf, p.career, p.career)) return true;
     if (wk.anim === 'work_spin' || wk.anim === 'work_hammer' || wk.anim === 'work_knead' || wk.anim === 'work_stir') {
       // sit-down crafts at the door
@@ -1727,26 +1830,30 @@ export class Schedule {
     const butts = sp.first('archery_butts');
     const archer = wk.anim === 'draw_bow' || (p.career !== 'squire' && p.career !== 'knight' && hash01(p.id, 38) < 0.4);
     o.activity = 'practice';
+    this.part = this.day * 4 + (this.dayHalf ? 0 : 1);
+    // (a garrison does not all shoot at once, nor all smack the same post: whoever finds no place free does something else)
+    const elsewhere = (): boolean => this.jobsRound('soldier', p, o, this.day, this.dayHalf ? 0 : 1, this.homeOf(p), sp, 'walk', 'Off duty') || this.walls(p, o, sp);
     if (butts && archer) {
-      this.shootingLine(p, butts, o);
+      if (!this.shootingLine(p, butts, o)) return elsewhere();
       o.label = 'At the butts';
       return true;
     }
-    if (archer && wk.anim === 'draw_bow') { this.greenButts(p, o, sp); o.label = 'Archery practice'; return true; }
+    if (archer && wk.anim === 'draw_bow') { if (!this.greenButts(p, o, sp)) return elsewhere(); o.label = 'Archery practice'; return true; }
     const site = this.yards.drillSite(sp.settlement.id);
     if (!site) {
       // no ground set aside for it: a post and a pair of men on the edge of the green
       if (this.takeRoundOf(this.yards.green(sp.settlement.id), p, o, `green:${sp.settlement.id}`, this.day, this.dayHalf)) { o.activity = 'practice'; o.building = -1; return true; }
-      return this.walls(p, o, sp);
+      return elsewhere();
     }
     if (wk.anim === 'ride_charge' && this.tilt(p, o, site)) return true;
     if (this.takeRound(p, o, site, this.day, this.dayHalf, wk.main === 'spear' ? 'spear' : undefined)) { o.activity = 'practice'; return true; }
     // waiting his turn: in a rank along the edge of the ground, his weapon grounded
     const def = BUILDINGS[site.kind];
     const yard = site.kind === 'training_yard';
-    const i = Math.floor(hash01(p.id, 40) * 8);
-    if (yard) frontPoint(site, (i - 3.5) * 1.15, def.d / 2 - 1.0, this.door2, Math.PI);
-    else frontPoint(site, def.w / 2 + 1.2 + (i % 4) * 1.1, def.d / 2 + 5.4 + Math.floor(i / 4) * 1.2, this.door2, Math.PI);
+    const i = this.slot(`rank:${site.id}`, p.id, 3);
+    if (i < 0) return elsewhere();
+    if (yard) frontPoint(site, (i - 1) * 1.6, def.d / 2 - 1.0, this.door2, Math.PI);
+    else frontPoint(site, def.w / 2 + 1.2 + i * 1.5, def.d / 2 + 5.4, this.door2, Math.PI);
     o.x = this.door2.x; o.z = this.door2.z; o.yaw = this.door2.yaw; o.building = site.id;
     o.anim = 'idle'; o.main = wk.main === 'spear' ? 'spear' : 'sword'; o.off = 'none'; o.mode = Mode.Stay;
     o.label = p.career === 'sergeant' || p.career === 'knight' ? 'Training the men' : 'Waiting his turn at drill';
@@ -1775,14 +1882,16 @@ export class Schedule {
   }
 
   /** A place on the shooting line of the archery butts, facing the targets at the far end. */
-  shootingLine(p: Person, butts: BuildingState, o: Intent): void {
+  shootingLine(p: Person, butts: BuildingState, o: Intent): boolean {
     const def = BUILDINGS[butts.kind];
     const hw = def.w / 2 - 0.4, hd = def.d / 2 - 0.4;
-    const lane = Math.floor(hash01(p.id, 44) * 6);
+    const lane = this.slot(`butts:${butts.id}`, p.id, 6);
+    if (lane < 0) return false;
     const lx = -hw + 1 + lane * ((2 * hw - 2) / 5);
     frontPoint(butts, lx, hd - 1.9, this.door2, Math.PI);
     o.x = this.door2.x; o.z = this.door2.z; o.yaw = butts.rot + Math.PI; o.building = butts.id;
     o.anim = 'draw_bow'; o.main = 'longbow'; o.back = 'quiver'; o.mode = Mode.Shoot; o.activity = 'practice';
+    return true;
   }
 
   private stripWork(p: Person, o: Intent, st: Strip, state: string, day: number): void {
@@ -1948,9 +2057,11 @@ export class Schedule {
     // settlement has butts many go; elsewhere a handful loose arrows along the green.
     if (male && age >= 14 && age <= 60 && r < (butts ? 0.42 : 0.1)) {
       o.activity = 'practice'; o.label = 'Archery practice';
-      if (butts) { this.shootingLine(p, butts, o); return; }
-      this.greenButts(p, o, sp);
-      return;
+      this.part = day * 4 + (first ? 0 : 1);
+      if (butts ? this.shootingLine(p, butts, o) : this.greenButts(p, o, sp)) return;
+      // (every place on the line is taken: he goes about his holiday)
+      if (this.jobsRound('holiday', p, o, day, first ? 0 : 1, home, sp, 'walk', 'Keeping the holiday')) return;
+      o.activity = 'home';
     }
     if (male && r < (butts ? 0.62 : 0.5) && sp.alehouses.length) {
       const ale = sp.alehouses[Math.floor(hash01(p.id, 6) * sp.alehouses.length) % sp.alehouses.length];
@@ -1958,6 +2069,7 @@ export class Schedule {
       return;
     }
     if (age < 16) { this.playSpot(p, o, home, sp, 240, true); return; }
+    if (this.jobsRound('holiday', p, o, day, first ? 0 : 1, home, sp, 'walk', 'Keeping the holiday')) return;
     if (r < 0.7) {
       // women and others: gossip in knots on the green or at doorsteps
       o.activity = 'talk'; o.label = 'Visiting neighbours'; o.anim = 'talk'; o.building = -1;
@@ -1973,7 +2085,9 @@ export class Schedule {
   }
 
   /** Where the men practise when the settlement has no butts: a lane across the green. */
-  private greenButts(p: Person, o: Intent, sp: SettlementPlaces): void {
+  private greenButts(p: Person, o: Intent, sp: SettlementPlaces): boolean {
+    const lane = this.slot(`green:${sp.settlement.id}`, p.id, 6);
+    if (lane < 0) return false;
     const par = sp.pastures[0];
     let cx = sp.green.x, cz = sp.green.z;
     let ang = hash01(sp.settlement.id, 53) * Math.PI * 2;
@@ -1983,10 +2097,10 @@ export class Schedule {
       const a = par.poly[0], b = par.poly[1];
       ang = Math.atan2(b.x - a.x, b.z - a.z);
     }
-    const lane = Math.floor(hash01(p.id, 54) * 6);
     o.x = cx + Math.cos(ang) * (lane - 2.5) * 1.8; o.z = cz - Math.sin(ang) * (lane - 2.5) * 1.8;
     o.yaw = ang + Math.PI / 2;
     o.anim = 'draw_bow'; o.main = 'longbow'; o.back = 'quiver'; o.mode = Mode.Shoot; o.building = -1;
+    return true;
   }
 }
 

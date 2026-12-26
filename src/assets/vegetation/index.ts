@@ -18,10 +18,15 @@ export interface VegetationKit extends InstancedKit {
   height: number;
 }
 
+/** How far off ivy is still drawn (m, from the building's middle). */
+export const IVY_REACH = 90;
+
 export interface VegetationKits {
   get(kind: ScatterKind, lod: 0 | 1 | 2): VegetationKit;
   /** Valheim pass: ground cover, each kind with its own material (own distance fade), tinted like the plant it mimics. */
   cover(kind: CoverKind): VegetationKit;
+  /** The ivy of old walls (buildings/ivy.ts): the leaf cards' material, cut away and thinned like the walls it grows on. */
+  ivy(): THREE.Material;
   update(env: AssetEnvironment): void;
   dispose(): void;
 }
@@ -40,7 +45,7 @@ function plantGeometry(spec: PlantSpec, lod: 0 | 1 | 2, seed: number): THREE.Buf
   b.jitter = 0.05;
   b.flags = 1;
   spec.build(b, lod);
-  const g = b.toGeometry({ leaf: true, sway: true, uv: !!spec.cards && lod <= 1 })!;
+  const g = b.toGeometry({ leaf: true, sway: true, uv: spec.cards === 'grass' || (!!spec.cards && lod <= 1) })!;
   if (spec.soft) bendNormalsUp(g, 0.3);
   else if (spec.phen !== 'none') {
     // Round the lighting across each leaf clump while keeping its silhouette
@@ -97,7 +102,7 @@ export function createVegetationKits(u: SharedUniforms): VegetationKits {
       const f = fol(kind);
       const ds = PLANTS[kind].doubleSided;
       // leaf-cluster cards at the near and middle LODs (alpha-tested atlas); the farthest keeps its solid crown
-      const cards = !!PLANTS[kind].cards && lod <= 1;
+      const cards = PLANTS[kind].cards === 'grass' ? 'grass' as const : !!PLANTS[kind].cards && lod <= 1;
       m = { m: createVegetationMaterial(u, f, ds, !!PLANTS[kind].soft, cards), d: createVegetationDepthMaterial(u, f, ds, cards) };
       if (!PLANTS[kind].soft && PLANTS[kind].phen !== 'none') (m.m as THREE.MeshLambertMaterial).flatShading = false;
       m.m.name = `veg:${kind}`;
@@ -108,16 +113,28 @@ export function createVegetationKits(u: SharedUniforms): VegetationKits {
 
   const covers = new Map<CoverKind, VegetationKit>();
   const coverMats: THREE.Material[] = [];
+  let ivyFol: FoliageUniforms | null = null, ivyMat: THREE.Material | null = null;
   return {
+    ivy() {
+      if (!ivyMat) {
+        ivyFol = createFoliageUniforms();
+        if (last) applyPhenology('ivy', last.season, last.seasonProgress, ivyFol);
+        ivyMat = createVegetationMaterial(u, ivyFol, true, false, true, true);
+        (ivyMat as THREE.MeshLambertMaterial).flatShading = false;
+        ivyMat.name = 'veg:ivy';
+        ivyMat.userData.lodFade.value.set(-2, -1, IVY_REACH - 14, IVY_REACH);
+      }
+      return ivyMat;
+    },
     cover(kind) {
       let k = covers.get(kind);
       if (!k) {
         const spec = COVER[kind];
         const geometry = buildCoverGeometry(kind);
         const f = fol(spec.like);
-        const m = createVegetationMaterial(u, f, spec.doubleSided, !!spec.soft);
+        const m = createVegetationMaterial(u, f, spec.doubleSided, !!spec.soft, spec.cards);
         m.name = `cover:${kind}`;
-        const d = createVegetationDepthMaterial(u, f, spec.doubleSided);
+        const d = createVegetationDepthMaterial(u, f, spec.doubleSided, spec.cards);
         coverMats.push(m, d);
         const bb = geometry.boundingBox!;
         k = {
@@ -150,8 +167,11 @@ export function createVegetationKits(u: SharedUniforms): VegetationKits {
     update(env) {
       last = env;
       for (const [kind, f] of foliage) applyPhenology(PLANTS[kind].phen, env.season, env.seasonProgress, f);
+      if (ivyFol) applyPhenology('ivy', env.season, env.seasonProgress, ivyFol);
     },
     dispose() {
+      ivyMat?.dispose();
+      ivyMat = null;
       for (const k of covers.values()) k.geometry.dispose();
       for (const m of coverMats) m.dispose();
       covers.clear();

@@ -106,7 +106,7 @@ describe('forces of a House', () => {
     expect(armsQuality(militaryContext(sim), serf)).toBeLessThan(0.65);
   });
 
-  it('a levy man who passes the man-at-arms test and owns armour fights as a man-at-arms', () => {
+  it('a levy man who passes the man-at-arms test and owns armor fights as a man-at-arms', () => {
     const { sim } = milSim({ seed: 'kinds' });
     const M = militaryContext(sim);
     const tests = recruitTests;

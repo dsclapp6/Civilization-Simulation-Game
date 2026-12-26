@@ -217,6 +217,10 @@ export interface HeroSave {
   person: PersonId;
   /** Owner's pass (Dec 2026): the livery stable raised in the town the hero starts in (its building id; −1 = no spot could be found). */
   stable?: number;
+  /** The peoples whose rare companion has come to him already (companions.ts). */
+  friends?: string[];
+  /** A saint's blessing on him (wilds/folk.ts) and the day it is over. */
+  blessed?: { what: string; until: number };
   cls: HeroClass;
   level: number;
   /** Experience into the current level. */
@@ -275,6 +279,10 @@ export interface HeroSave {
   trainedAt?: number;
   /** Places the liege's host took with the hero in the task. */
   conquests?: number;
+  /** The lord he left for another, out of a cell (turncoat.ts). */
+  nemesis?: import('./turncoat').Nemesis;
+  /** The first city he took for his lord, from beneath (stroke.ts). */
+  firstCity?: number;
   /** Places given to the hero (settlement ids). */
   held?: number[];
   /** Absolute day of the last rent paid; total rent so far. */
@@ -308,6 +316,10 @@ export interface HeroSave {
   treaties?: Treaty[];
   /** The wars of others: the next host, the letters, and who is after him (tide.ts). */
   tide?: import('./tide').TideSave;
+  /** The birds: letters, the cage, the prices on his head, a raid on his town (post.ts). */
+  post?: import('./post').PostSave;
+  /** The titles his lord held when last seen alive (usurp.ts). */
+  lordTitles?: number[];
   /** Towns and cities he has set foot in (the first sight of each names what it is known for). */
   seen?: number[];
   books?: number;
@@ -397,9 +409,14 @@ export interface HeroApi {
   /** The level of a place's soldiers, of the land at a point, and of a beast there (0: no opinion). */
   placeLevel?(settlement: number): number;
   landLevel?(x: number, z: number): number;
+  /** Additive (docs/HERO.md §Blessings): a saint's blessing on him for a day, and the one he goes under. */
+  bless?(what: string): void;
+  blessing?(): { what: string; until: number } | null;
   beastLevel?(animal: number, x: number, z: number): number;
   /** His own horse (mounts.ts): how fast she goes, what she stands, how she looks; null with none. */
   mount?(): { tier: number; name: string; speed: number; hp: number; coat: number; barded: boolean } | null;
+  /** What his harness weighs (kg): on his back, and the spare pieces in his pack (sim/wilds/packs.ts). */
+  burden?(): { worn: number; spare: number };
   /** The ability in a slot (1 = class skill, 2 = peak skill), if learned. */
   abilityIn(slot: 1 | 2): string | null;
   /** Why the ability cannot be used now (cooldown), or null when it is ready. */

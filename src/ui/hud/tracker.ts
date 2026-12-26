@@ -46,6 +46,9 @@ export class Tracker {
   /** A lord's matters of the realm (he manages; he is not sent on errands): under the tracked steps, or alone when none is tracked. */
   private readonly agenda = h('div.mu-tracker-agenda.mu-hide');
   private agendaSig = '';
+  private readonly fold: HTMLButtonElement;
+  private readonly tale = h('div.mu-tracker-tale.mu-hide');
+  private readonly key0 = h('span.mu-key.mu-tracker-key0', { tip: 'Opens and closes the task' }, '0');
   private agendaAt = -10;
   private dangerCount = 0;
   private sig = '';
@@ -61,11 +64,11 @@ export class Tracker {
     this.where.append(this.whereArrow, this.whereText);
     this.prog.append(this.progBar.el, this.progText);
     // folded, the card keeps its title (the task) and hides the step, hint, distance and reward
-    const fold = foldButton('tracker', 'the task card', (c) => this.el.classList.toggle('folded', c));
+    const fold = this.fold = foldButton('tracker', 'the task card', (c) => this.el.classList.toggle('folded', c));
     this.el.classList.toggle('folded', isCollapsed('tracker'));
     this.body.append(
-      h('div.mu-tracker-top', null, this.src, h('span.mu-row.mu-gap-4', null, this.pips, fold)),
-      this.title, this.step, this.hint, this.prog, this.where, this.reward,
+      h('div.mu-tracker-top', null, this.src, h('span.mu-row.mu-gap-4', null, this.pips, this.key0, fold)),
+      this.title, this.tale, this.step, this.hint, this.prog, this.where, this.reward,
     );
     this.el.append(
       this.body, this.agenda, this.empty,
@@ -82,6 +85,13 @@ export class Tracker {
     void this.el.offsetWidth;
     this.el.classList.add(`flash-${kind}`);
     this.flashUntil = this.now + 2;
+  }
+
+  /** The task key (0): the card opens with the whole of what is asked, and closes again. */
+  toggle(): boolean {
+    if (this.el.classList.contains('mu-hide')) return false;
+    this.fold.click();
+    return true;
   }
 
   /** How many of the lord's matters are dangers (the ruler's button on the dock carries the count). */
@@ -160,6 +170,11 @@ export class Tracker {
     this.pips.setAttribute('data-tip', `Step ${Math.min(o.steps.length, Math.max(1, o.steps.findIndex((s) => !s.done) + 1 || o.steps.length))} of ${o.steps.length}`);
     const due = dueLine(o, absDay);
     this.title.textContent = o.title;
+    // the chapter in a few lines, when this is the tale's own step
+    const st = (this.deps.game()?.sim.services.hero as { view?(): { story: { chapter: { title: string; blurb: string } | null } | null } | null } | undefined)?.view?.()?.story?.chapter;
+    const tale = st && (o.title.includes(st.title) || o.source === 'story') ? st.blurb : '';
+    this.tale.textContent = tale;
+    this.tale.classList.toggle('mu-hide', !tale);
     this.step.replaceChildren(h('span.mu-tracker-mark', null, icon('chev_right', 14)), step?.text ?? '');
     this.hint.textContent = keyed(step?.hint ?? '');
     this.hint.classList.toggle('mu-hide', !step?.hint);

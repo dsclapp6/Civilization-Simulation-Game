@@ -11,7 +11,7 @@ import { PERK_BY_ID, GOODS, GOOD_LIST, ENTRY_TESTS, MACRO_INDEX, basePriceOf, de
 import { holdingsDaily, holding, householdPlan, ledger, listingsAt, buyOrRent, setTask, hire, dismiss, stackList } from './holdings';
 import { applyForJob, careerPaths, employmentDaily, employmentOf, jobsAt, quitJob, workSpot } from './jobs';
 import { bagWeight, bagTake, bagAdd, bagGet } from './items';
-import { apiPrice, doTrade, folkView, marketView, partnerLines, quoteTrade } from './market';
+import { apiPrice, doTrade, folkView, marketView, partnerLines, quoteTrade, suppliesOf, addStock } from './market';
 import { hawkLine, type FolkLine } from './folktrade';
 import { districtOf } from './region';
 import { clothingStatus, consume, playerHour, seasonalNeeds } from './needs';
@@ -254,6 +254,8 @@ export function installEconomy(sim: Simulation, deps: EconomyDeps): EconomyRunti
     sell: (household, good, qty, opts) => sellGoods(E, household, good, qty, opts),
     deliveries: (household) => deliveriesOf(E, household),
     stockAt: (settlement, good) => stockAtMarket(E, settlement, good),
+    supplies: (settlement) => suppliesOf(E, settlement),
+    deliver: (settlement, good, qty) => { const mid = E.marketFor(settlement); if (mid >= 0) { addStock(E, mid, good, qty); E.touchMarkets(); } },
 
     // ---- skills and perks ----
     perk: (id) => PERK_BY_ID.get(id),

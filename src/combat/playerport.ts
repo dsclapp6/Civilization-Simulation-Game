@@ -16,6 +16,7 @@ import { shieldWhole } from './strike';
 import { absorbRate } from './aiHelpers';
 import { COUCH_MIN_SPEED, couchable, type AttackKey } from './weapons';
 import { useAbility } from './heroAbilities';
+import { itemKey } from '../sim/economy/types';
 
 const HEAVY_HOLD = 0.26;
 /** The big hit: held on, the weapon stays drawn back at this part of its windup for up to so long (s), and falls up to so much harder. */
@@ -42,7 +43,33 @@ function kitSignature(p: Person): string {
 /** A dodge pressed a moment too soon waits this long for its chance (s). */
 const DODGE_KEPT = 0.25;
 
+/** Arrows are taken up by who walks over them: within this of his feet (m), looked for this often (s), told of once he has stopped finding more. */
+const GATHER_REACH = 1.25, GATHER_EVERY = 0.15, GATHER_TOLD = 0.9;
+
 export class PlayerPort implements PlayerCombatPort {
+  private gatherT = 0;
+  private gathered = { arrow: 0, bolt: 0, t: 0 };
+
+  /** Arrows and bolts underfoot go back into the quiver. */
+  private gatherShafts(p: Person, fr: PlayerCombatFrame): void {
+    const g = this.gathered;
+    this.gatherT -= fr.dt;
+    if (this.gatherT <= 0) {
+      this.gatherT = GATHER_EVERY;
+      const got = this.arena.env.proj.gather(fr.x, fr.y, fr.z, fr.mounted ? 0.9 : GATHER_REACH);
+      if (got) {
+        for (const k of ['arrow', 'bolt'] as const) if (got[k]) { const key = itemKey(k, 1); p.inventory[key] = (p.inventory[key] ?? 0) + got[k]; g[k] += got[k]; }
+        this.arena.env.ctx.state.touch(p);
+        g.t = GATHER_TOLD;
+      }
+    }
+    if (g.t > 0 && (g.t -= fr.dt) <= 0) {
+      const say = (n: number, w: string): string => (n ? `${n === 1 ? (w === 'arrow' ? 'an' : 'a') : n} ${w}${n === 1 ? '' : 's'}` : '');
+      this.arena.env.notify('gain', `You pick up ${[say(g.arrow, 'arrow'), say(g.bolt, 'bolt')].filter(Boolean).join(' and ')}.`, p.id);
+      g.arrow = g.bolt = 0;
+    }
+  }
+
   /** The movement keys as last read (they pick the line of a blow and of the guard). */
   private stickF = 0;
   private stickR = 0;
@@ -215,6 +242,8 @@ export class PlayerPort implements PlayerCombatPort {
     if (sig !== this.kitSig) { this.kitSig = sig; this.gearT = 99; }
     if (this.gearT > 1.2) this.refreshGear(pf);
     out.armour = armourLook(pf, 'armour'); out.helmet = armourLook(pf, 'helmet');
+
+    if (!fr.busy) this.gatherShafts(p, fr);
 
     const inFight = pf.fight !== 0;
     const w = pf.gear.weapon;

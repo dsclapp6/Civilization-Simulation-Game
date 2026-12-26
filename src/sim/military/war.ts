@@ -17,6 +17,10 @@ export interface SiegeSetup {
   ladders: number;
   /** Throwing engines (trebuchets, mangonels) the besiegers have: they break the walls from afar while the storm lasts. */
   engines: number;
+  /** Engines of the place itself, on the ground within its walls (an advanced city's, or bought: sim/military/engines.ts). */
+  defEngines?: number;
+  /** What stands heated over the gate (combat/siegeEvents.ts): oil in the richest places, water or sand in others; absent = by the place. */
+  boil?: 'oil' | 'water' | 'sand' | 'none';
   /** The walls were undermined: a stretch of wall has already come down. */
   mined?: boolean;
   /** Where the besiegers' camp lies (the gate they meet is the gatehouse nearest it, and their line forms up between the two). */
@@ -52,6 +56,8 @@ export interface WarEngageOpts {
   subdueSide?: number;
   /** A storm: ram, ladders, engines, the defenders on the wall stations (docs/WAR.md). */
   siege?: SiegeSetup;
+  /** A battle in the open: throwing engines each side has brought, and where they stand (combat/engines.ts). */
+  engines?: ReadonlyArray<{ side: number; x: number; z: number; kind?: 'trebuchet' | 'mangonel' }>;
   /** Fought inside a building: feet on its floors, stopped by its walls (default: where the player stands inside one). */
   indoors?: boolean;
   /** The player commands men of one side: the first `span` fighters of that side's list (the men nearest him in the roster) take his

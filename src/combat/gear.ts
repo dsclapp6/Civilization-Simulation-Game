@@ -52,6 +52,9 @@ function ammoStack(p: Person, good: string): { key: string | null; qty: number }
   return { key: best, qty: Math.floor(qty) };
 }
 
+/** How good the arms of an ordinary fighter of a level are. */
+export function gearQuality(level: number): Quality { return (level >= 30 ? 4 : level >= 20 ? 3 : level >= 11 ? 2 : 1) as Quality; }
+
 /** Equips a person for a fight. */
 export function gearOf(env: GearEnv, p: Person): Gear {
   const eq = env.economy?.inventory(p.id).equipment ?? {};
@@ -114,6 +117,13 @@ export function gearOf(env: GearEnv, p: Person): Gear {
       const g = helmetGoodOfLook(look.helmet );
       if (g && ARMOUR[g]) armour.push({ def: ARMOUR[g], quality: 1 });
     }
+  }
+  if (!p.might && !p.flags.player && p.lvl !== undefined) {
+    // the farther from home, the better the smiths: whoever has no gear of his own to name carries what men of his level do
+    const q = gearQuality(p.lvl);
+    if (!eq.main) { weaponQ = Math.max(weaponQ, q) as Quality; rangedQ = Math.max(rangedQ, q) as Quality; }
+    if (!eq.off) shieldQ = Math.max(shieldQ, q) as Quality;
+    for (const a of armour) if (!eq.armour && !eq.helmet) a.quality = Math.max(a.quality, q) as Quality;
   }
   const w = weapon ?? WEAPONS.fists;
   let ammo = 0;

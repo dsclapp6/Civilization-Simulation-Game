@@ -5,16 +5,22 @@ import { hash01 as _hash01 } from '../core/math';
 import { smoothstep as _smoothstep } from '../core/noise';
 import { Biome as _Biome, type County, type Kingdom, type Settlement } from './types';
 import * as G from './grid';
+import { onWorldSize } from './types';
 import { boxBlur, distanceTransform, labelComponents, shareThreshold } from './grid';
 import { KINGDOM_COLORS, assignCultures, fillLabels, growRegions } from './politics';
 import { kingdomName, countyName, settlementName } from './names';
 import { GREAT_CITY_NAME, greatCity } from './crafts';
-import { cutShelf, mountainNear, shoreNear } from './greatsites';
+import { cutShelf, mountainNear, shelfRadius, shoreNear } from './greatsites';
 import { lap, lapReset, type GenState, type SettlementSite } from './state';
 
 // Local copies of imported bindings (cheap in hot loops under any module loader).
-const { CELL, N, NN, D8L, D8X, D8Z } = G;
+let { CELL, N, NN } = G;
+onWorldSize(() => { ({ CELL, N, NN } = G); });
+const { D8L, D8X, D8Z } = G;
 const hash01 = _hash01, smoothstep = _smoothstep, Biome = _Biome;
+
+/** What hangs over the door of an inn on the road, and so what the place is called. */
+const INN_NAMES = ['The Crossed Keys', 'The White Hart', 'The Black Ox', 'The Pilgrim\'s Rest', 'The Three Crowns', 'The Green Man', 'The Red Lion', 'The Ploughman', 'The Silver Pike', 'The Old Bell', 'The Wayfarer', 'The Falcon', 'The Wheatsheaf', 'The Grey Goose', 'The Lamb and Flag', 'The Ship Ashore'];
 
 function cxOf(k: number): number { return ((k % N) + 0.5) * CELL; }
 function czOf(k: number): number { return (Math.floor(k / N) + 0.5) * CELL; }
@@ -137,7 +143,7 @@ export function generateSites(s: GenState): void {
     for (const f of fixed.values()) used.push(f.cell);
     centres.forEach((c, qi) => {
       const own = fixed.get(qi);
-      if (own) { capCells.push(own.cell); capTags.push(own.tag); if (own.level !== undefined) cutShelf(s, { x: cxOf(own.cell), z: czOf(own.cell), r: 330, level: own.level, seed: hash01(own.cell, 5, 77) * 6.283 }); return; }
+      if (own) { capCells.push(own.cell); capTags.push(own.tag); if (own.level !== undefined) cutShelf(s, { x: cxOf(own.cell), z: czOf(own.cell), r: shelfRadius(s), level: own.level, seed: hash01(own.cell, 5, 77) * 6.283 }); return; }
       capTags.push('plain');
       let best = -1, bs = -Infinity;
       for (const k of strong) {
@@ -342,7 +348,7 @@ export function generateSites(s: GenState): void {
   const hamletTarget = sparse ? 3 : Math.max(4, Math.min(8, 54 - (sites.length + 1)));
   // villages are 60-65 % of all settlements (the total stays near 135 unless many castles push the minimum share up)
   const nonVillageExpected = sites.length + hamletTarget + 1;
-  const villageTarget = sparse ? 16 : Math.max(Math.round(1.5 * nonVillageExpected), Math.min(Math.round(1.8 * nonVillageExpected), 138 - nonVillageExpected));
+  const villageTarget = sparse ? 16 : s.opts.broad ? Math.round(1.95 * nonVillageExpected) : Math.max(Math.round(1.5 * nonVillageExpected), Math.min(Math.round(1.8 * nonVillageExpected), 138 - nonVillageExpected));
   const nonVillageCount = (): number => sites.length;
   void nonVillageCount;
   // castle villages first
@@ -496,6 +502,37 @@ export function generateSites(s: GenState): void {
       t.tags.push('grown');
     }
   }
+  if (s.opts.broad) {
+    // the cities of a broad land are greater ones
+    for (const c of sites) if (c.kind === 'city') c.population = Math.round(c.population * 1.3);
+    // an inn half way between two great places, where a day's ride ends (the roads go by its door: roads.ts)
+    const big = sites.filter((x) => x.kind === 'city' || x.kind === 'town');
+    const ways: { d: number; x: number; z: number; a: number; b: number }[] = [];
+    for (let i = 0; i < big.length; i++) for (let j = i + 1; j < big.length; j++) {
+      const a = big[i], b = big[j], d = Math.hypot(a.x - b.x, a.z - b.z), x = (a.x + b.x) / 2, z = (a.z + b.z) / 2;
+      if (d < 2200 || d > 7200 || big.some((o) => o !== a && o !== b && Math.hypot(o.x - x, o.z - z) < d * 0.42)) continue;
+      ways.push({ d, x, z, a: a.id, b: b.id });
+    }
+    ways.sort((p, q) => p.d - q.d);
+    let made = 0;
+    for (const w of ways) {
+      if (made >= 14) break;
+      let best = -1, bs = -Infinity;
+      const ci = Math.floor(w.x / CELL), cj = Math.floor(w.z / CELL);
+      for (let dj = -16; dj <= 16; dj++) for (let di = -16; di <= 16; di++) {
+        const i = ci + di, j = cj + dj;
+        if (i < 0 || j < 0 || i >= N || j >= N) continue;
+        const k = j * N + i;
+        if (!buildable[k] || !mainland[k]) continue;
+        const sc = -Math.hypot(di, dj) * 0.03 - 8 * slope[k] - 0.3 * forestOf(k);
+        if (sc > bs && spacingOk(cxOf(k), czOf(k), (o) => (o.kind === 'city' || o.kind === 'town' ? 900 : o.tags.includes('inn') ? 1500 : 430))) { bs = sc; best = k; }
+      }
+      if (best < 0) continue;
+      const inn = addSite('hamlet', cxOf(best), czOf(best), -1, ['inn', `from:${w.a}`, `to:${w.b}`]);
+      inn.population = 12 + (made % 3) * 3;
+      made++;
+    }
+  }
   // ---------- counties ----------
   const seats: { site: number; kingdom: number }[] = [];
   for (let kd = 0; kd < K; kd++) { seats.push({ site: kd, kingdom: kd }); for (const id of seatCastles[kd]) seats.push({ site: id, kingdom: kd }); }
@@ -579,7 +616,7 @@ export function generateSites(s: GenState): void {
     const market = st.kind === 'town' || st.kind === 'city' || (st.kind === 'village' && rng.chance(0.14));
     const radius = st.kind === 'city' ? 300 : st.kind === 'town' ? 170 : st.kind === 'village' ? 120 : st.kind === 'castle' ? 70 : st.kind === 'hamlet' ? 55 : 90;
     settlements.push({
-      id: st.id, name: settlementName(st.culture, st.kind, nameRng2, usedNames), kind: st.kind, x: st.x, z: st.z, radius,
+      id: st.id, name: st.tags.includes('inn') ? INN_NAMES.find((q) => !usedNames.has(q) && !!usedNames.add(q)) ?? settlementName(st.culture, st.kind, nameRng2, usedNames) : settlementName(st.culture, st.kind, nameRng2, usedNames), kind: st.kind, x: st.x, z: st.z, radius,
       kingdom: st.kingdom, county, culture: st.culture, population: st.population, plots: [], strips: [], parcels: [],
       parent: st.parent >= 0 ? st.parent : undefined, market, port,
       ...(st.tags.includes('highland') ? { highland: true } : {}),

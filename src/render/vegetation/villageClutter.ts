@@ -7,6 +7,8 @@ import type { AssetLibrary, InstancedKit, PropKind } from '../../assets/types';
 import { BUILDINGS, type BuildingKind } from '../../content/types';
 import type { BuildingView } from '../../core/view';
 import { Ground, type Road, type Strip, type WorldModel } from '../../world/types';
+import { signsOn } from '../../world/signs';
+import { SignLetters } from './signLetters';
 
 /** Kinds that gather clutter, with how much (items per 10 m of wall, before the dice). */
 const CLUTTER_KINDS: Partial<Record<BuildingKind, number>> = {
@@ -48,7 +50,7 @@ function pickKind(set: readonly [PropKind, number][], r: number): PropKind {
 }
 
 /** One placed thing: kind, kit variant, world x, y, z, yaw. */
-export interface ClutterItem { kind: PropKind; v: number; x: number; y: number; z: number; rot: number }
+export interface ClutterItem { kind: PropKind; v: number; x: number; y: number; z: number; rot: number; /** What is painted on it ("Ashby|1.2 km"). */ text?: string }
 
 /**
  * The clutter of one building (deterministic). `blocked(x, z)` is true inside any building's footprint (its own
@@ -156,9 +158,12 @@ export function roadsideFor(world: WorldModel, rd: Road): ClutterItem[] {
   for (let i = 0; i < pts.length - 1; i++) total += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z);
   if (total < 12) return out;
   const id = rd.id;
-  // a signpost at each end, where the way leaves a place or meets another
-  put('signpost', 7, hash(id, 1, 61) < 0.5 ? 1 : -1, 0.9, false, Math.floor(hash(id, 2, 61) * 4));
-  put('signpost', total - 7, hash(id, 3, 61) < 0.5 ? 1 : -1, 0.9, false, Math.floor(hash(id, 4, 61) * 4));
+  // the signposts (world/signs.ts): every arm points down the road to the place written on it
+  for (const s of signsOn(world, id, (x, z) => standable(world, x, z) !== null)) {
+    const y = world.heightAt(s.x, s.z) - 0.02;
+    out.push({ kind: 'signpost', v: s.node % 4, x: s.x, y, z: s.z, rot: 0 });
+    s.arms.forEach((a, i) => out.push({ kind: 'sign_arm', v: (s.node + i) % 4, x: s.x, y: y + 2.2 - i * 0.31, z: s.z, rot: Math.atan2(-a.dz, a.dx), text: `${a.name}|${a.dist >= 950 ? `${(a.dist / 1000).toFixed(a.dist < 9500 ? 1 : 0)} km` : `${Math.round(a.dist / 50) * 50 || 50} m`}` }));
+  }
   for (let s = 18; s < total - 18; s += 6) {
     const k = Math.floor(s / 6);
     const [x, z] = pointAt(pts, s);
@@ -254,9 +259,11 @@ export class VillageClutter {
   private sideBuckets: Map<number, number[]> | null = null;
   private readonly sideDone = new Set<number>();
   private readonly side = new Map<number, ClutterItem[]>();
+  private readonly letters = new SignLetters();
 
   constructor(private readonly world: WorldModel, private readonly assets: AssetLibrary) {
     this.root.name = 'village-clutter';
+    this.root.add(this.letters.mesh);
   }
 
   /** Radius (m) round the camera; 0 turns it off. */
@@ -314,6 +321,7 @@ export class VillageClutter {
   }
 
   dispose(): void {
+    this.letters.dispose();
     for (const g of this.groups.values()) for (const m of g.meshes) if (m) { this.root.remove(m); m.dispose(); }
     this.groups.clear();
     this.cache.clear();
@@ -351,6 +359,9 @@ export class VillageClutter {
     if (this.cache.size > seen.size * 2 + 64) for (const id of [...this.cache.keys()]) if (!seen.has(id)) this.cache.delete(id);
     this.layOutSide(px, pz, R);
     for (const g of this.groups.values()) this.fill(g);
+    const arms: ClutterItem[] = [];
+    for (let v = 0; v < 4; v++) arms.push(...this.groups.get(`sign_arm|${v}`)?.items ?? []);
+    this.letters.set(arms);
   }
 
   /** Road life and field edges within R of (px, pz). Roads are keyed by id, strips by 1e6 + id. */

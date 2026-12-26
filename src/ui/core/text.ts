@@ -125,11 +125,11 @@ export const BIRTH_CLASSES: Record<BirthClass, BirthClassInfo> = {
   },
   gentry: {
     name: 'Gentry', label: 'the gentry', estate: 'Gentry — esquires, stewards, great merchants',
-    life: 'You are of the gentry. Letters and good connections open doors: a place in a great household, a steward’s office, a rich marriage — and, if horse and armour can be found, a knight’s spurs.',
+    life: 'You are of the gentry. Letters and good connections open doors: a place in a great household, a steward’s office, a rich marriage — and, if horse and armor can be found, a knight’s spurs.',
   },
   knightly: {
     name: 'Knightly', label: 'a knightly house', estate: 'Noble — a knight’s child',
-    life: 'You are born to a knightly house. A page learns riding and arms in a lord’s household, a squire from fourteen serves a knight, and at eighteen to twenty-one you may be knighted — if the horse and armour can be afforded, or a patron will pay.',
+    life: 'You are born to a knightly house. A page learns riding and arms in a lord’s household, a squire from fourteen serves a knight, and at eighteen to twenty-one you may be knighted — if the horse and armor can be afforded, or a patron will pay.',
   },
   baronial: {
     name: 'Baronial', label: 'a great house', estate: 'Noble — a baron’s child',

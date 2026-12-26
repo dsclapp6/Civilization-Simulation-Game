@@ -6,6 +6,9 @@
 //   a sortie                  the gate is thrown open and the best of the garrison come out at the ram. They fight for a while and fall
 //                             back; if enough of the besiegers are in the gateway by then, it cannot be shut again
 //   stones from the gate      what the defenders have piled over the gate goes down on the ram and the men at it
+//   the cauldron              oil, water or sand kept hot over the gate is tipped on those before it, and on the foot of a ladder: a breath
+//                             to get out from under it, and those who do not are out of the fight. Oil lies on the ground and burns
+//   the beam                  a log is rolled off the parapet down a ladder, and takes with it whoever is on the rungs
 //   the mine                  sappers have dug under a length of stone wall and propped it; the props are fired, smoke comes out of the
 //                             ground, those on it who have the wit get off it, and it comes down (as at Rochester in 1215)
 // The rolls come from the combat stream: the same storm happens the same way twice.
@@ -15,7 +18,7 @@ import { R, S, type Fighter } from './fighter';
 import type { SiegeScene, Work } from './scene';
 import { applyBlow } from './strike';
 
-export type SiegeEventKind = 'volley-out' | 'volley-in' | 'sortie' | 'stones' | 'mine';
+export type SiegeEventKind = 'volley-out' | 'volley-in' | 'sortie' | 'stones' | 'mine' | 'boil' | 'beam';
 
 /** Seconds before the first event, and between two (drawn between these). */
 export const FIRST_EVENT = 9;
@@ -26,6 +29,10 @@ export const VOLLEY_WARNING = 1.7;
 const COVER = 5.2, DUCK = 3.4;
 /** How long a man on the wall stands behind the merlon between two shots (s). */
 const NOCK: readonly [number, number] = [1.8, 4.2];
+/** The cauldron: from the shout to the pouring, how wide it falls, how long till it is hot again, how often it can be filled. */
+export const POUR_WARNING = 1.5, POUR_WIDE = 3.3, POUR_AGAIN = 32, POURS = 5;
+/** Oil on the ground burns so long (s). */
+const OIL_BURNS = 9;
 /** Radius (m) of the ground a volley falls on. */
 const VOLLEY_SPREAD = 8;
 /** A sortie: how long they stay out, how long the gate waits for them, the most men in one. */
@@ -54,6 +61,10 @@ export class SiegeEvents {
   private readonly ducking = new Map<Fighter, number>();
   mine: Mine | null = null;
   private mined = false;
+  /** The cauldron over the gate: seconds till it is hot, how many are left, the pouring under way, the oil that burns below. */
+  pot = { cool: 6, left: POURS };
+  private pour: { t: number; x: number; z: number; y: number; by: Fighter | null } | null = null;
+  private slick: { x: number; z: number; t: number; tick: number } | null = null;
   /** Seconds until another ram is brought up in place of a broken one. */
   private spare = 0;
 
@@ -74,6 +85,7 @@ export class SiegeEvents {
     if (this.volley) this.stepVolley(dt);
     if (this.sortie) this.stepSortie(dt);
     if (this.mine) this.stepMine(this.mine, dt);
+    this.stepPot(dt);
     if (this.spare > 0 && (this.spare -= dt) <= 0) this.bringAnother();
     if (this.sc.setup.unplanned === false) return;
     this.next -= dt;
@@ -87,6 +99,8 @@ export class SiegeEvents {
     if (this.archers(this.sc.attackerSide, false).length >= 3 && this.archers(this.sc.defenderSide, true).length) can.push(['volley-in', 2]);
     if (this.sorties < SORTIES_MAX && this.t > 15 && this.party().length >= Math.max(5, this.att().filter((f) => f.active).length * SORTIE_ODDS) && this.atTheGate()) can.push(['sortie', 3]);
     if (this.ram()) can.push(['stones', 2]);
+    if (this.potReady() && this.under()) can.push(['boil', 5]);
+    if (this.laden()) can.push(['beam', 2]);
     if (!this.mined && this.t > MINE_FROM && !this.sc.works.some((w) => w.state === 'ok' && (w.phase === 'carry' || w.phase === 'march')) && !this.sc.breached() && this.att().filter((f) => f.active).length >= MINE_MEN && this.sc.weakWall('wall')) can.push(['mine', 1.2]);
     let roll = rng.next() * can.reduce((n, c) => n + c[1], 0);
     for (const [k, w] of can) { roll -= w; if (roll <= 0) { this.begin(k); return; } }
@@ -99,6 +113,8 @@ export class SiegeEvents {
       case 'volley-in': return this.callVolley(this.sc.attackerSide);
       case 'sortie': return this.sallyOut();
       case 'mine': return this.fireTheProps();
+      case 'boil': return this.tip(null);
+      case 'beam': return this.rollBeam();
       default: return this.dropStones();
     }
   }
@@ -313,6 +329,100 @@ export class SiegeEvents {
     const l = Math.hypot(tx - f.x, tz - f.z) || 1;
     f.wantX = (tx - f.x) / l; f.wantZ = (tz - f.z) / l;
     f.wantSpeed = 3.5; f.wantYaw = Math.atan2(f.wantX, f.wantZ); f.anim = 'run';
+    return true;
+  }
+
+  // ---- the cauldron ----
+
+  /** What is in it: as the storm was set up, else by what the place is. */
+  brew(): 'oil' | 'water' | 'sand' | 'none' { return this.sc.setup.boil ?? 'none'; }
+  /** Hot, and somebody left to tip it. */
+  potReady(): boolean { return this.brew() !== 'none' && !this.pour && this.pot.left > 0 && this.pot.cool <= 0 && !this.sc.gateBroken() && this.def().some((f) => f.active); }
+  /** Where the enemy stands thickest before the gate (or the foot of a ladder beside it), if it is worth tipping. */
+  private under(): { x: number; z: number } | null {
+    const s = this.sc.stage(1.8);
+    let n = 0;
+    for (const f of this.att()) if (f.active && !f.onWall && dist(f.x, f.z, s.x, s.z) < POUR_WIDE + 0.6) n += f.isPlayer ? 2 : 1;
+    return n >= 3 ? s : null;
+  }
+
+  /** Over it goes. `by` tips it himself, whether or not anybody stands below. */
+  tip(by: Fighter | null): boolean {
+    if (!this.potReady()) return false;
+    const at = this.under() ?? (by ? this.sc.stage(1.8) : null);
+    if (!at) return false;
+    this.pour = { t: by ? 0.5 : POUR_WARNING, x: at.x, z: at.z, y: this.arena.groundY(at.x, at.z), by };
+    this.pot.left--; this.pot.cool = POUR_AGAIN;
+    this.log.push('boil');
+    const what = this.brew() === 'oil' ? 'boiling oil' : this.brew() === 'sand' ? 'red-hot sand' : 'boiling water';
+    this.tell('danger', `They are tipping ${what} over the gate! Get back!`, `Over with it! ${what[0].toUpperCase()}${what.slice(1)} on their heads!`);
+    return true;
+  }
+
+  private stepPot(dt: number): void {
+    const a = this.arena;
+    this.pot.cool -= dt;
+    const p = this.pour, brew = this.brew();
+    if (p) {
+      p.t -= dt;
+      this.fight.quiet = 0;
+      // it comes down as a sheet, from the height of the parapet
+      if (p.t < 0.45) for (let k = 0; k < 2; k++) a.env.fx.add(brew === 'sand' ? 'chaff' : 'splash', p.x + (a.rng.next() - 0.5) * 3, p.y + 1 + a.rng.next() * 5, p.z + (a.rng.next() - 0.5) * 2, 1.4);
+      if (p.t <= 0) {
+        this.pour = null;
+        a.env.fx.add(brew === 'sand' ? 'dust' : 'steam', p.x, p.y + 0.8, p.z, 3);
+        a.env.fx.add('steam', p.x + 1, p.y + 0.5, p.z, 2);
+        a.env.ctx.events?.emit('noise', { sfx: 'splash', x: p.x, z: p.z, gain: 0.8, reach: 110 });
+        for (const f of this.att()) {
+          if (!f.active || f.onWall) continue;
+          const d = dist(f.x, f.z, p.x, p.z);
+          if (d > POUR_WIDE) continue;
+          // the roof of the ram keeps the most of it off; no shield or mail keeps it out
+          const k = (1.15 - 0.5 * d / POUR_WIDE) * (this.sc.roofed(f) ? 0.4 : 1) * (brew === 'oil' ? 1.35 : 1) * (f.isPlayer ? 0.7 : 1);
+          applyBlow(a, f.isPlayer ? null : p.by, f, { kind: 'burn', dmg: (34 + a.rng.next() * 26) * k, ap: 0.95, how: 'overhead', weapon: 'cauldron', fromX: f.x, fromZ: f.z, melee: false, heightDiff: 1, accuracy: 1 });
+          if (brew === 'oil' && f.active) f.burn = Math.max(f.burn, f.isPlayer ? 1.5 : 3);
+          if (f.active && k > 0.7) a.knockDown(f, 1.8);
+        }
+        if (brew === 'oil') this.slick = { x: p.x, z: p.z, t: OIL_BURNS, tick: 0 };
+      }
+    }
+    const s = this.slick;
+    if (!s) return;
+    s.t -= dt; s.tick -= dt;
+    if (s.tick <= 0) {
+      s.tick = 0.5;
+      for (let k = 0; k < 3; k++) {
+        const b = a.rng.next() * Math.PI * 2, r = 2.4 * Math.sqrt(a.rng.next()), x = s.x + Math.sin(b) * r, z = s.z + Math.cos(b) * r;
+        a.env.fx.add('fire', x, a.groundY(x, z) + 0.15, z, 1.3);
+      }
+      a.env.fx.add('smoke', s.x, a.groundY(s.x, s.z) + 1.4, s.z, 1.2);
+      for (const side of this.fight.sides) for (const f of side.members) if (f.active && !f.onWall && dist(f.x, f.z, s.x, s.z) < 2.5) applyBlow(a, null, f, { kind: 'burn', dmg: 4 + a.rng.next() * 4, ap: 0.9, how: 'low', weapon: 'cauldron', fromX: s.x, fromZ: s.z, melee: false, heightDiff: 0, accuracy: 1 });
+    }
+    if (s.t <= 0) this.slick = null;
+  }
+
+  // ---- the beam ----
+
+  /** A ladder with men on it or at its foot, and somebody on the wall over it. */
+  private laden(): Work | null {
+    return this.sc.works.find((w) => w.kind === 'ladder' && w.phase === 'up' && w.state === 'ok' && !w.playerBusy && (w.climber || w.queue.length >= 2) && w.station
+      && this.def().some((f) => f.active && f.onWall && dist(f.x, f.z, w.station!.x, w.station!.z) < 9)) ?? null;
+  }
+  private rollBeam(): boolean {
+    const w = this.laden();
+    if (!w) return false;
+    this.log.push('beam');
+    const a = this.arena;
+    this.tell('danger', 'A beam comes over the wall, down the ladder!', 'A beam over the side, down their ladder!');
+    a.env.fx.add('chips', w.footX, a.groundY(w.footX, w.footZ) + 1.5, w.footZ, 2.4);
+    a.env.fx.add('impact', w.footX, a.groundY(w.footX, w.footZ) + 0.4, w.footZ, 1.8);
+    for (const f of this.att()) {
+      const on = f === w.climber;
+      if (!f.active || (!on && (f.onWall || dist(f.x, f.z, w.footX, w.footZ) > 2.6))) continue;
+      if (!on && a.rng.next() < 0.4) continue;
+      applyBlow(a, null, f, { kind: 'blunt', dmg: 18 + a.rng.next() * 20, ap: 0.5, how: 'overhead', weapon: 'beam', fromX: f.x, fromZ: f.z, melee: false, heightDiff: 1, accuracy: 1 });
+      if (!on && f.active) a.knockDown(f, 1.6);
+    }
     return true;
   }
 

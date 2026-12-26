@@ -337,11 +337,11 @@ function lowerSun(dir: THREE.Vector3): void {
  * balanced, shadow-filling light of the photo look with a moody, high-contrast one: a low golden sun (#ffd9a0) that throws
  * long shadows, a weak cool slate-blue sky light over a dark earthy bounce, little side fill and dimmer sky reflections, so
  * the shaded side of roofs, walls and hills stays deep and cool; a deeper blue zenith over a warm peach horizon haze, and
- * thicker air so far hills fade into it. Nights and storms are left as they are.
+ * thicker air so far hills fade into it. Nights and storms are left as they are. The realistic look takes it at `strength` 0.6.
  */
-export function gradePixelLook(out: AtmosphereState): AtmosphereState {
+export function gradePixelLook(out: AtmosphereState, strength = 1): AtmosphereState {
   if (out.lightIsMoon) return out;
-  const d = out.day * (1 - out.overcast * 0.7);
+  const d = out.day * (1 - out.overcast * 0.7) * strength;
   if (d <= 0) return out;
   const noon = d * (1 - out.dusk);
   const L = PIXEL_LIGHT;

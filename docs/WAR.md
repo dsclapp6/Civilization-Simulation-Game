@@ -535,6 +535,38 @@ New games (`greatCities`, `src/world/greatsites.ts`) put the great cities on gro
 shore; one on a level shelf cut into a mountainside, the rock going up in steps behind it; the rest on the plain. The line under the clock says which. There are
 more villages as well. Games saved before this keep the world they have. Tests: `tests/world/greatcities.test.ts`.
 
+New games are also larger (`broad`: 20 km across, as against 16): more villages, cities with more streets, walled manors of great families with guards at their doors, a second market, a barracks and a dovecote. Mountain
+roads are graded, so that they no longer fold over themselves. Older saves keep their world and its size.
+
+## Cities at war
+
+A few pairs of great cities of different crowns are always at odds (`src/sim/wilds/fronts.ts`). Sharpened stakes lie before their gates, armed men stand among them, and no stranger gets in on the toll alone: give your
+word, slip the sergeant something, or turn back. Now and then the enemy is at the gate when you come. Go round, or stand with the city: its gate is open to you afterwards.
+
+## The high seat
+
+You take the realm for your lord first. With three places won in war, renown 60 and four men of your own you may tell him that his chair is yours (E on him; `src/sim/hero/usurp.ts`). It is settled there, to the
+death, his household against you and yours. Win, and his places and his host are yours: you serve nobody, name the next town yourself, and hold what you take. Lose, and you are in a dungeon without a lord. In the tale this is the chapter
+*The High Seat*, and you may also leave him his chair.
+
+## The yard
+
+Pells, straw men, quintains and targets are things of their own (`src/combat/dummies.ts`). Stand before one with the right weapon and strike: it rocks, the quintain swings round, the arrow stays in it, and you learn. Next to it in the
+air you learn nothing.
+
+## Walls within walls
+
+In new worlds (`WorldGenOptions.concentric`, saved like the others: old worlds keep the castles they have) a great lord's stone castle has two rings, as at
+Beaumaris and Harlech: a low outer wall with round towers at its corners and along its sides and its own twin-towered gatehouse, and fourteen metres behind it the
+high inner wall with towers of its own (`ringed` in `src/world/layout/castle.ts`). Where the ground is too rough for two it has one.
+
+**The outer gate is the one that is stormed.** The inner one stands open whatever the alert, for the garrison's coming and going, unless its lord has it locked
+(`src/core/wards.ts`, used by the alert, the storm and the army's line).
+
+How a castle is built follows its country: honey ashlar with pale string courses (the Angles), brick on a foot of boulders (the northern plain), pale stone
+in bands (the Franks), dark stone in bands (the west), fieldstone (the north and the isles). All have battered feet, corbelled parapets with
+loops, coped merlons of which one in a dozen is broken, and here and there ivy.
+
 ## By the drain
 
 From level 9 a lord may ask you to open the gates of a city from inside, and a hero in a siege camp can choose it there (**E**, Go in by the drain;
@@ -647,3 +679,44 @@ another man's host (`src/ui/panels/battle.ts`, `src/sim/military/report.ts`). Th
 
 A treaty with the place, or time, calls them off. The War page lists who is after you and the letters so far. A place you hold, your home, and wherever you are standing never fall behind your back:
 those are fought for with you there.
+
+## Engines
+
+Few places know how to build a throwing engine: the greatest city and some of the others, which keep a yard by the barracks with two of
+them standing in it. Its master engineer sells one for £1 11s 8d (380d) to a man who is somebody there; at most three go with a host. They
+stand behind a besieger's camp, and on the open ground within a rich city's walls. Three men serve one, and with those down it is idle until
+others take it up. A stone goes 24 to 175 metres, about one in fifteen seconds, at the walls, the thick of the enemy, the ram, or the engine
+that throws back. Whoever it comes down on is dead under it and those beside him are thrown down. It is seen coming.
+(`src/combat/engines.ts`, `src/sim/military/engines.ts`, `src/sim/wilds/yards.ts`)
+
+Above the gate there are cauldrons, of water, hot sand or, rarely, oil, for whoever is at the ram or at the foot of a ladder.
+
+## In the field
+
+Before the lines meet each general makes his plan: archers up on a rise within reach; a few horse or light foot sent wide to come in on the
+enemy's archers or captain; the best foot kept back as a reserve; and sometimes a retreat that is not one, which turns when the others have
+broken their ranks to run after it. Each is signalled by trumpet. A side that has lost half of itself and is outnumbered draws off in order,
+the archers last. The hero's own men take no part in this: they are his to place. (`src/combat/tactics.ts`, `commander.ts`)
+
+## Word of a host
+
+A place that hears of a host of thirty or more calls in the men of its lord's other lands, and they gather there. Then he chooses by the
+numbers and by his temper: to stand behind the walls with the gates shut, or to march out and meet them on open ground. A host that finds
+more within than it can hope to beat turns back; one that the hero rides with sits down before the walls instead.
+(`src/sim/military/answer.ts`, `src/app/campaign.ts`)
+
+## What a castle is made of
+
+Within: hall, keep, chapel, barracks with an armory behind a partition, stable, smithy, bakehouse, granary, well. Outside the gate: its home
+farm, with six cottages, a barn, a cowshed, a henhouse and strips, and the people who work them. Cities have an infirmary (kept by monks and
+a nun), a slaughterhouse, a second warehouse and a stable besides; towns have barracks, a granary and a stable. This is the world option
+`castleLands`: worlds made before it stay as they were. (`src/world/layout/castle.ts`, `town.ts`, `src/sim/population.ts`)
+
+## From under the floor
+
+The first city the hero takes, he takes for his lord, and not by storm. In free roam the lord (or urging him to it) offers it from level 9;
+in the tale it is the chapter of that name in the fourth act. In by the grating in the bank, along the sewer, up the drain into the castle's
+dungeon, where there is somebody in every cell. The gaoler has the keys. Every prisoner let out comes along; at the armory each of them gets
+a weapon, armor and two levels. Then three of the guard come down the stair, and up in the court there are four to eight more, a bowman among
+them. Then the hall, and its lord. The city goes to the liege and does not count towards a place of his own. The marker leads from one step to
+the next. Captured half way, he can get out of the cell and go on. (`src/sim/hero/stroke.ts`; tests: `tests/sim/hero/missions.test.ts`)

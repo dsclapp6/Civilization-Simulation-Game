@@ -6,7 +6,7 @@ import { LONG } from './strike';
 import { clamp, hash01, sideOf, yawTo } from '../core/math';
 import { gap, type Arena, type Fight } from './arena';
 import { BASH, CHAIN, KICK, styleOf, type Move } from './styles';
-import { D, S, normAngle, type Fighter, type Line } from './fighter';
+import { D, R, S, normAngle, type Fighter, type Line } from './fighter';
 import { absorbRate } from './aiHelpers';
 import { ballisticPitch } from './projectiles';
 import { COUCH_MIN_SPEED, couchable, type AttackKey } from './weapons';
@@ -62,6 +62,7 @@ export function think(a: Arena, f: Fighter, dt: number): void {
 
   // ---- the storm: a man with a job (ram, ladder, wall) is the scene's ----
   if (fight.scene && (f.role !== 0 || fight.scene.events.ducks(f)) && fight.scene.direct(a, f, fight)) return;
+  if (fight.field && f.role === R.Engine && fight.field.engines.crewStep(f)) return;
   // ---- the order of his group (command.ts) ----
   if (f.dMode !== D.Free || f.dTarget !== null) { if (obey(a, f, fight)) return; }
 
@@ -451,7 +452,7 @@ function answer(a: Arena, f: Fighter, t: Fighter, g: number): boolean {
   if (rng.next() > react) return false;
   // a guard drawn wide (by a parry or a feint) cannot come back in time
   const canGuard = f.stamina > 8 && (f.gear.weapon.guard > 0.15 || f.gear.shield !== null) && !f.isAnimal && f.openT <= 0;
-  const dodgeP = f.isAnimal ? 0.55 : clamp(0.18 + 0.03 * (f.agi - 10) + (f.gear.worn > 8 ? -0.12 : 0), 0.05, 0.55);
+  const dodgeP = f.isAnimal ? 0.55 : clamp(0.18 + 0.03 * (f.agi - 10) + (f.gear.worn > 8 ? -0.05 : 0), 0.05, 0.55);
   const r = rng.next();
   if (canGuard && r > dodgeP) {
     f.set(S.Block, 'block');

@@ -13,6 +13,7 @@ import { clamp } from '../../core/math';
 import { formatMoney } from '../money';
 import type { Meeting } from '../wilds/parties';
 import { CRIMES, JOB, T, type Below } from './below';
+import { terms, turnCoat, type Terms } from './turncoat';
 import type { GearSlot, ItemInst } from './types';
 
 export type Why = 'ambush' | 'fell' | 'beaten';
@@ -30,6 +31,8 @@ export interface Bound {
   /** Tricks that failed, by name; what he has promised the gaoler (pence). */
   tries: Record<string, number>;
   owes?: number;
+  /** How he comes out by the door: his price was paid, or he has changed his lord (turncoat.ts). */
+  quit?: 'paid' | 'sworn';
 }
 
 /** Turns of work before the stone comes out. */
@@ -42,7 +45,7 @@ const SULKS = 22;
 type Give = Partial<ActionOption> & Pick<ActionOption, 'id' | 'label'>;
 
 export class BoundScene {
-  private asked: 'wake' | 'gaoler' | 'next' | null = null;
+  private asked: 'wake' | 'gaoler' | 'next' | 'terms' | 'oath' | null = null;
   private line = '';
   private clock = 0;
   /** What the gaoler is doing about him. */
@@ -149,8 +152,15 @@ export class BoundScene {
   left(sid: number): void {
     const { W } = this, H = W.H, d = H.data(), S = W.save(), r = this.rec;
     if (!d || !S || !r) return;
+    const quit = r.quit;
     if (!r.got) this.restore();
     delete S.bound;
+    if (quit) {
+      H.notify('quest', quit === 'paid' ? `They count it twice, and give you a receipt. Your arms, your boots, and the open air.${d.waiting ? ' Your men are waiting to hear your horn.' : ''}` : 'Your arms, your boots, and the open air. The men in the yard nod to you. You are one of theirs.');
+      H.touch();
+      W.sim.requestSave?.('released');
+      return;
+    }
     S.escapes = (S.escapes ?? 0) + 1;
     d.renown += 6;
     H.gainXp(90 + (d.level ?? 1) * 22, 'out of the dungeon');
@@ -200,7 +210,7 @@ export class BoundScene {
       case 'coming':
         if (by('door0', 1.0) || (this.clock > this.until && by('door0', 3))) { this.gaoler = 'here'; face(); this.asked = 'gaoler'; this.line = this.greeting(r); W.ask(); } else if (this.clock > this.until) { go('door0'); this.until = this.clock + 8; }
         break;
-      case 'here': if (this.asked !== 'gaoler') { this.gaoler = 'going'; go('table'); this.until = this.clock + 14; } break;
+      case 'here': if (this.asked !== 'gaoler' && this.asked !== 'terms' && this.asked !== 'oath') { this.gaoler = 'going'; go('table'); this.until = this.clock + 14; } break;
       case 'going': if (by('table', 0.9) || this.clock > this.until) { this.gaoler = 'home'; Z.command(id, { kind: 'perform', anim: 'sit', seconds: 1e7 }); } break;
       case 'in':
         if (by('cell0', 1.5) || this.clock > this.until) { this.gaoler = 'over'; this.until = this.clock + LOOKS; Z.command(id, { kind: 'perform', anim: 'kneel', seconds: 60 }); Z.say(id, 'Up. Let me look at your tongue.', 4); W.H.notify('info', 'He is bending over you, and the door is open behind him.'); }
@@ -230,6 +240,15 @@ export class BoundScene {
     if (what === 'dice') return clamp(0.4 + knows * 0.6 + thief * 1.4 - stale * 0.4, 0.2, 0.85);
     return clamp(0.2 + d.renown / 260 + ((d.held?.length ?? 0) > 0 ? 0.2 : 0) + knows * 0.5 - stale, 0.08, 0.88);
   }
+  /** What the lord of the place wants for him. */
+  terms(): Terms | null { const r = this.rec; return r ? terms(this.W.H, r.sid, r.kept.money) : null; }
+  /** Out by the front door, with everything that is his. */
+  private release(how: 'paid' | 'sworn'): void {
+    const r = this.rec!, g = this.W.gaol();
+    r.quit = how; r.owes = 0;
+    if (g) g.open |= 1;
+    this.W.leave('up');
+  }
   private price(): number { return 60 + 12 * (this.W.H.data()?.level ?? 1); }
 
   meeting(): Meeting | null {
@@ -245,8 +264,30 @@ export class BoundScene {
           { id: 'fever', label: '"I am burning. There is something wrong with me."', detail: `He would have to come in and look. ${pc(this.odds('fever'))}`, enabled: true, tone: 'primary' },
           { id: 'dice', label: '"I will play you for a jug of that wine."', detail: `Through the bars. ${pc(this.odds('dice'))}`, enabled: true },
           { id: 'gold', label: `"${formatMoney(this.price())}, the day I am home, if you forget to turn that key."`, detail: pc(this.odds('gold')), enabled: !r.owes, reason: 'He has your promise already.' },
+          { id: 'terms', label: '"What does your lord want for me?"', detail: 'Silver, or your oath', enabled: true },
           { id: 'anger', label: '"Does your mother know what you do for a living?"', detail: 'He will come in, and not to look at your tongue. You have only your fists', enabled: true, tone: 'danger' },
           { id: 'leave', label: '"Nothing. Go back to your soup."', enabled: true },
+        ],
+      };
+    }
+    if (this.asked === 'terms' || this.asked === 'oath') {
+      const t = this.terms(), p = W.person(this.keeper), d = W.H.data();
+      if (!t || !d) return null;
+      const mine = d.liege ? W.sim.state.persons.get(d.liege) : undefined;
+      if (this.asked === 'oath') return {
+        key: 'oath', title: 'An oath', who: t.name, icon: 'crown',
+        line: `They bring you up as far as the stair. ${t.name} looks at your hands before he looks at your face. "Kneel, and say it so that they can hear it at the back."`,
+        options: [
+          { id: 'swear', label: `Kneel, and swear to ${t.name}`, detail: mine ? `${fullName(mine)} will be your enemy for as long as he lives` : 'You serve nobody now', enabled: true, tone: 'danger' },
+          { id: 'back', label: 'Say nothing', detail: 'Back to the straw', enabled: true },
+        ],
+      };
+      return {
+        key: 'terms', title: 'What you are worth', who: p ? fullName(p) : '', icon: 'coin', line: this.line,
+        options: [
+          { id: 'pay', label: `Pay ${formatMoney(t.price)}`, detail: `Out of the ${formatMoney(t.purse)} they took from you. You go free, with your arms`, enabled: !t.noPay, reason: t.noPay && `${t.noPay} It held ${formatMoney(t.purse)}.`, tone: 'primary' },
+          { id: 'oath', label: `Swear yourself to ${t.name}`, detail: mine ? `You go free, and leave ${fullName(mine)} for good` : 'You go free, and serve him', enabled: !t.noOath, reason: t.noOath },
+          { id: 'back', label: '"I will think about it."', enabled: true },
         ],
       };
     }
@@ -273,6 +314,24 @@ export class BoundScene {
       if (id === 'why') { this.line = `"${CRIMES[g.crimes[1]]?.line ?? 'Nothing.'} And you?"`; return { ok: true, message: '' }; }
       this.asked = null;
       return { ok: true, message: 'Two knocks on the wall. That is a yes.' };
+    }
+    if (asked === 'terms' || asked === 'oath') {
+      const t = this.terms();
+      this.asked = null;
+      if (id === 'oath' && t && !t.noOath) { this.asked = 'oath'; return { ok: true, message: '' }; }
+      if (id === 'pay' && t && !t.noPay) {
+        r.kept.money -= t.price;
+        this.release('paid');
+        return { ok: true, message: `${formatMoney(t.price)}, and you are nobody's guest.` };
+      }
+      if (id === 'swear' && t && !t.noOath) {
+        const was = turnCoat(H, t.lord, (sid, by, why) => W.sim.services.standing?.change(sid, by, why));
+        if (was === null) return { ok: false, message: 'He has changed his mind.' };
+        this.release('sworn');
+        if (was) H.notify('danger', `${was} will hear of it before the week is out. Watch the roads.`);
+        return { ok: true, message: `You are ${t.name}'s man now, and ${this.W.sim.world.settlements[H.data()!.home]?.name ?? 'his seat'} is your home.` };
+      }
+      return { ok: true, message: 'The straw is where you left it.' };
     }
     this.asked = null;
     const man = this.keeper, say = (t: string): void => Z.say(man, t, 5);
@@ -305,6 +364,13 @@ export class BoundScene {
         Z.command(man, { kind: 'goto', x: m.wx, z: m.wz });
         H.touch();
         return { ok: true, message: 'He turns the key the wrong way, looks at the ceiling, and walks off. The others know nothing about it.' };
+      }
+      case 'terms': {
+        const t = this.terms();
+        if (!t) return { ok: false, message: 'He does not know.' };
+        this.asked = 'terms';
+        this.line = `"${formatMoney(t.price)}. He has it written down. ${t.noPay ? 'I counted your purse myself, and you are not going to like the difference. ' : ''}${t.noOath ? 'There is no other way that I know of' : 'Or you go down on one knee. He is short of people who are hard to kill'}."`;
+        return { ok: true, message: '' };
       }
       case 'anger': {
         say('What did you say?');
@@ -342,7 +408,7 @@ export class BoundScene {
     }
     if (c === T.wall) { opt({ id: 'below.next', label: 'Talk through the wall', category: 'talk', priority: 85 }); return true; }
     if (c === T.stone) { opt({ id: 'below.stone', label: (r.stone ?? 0) > 0 ? 'Work at the loose stone' : 'Feel along the stones', seconds: 3.5, anim: 'kneel', priority: 85, preview: (r.stone ?? 0) > 0 ? `It has moved (${r.stone} of ${STONE})` : undefined }); return true; }
-    if (c === T.chest && !r.got) { opt({ id: 'below.gear', label: 'Take back what is yours', seconds: 2, anim: 'kneel', priority: 99, preview: 'Your arms, your armour, your purse and your pack' }); return true; }
+    if (c === T.chest && !r.got) { opt({ id: 'below.gear', label: 'Take back what is yours', seconds: 2, anim: 'kneel', priority: 99, preview: 'Your arms, your armor, your purse and your pack' }); return true; }
     return false;
   }
 

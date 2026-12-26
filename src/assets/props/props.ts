@@ -2,6 +2,7 @@
 // MeshBuilder at the current transform (origin = base centre, front faces +z), so the same
 // code serves library.prop() and building yard decor.
 import type { PropKind } from '../types';
+import { leafShell } from './leaves';
 import { F, Layer, Mat, MeshBuilder, prng, shade, type V2, type V3 } from '../core/builder';
 import { COL } from '../buildings/style';
 import { CIV_PILE_KINDS, CIV_PROPS } from './civProps';
@@ -10,20 +11,20 @@ import { YARD_PILE_KINDS, YARD_PROPS, type YardPropKind } from './yardProps';
 import { glbCauldronPot, glbDecorInto, glbPropInto } from './glbProps';
 
 type WorkPropKind = 'garden_bed' | 'bed_cabbage' | 'bed_onions' | 'bed_leeks' | 'bed_turnips' | 'veg_basket' | 'bread_board' | 'cheese_board'
-  | 'cloth_bolts' | 'anvil_work' | 'dish_pot' | 'pot_rows' | 'leather_rail' | 'target_arrows' | 'berry_bush'
+  | 'cloth_bolts' | 'anvil_work' | 'dish_pot' | 'pot_rows' | 'leather_rail' | 'target_arrows' | 'berry_bush' | 'forage'
   | 'dungeon_head' | 'sewer_mouth' | 'sewer_grate' | 'torch_post' | 'torch_wall' | 'torch_basket';
 type CivPropKind = 'carcass_hook' | 'carcass_hanging' | 'carcass_block' | 'hide_frame' | 'meat_joints' | 'tallow_pot'
-  | 'brick_stack' | 'clay_heap' | 'salt_heap' | 'log_pile' | 'timber_stack' | 'straw_bundles';
+  | 'brick_stack' | 'clay_heap' | 'salt_heap' | 'log_pile' | 'timber_stack' | 'straw_bundles' | 'brush_bed' | 'mask_pole' | 'barricade';
 
 export const PROP_KINDS: PropKind[] = [
   'cart', 'wagon', 'barrel', 'crate', 'sack_pile', 'haystack', 'woodpile', 'stone_pile', 'plank_pile',
   'fence_wattle', 'fence_rail', 'gate', 'trough', 'bench', 'table', 'anvil', 'grindstone', 'loom',
   'market_goods', 'banner_pole', 'wayside_cross', 'gravestone', 'scarecrow', 'beehive', 'archery_target',
-  'pell', 'campfire', 'cauldron', 'plough', 'harrow', 'boat', 'signpost', 'washing_line', 'dung_heap',
+  'pell', 'campfire', 'cauldron', 'plough', 'harrow', 'boat', 'signpost', 'sign_arm', 'washing_line', 'dung_heap',
   'well_bucket', 'lantern_post', 'milestone', 'shrine', 'fence_broken', 'hedgerow', 'field_wall',
   'stook', 'sheaf', 'hay_cock', 'stump', 'logs',
   'carcass_hook', 'carcass_hanging', 'carcass_block', 'hide_frame', 'meat_joints', 'tallow_pot',
-  'brick_stack', 'clay_heap', 'salt_heap', 'log_pile', 'timber_stack', 'straw_bundles',
+  'brick_stack', 'clay_heap', 'salt_heap', 'log_pile', 'timber_stack', 'straw_bundles', 'brush_bed', 'mask_pole', 'barricade',
   // work pass (docs/WORK.md): garden beds and the fresh results of crafts (assets/props/workProps.ts)
   ...(Object.keys(WORK_PROPS) as PropKind[]),
   // working world pass (docs/WORKSHOPS.md): the workshops' yards (assets/props/yardProps.ts)
@@ -395,7 +396,6 @@ const P: Record<PropKind, PropFn> = {
     b.pop();
     if (lod === 0) {
       b.beam([0.35, 0.6, 0.25], [0.6, 0.0, 0.4], 0.04, 0.04, COL.iron);
-      b.box(0.18, 0.8, -0.06, 0.4, 0.84, 0.06, shade(COL.iron, 1.3));
     }
     void r;
   },
@@ -635,17 +635,17 @@ const P: Record<PropKind, PropFn> = {
     void r;
   },
   signpost(b, r, lod) {
-    b.box(-0.07, -0.4, -0.07, 0.07, 2.4, 0.07, { side: WOOD_D, top: WOOD });
-    const n = 2 + Math.floor(r() * 2);
-    for (let i = 0; i < n; i++) {
-      b.push();
-      b.translate(0, 2.1 - i * 0.32, 0);
-      b.rotY(r() * Math.PI * 2);
-      const shape: V2[] = [[0.05, -0.1], [0.75, -0.1], [0.88, 0], [0.75, 0.1], [0.05, 0.1]];
-      b.extrude(shape, -0.025, 0.025, WOOD_L, WOOD);
-      if (lod === 0) b.box(0.15, -0.02, 0.025, 0.65, 0.02, 0.03, WOOD_D);
-      b.pop();
-    }
+    // the post alone, its foot packed with stones: the arms are put on it one by one, each down its own road (world/signs.ts)
+    b.box(-0.075, -0.4, -0.075, 0.075, 2.5, 0.075, { side: WOOD_D, top: WOOD });
+    b.box(-0.11, 2.5, -0.11, 0.11, 2.56, 0.11, { side: WOOD, top: WOOD });
+    if (lod === 0) for (let i = 0; i < 5; i++) { const a = i * 1.26 + r(); b.blob(Math.cos(a) * 0.17, 0.03, Math.sin(a) * 0.17, 0.11, 0.08, 0.1, 0x8a8578, 0.25, 0, i); }
+  },
+  sign_arm(b, r, lod) {
+    // points along +x; the name is written on both faces (villageClutter.ts)
+    const t = (r() - 0.5) * 0.03;
+    const shape: V2[] = [[-0.16, -0.125], [1.12, -0.125 + t], [1.32, t], [1.12, 0.125 + t], [-0.16, 0.125]];
+    b.extrude(shape, 0.076, 0.112, WOOD_L, WOOD);
+    if (lod === 0) for (const y of [-0.06, 0.06]) b.box(-0.02, y - 0.012, 0.112, 0.02, y + 0.012, 0.122, 0x3a3a3c);
   },
   washing_line(b, r, lod) {
     for (const x of [-2, 2]) { post(b, x, 0, 1.9, 0.09); b.box(x - 0.2, 1.75, -0.04, x + 0.2, 1.83, 0.04, WOOD_D); }
@@ -722,7 +722,8 @@ const P: Record<PropKind, PropFn> = {
     for (let i = 0; i < n; i++) {
       const x = -1.3 + (i + 0.5) * (2.6 / n) + (r() - 0.5) * 0.16, h = 0.5 + r() * 0.25, rx = (2.6 / n) * 0.8;
       // dark, as a hedge reads against the sward and the plough: the lit props' colours come out bright
-      b.blob(x, h * 0.7, (r() - 0.5) * 0.12, rx, h * 0.7, 0.42 + r() * 0.08, (_nx, ny) => (ny > 0.4 ? 0x2e4219 : ny > -0.15 ? 0x253616 : 0x1a2710), 0.08, lod === 0 ? 1 : 0, 31 + i);
+      b.blob(x, h * 0.7, (r() - 0.5) * 0.12, rx, h * 0.7, 0.42 + r() * 0.08, (_nx, ny) => (ny > 0.4 ? 0x2e4219 : ny > -0.15 ? 0x253616 : 0x1a2710), 0.08, 0, 31 + i);
+      if (lod === 0) leafShell(b, [x, h * 0.72, 0], [rx, h * 0.76, 0.48], 56, 0.13, 0x4a6a2a, 0x2f471b, r, -0.3);
     }
     if (lod === 0) b.beam([0.4, -0.1, 0.35], [0.5, 0.6, 0.55], 0.06, 0.06, WOOD_D);
   },

@@ -252,6 +252,9 @@ describe('the whole storm', () => {
     for (const id of [...t.attackers, ...t.defenders]) { const f = arena.fighterOf(id)!; f.think = 1e9; f.morale = f.moraleBase = 900; f.wantSpeed = 0; }
     const before = [...t.fort.walls, t.fort.gate, ...t.fort.towers].reduce((s, b) => s + b.damage, 0);
     let stones = 0;
+    // (nobody walks in this test: the crews are set down beside their engines, which do not throw without them)
+    t.r.sim.step(SIM_DT);
+    for (const w of arena.fights.get(t.id)!.scene!.engines.list()) for (const f of w.crew) { f.x = f.px = w.x + 2; f.z = f.pz = w.z; }
     for (let i = 0; i < 20 * 120; i++) {
       t.r.sim.step(SIM_DT);
       stones = Math.max(stones, arena.env.proj.flying.filter((s) => s.kind === 'stone').length);
