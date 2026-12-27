@@ -41,6 +41,31 @@ function duelRig(seed: string, weapon = 'sword') {
   return { r, me, foe, pf, ff, id, yaw: body.yaw };
 }
 
+describe('the leaping strike', () => {
+  const leap = (seed: string, away: number) => {
+    const { r, ff, pf, yaw } = duelRig(seed);
+    const b = r.player!.body()!;
+    ff.x = b.x + Math.sin(yaw) * away; ff.z = b.z + Math.cos(yaw) * away;
+    frame(r, { dodge: true, sprint: true, forward: 1, cameraYaw: yaw });
+    let high = 0, down = false;
+    for (let i = 0; i < 4; i++) { frame(r, { sprint: true, forward: 1, cameraYaw: yaw }); high = Math.max(high, r.player!.body()!.y - 10); }
+    frame(r, { attack: true, sprint: true, forward: 1, cameraYaw: yaw });
+    const name = pf.move?.name;
+    for (let i = 0; i < 24; i++) { frame(r, { forward: i < 8 ? 1 : 0, cameraYaw: yaw }); down ||= ff.st === S.Down; }
+    return { name, high, down, hits: pf.hitsLanded, hurt: ff.hitsTaken };
+  };
+  it('a blow struck from the air floors the man it reaches', () => {
+    let floored = 0, hits = 0;
+    for (let i = 0; i < 6; i++) { const o = leap(`leap${i}`, 3.4); expect(o.name).toBe('Leaping strike'); expect(o.high).toBeGreaterThan(0.4); if (o.hits) hits++; if (o.down) { floored++; expect(o.hurt).toBeGreaterThan(0); } }
+    expect(hits).toBeGreaterThanOrEqual(3);
+    expect(floored).toBeGreaterThanOrEqual(2);
+  });
+  it('and does nothing at all to one it does not', () => {
+    const o = leap('leapfar', 9);
+    expect(o.hits).toBe(0); expect(o.down).toBe(false); expect(o.hurt).toBe(0);
+  });
+});
+
 describe('the player in a fight', () => {
   it('a click swings the sword, shows the blow and lands it on the man in front', () => {
     const { r, ff, pf, yaw } = duelRig('pl-attack');

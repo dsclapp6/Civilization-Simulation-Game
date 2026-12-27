@@ -735,6 +735,30 @@ const SPECS: Record<string, ClipDef> = {
     keys: [{ t: 0, p: { head: [12, 3, 0] } }, { t: 0.6, p: { head: [14, -3, 0], chest: [9, 1, 0] } }],
   },
   // climbing a scaling ladder (facing it, +z): hand over hand to the rungs above, a knee up and a step at a time
+  // off the ground: the push, the knees drawn up with the arms out, the feet reaching down, and the landing on bent legs
+  jump: {
+    dur: 1, loop: false,
+    base: { ...NEUTRAL },
+    keys: [
+      { t: 0, p: { spine: [20, 0, 0], chest: [6, 0, 0], head: [-14, 0, 0], thL: [-52, 0, 4], shL: [84, 0, 0], ftL: [-26, 0, 0], thR: [-48, 0, -4], shR: [80, 0, 0], ftR: [-26, 0, 0], uaL: [34, 0, 14], faL: [-24, 0, 0], uaR: [34, 0, -14], faR: [-24, 0, 0], r: [0, -0.2, 0] } },
+      { t: 0.14, p: { spine: [4, 0, 0], chest: [-2, 0, 0], head: [-8, 0, 0], thL: [10, 0, 4], shL: [14, 0, 0], ftL: [40, 0, 0], thR: [-34, 0, -4], shR: [52, 0, 0], ftR: [20, 0, 0], uaL: [-62, 0, 26], faL: [-46, 0, 0], uaR: [-50, 0, -26], faR: [-46, 0, 0], r: [0, 0, 0] } },
+      { t: 0.4, p: { spine: [14, 0, 0], chest: [6, 0, 0], head: [-8, 0, 0], thL: [-50, 0, 6], shL: [78, 0, 0], ftL: [16, 0, 0], thR: [-66, 0, -6], shR: [74, 0, 0], ftR: [10, 0, 0], uaL: [-34, 0, 48], faL: [-40, 0, 0], uaR: [-34, 0, -48], faR: [-40, 0, 0], r: [0, 0, 0] } },
+      { t: 0.7, p: { spine: [10, 0, 0], chest: [4, 0, 0], head: [2, 0, 0], thL: [-26, 0, 5], shL: [28, 0, 0], ftL: [12, 0, 0], thR: [-34, 0, -5], shR: [34, 0, 0], ftR: [10, 0, 0], uaL: [-18, 0, 40], faL: [-34, 0, 0], uaR: [-18, 0, -40], faR: [-34, 0, 0], r: [0, 0, 0] } },
+      { t: 0.78, p: { spine: [30, 0, 0], chest: [10, 0, 0], head: [-18, 0, 0], thL: [-72, 0, 7], shL: [98, 0, 0], ftL: [-28, 0, 0], thR: [-64, 0, -7], shR: [92, 0, 0], ftR: [-28, 0, 0], uaL: [-8, 0, 30], faL: [-46, 0, 0], uaR: [-8, 0, -30], faR: [-46, 0, 0], r: [0, -0.32, 0] } },
+      { t: 1, p: { r: [0, 0, 0] } },
+    ],
+  },
+  // a hand on it and over: the body leans on the left arm, both legs drawn up and swung past on the right
+  vault: {
+    dur: 0.8, loop: false,
+    base: { ...NEUTRAL },
+    keys: [
+      { t: 0, p: { spine: [24, 0, 0], chest: [8, 0, 0], head: [-16, 0, 0], uaL: [-58, 0, 8], faL: [-18, 0, 0], uaR: [24, 0, -16], faR: [-30, 0, 0], thL: [-10, 0, 4], shL: [30, 0, 0], thR: [-54, 0, -4], shR: [70, 0, 0], r: [0, -0.06, 0] } },
+      { t: 0.24, p: { spine: [30, 0, -20], chest: [10, 0, -10], head: [-18, 0, 16], uaL: [-34, 0, 20], faL: [-4, 0, 0], handL: [-30, 0, 0], uaR: [-30, 0, -62], faR: [-24, 0, 0], thL: [-78, 0, -18], shL: [96, 0, 0], ftL: [24, 0, 0], thR: [-84, 0, -30], shR: [82, 0, 0], ftR: [24, 0, 0], r: [0, 0, 0] } },
+      { t: 0.5, p: { spine: [20, 0, -12], chest: [6, 0, -6], head: [-8, 0, 8], uaL: [6, 0, 26], faL: [-12, 0, 0], uaR: [-34, 0, -46], faR: [-30, 0, 0], thL: [-62, 0, -8], shL: [58, 0, 0], ftL: [12, 0, 0], thR: [-70, 0, -14], shR: [48, 0, 0], ftR: [10, 0, 0], r: [0, 0, 0] } },
+      { t: 0.8, p: { spine: [18, 0, 0], chest: [6, 0, 0], head: [-10, 0, 0], uaL: [-10, 0, 28], faL: [-40, 0, 0], uaR: [-10, 0, -28], faR: [-40, 0, 0], thL: [-40, 0, 5], shL: [52, 0, 0], ftL: [-12, 0, 0], thR: [-30, 0, -5], shR: [44, 0, 0], ftR: [-12, 0, 0], r: [0, -0.1, 0] } },
+    ],
+  },
   climb: {
     dur: 1.1, loop: true,
     base: { ...NEUTRAL, spine: [14, 0, 0], chest: [6, 0, 0], neck: [-14, 0, 0], head: [-16, 0, 0], r: [0, 0, -0.02] },

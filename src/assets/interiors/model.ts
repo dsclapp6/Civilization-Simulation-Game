@@ -65,8 +65,39 @@ export function buildInterior(plan: InteriorPlan): InteriorModel {
   for (const d of plan.doors) if (!d.outer && !d.bars) drawInnerDoorFrame(body, d, s);
   for (const f of plan.furniture) drawFurn(body, glow, f, s, plan.kind);
   if (below) { for (const l of plan.lights) if (l.kind === 'candle') drawCresset(body, glow, plan, l.x, l.y - 0.2, l.z); }
-  else for (const l of plan.lights) if (l.kind === 'candle' && !plan.furniture.some((f) => (f.kind === 'chandelier') && Math.hypot(f.x - l.x, f.z - l.z) < 0.5)) candle(body, glow, l.x, l.y - 0.2, l.z);
+  else for (const l of plan.lights) if (l.kind === 'candle' && !plan.furniture.some((f) => (f.kind === 'chandelier' || f.kind === 'altar') && Math.hypot(f.x - l.x, f.z - l.z) < 0.5)) candle(body, glow, l.x, l.y - 0.2, l.z);
   return { body, glow, panes };
+}
+
+export interface FlameSpot { x: number; y: number; z: number; size: number }
+
+/** Where every fire of an inside burns (its foot, in the plan's own space, and its height): the renderer draws a living flame at each. */
+export function flameSpots(plan: InteriorPlan): FlameSpot[] {
+  const out: FlameSpot[] = [];
+  const below = BELOW.has(plan.kind);
+  for (const f of plan.furniture) {
+    const c = Math.cos(f.yaw), s = Math.sin(f.yaw);
+    const at = (x: number, y: number, z: number, size: number): void => { out.push({ x: f.x + x * c + z * s, y: f.y + y, z: f.z - x * s + z * c, size }); };
+    switch (f.kind) {
+      case 'hearth': at(0, 0.1, 0, 0.5); break;
+      case 'fireplace': at(0, 0.24, 0.05, 0.55); break;
+      case 'forge': at(0, 0.82, 0, 0.45); break;
+      case 'brazier': at(0, f.h - 0.03, 0, 0.42); break;
+      case 'torch': at(0, f.h - 0.03, -f.d / 2 + 0.27, 0.36); break;
+      case 'altar': for (const sz of [-1, 1]) at(0, f.h + 0.32, sz * (f.d / 2) * 0.7, 0.1); break;
+      case 'chandelier': {
+        const y = (plan.kind === 'palace' ? 4.4 : 2.7) + 0.26;
+        for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; at(Math.cos(a) * 0.48, y, Math.sin(a) * 0.48, 0.1); }
+        break;
+      }
+      default: break;
+    }
+  }
+  for (const l of plan.lights) {
+    if (l.kind !== 'candle' || (!below && plan.furniture.some((f) => (f.kind === 'chandelier' || f.kind === 'altar') && Math.hypot(f.x - l.x, f.z - l.z) < 0.5))) continue;
+    out.push({ x: l.x, y: below ? l.y - 0.16 : l.y - 0.19, z: l.z, size: below ? 0.3 : 0.11 });
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -257,6 +288,8 @@ function dedupe(p: V2[]): V2[] {
 function roofUnder(b: MeshBuilder, r: { x0: number; x1: number; z0: number; z1: number }, bl: PBlock, s: CultureStyle): void {
   const boards = shade(s.timber, 1.25), rafter = shade(s.timber, 0.85);
   const e = bl.eave, top = bl.ridge - 0.35;
+  // the ties lie at the eaves, or as collars higher up where they would be in people's faces
+  const tie = Math.max(e - 0.25, bl.ys[bl.ys.length - 1] + 2.1), lift = Math.max(0, (tie + 0.2 - e) / Math.max(0.1, top - e));
   b.state({ layer: Layer.Wall, flags: F.NoAO }, () => {
     if (bl.axis === 'x') {
       const cz = (r.z0 + r.z1) / 2;
@@ -273,7 +306,7 @@ function roofUnder(b: MeshBuilder, r: { x0: number; x1: number; z0: number; z1: 
         b.beam([x, e - 0.05, r.z1 - 0.05], [x, top - 0.06, cz], 0.1, 0.12, rafter);
       }
       // tie beams across every few metres
-      for (let x = r.x0 + 2.2; x < r.x1 - 1; x += 3.2) b.box(x - 0.11, e - 0.25, r.z0, x + 0.11, e - 0.02, r.z1, rafter);
+      if (tie < top - 0.35) for (let x = r.x0 + 2.2; x < r.x1 - 1; x += 3.2) b.box(x - 0.11, tie, r.z0 + (cz - r.z0) * lift, x + 0.11, tie + 0.23, r.z1 + (cz - r.z1) * lift, rafter);
     } else {
       const cx = (r.x0 + r.x1) / 2;
       b.quad([r.x1, e, r.z0], [r.x1, e, r.z1], [cx, top, r.z1], [cx, top, r.z0], boards);
@@ -286,7 +319,7 @@ function roofUnder(b: MeshBuilder, r: { x0: number; x1: number; z0: number; z1: 
         b.beam([r.x0 + 0.05, e - 0.05, z], [cx, top - 0.06, z], 0.1, 0.12, rafter);
         b.beam([r.x1 - 0.05, e - 0.05, z], [cx, top - 0.06, z], 0.1, 0.12, rafter);
       }
-      for (let z = r.z0 + 2.2; z < r.z1 - 1; z += 3.2) b.box(r.x0, e - 0.25, z - 0.11, r.x1, e - 0.02, z + 0.11, rafter);
+      if (tie < top - 0.35) for (let z = r.z0 + 2.2; z < r.z1 - 1; z += 3.2) b.box(r.x0 + (cx - r.x0) * lift, tie, z - 0.11, r.x1 + (cx - r.x1) * lift, tie + 0.23, z + 0.11, rafter);
     }
   });
 }
@@ -404,7 +437,7 @@ function drawStair(b: MeshBuilder, st: PStair, s: CultureStyle): void {
   const w = st.w;
   b.state({ layer: Layer.Detail, flags: F.NoAO }, () => {
     if (st.kind === 'ladder') {
-      for (const c of [0.06, w - 0.06]) b.beam(P(0, st.y0, c), P(len, st.y1 + 0.9, c), 0.07, 0.09, dark);
+      for (const c of [0.06, w - 0.06]) b.beam(P(0, st.y0, c), P(len * (1 + 0.9 / rise), st.y1 + 0.9, c), 0.07, 0.09, dark);
       const n = Math.max(3, Math.round(rise / 0.3));
       for (let i = 1; i <= n; i++) {
         const t = i / (n + 0.4);
@@ -450,7 +483,9 @@ function drawRail(b: MeshBuilder, r: { x0: number; x1: number; z0: number; z1: n
 const LINEN = 0xe2dccb, WOOL = 0x8a3b2e, WOOL2 = 0x3e5a7a, STRAW = 0xc8ab6a, IRON = 0x34302c, CLOTH_GOLD = 0xb8902e;
 
 function candle(b: MeshBuilder, glow: MeshBuilder, x: number, y: number, z: number): void {
-  b.cyl(x, z, y - 0.18, y, 0.025, 0.025, 5, 0xeee6cc);
+  // the stick in its iron dish
+  b.cyl(x, z, y - 0.18, y - 0.15, 0.06, 0.07, 6, IRON);
+  b.cyl(x, z, y - 0.16, y, 0.025, 0.025, 5, 0xeee6cc);
   glow.blob(x, y + 0.04, z, 0.02, 0.045, 0.02, 0xffb347, 0.1, 0, 1);
 }
 
@@ -545,7 +580,7 @@ function drawFurn(b: MeshBuilder, glow: MeshBuilder, f: PFurn, s: CultureStyle, 
           if (f.kind === 'bookcase') for (let k = 0; k < Math.floor(f.w / 0.07) - 1; k++) b.box(-hw + 0.06 + k * 0.07, y, -hd + 0.05, -hw + 0.12 + k * 0.07, y + 0.22 + ((k * 7) % 3) * 0.03, hd - 0.05, [0x7a2a22, 0x2a4a6a, 0x4a3a22, 0x6a5a2a, 0x3a5a3a][(k + i) % 5]);
           else if (f.kind === 'dresser' || f.kind === 'shelf') for (let k = 0; k < 3; k++) b.cyl(-hw + 0.25 + k * (f.w - 0.5) / 2, 0, y, y + 0.16, 0.08, 0.06, 6, [0x9a7a52, 0xc9b28a, 0x7a5a3a][(k + i) % 3]);
           else if (f.kind === 'weapon_rack') for (let k = 0; k < 4; k++) b.beam([-hw + 0.2 + k * (f.w - 0.4) / 3, 0.05, 0], [-hw + 0.2 + k * (f.w - 0.4) / 3, h + 0.4, 0], 0.03, 0.03, k % 2 ? 0x8a8a8a : dark);
-          else for (let k = 0; k < 3; k++) b.box(-hw + 0.2 + k * (f.w - 0.4) / 2 - 0.02, y + 0.1, -0.02, -hw + 0.2 + k * (f.w - 0.4) / 2 + 0.02, y + 0.45, 0.02, IRON);
+          else for (let k = 0; k < 3; k++) b.box(-hw + 0.2 + k * (f.w - 0.4) / 2 - 0.02, y + 0.1, -0.02, -hw + 0.2 + k * (f.w - 0.4) / 2 + 0.02, (h * (i + 1)) / shelves - 0.02, 0.02, IRON);
         }
         break;
       }
@@ -555,7 +590,6 @@ function drawFurn(b: MeshBuilder, glow: MeshBuilder, f: PFurn, s: CultureStyle, 
         b.box(-hw * 0.65, 0, -hd * 0.65, hw * 0.65, 0.04, hd * 0.65, 0x2a2420);
         for (let i = 0; i < 3; i++) b.beam([-0.3 + i * 0.25, 0.08, -0.25], [-0.2 + i * 0.15, 0.12, 0.3], 0.07, 0.07, 0x3a2a1c);
         glow.blob(0, 0.1, 0, hw * 0.45, 0.08, hd * 0.45, 0xff8a2a, 0.25, 1, 7);
-        glow.blob(0.05, 0.25, 0.02, 0.12, 0.2, 0.1, 0xffc85a, 0.2, 0, 8);
         // a pot on a tripod
         for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2 + 0.3; b.beam([Math.cos(a) * 0.45, 0, Math.sin(a) * 0.45], [0, 0.95, 0], 0.03, 0.03, IRON); }
         b.cyl(0, 0, 0.45, 0.7, 0.16, 0.2, 7, IRON);
@@ -585,7 +619,6 @@ function drawFurn(b: MeshBuilder, glow: MeshBuilder, f: PFurn, s: CultureStyle, 
           b.box(-hw, 0.18, -hd, hw, 1.2, -hd + 0.12, shade(stone, 0.6));
           for (let i = 0; i < 3; i++) b.beam([-0.3 + i * 0.25, 0.22, -0.1], [-0.2 + i * 0.15, 0.26, 0.25], 0.08, 0.08, 0x3a2a1c);
           glow.blob(0, 0.24, 0.05, hw * 0.35, 0.07, hd * 0.3, 0xff8a2a, 0.25, 1, 6);
-          glow.blob(0.02, 0.4, 0.05, 0.14, 0.22, 0.1, 0xffc85a, 0.2, 0, 9);
         }
         // the hood: a lintel and the flue narrowing to the wall
         b.box(-hw - 0.05, 1.2, -hd, hw + 0.05, 1.45, hd + 0.04, f.kind === 'forge' ? shade(0x8a6a50, 0.9) : shade(s.timber, 1.0));
@@ -626,7 +659,7 @@ function drawFurn(b: MeshBuilder, glow: MeshBuilder, f: PFurn, s: CultureStyle, 
       }
       case 'hay': case 'sheaves': {
         if (f.kind === 'sheaves') { for (let i = 0; i < 6; i++) b.cyl(-hw + 0.25 + (i % 3) * (f.w - 0.5) / 2, -hd * 0.4 + Math.floor(i / 3) * hd * 0.8, 0, h * (0.8 + (i % 2) * 0.15), 0.18, 0.24, 6, shade(0xd4b45a, 0.9 + (i % 3) * 0.05)); break; }
-        b.blob(0, h * 0.45, 0, hw, h * 0.55, hd, (nx: number, ny: number) => shade(0xc8a85a, 0.85 + ny * 0.12 + nx * 0.03), 0.25, 1, 3);
+        b.blob(0, 0, 0, hw, h, hd, (nx: number, ny: number) => shade(0xc8a85a, 0.85 + ny * 0.12 + nx * 0.03), 0.25, 1, 3);
         break;
       }
       case 'stall': {
@@ -678,15 +711,22 @@ function drawFurn(b: MeshBuilder, glow: MeshBuilder, f: PFurn, s: CultureStyle, 
       case 'chandelier': {
         const y = kind === 'palace' ? 4.4 : 2.7;
         b.cyl(0, 0, y - 0.05, y + 0.05, 0.5, 0.5, 10, IRON, { top: false });
-        b.beam([0, y, 0], [0, y + 2.5, 0], 0.03, 0.03, IRON);
+        b.beam([0, y, 0], [0, Math.max(y + 0.3, h), 0], 0.03, 0.03, IRON);
+        for (const a of [0, Math.PI / 2]) b.beam([-Math.cos(a) * 0.48, y, -Math.sin(a) * 0.48], [Math.cos(a) * 0.48, y, Math.sin(a) * 0.48], 0.03, 0.03, IRON);
         for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; candle(b, glow, Math.cos(a) * 0.48, y + 0.25, Math.sin(a) * 0.48); }
         break;
       }
       case 'cell_bars': for (let i = 0; i <= Math.floor(f.w / 0.15); i++) b.box(-hw + i * 0.15 - 0.015, 0, -0.015, -hw + i * 0.15 + 0.015, h, 0.015, IRON); b.box(-hw, h - 0.08, -0.04, hw, h, 0.04, IRON); b.box(-hw, 1.0, -0.03, hw, 1.06, 0.03, IRON); break;
       case 'block': b.cyl(0, 0, 0, h, hw, hw * 0.95, 9, 0x6a4a34); b.box(-0.2, h, -0.02, 0.15, h + 0.12, 0.02, IRON); break;
       case 'pillar': b.cyl(0, 0, 0, Math.max(3.5, h), hw, hw, 10, mixHex(s.stone, 0xd0c8b8, 0.3)); if (h > 4) { b.taperBox(-hw - 0.02, h - 0.7, -hd - 0.02, hw + 0.02, h, hd + 0.02, -0.25, -0.25, mixHex(s.stone, 0xe0d8c8, 0.4)); b.cyl(0, 0, 0.25, 0.4, hw + 0.08, hw + 0.02, 10, s.stone); } b.box(-hw - 0.05, 0, -hd - 0.05, hw + 0.05, 0.25, hd + 0.05, s.stone); break;
-      case 'bell': b.box(-hw, h + 0.5, -0.06, hw, h + 0.62, 0.06, dark); b.lathe([[0.42, 0], [0.38, 0.15], [0.26, 0.55], [0.2, 0.75], [0, 0.78]], 12, [0x9a7a3a, 0xa88a42]); break;
-      case 'well_head': b.cyl(0, 0, 0, h, hw, hw, 12, s.stone, { top: false }); b.cyl(0, 0, h - 0.05, h, hw * 0.75, hw * 0.75, 12, 0x1a2228, { bottom: false }); break;
+      case 'bell': {
+        // hung in its oak frame, clear of the floor
+        b.box(-hw - 0.1, h + 0.5, -0.08, hw + 0.1, h + 0.64, 0.08, dark);
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.beam([sx * (hw + 0.06), 0, sz * 0.5], [sx * (hw + 0.06), h + 0.55, sz * 0.05], 0.1, 0.1, dark);
+        const up = h + 0.5 - 0.78;
+        b.lathe([[0.42, up], [0.38, up + 0.15], [0.26, up + 0.55], [0.2, up + 0.75], [0.02, up + 0.8]], 12, [0x9a7a3a, 0xa88a42]); break;
+      }
+      case 'well_head': b.cyl(0, 0, 0, h, hw, hw, 12, s.stone, { top: false }); b.cyl(0, 0, h - 0.05, h, hw, hw, 12, 0x1a2228, { bottom: false }); break;
       case 'pot': b.cyl(0, 0, 0, h, hw, hw * 0.8, 7, 0x6a4a3a); break;
       case 'rail': break;
       case 'carpet':
@@ -704,7 +744,8 @@ function drawFurn(b: MeshBuilder, glow: MeshBuilder, f: PFurn, s: CultureStyle, 
         break;
       }
       case 'canopy':
-        // the cloth of estate: a hanging behind the seats and a tester out over them
+        // the cloth of estate: a hanging behind the seats and a tester out over them, on two posts
+        for (const sx of [-1, 1]) b.box(sx * hw * 0.76 - 0.06, 0, -hd - 0.02, sx * hw * 0.76 + 0.06, h, -hd + 0.1, dark);
         b.box(-hw * 0.72, 0.3, -hd, hw * 0.72, h, -hd + 0.06, 0x6a1a20);
         for (const sx of [-0.68, -0.23, 0.23, 0.68]) b.box(sx * hw - 0.03, 0.3, -hd + 0.06, sx * hw + 0.03, h, -hd + 0.075, CLOTH_GOLD);
         b.box(-hw * 0.76, h - 0.12, -hd, hw * 0.76, h, hd, dark);
@@ -716,18 +757,16 @@ function drawFurn(b: MeshBuilder, glow: MeshBuilder, f: PFurn, s: CultureStyle, 
         b.beam([0, h - 0.5, -hd + 0.03], [0, h - 0.36, -hd + 0.2], 0.035, 0.035, IRON);
         b.beam([0, h - 0.62, -hd + 0.09], [0, h - 0.02, -hd + 0.25], 0.055, 0.055, dark);
         glow.blob(0, h + 0.04, -hd + 0.27, 0.075, 0.1, 0.075, 0xff8a2a, 0.2, 0, 5);
-        glow.blob(0, h + 0.15, -hd + 0.28, 0.05, 0.13, 0.05, 0xffc85a, 0.2, 0, 6);
         break;
       case 'brazier':
         for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2 + 0.4; b.beam([Math.cos(a) * hw * 0.9, 0, Math.sin(a) * hw * 0.9], [Math.cos(a) * hw * 0.35, h - 0.25, Math.sin(a) * hw * 0.35], 0.035, 0.035, IRON); }
         b.cyl(0, 0, h - 0.28, h - 0.05, hw * 0.55, hw * 0.95, 9, IRON);
         glow.blob(0, h - 0.02, 0, hw * 0.75, 0.09, hw * 0.75, 0xff8a2a, 0.25, 1, 7);
-        glow.blob(0.03, h + 0.14, 0, 0.11, 0.2, 0.1, 0xffc85a, 0.2, 0, 8);
         break;
       case 'game': {
         // a beam slung over the table with hams, fowl and herbs on it
         b.beam([-hw, 2.35, 0], [hw, 2.35, 0], 0.07, 0.07, dark);
-        for (const sx of [-hw + 0.1, hw - 0.1]) b.beam([sx, 2.35, 0], [sx, 4.4, 0], 0.025, 0.025, IRON);
+        for (const sx of [-hw + 0.1, hw - 0.1]) b.beam([sx, 2.35, 0], [sx, Math.max(2.6, h), 0], 0.025, 0.025, IRON);
         for (let i = 0; i < 6; i++) {
           const x = -hw + 0.3 + (i * (f.w - 0.6)) / 5, ham = (i + Math.floor(f.v * 3)) % 3;
           b.beam([x, 2.35, 0], [x, 2.15, 0], 0.015, 0.015, IRON);

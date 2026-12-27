@@ -15,7 +15,7 @@ import { Biome, CHUNK_SIZE } from '../world/types';
 import { ENTER_RADIUS, LEAVE_RADIUS } from './config';
 import { HORSE_TROT } from './pace';
 import { frontPoint } from './geometry';
-import { BUILDINGS } from '../content/types';
+import { BUILDINGS, type BuildingKind } from '../content/types';
 import { NONE } from '../sim/state';
 import { polyPoint } from './schedule';
 import { St } from './agent';
@@ -96,6 +96,9 @@ export const MAX_LED = 4;
 /** The horses a livery stable keeps at its rail, and where their ids start (clear of the households', the commons' and the wild). */
 const LIVERY_HORSES = 3;
 const LIVERY_ID = 7_000_000;
+/** Riding horses left saddled before the doors people ride to, by the house, and where their ids start. */
+const HITCH_ID = 8_000_000;
+const HITCHED: Partial<Record<string, number>> = { tavern: 2, alehouse: 2, market_hall: 2, guildhall: 1, manor_house: 2, great_hall: 2, keep_stone: 3, palace: 3, barracks: 2 };
 
 /** Between two horses at the rail (m), and from the stable's wall to where they stand. */
 const LIVERY_GAP = 2.2;
@@ -230,6 +233,8 @@ interface Spec {
   livery?: number;
   /** Tied at a rail outside: drawn day and night, stands where it is tied and never steps aside. */
   tethered?: boolean;
+  /** It stands saddled (AnimalDrawItem.tack). */
+  tack?: number;
   /** The way it faces at the rail. */
   yaw?: number;
 }
@@ -257,6 +262,14 @@ export class AnimalSystem {
 
   get count(): number { return this.items.length; }
   list(): readonly ZoneAnimal[] { return this.items; }
+  /** The beasts within touching distance of a point. */
+  near(x: number, z: number): readonly Animal[] {
+    const out = this.close;
+    out.length = 0;
+    for (const a of this.items) if (Math.abs(a.x - x) < 2 && Math.abs(a.z - z) < 2) out.push(a);
+    return out;
+  }
+  private readonly close: Animal[] = [];
   labelOf(an: ZoneAnimal): string {
     const a = an as Animal;
     const base = LABELS[a.kind];
@@ -986,6 +999,7 @@ export class AnimalSystem {
   private moveBy(a: Animal, mx: number, mz: number): void {
     const z = this.zone;
     z.nav.move(a.x, a.z, mx, mz, a.info.radius, this.mr);
+    if (a.info.radius > 0.24 && a.flee <= 0 && a.yoke === 0) z.bodies(a.x, a.z, this.mr, a.info.radius * 0.85, a.y, null, a);
     a.x = this.mr.x; a.z = this.mr.z;
   }
 
@@ -1052,6 +1066,7 @@ export class AnimalSystem {
       animTime: h(3) * 5, moveSpeed: 0, scale: 0.94 + 0.12 * h(4), coat: info.coats[Math.floor(h(5) * info.coats.length) % info.coats.length],
       young, male: h(6) < 0.5, highlight: 0,
     };
+    if (spec.tack) draw.tack = spec.tack;
     const a = new Animal(spec.id, spec.kind, draw);
     // the hero's own horse looks like the kind she is (sim/hero/mounts.ts)
     const own = spec.kind === 'horse' && spec.household ? z.sim.services.hero?.mount?.() : null;
@@ -1189,7 +1204,11 @@ export class AnimalSystem {
     const list = z.state.buildingsAt.get(settlement);
     if (!list) return out;
     for (const b of list) {
-      if (b.kind !== 'stable' || b.household !== NONE || b.owner !== NONE || b.construction < 1) continue;
+      if (b.construction < 1) continue;
+      const hitch = HITCHED[b.kind];
+      if (hitch) { this.hitchedAt(b, hitch, settlement, out); continue; }
+      // (a stable somebody keeps has horses at its rail too: they are for hire like any other)
+      if (b.kind !== 'stable') continue;
       let first = -1;
       for (let i = 0; i < LIVERY_HORSES; i++) if (!this.byId.has(LIVERY_ID + b.id * 4 + i)) { first = i; break; }
       if (first < 0) continue;
@@ -1203,6 +1222,36 @@ export class AnimalSystem {
       }
     }
     return out;
+  }
+
+  /** Before a tavern, a market hall, a lord's door: the horses of those who are inside, saddled and tied, facing the wall. */
+  private hitchedAt(b: { id: number; kind: BuildingKind; x: number; z: number; rot: number }, most: number, settlement: number, out: Spec[]): void {
+    const z = this.zone;
+    const n = Math.min(most, Math.floor(hash01(b.id, Math.floor(z.now), 61) * (most + 1.4)));
+    const def = BUILDINGS[b.kind], side = hash01(b.id, 62) < 0.5 ? -1 : 1;
+    const props = z.sched.yards.of(b as import('../sim/state').BuildingState)?.props ?? [];
+    // clear of the door, one beside the other; where the tables and the tubs have the front, along an end wall
+    const fits = (o: { x: number; z: number; yaw: number }): boolean => {
+      const sx = Math.sin(o.yaw), sz = Math.cos(o.yaw);
+      return [-1.1, 0, 0.9].every((k) => z.nav.walkable(o.x + sx * k, o.z + sz * k) && props.every((q) => Math.hypot(q.x - o.x - sx * k, q.z - o.z - sz * k) > 1.7));
+    };
+    const at = (turn: number, i: number): { x: number; z: number; yaw: number } => {
+      const o = { x: 0, z: 0, yaw: 0 };
+      if (turn === 0) frontPoint(b, side * Math.max(2.4, def.w / 2 - 0.9 - i * 1.5), def.d / 2 + 2.3, o, Math.PI);
+      else frontPoint({ kind: b.kind, x: b.x, z: b.z, rot: b.rot + turn }, (i - (n - 1) / 2) * 1.6, def.w / 2 + 2.3, o, Math.PI);
+      return o;
+    };
+    const turn = [0, side * Math.PI / 2, -side * Math.PI / 2].find((t) => { for (let i = 0; i < n; i++) if (!fits(at(t, i))) return false; return true; });
+    if (turn === undefined) return;
+    for (let i = 0; i < n; i++) {
+      const id = HITCH_ID + b.id * 4 + i;
+      if (this.byId.has(id)) continue;
+      const o = at(turn, i);
+      out.push({
+        id, kind: 'horse', household: 0, owner: 0, settlement, head: 0, shepherd: 0, homeX: o.x, homeZ: o.z, yardR: 0, grazeX: 0, grazeZ: 0, grazeR: 0, hasGraze: false,
+        wild: false, hostile: false, pack: -1, tethered: true, yaw: o.yaw, tack: 1,
+      });
+    }
   }
 
   // ---- wildlife ----

@@ -14,6 +14,7 @@ import { PathBuf, PathQueue, Pathfinder } from './path';
 import { WallWalk, type WalkMove } from './walls';
 import { Interiors, type InteriorSource, type Loaded, type Rung } from './interiors';
 import { Under } from './under';
+import { Things } from './things';
 
 /** How near the edge of the world a swimmer may come (m). */
 const SEA_EDGE = 60;
@@ -136,6 +137,10 @@ export class Nav implements NavApi {
 
   /** The insides near the focus: their floors, stairs, walls, doors and furniture. */
   readonly interiors: Interiors;
+  /** The things that stand about in the open: carts, tables, barrels (docs/INTERIORS.md §Solid things). */
+  readonly things = new Things();
+  /** Where the body being moved is going (NaN = not said): what stands there does not stop him; `light`: things do not stop him at all just now. */
+  goX = NaN; goZ = NaN; light = false;
   /** Under the ground (docs/INTERIORS.md §Below): while the player is down there it answers every question instead of the country. */
   readonly under: Under;
   /** Works set across a road (the stakes before a city at war: sim/wilds/fronts.ts): moving bodies go round them. */
@@ -189,6 +194,7 @@ export class Nav implements NavApi {
   /** Per-frame upkeep: building changes, felled trees, incremental tile building around the focus. */
   update(fx: number, fz: number, budgetMs = NAV_BUILD_BUDGET_MS, checkBuildings = true): void {
     if (this.under.at) return;
+    this.things.refresh();
     this.refreshInteriors(fx, fz);
     if (checkBuildings && this.obstacles.refreshBuildings()) {
       const d = this.obstacles.dirty;
@@ -291,6 +297,7 @@ export class Nav implements NavApi {
       let blocked = false, cx = x, cz = z;
       for (let i = 0; i < n; i++) {
         if (body) this.move1Body(cx, cz, cy, sx, sz, radius, out); else this.move1(cx, cz, sx, sz, radius, out);
+        this.heldByThings(cx, cz, radius, out, y === undefined ? undefined : cy);
         if (out.blocked) blocked = true;
         cx = out.x; cz = out.z;
         if (body) cy = this.floorY(cx, cz, cy);
@@ -298,7 +305,19 @@ export class Nav implements NavApi {
       out.blocked = blocked;
       return out;
     }
-    return body ? this.move1Body(x, z, cy, dx, dz, radius, out) : this.move1(x, z, dx, dz, radius, out);
+    if (body) this.move1Body(x, z, cy, dx, dz, radius, out); else this.move1(x, z, dx, dz, radius, out);
+    this.heldByThings(x, z, radius, out, y);
+    return out;
+  }
+
+  private heldByThings(x: number, z: number, radius: number, out: MoveResult, y: number | undefined): void {
+    if (this.light || this.things.count === 0) return;
+    const own = y !== undefined, r = own ? Math.min(radius, 0.6) : radius;
+    const up = own ? y - this.groundY(x, z) : 0;
+    if (!this.things.hold(x, z, out, r, up, this.goX, this.goZ, !own, own)) return;
+    out.blocked = true;
+    // (never through a wall to get round a barrel)
+    if (own ? this.obstacles.blockedBody(out.x, out.z, radius * 0.8) : this.obstacles.blocked(out.x, out.z, radius * 0.8)) { out.x = x; out.z = z; }
   }
 
   /** One small step of a body near the insides: their collision at its height, and no drop down a stairwell. */

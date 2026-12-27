@@ -142,16 +142,18 @@ export class Packs {
     return { ok: true, message: left ? 'You can carry no more: the rest stays on her.' : undefined };
   }
 
+  /** The colour of his trappers (the player's arms, set by the controller). */
+  colour = 0x7a2a22;
   /** His own horses in the zone wear their saddle and what is tied to it. */
   dress(): void {
     const me = this.me();
     if (!me || !this.sim.services.hero?.active()) return;
-    const mask = this.mask();
+    const mask = this.mask(), horse = this.sim.services.hero.mount?.();
     // (one horse carries it: the one that comes to his whistle, else the first of his)
     let first = 0;
     for (const a of this.deps.zone?.animals?.() ?? []) {
-      const d = (a as unknown as { draw?: { tack?: number } }).draw;
-      if (d && a.kind === 'horse') { const mine = a.owner === me.household; d.tack = mine && !first ? mask : undefined; if (mine) first ||= a.id; }
+      const d = (a as unknown as { draw?: { tack?: number; barding?: number; plate?: boolean; mail?: boolean } }).draw;
+      if (d && a.kind === 'horse' && a.owner === me.household) { { d.tack = first ? undefined : mask; const w = !first && horse?.barded; d.barding = w ? this.colour : undefined; d.plate = w ? horse.armor === 'plate' : undefined; d.mail = w ? horse.armor === 'mail' : undefined; first ||= a.id; } }
     }
   }
 }

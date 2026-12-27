@@ -209,7 +209,7 @@ export class PlayerPort implements PlayerCombatPort {
   step(fr: PlayerCombatFrame, out: PlayerCombatPose): void {
     const a = this.arena;
     out.engaged = false; out.anim = null; out.animTime = 0; out.mainHand = null; out.offHand = null; out.moveScale = 1; out.faceYaw = null;
-    out.aimPitch = null; out.staminaCost = 0; out.effort = 0; out.noSprint = false; out.aiming = false; out.unhorse = false;
+    out.aimPitch = null; out.staminaCost = 0; out.effort = 0; out.noSprint = false; out.aiming = false; out.unhorse = false; out.horseDown = false;
     out.armour = null; out.helmet = null;
     const p = a.env.ctx.state.persons.get(fr.person);
     if (!p || p.death) return;
@@ -306,6 +306,13 @@ export class PlayerPort implements PlayerCombatPort {
   private meleeIntent(pf: Fighter, fr: PlayerCombatFrame): void {
     const a = this.arena;
     const idleLike = pf.st === S.Idle || pf.st === S.Block || pf.st === S.Recover;
+    // off the ground with a weapon out: any press is the leaping strike, and it lands when he does. It must find a man to do anything
+    if (this.attackPending && (fr.air ?? 0) > 0.05 && !fr.mounted && (pf.st === S.Idle || pf.st === S.Block || pf.st === S.Recover)) {
+      if (pf.st !== S.Idle) a.toIdle(pf);
+      this.aimMelee(pf);
+      if (a.throwBlow(pf, 'leap')) { pf.dur = clamp(fr.air!, 0.2, 0.9); pf.dashT = 0; this.attackPending = false; this.quickQueued = false; this.engagedT = ENGAGED_LINGER; pf.cooldown = 0.05; return; }
+      if (pf.stamina < 6) this.winded(pf);
+    }
     if (this.attackPending) {
       // a click in the recovery waits for it (the queue's clock does not run there): the next blow of a chain is not lost
       if (pf.st !== S.Recover) this.pendingFor += fr.dt;
@@ -648,7 +655,7 @@ export class PlayerPort implements PlayerCombatPort {
       const e = this.nearestHostile(pf, 9);
       if (e) out.faceYaw = yawTo(pf.x, pf.z, e.x, e.z);
     }
-    if (pf.unhorse) { out.unhorse = true; pf.unhorse = false; }
+    if (pf.unhorse) { out.unhorse = true; out.horseDown = pf.horseDown; pf.unhorse = false; pf.horseDown = false; }
     // breath spent this step: what the swing cost and what blows took from the guard
     // the step into a blow: he goes in with it, unless he is on him already
     out.lunge = 0;

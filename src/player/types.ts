@@ -209,6 +209,9 @@ export interface PlayerApi {
   hud(): PlayerHud | null;
   /** The interaction target in front of the player, or null. */
   target(): InteractCandidate | null;
+  /** Additive (docs/INTERIORS.md §Sitting): sits him down on a seat; `cup` = seconds of the cup before him. */
+  sitAt?(s: { x: number; y: number; z: number; yaw: number; h: number }): boolean;
+  cup?: number;
   /** All options on the current target (action wheel), enabled first. */
   options(): ActionOption[];
   perform(option: ActionOption): ActionOutcome;
@@ -224,7 +227,7 @@ export interface PlayerApi {
   /** Player body in the world (camera follow), or null while dead / choosing a successor. */
   /** Additive (docs/INTERIORS.md §Ladders): up the ladder at hand inside a building, or down it from its head; false when there is none. */
   climb?(): boolean;
-  body(): { x: number; y: number; z: number; yaw: number; walk?: boolean; /** On the rungs of a ladder inside a building. */ climbing?: boolean; /** In deep water (player/swim.ts). */ swim?: { dive: boolean; air: number; surface: number; deep: number; t: number } | null } | null;
+  body(): { x: number; y: number; z: number; yaw: number; walk?: boolean; sitting?: boolean; /** On the rungs of a ladder inside a building. */ climbing?: boolean; /** In deep water (player/swim.ts). */ swim?: { dive: boolean; air: number; surface: number; deep: number; t: number } | null } | null;
   /** Put the body somewhere (after switching character, debug). With `walkY`, on the wall-walk floor at about that height (a ladder's top, the stairs). */
   placeAt(x: number, z: number, yaw?: number, walkY?: number): void;
 

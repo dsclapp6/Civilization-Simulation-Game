@@ -20,7 +20,7 @@ export const BINDS: readonly BindDef[] = [
   { code: 'KeyG', label: 'Draw or put away the weapon', group: 'Fighting' },
   { code: 'KeyJ', label: 'Strike (also the left button)', group: 'Fighting' },
   { code: 'KeyK', label: 'Guard (also the right button)', group: 'Fighting' },
-  { code: 'Space', label: 'Dodge', group: 'Fighting' },
+  { code: 'Space', label: 'Jump, vault; facing a foe: dodge', group: 'Moving' },
   { code: 'KeyQ', label: 'Class skill', group: 'Fighting' },
   { code: 'KeyV', label: 'Peak skill', group: 'Fighting' },
   { code: 'KeyC', label: 'Command: your men, or the battle', group: 'Fighting' },

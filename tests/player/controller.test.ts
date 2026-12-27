@@ -436,7 +436,7 @@ describe('riding', () => {
     const opts = r.sim.actions.list(r.pid, { kind: 'animal', id: 501 });
     const mount = opts.find((o) => o.id === 'mount')!;
     expect(mount.enabled).toBe(false);
-    expect(mount.reason).toMatch(/not|no one/i);
+    expect(mount.reason).toMatch(/not|no one|waits for him/i);
     expect(r.sim.actions.start(r.pid, mount).ok).toBe(false);
   });
 

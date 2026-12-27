@@ -22,7 +22,7 @@ import { TREE_H, TREE_W, nodeIcon, treeBackdrop, treePlan } from './skillTree';
 import { registerPanel } from './extRegistry';
 
 export const HERO_PANEL = 'hero';
-export type HeroTab = 'story' | 'hero' | 'gear' | 'skills' | 'upgrades' | 'tasks' | 'men' | 'letters' | 'war' | 'bazaar';
+export type HeroTab = 'story' | 'hero' | 'gear' | 'horse' | 'skills' | 'upgrades' | 'tasks' | 'men' | 'letters' | 'war' | 'bazaar';
 
 export const STAT_LABEL: Record<StatKey, string> = {
   attack: 'Attack', armour: 'Armor', hp: 'Health', stamina: 'Stamina', crit: 'Critical chance', critDmg: 'Critical damage',
@@ -345,11 +345,31 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
   const GROUPS: ReadonlyArray<readonly [GearSlot, string]> = [['main', 'Weapons'], ['off', 'Shields and the off hand'], ['body', 'Body armor'], ['head', 'Helmets'], ['hands', 'Gloves'], ['feet', 'Boots'],
     ['cloak', 'Cloaks'], ['ring', 'Rings'], ['amulet', 'Amulets']];
 
+  /** The quick bar's six places: click one, then what goes in it. */
+  let barSel = -1;
+  const barRows = (): HTMLElement[] => {
+    const bar = hero?.bar?.();
+    if (!bar?.length) return [];
+    const put = (id: string | null): void => { hero!.setBar?.(barSel, id); barSel = -1; render(); };
+    const rows: HTMLElement[] = [heading('Quick bar', 'hand'), h('div.mu-barset', { role: 'group', 'aria-label': 'Quick bar' }, ...bar.map((i, k) => {
+      const b = h<HTMLButtonElement>('button.mu-barset-it', { type: 'button', class: barSel === k ? 'sel' : '', 'aria-label': `Place ${k + 1}: ${i?.label ?? 'empty'}` },
+        h('span.k', null, String(k + 1)), icon(i?.icon ?? 'plus', 20), h('span.t', null, i?.label ?? 'Empty'));
+      b.addEventListener('click', () => { barSel = barSel === k ? -1 : k; render(); });
+      return b;
+    }))];
+    if (barSel >= 0) rows.push(h('div.mu-barpick', null, h('span.mu-small.mu-dim', null, `Put in place ${barSel + 1}:`),
+      ...(hero!.barChoices?.() ?? []).map((i) => button(`${i.label}${i.n ? ` (${i.n})` : ''}`, { size: 'small', icon: i.icon, variant: 'ghost', onClick: () => put(i.id) })),
+      button('Nothing', { size: 'small', icon: 'cross', variant: 'ghost', onClick: () => put('') }),
+      button('Let the game choose', { size: 'small', icon: 'sparkle', variant: 'ghost', onClick: () => put(null) })));
+    return rows;
+  };
+
   const gearTab = (v: HeroView): HTMLElement[] => {
     dollView = v;
     const out: HTMLElement[] = [
       h('div.mu-gear', null, h('div.mu-gear-col', null, ...LEFT.map((s) => slotTile(v, s))), dollCard, h('div.mu-gear-col.right', null, ...RIGHT.map((s) => slotTile(v, s)))),
     ];
+    out.push(...barRows());
     const sel = bagFilter === 'all' ? null : v.equip.find((e) => e.slot === bagFilter)?.item;
     if (sel) out.push(itemLine(sel, [
       ...(v.here.shop === 'smith' ? [button('Reforge', { size: 'small', icon: 'anvil', tip: 'One level up, for silver', onClick: () => say(hero!.reforge(sel.uid)) })] : []),
@@ -385,6 +405,33 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
     goods ??= bagView(ctx, { inside: true });
     goods.render();
     out.push(heading('Food and goods', 'bag'), goods.el);
+    return out;
+  };
+
+  // ---- the horse (docs/HERO.md §Your horse) ----
+
+  const HARNESS_ICON = { armor: 'armour', saddle: 'horse', bags: 'bag' } as const;
+  const horseTab = (v: HeroView): HTMLElement[] => {
+    const q = v.horse, out: HTMLElement[] = [];
+    if (!q) return [empty('You have no horse.', { icon: 'horse' })];
+    const row = (ic: 'armour' | 'horse' | 'bag', name: string, facts: string, about: string, side: Array<HTMLElement | null>, bad?: string | null): HTMLElement => h('div.mu-prow', null,
+      h('span.mu-prow-ico', null, icon(ic, 18)),
+      h('div.mu-prow-main', null, h('div.mu-prow-name', null, h('b', null, name)), facts ? h('div.mu-prow-sub', null, facts) : null, h('div.mu-prow-sub.mu-dim', null, about), bad ? h('div.mu-prow-sub.mu-bad', null, bad) : null),
+      ...side.filter((x): x is HTMLElement => !!x));
+    const cap = (s: string): string => s[0].toUpperCase() + s.slice(1);
+    if (q.name) {
+      out.push(row('horse', cap(q.name), `${q.hp} health · ${q.pace}% speed`, cap(q.about), []));
+      out.push(h('div.mu-ggroup', null, q.slots.map((s) => `${s.label}: ${s.item ? s.item.toLowerCase() : 'none'}`).join('  ·  ')));
+      if (q.own.length) out.push(heading('Her harness', 'armour'));
+      for (const it of q.own) out.push(row(HARNESS_ICON[it.slot], it.name, it.facts, cap(it.about), [it.on ? chip('on her', 'green', 'check') : null,
+        button(it.on ? 'Take off' : 'Put on', { size: 'small', variant: it.on ? 'ghost' : undefined, onClick: () => say(hero!.wearHarness(it.id)) })]));
+    } else out.push(empty('You have no horse.', { icon: 'horse' }));
+    const shop = q.shop;
+    if (!shop) { out.push(h('div.mu-small.mu-dim', null, 'A stable keeper sells horses, armor for them, saddles and bags.')); return out; }
+    if (shop.harness.length) out.push(heading(`Harness for sale in ${shop.name}`, 'coin'));
+    for (const it of shop.harness) out.push(row(HARNESS_ICON[it.slot], it.name, it.facts, cap(it.about), [button(formatMoney(it.price), { size: 'small', icon: 'coin', disabled: !!it.why, tip: it.why ?? 'Buy it and put it on her', onClick: () => say(hero!.buyHarness(it.id)) })], it.why));
+    if (shop.horses.length) out.push(heading(`Horses for sale in ${shop.name}`, 'horse'));
+    for (const it of shop.horses) out.push(row('horse', cap(it.name), it.facts, cap(it.about), [button(formatMoney(it.price), { size: 'small', icon: 'coin', disabled: !!it.why, tip: it.why ?? 'Your old horse goes in part payment', onClick: () => say(hero!.buyMount(it.tier)) })], it.why));
     return out;
   };
 
@@ -718,6 +765,7 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
     { id: 'story', label: 'Story', icon: 'book', tip: 'The tale: chapters, side quests, the chronicle' },
     { id: 'hero', label: 'Hero', icon: 'user', tip: 'Level, stats, your lord' },
     { id: 'gear', label: 'Gear and bag', icon: 'bag', tip: 'What you wear, your pack, and the goods you carry' },
+    ...(first?.horse?.name || first?.horse?.shop || tab === 'horse' ? [{ id: 'horse', label: 'Horse', icon: 'horse' as const, tip: 'Your horse, what she wears, and what a stable sells' }] : []),
     { id: 'skills', label: 'Skills', icon: 'sparkle', tip: 'The class tree, and what money can teach you' },
     { id: 'tasks', label: 'Tasks', icon: 'scroll', tip: 'Missions, jobs, abbey tasks' },
     ...(showMen ? [{ id: 'men', label: 'Men', icon: 'users' as const, tip: 'Who follows you, who stays where, and a pigeon to call them' }] : []),
@@ -733,7 +781,7 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
     tabBar.set(tab === 'upgrades' ? 'skills' : tab);
     tabBar.badge('skills', v.points || null);
     tabBar.badge('story', v.story?.scene ? '!' : null);
-    const rows = tab === 'story' ? storyTab(v) : tab === 'hero' ? heroTab(v) : tab === 'gear' ? gearTab(v) : tab === 'skills' || tab === 'upgrades' ? [...skillsTab(v), ...upgradesTab(v)] : tab === 'men' ? menTab(v) : tab === 'letters' ? lettersTab(v) : tab === 'war' ? warTab(v) : tab === 'bazaar' ? bazaarTab(v) : tasksTab(v);
+    const rows = tab === 'story' ? storyTab(v) : tab === 'hero' ? heroTab(v) : tab === 'gear' ? gearTab(v) : tab === 'horse' ? horseTab(v) : tab === 'skills' || tab === 'upgrades' ? [...skillsTab(v), ...upgradesTab(v)] : tab === 'men' ? menTab(v) : tab === 'letters' ? lettersTab(v) : tab === 'war' ? warTab(v) : tab === 'bazaar' ? bazaarTab(v) : tasksTab(v);
     const keep = content.scrollTop;
     content.replaceChildren(...rows);
     content.scrollTop = keep;

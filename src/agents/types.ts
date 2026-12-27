@@ -161,6 +161,8 @@ export interface NavApi {
   walkMove?(x: number, z: number, dx: number, dz: number, y: number, out: { x: number; z: number; y: number; blocked: boolean; fell: boolean }): { x: number; z: number; y: number; blocked: boolean; fell: boolean };
   /** Additive: the wall beyond a tower for a guard who goes straight through it, or null. */
   beyondTower?(x: number, z: number, y: number, dx: number, dz: number): { x: number; z: number; y: number } | null;
+  /** Additive (docs/INTERIORS.md §Solid things): what stands about in the open, solid to moving bodies. */
+  things?: import('./nav/things').Things;
   /** Additive: along the wall-walk through a tower by its doors there: where a body walking at one comes to stand, or null. */
   /** Additive (docs/WAR.md §Cities at war): works set across a road, solid to moving bodies; the wilds system sets them. */
   works?: ReadonlyArray<{ x: number; z: number; rot: number; hw: number; hd: number }>;
@@ -255,6 +257,8 @@ export interface ZoneApi {
   say(person: PersonId, text: string, seconds?: number): void;
   /** The player's body: position is read every step, draw item is included in the view. */
   attachPlayer(person: PersonId, draw: CharacterDrawItem): void;
+  /** Additive (docs/INTERIORS.md §Solid things): the player's step from (x0, z0) to `p` held out of people and beasts; true when he met one. */
+  firm?(x0: number, z0: number, p: { x: number; z: number }, r: number, y: number, dt: number): boolean;
   detachPlayer(): void;
   /** Re-place everyone at their schedule positions (after sleep/wait skips, travel, load, switch). */
   resync(): void;

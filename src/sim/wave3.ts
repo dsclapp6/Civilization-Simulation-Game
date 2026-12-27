@@ -149,6 +149,8 @@ export interface PlayerCombatFrame {
   dodgeT: number;
   /** How long the whole of this dodge lasts (absent = the quick step, 0.42 s). */
   dodgeDur?: number;
+  /** Seconds until his feet are on the ground again (0 or absent = they are). */
+  air?: number;
   stamina: number;
   staminaMax: number;
   /** A timed action, conversation, mount lock or encounter holds the body. */
@@ -182,6 +184,8 @@ export interface PlayerCombatPose {
   aiming: boolean;
   /** The rider has been thrown (the horse went down). */
   unhorse: boolean;
+  /** It was her fall that threw him: she lies there. */
+  horseDown?: boolean;
   /** Armour and helmet the player's equipment shows (so the character looks as protected as they are). */
   armour: string | null;
   helmet: string | null;
@@ -475,7 +479,7 @@ export interface WildsApi {
   served?(): number;
   twoHouses?(settlement: number): boolean;
   /** Additive (docs/ROADS.md §The horse's load): what the hero's horse carries, and what it costs her and him in pace. */
-  packs?: { mask(): number; pace(): number; stride(): number; weight(): number };
+  packs?: { mask(): number; pace(): number; stride(): number; weight(): number; /** The colour of the trappers his horses wear. */ colour?: number };
   /** Additive (docs/ROADS.md §Tents): the tents about a walker, whose canvas stops him. */
   tents?: { about(x: number, z: number): ReadonlyArray<{ x: number; z: number; rot: number; level: number }> };
 }

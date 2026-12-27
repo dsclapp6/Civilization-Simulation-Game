@@ -95,6 +95,7 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
   const env: ArenaEnv = {
     ctx: sim, book, zone, economy, social, gearEnv, fx, proj,
     playerBody: () => (player ? player.body() : null),
+    playerMount: () => (player as unknown as { draw?: { mount?: { coat: number; barding?: number; plate?: boolean; mail?: boolean } } } | null)?.draw?.mount ?? null,
     notify,
     wind: () => { const w = sim.view.weather(); return { x: w.windX, z: w.windZ }; },
     fightsChanged: () => syncFightState(),

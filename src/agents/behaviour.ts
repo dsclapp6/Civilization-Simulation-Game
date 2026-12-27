@@ -383,6 +383,8 @@ function restLook(a: Agent): void {
 // walking
 // ---------------------------------------------------------------------------------------------
 
+const corner = { x: 0, z: 0 };
+
 function walk(z: Zone, a: Agent, dt: number): void {
   if (a.pathI >= a.pathN) { arrive(z, a); return; }
   let wx = a.path[a.pathI * 2], wz = a.path[a.pathI * 2 + 1];
@@ -396,7 +398,24 @@ function walk(z: Zone, a: Agent, dt: number): void {
     wx = a.path[a.pathI * 2]; wz = a.path[a.pathI * 2 + 1];
     dx = wx - a.x; dz = wz - a.z; dist = Math.sqrt(dx * dx + dz * dz);
   }
+  // (a way that leads through a barrel: what lies beyond it is made for)
+  const seen = a.distFocus < 90 && z.zoneT >= a.light, things = z.nav.things;
+  if (seen && a.pathI < a.pathN - 1 && dist < 3 && things.covers(wx, wz, a.radius)) {
+    a.pathI++;
+    wx = a.path[a.pathI * 2]; wz = a.path[a.pathI * 2 + 1];
+    dx = wx - a.x; dz = wz - a.z; dist = Math.sqrt(dx * dx + dz * dz);
+  }
   if (dist < 1e-4) return;
+  // round the carts, tables and barrels in between
+  const body = a.mounted ? 0.55 : a.radius;
+  if (seen && (z.zoneT >= a.cornT || Math.hypot(a.cornX - a.x, a.cornZ - a.z) < 0.12)) {
+    a.cornT = z.zoneT + 0.22;
+    a.corner = things.detour(a.x, a.z, wx, wz, body, a.tx, a.tz, corner, (x, y) => !z.nav.obstacles.blocked(x, y, a.radius));
+    if (a.corner) { a.cornX = corner.x; a.cornZ = corner.z; }
+  }
+  if (seen && a.corner) {
+    dx = a.cornX - a.x; dz = a.cornZ - a.z; dist = Math.max(1e-3, Math.sqrt(dx * dx + dz * dz));
+  }
   const lastLeg = a.pathI === a.pathN - 1;
   // a walk with a time to be there by: the pace is looked at again about once a second
   if (a.scheduled) {
@@ -432,7 +451,13 @@ function walk(z: Zone, a: Agent, dt: number): void {
   let sp2 = sp;
   if (sp > cap) { vx *= cap / sp; vz *= cap / sp; sp2 = cap; }
   const mr = z.mr;
+  z.nav.goX = a.tx; z.nav.goZ = a.tz; z.nav.light = !seen;
   z.nav.move(a.x, a.z, vx * dt, vz * dt, a.radius, mr);
+  z.nav.goX = z.nav.goZ = NaN; z.nav.light = false;
+  // nobody walks through anybody (after a while in a crush they squeeze by)
+  if (a.distFocus < 60 && a.stuck < 1.8) z.bodies(a.x, a.z, mr, a.mounted ? 0.5 : 0.25, a.y, a, null);
+  const got = Math.hypot(mr.x - a.x, mr.z - a.z) / Math.max(1e-4, dt);
+  a.real += (got - a.real) * Math.min(1, dt * 6);
   a.x = mr.x; a.z = mr.z;
   // walkers who have left the area people can see finish their trip out of sight
   if (a.control === 'ai' && a.distFocus > SEEN_RADIUS + 10 && a.pathN > 0) {
@@ -445,9 +470,12 @@ function walk(z: Zone, a: Agent, dt: number): void {
   a.yaw = turnToward(a.yaw, Math.atan2(vx, vz), TURN_RATE * dt);
   // animation: the clip follows the ground speed (the run clip only when really running; the far-off speed-up is not shown)
   if (a.overlay === '' && !a.mounted) {
-    const real = sp2 / wp;
+    const real = Math.min(sp2, a.real * 1.15) / wp;
+    // (held up: he stands and waits, he does not tread on the spot)
+    if (a.real < 0.18 && sp2 > 0.3 && a.stuck > 0) setAnim(a, 'idle'); else {
     const run = a.draw.anim === 'run' ? real > RUN_CLIP_OFF : real > RUN_CLIP_ON;
     setAnim(a, run ? 'run' : a.draw.carry !== 'none' ? 'carry_walk' : 'walk');
+    }
   }
   // stuck? (walking into something that will not give)
   a.progT += dt;
@@ -466,6 +494,7 @@ function unstick(z: Zone, a: Agent): void {
   const toGoal = Math.hypot(a.tx - a.x, a.tz - a.z);
   const seen = a.distFocus <= SEEN_RADIUS + 10;
   if ((a.stuck >= 1.8 && a.stuck < 2.7) || (a.stuck >= 5 && a.stuck < 5.9)) { goTo(z, a, a.tx, a.tz, a.paceScale, a.scheduled); return; }
+  if (a.stuck >= 2.7 && a.stuck < 3.6) a.light = z.zoneT + 4;
   if (a.stuck >= 3.6 && a.stuck < 4.5) a.pathI = Math.min(a.pathN - 1, a.pathI + 1);
   if (a.stuck < 7) return;
   if (toGoal < 4.5) { arrive(z, a); return; }
@@ -623,6 +652,19 @@ const APART = 0.62;
  * Nobody stands where somebody stands: whoever comes to a place that is taken (or finds the player in it) goes to the nearest free ground
  * beside it. The one who has it by his work, or was the first of the two on the parish roll, keeps it.
  */
+/** The player walks at him where he stands: a step to the side, out of the way he presses (hx, hz). */
+export function stepAside(z: Zone, a: Agent, hx: number, hz: number): boolean {
+  if (a.control !== 'ai' || a.st !== St.Idle || a.seat > 0 || a.mounted || a.elev > 0.5 || a.hitched) return false;
+  for (const [s, f] of [[0.9, 0.2], [-0.9, 0.2], [0.8, 0.8], [-0.8, 0.8], [0, 1.1]]) {
+    const x = a.x + hz * s + hx * f, y = a.z - hx * s + hz * f;
+    if (!z.nav.walkable(x, y) || z.nav.obstacles.blocked(x, y, 0.3) || z.nav.things.covers(x, y, 0.2)) continue;
+    a.tx = x; a.tz = y;
+    a.setDirect(x, y); a.st = St.Walk; a.paceScale = 1;
+    return true;
+  }
+  return false;
+}
+
 function apart(z: Zone, a: Agent): void {
   if (z.zoneT < a.apartT) return;
   a.apartT = z.zoneT + 0.45 + 0.2 * hash01(a.personId, 9);

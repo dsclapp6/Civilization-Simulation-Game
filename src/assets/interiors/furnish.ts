@@ -144,9 +144,17 @@ class Fill {
   }
 
   /** A torch in a bracket on the wall, and its light. */
-  torch(s: Side, at: number): void {
+  torch(s: Side, at: number): boolean {
     const it = this.wall(s, at, 'torch', 0.3, 0.34, 2.05, 0.0, false);
+    // it wants a wall behind it at that height, not an arch or an open side
+    const bx = it ? it.x - Math.sin(it.yaw) * 0.25 : 0, bz = it ? it.z - Math.cos(it.yaw) * 0.25 : 0;
+    if (it && (!this.pc.plan.solids.some((q) => q.y0 < this.y + 1.5 && q.y1 > this.y + 1.9 && contains(q, bx, bz, 0.03))
+      || this.pc.plan.windows.some((w) => w.y < this.y + 2.2 && w.y + w.h > this.y + 1.3 && Math.hypot(w.x - it.x, w.z - it.z) < w.w / 2 + 0.5))) {
+      this.pc.plan.furniture.pop();
+      return at < 0.7 ? this.torch(s, at + 0.17) : false;
+    }
     if (it) this.light(it.x + Math.sin(it.yaw) * 0.25, this.y + 2.1, it.z + Math.cos(it.yaw) * 0.25, 'brazier', 6.5);
+    return !!it;
   }
 
   spot(x: number, z: number, yaw: number, use: SpotUse, seat?: number, head = false, y = this.y): void {
@@ -294,6 +302,13 @@ function partition(pc: PlanCtx, b: Block, k: number, rect: PRect, axis: 'x' | 'z
   if (!(at === at)) return null;
   const sl = axis === 'x' ? rect.z0 : rect.x0, sh = axis === 'x' ? rect.z1 : rect.x1;
   door = Math.max(sl + 0.55, Math.min(sh - 0.55, door));
+  // (nor does it open on the back of a flight of stairs)
+  const shut = (d: number): boolean => pc.plan.stairs.some((st) => (st.from === lvl0 || st.to === lvl0)
+    && overlaps(st, axis === 'x' ? { x0: at - 0.8, x1: at + 0.8, z0: d - 0.5, z1: d + 0.5 } : { x0: d - 0.5, x1: d + 0.5, z0: at - 0.8, z1: at + 0.8 }));
+  for (let i = 1; i < 60 && shut(door); i++) {
+    const c = door0 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.2;
+    if (c >= sl + 0.55 && c <= sh - 0.55 && !shut(c)) door = c;
+  }
   const y0 = b.ys[k], y1 = b.ys[k] + Math.min(b.hs[k], 3.2);
   const dw = 0.9;
   const lvl = b.lv[k];
@@ -512,6 +527,7 @@ export function furnish(pc: PlanCtx): void {
     const room = newRoom(pc, b, k, d.rect, d.name, b.lv[k], b.ys[k], ceil);
     fillRoom(pc, new Fill(pc, room, b), d.type);
   }
+  settleLights(pc);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1032,6 +1048,64 @@ function fillRoom(pc: PlanCtx, f: Fill, type: string): void {
     case 'belfry': f.put('bell', f.cx, f.cz, 0, 0.9, 0.9, 1.1, true, false); break;
     default: break;
   }
+}
+
+/** The height of the flat top of what a candle may stand on (model.ts drawFurn). */
+function topOf(f: PFurn): number {
+  switch (f.kind) {
+    case 'table': case 'trestle': case 'high_table': return 0.74;
+    case 'desk': case 'kneading': return 0.82;
+    case 'counter': return 0.95;
+    case 'chest': case 'workbench': case 'barrel': return f.h;
+    default: return 0;
+  }
+}
+
+/**
+ * No light hangs in the air: a candle stands on the nearest table, chest or barrel of its room (the altar has its own); with none to
+ * stand on, a torch burns in a bracket on the wall instead, or the light is not there. Hanging lights keep to their chandeliers, whose
+ * chains reach the roof.
+ */
+function settleLights(pc: PlanCtx): void {
+  const plan = pc.plan;
+  const was = plan.lights.splice(0);
+  for (const f of plan.furniture) if (f.kind === 'chandelier' || f.kind === 'game') f.h = ceilingAt(pc, f.x, f.z, f.y) - f.y;
+  const taken = new Set<PFurn>();
+  for (const l of was) {
+    const by = (k: FurnKind, r: number): boolean => plan.furniture.some((f) => f.kind === k && Math.abs(f.y - l.y) < 5 && Math.hypot(f.x - l.x, f.z - l.z) < r);
+    if (l.kind !== 'candle' || by('chandelier', 0.5) || by('altar', 0.4)) { plan.lights.push(l); continue; }
+    const room = plan.rooms.filter((r) => contains(r, l.x, l.z, 0.05) && l.y > r.y - 0.1 && l.y < r.y + 4.5).sort((a, b) => b.y - a.y)[0];
+    if (!room) continue;
+    let on: PFurn | null = null, bd = 5;
+    for (const f of plan.furniture) {
+      if (!topOf(f) || taken.has(f) || Math.abs(f.y - room.y) > 0.6 || !contains(room, f.x, f.z, 0)) continue;
+      // (a table before a chest)
+      const d = Math.hypot(f.x - l.x, f.z - l.z) + (topOf(f) < 0.7 ? 1.5 : 0);
+      if (d < bd) { bd = d; on = f; }
+    }
+    if (on) {
+      taken.add(on);
+      const u = on.w > 0.9 ? on.w * 0.18 : 0;
+      plan.lights.push({ ...l, x: on.x + Math.cos(on.yaw) * u, z: on.z - Math.sin(on.yaw) * u, y: on.y + topOf(on) + 0.36 });
+      continue;
+    }
+    const fill = new Fill(pc, room, null);
+    for (const s of ['nz', 'px', 'nx', 'pz'] as Side[]) if (fill.torch(s, 0.5)) break;
+  }
+}
+
+/** The underside of the roof or of the floor over a point of a room at `y`. */
+function ceilingAt(pc: PlanCtx, x: number, z: number, y: number): number {
+  let best = Infinity;
+  for (const b of pc.blocks) {
+    if (!contains(b.rects[0], x, z)) continue;
+    const up = b.ys.find((q, k) => q > y + 1.8 && !b.skip.has(k));
+    if (up !== undefined) { best = Math.min(best, up - 0.05); continue; }
+    const r = b.rects[b.rects.length - 1];
+    const u = b.axis === 'x' ? Math.abs(z - (r.z0 + r.z1) / 2) / ((r.z1 - r.z0) / 2) : Math.abs(x - (r.x0 + r.x1) / 2) / ((r.x1 - r.x0) / 2);
+    best = Math.min(best, b.eave + (b.ridge - 0.35 - b.eave) * (1 - Math.min(1, u)));
+  }
+  return best < Infinity ? best : y + 5.2;
 }
 
 function altarAt(f: Fill, s: Side): void {

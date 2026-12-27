@@ -312,6 +312,15 @@ export interface HeroSave {
   torches?: number;
   /** What kind of horse he has (mounts.ts HORSES); absent = none of his own. */
   mount?: number;
+  /** What he has for her to wear, and what she has on (mounts.ts HARNESS). */
+  harness?: string[];
+  /** The bandages of his first pack have been given. */
+  dressed?: number;
+  /** The day (absDay) his horse can be ridden again after she went down under him. */
+  mends?: number;
+  /** What he put in the places of the quick bar (quick.ts): place → id; '' = left empty; no entry = the game's choice. */
+  bar?: Record<number, string>;
+  tackOn?: Partial<Record<import('./mounts').HarnessSlot, string>>;
   /** Treaties he has signed with other places (treaties.ts). */
   treaties?: Treaty[];
   /** The wars of others: the next host, the letters, and who is after him (tide.ts). */
@@ -414,7 +423,9 @@ export interface HeroApi {
   blessing?(): { what: string; until: number } | null;
   beastLevel?(animal: number, x: number, z: number): number;
   /** His own horse (mounts.ts): how fast she goes, what she stands, how she looks; null with none. */
-  mount?(): { tier: number; name: string; speed: number; hp: number; coat: number; barded: boolean } | null;
+  /** She went down under him: she is led home to mend. */
+  hurtHorse?(): void;
+  mount?(): { tier: number; name: string; speed: number; hp: number; coat: number; barded: boolean; armor?: 'quilt' | 'mail' | 'plate' | null; /** × the chance that a blow throws him. */ hold?: number } | null;
   /** What his harness weighs (kg): on his back, and the spare pieces in his pack (sim/wilds/packs.ts). */
   burden?(): { worn: number; spare: number };
   /** The ability in a slot (1 = class skill, 2 = peak skill), if learned. */
@@ -445,6 +456,10 @@ export interface HeroApi {
   searchBody?(person: PersonId): import('../actions').ActionGain[];
   /** The quick menu (quick.ts): what he can take in hand, put on a wound or eat, and doing it. */
   quick?(): import('./quick').QuickItem[];
+  /** The quick bar at the foot of the screen (quick.ts): what lies in its places, what could, and putting it there. */
+  bar?(): Array<import('./quick').QuickItem | null>;
+  barChoices?(): import('./quick').QuickItem[];
+  setBar?(slot: number, id: string | null): Result;
   useQuick?(id: string): Result;
   /** Fire (docs/HERO.md §Fire and light): one of the arrows he lit goes off the string; is his torch burning; lights so many arrows, or a torch. */
   burning?(): boolean;

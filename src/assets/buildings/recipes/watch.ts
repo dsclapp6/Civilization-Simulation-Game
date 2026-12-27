@@ -86,6 +86,7 @@ export function watchtower(ctx: Ctx, def: BuildingDef): void {
       b.tube([p[0], p[1], p[2]], [p[0] - 0.22, p[1] - 0.16, p[2] + 0.1], 0.02, 0.05, 6, 0xd8c8a0);
       b.cyl(-R + 0.4, -R + 0.4, H, H + 0.62, 0.2, 0.22, 8, { side: shade(raw, 0.8), top: 0x2a2018 });
       for (let i = 0; i < 7; i++) { const x = -R + 0.4 + Math.cos(i) * 0.1, z = -R + 0.4 + Math.sin(i * 1.7) * 0.1; b.beam([x, H + 0.3, z], [x * 1.01, H + 0.98, z * 1.01], 0.016, 0.016, 0xbfa878); }
+      b.beam([R, H + 0.9, R - 0.3], [R, H + 1.5, R - 0.3], 0.05, 0.05, COL.iron);
       b.beam([R, H + 1.5, R - 0.3], [R + 0.34, H + 1.62, R - 0.3], 0.05, 0.05, COL.iron);
       b.cyl(R + 0.38, R - 0.3, H + 1.45, H + 1.78, 0.1, 0.17, 6, { side: COL.iron, top: 0x3a2a1a });
     }

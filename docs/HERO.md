@@ -125,7 +125,7 @@ A horse of your own comes when you whistle (**X**) (`src/sim/hero/mounts.ts`).
 
 | horse | speed | stands | price | level | where |
 |---|---|---|---|---|---|
-| Old Dapple | × 0.70 | 70 | free | 1 | given to you: by the captain in the tale, at the start in the open world |
+| Old Dapple | × 0.70 | 70 | free | 1 | yours from the first day, in the tale and in the open world |
 | A rouncey | × 0.88 | 110 | 110d | 2 | any stable |
 | A courser | × 1.04 | 130 | 340d | 7 | a town |
 | A destrier in a quilted trapper | × 0.98 | 220 | 720d | 13 | a town |
@@ -133,6 +133,37 @@ A horse of your own comes when you whistle (**X**) (`src/sim/hero/mounts.ts`).
 
 The last two wear your colours: the trapper is a dyed cloth to the hocks, the armoured one has plate over it. The old horse is taken for half her price.
 **E** on a stable, or on the market cross or market hall of a town or a city. (Not every town has a stable; each has a cross.)
+
+**The stable keeper** stands at the stable door by day (`src/sim/stables.ts`). **E** on them opens *Horses and harness*: horses, armour for her
+(quilted, mail, plate), a riding saddle (quicker), a war saddle (half as easily thrown), saddlebags and panniers (more room in the pack).
+What you own you put on and take off yourself under **U → Horse**, and it shows on her.
+
+If she goes down under you in a fight she lies where she fell; she mends at home and can be called again the next day.
+
+## Quick bar
+
+Six places at the foot of the screen, keys **1 to 6** or a click (`src/sim/hero/quick.ts`, `src/ui/hud/bar.ts`). They fill themselves with two weapons,
+bandage, salve, food and drink; **U → Gear and bag → Quick bar** puts something else in a place or empties it. Three bandages are in every pack from the start.
+
+## Talking
+
+A conversation and the list on **E** show what suits the person (`src/ui/core/relevance.ts`): trade first with a seller, never with a lord or a child, sparring with
+a fighting man. The rest is under *More…*.
+
+## Jumping and falling
+
+**Space** (`src/player/air.ts`): a jump; over a fence or a table that is not too deep; on to one that is. A horse at a trot or faster jumps too. With a foe
+before you Space is the dodge, except at a run. A drop of up to about 3 m does no harm; from 7 m it costs about a third of his health, from 14 m it all but kills a sound man, and does kill a hurt one. Off a wall-walk he
+goes over the edge if he jumps at it. Deep water breaks a fall.
+
+### The leaping strike
+
+A blow struck in the air is timed to the landing. If the blade reaches a man who does not guard, it hurts nearly twice as much and floors him; if not, nothing happens but the recovery.
+
+### Out of the saddle
+
+A rider killed or dragged from the saddle falls beside his horse, and she shies and bolts. A horse killed under her rider collapses, and he goes over her head with a small wound (`Arena.spill`,
+`letLoose`). The same holds for you.
 
 ## Treaties
 
@@ -448,7 +479,8 @@ One key, one thing. **Settings → Controls** binds any of them to another key; 
 | **G** | Draw or put away the weapon |
 | Left button or **J** | Strike; hold for a heavy blow. With the weapon put away it is drawn for the blow. A click never walks you anywhere |
 | Right button or **K** | Guard (with a bow: draw) |
-| **Space** | Dodge |
+| **Space** | Jump, vault; facing a foe: dodge (at a run: jump) |
+| **1 to 6** | The quick bar (battle mode has its own numbers) |
 | **Q** / **V** | Your two skills |
 | **C** | Command: your men, or the battle |
 | **0** | What to do now: opens the card in the top left corner, and closes it |

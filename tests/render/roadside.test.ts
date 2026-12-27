@@ -9,7 +9,7 @@ const world = createStubWorld('roadside-test');
 const OFF = new Set<number>([Ground.Road, Ground.Path, Ground.Cobbles, Ground.Field, Ground.Snow]);
 
 describe('road life and field edges (the targeted visual upgrade)', () => {
-  it('signposts, milestones, shrines, lanterns and old fences stand beside the ways, never on them', () => {
+  it('signposts, milestones, shrines and old fences stand beside the ways, never on them', () => {
     const count: Record<string, number> = {};
     const bad: string[] = [];
     for (const rd of world.roads) {
@@ -24,7 +24,8 @@ describe('road life and field edges (the targeted visual upgrade)', () => {
     }
     expect(bad.slice(0, 5)).toEqual([]);
     expect(count.signpost ?? 0).toBeGreaterThan(5);
-    expect((count.milestone ?? 0) + (count.lantern_post ?? 0)).toBeGreaterThan(5);
+    expect(count.milestone ?? 0).toBeGreaterThan(0);
+    expect(count.lantern_post).toBeUndefined();
   });
 
   it('the open fields are edged with hedgerows or walls outside the strips, not between them', () => {

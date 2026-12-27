@@ -96,6 +96,8 @@ export interface ArenaEnv {
   proj: Projectiles;
   /** The player's body, if the player module is installed. */
   playerBody(): { x: number; y: number; z: number; yaw: number; walk?: boolean } | null;
+  /** How the horse under him looks. */
+  playerMount?(): { coat: number; barding?: number; plate?: boolean; mail?: boolean } | null;
   notify(kind: SimEvents['notify']['kind'], text: string, person?: PersonId): void;
   /** Wind at the player (m/s). */
   wind(): { x: number; z: number };
@@ -126,8 +128,19 @@ export interface ArenaEnv {
 }
 
 export interface KitOverride { weapon?: string; shield?: string | null; ranged?: string | null; armour?: string[] }
-export interface Corpse { draw: CharacterDrawItem; until: number; born: number; person: PersonId }
-export interface BeastCorpse { draw: AnimalDrawItem; until: number }
+export interface Corpse { draw: CharacterDrawItem; until: number; born: number; person: PersonId; /** On his way out of a saddle. */ spill?: Spill; x?: number; y?: number; z?: number }
+export interface BeastCorpse { draw: AnimalDrawItem; until: number; /** When she went down (a horse killed under her rider collapses before one's eyes). */ born?: number }
+/** A body on its way from the saddle to the ground (docs/HERO.md §Out of the saddle): from where, how high, since when and for how long. */
+export interface Spill { x: number; z: number; h: number; at: number; dur: number; lift: number }
+/** A horse whose rider is gone: she shies, bolts, and stands about where she comes to rest. */
+interface Loose { draw: AnimalDrawItem; born: number; yaw: number; speed: number }
+const LOOSE_SECONDS = 150;
+
+/** Where a spilled body is `t` seconds after it left the saddle: how much of the way is still before it (1 → 0), and its height. */
+export function spillAt(s: Spill, now: number): { k: number; y: number } | null {
+  const u = (now - s.at) / s.dur;
+  return u >= 1 || u < 0 ? null : { k: 1 - u, y: s.h * (1 - u * u) + s.lift * 4 * u * (1 - u) };
+}
 
 /** Edge-to-edge distance between two fighters. */
 export function gap(a: Fighter, b: Fighter): number {
@@ -166,6 +179,7 @@ export class Arena {
   readonly fights = new Map<number, Fight>();
   readonly corpses: Corpse[] = [];
   readonly beastCorpses: BeastCorpse[] = [];
+  private readonly loose: Loose[] = [];
   private readonly beastView: AnimalDrawItem[] = [];
   readonly endListeners: Array<(r: FightResult) => void> = [];
   nextFight = 1;
@@ -727,7 +741,7 @@ export class Arena {
 
   step(dt: number): void {
     const env = this.env;
-    if (this.fighters.length === 0 && env.proj.count === 0 && this.corpses.length === 0 && this.beastCorpses.length === 0 && env.proj.landed.length === 0) return;
+    if (this.fighters.length === 0 && env.proj.count === 0 && this.corpses.length === 0 && this.beastCorpses.length === 0 && this.loose.length === 0 && env.proj.landed.length === 0) return;
     this.time += dt;
     for (const fight of this.fights.values()) {
       if (fight.ended) continue;
@@ -756,6 +770,7 @@ export class Arena {
     this.checkT -= dt;
     if (this.checkT <= 0) { this.checkT = 0.4; this.checkFights(0.4); }
     this.writeBodies(dt);
+    if (this.loose.length) this.stepLoose(dt);
     for (let i = this.corpses.length - 1; i >= 0; i--) if (this.time > this.corpses[i].until) this.corpses.splice(i, 1);
     for (let i = this.beastCorpses.length - 1; i >= 0; i--) if (this.time > this.beastCorpses[i].until) this.beastCorpses.splice(i, 1);
     this.sweep();
@@ -840,7 +855,7 @@ export class Arena {
       if (f.st !== S.Stagger) f.set(S.Stagger, 'stagger', 1.1);
       return;
     }
-    if (f.mounted) this.dismount(f);
+    if (f.mounted) this.spill(f, false);
     this.env.book.kill(p, 'battle');
     if (p.death) this.markDead(f, killer);
     else this.fall(f);
@@ -849,7 +864,7 @@ export class Arena {
   /** Knocked down: falls, lies, may rise again later if not dying. */
   fall(f: Fighter): void {
     if (f.st === S.Down || f.st === S.Dead) return;
-    if (f.mounted && !f.isPlayer) this.dismount(f); // unhorsed
+    if (f.mounted && !f.isPlayer) this.spill(f, false); // unhorsed
     f.set(S.Down, 'fall', 1.3);
     f.react = 0;
     f.riseAt = !f.person ? 99 : f.isPlayer ? 1.3 + this.rng.next() * 0.8 : 3 + this.rng.next() * 4;
@@ -866,8 +881,60 @@ export class Arena {
     f.riseAt = seconds;
   }
 
+  /**
+   * Out of the saddle (docs/HERO.md §Out of the saddle): the man comes down beside her, or over her head if she fell under him; she, if
+   * she lives, shies and is off without him.
+   */
+  spill(f: Fighter, over: boolean): void {
+    if (!f.mounted || f.isPlayer) return;
+    const m = (f.person ? this.env.zone?.agent(f.personId)?.draw.mount : undefined) ?? { coat: f.coat >= 0 ? f.coat : hash3(f.key, 41) % 6 };
+    const x = f.x, z = f.z, side = hash3(f.key, 43) % 2 ? 1 : -1;
+    const ang = over ? f.yaw : f.yaw + side * Math.PI / 2, far = over ? 1.7 + Math.min(1.2, f.speed * 0.16) : 1.05;
+    const to = { x: x + Math.sin(ang) * far, z: z + Math.cos(ang) * far, blocked: false, wading: false };
+    this.env.zone?.nav.move(x, z, Math.sin(ang) * far, Math.cos(ang) * far, 0.3, to);
+    f.x = f.px = to.x; f.z = f.pz = to.z;
+    if (!f.onWall) f.y = this.within(f) ? this.nav!.floorY!(f.x, f.z, f.y) : this.groundY(f.x, f.z);
+    f.spill = { x, z, h: 1.15, at: this.time, dur: over ? 0.62 : 0.5, lift: over ? 0.35 : 0.1 };
+    if (!over) this.letLoose(f, m, x, z);
+    this.dismount(f);
+  }
+
+  private letLoose(f: Fighter, m: { coat: number; barding?: number; plate?: boolean; mail?: boolean }, x: number, z: number): void {
+    const t = f.target, away = t ? Math.atan2(x - t.x, z - t.z) : f.yaw;
+    if (this.loose.length > 24) this.loose.shift();
+    this.loose.push({
+      draw: { id: 32_000_000 + f.key, kind: 'horse', x, y: f.y, z, yaw: f.yaw, anim: 'rear', animTime: 0, moveSpeed: 0, scale: 1, coat: m.coat, highlight: 0, tack: 1, barding: m.barding, plate: m.plate, mail: m.mail },
+      born: this.time, yaw: away + ((hash3(f.key, 47) % 100) / 100 - 0.5) * 1.2, speed: 0,
+    });
+  }
+
+  private stepLoose(dt: number): void {
+    const nav = this.env.zone?.nav, at = this.focus();
+    for (let i = this.loose.length - 1; i >= 0; i--) {
+      const l = this.loose[i], d = l.draw, t = this.time - l.born, far = Math.hypot(d.x - at.x, d.z - at.z);
+      if (t > LOOSE_SECONDS || (t > 15 && far > 90)) { this.loose.splice(i, 1); continue; }
+      d.animTime = (d.animTime ?? 0) + dt;
+      const want = t < 0.75 ? 0 : t < 4.5 ? 8.5 : t < 7 ? 2.4 : 0;
+      l.speed += clamp(want - l.speed, -5 * dt, 9 * dt);
+      const was = d.anim;
+      if (t < 0.75) d.anim = 'rear';
+      else if (l.speed > 0.2) {
+        d.yaw += clamp(normAngle(l.yaw - d.yaw), -4 * dt, 4 * dt);
+        const o = { x: d.x + Math.sin(d.yaw) * l.speed * dt, z: d.z + Math.cos(d.yaw) * l.speed * dt, blocked: false, wading: false };
+        nav?.move(d.x, d.z, Math.sin(d.yaw) * l.speed * dt, Math.cos(d.yaw) * l.speed * dt, 0.55, o);
+        if (o.blocked) l.yaw += 1.6 * dt * (d.id % 2 ? 1 : -1) * 3;
+        d.x = o.x; d.z = o.z;
+        if (nav) d.y = nav.groundY(d.x, d.z);
+        d.anim = l.speed > 4.5 ? 'run' : l.speed > 1.8 ? 'trot' : 'walk';
+      } else d.anim = Math.floor(t / 9 + d.id) % 3 === 0 ? 'idle' : 'graze';
+      if (d.anim !== was) d.animTime = 0;
+      d.moveSpeed = l.speed;
+    }
+  }
+
   markDead(f: Fighter, killer: Fighter | null): void {
     if (f.st === S.Dead) return;
+    if (f.mounted && !f.isPlayer) this.spill(f, false);
     f.killedBy = killer ? killer.key : null;
     f.set(S.Dead, 'fall', 1.3);
     f.react = 0;
@@ -907,11 +974,11 @@ export class Arena {
       id: f.personId, x: f.x, y: f.y, z: f.z, yaw: f.yaw, look, lookVersion: base ? base.lookVersion : 1,
       mainHand: 'none', offHand: 'none', back: 'none', carry: 'none', anim: 'fall', animTime: 0, moveSpeed: 0, highlight: 0,
     };
-    this.layOut(draw, f.personId);
+    this.layOut(draw, f.personId, f.spill && this.time - f.spill.at < f.spill.dur ? f.spill : undefined);
   }
 
-  private layOut(draw: CharacterDrawItem, person: PersonId): void {
-    this.corpses.push({ draw, until: this.time + CORPSE_SECONDS, born: this.time, person });
+  private layOut(draw: CharacterDrawItem, person: PersonId, spill?: Spill): void {
+    this.corpses.push({ draw, until: this.time + CORPSE_SECONDS, born: this.time, person, spill, x: draw.x, y: draw.y, z: draw.z });
     // (a storm two hundred deep would heap the ground: the oldest go first, those he is standing among last)
     if (this.corpses.length <= MOST_CORPSES) return;
     const at = this.focus();
@@ -948,7 +1015,13 @@ export class Arena {
   beastCorpseDraws(): readonly AnimalDrawItem[] {
     const out = this.beastView;
     out.length = 0;
-    for (const c of this.beastCorpses) { c.draw.animTime = 0; out.push(c.draw); }
+    for (const c of this.beastCorpses) {
+      const t = c.born === undefined ? 9 : this.time - c.born;
+      c.draw.anim = t < 1.1 ? 'fall' : 'dead';
+      c.draw.animTime = t < 1.1 ? t : 0;
+      out.push(c.draw);
+    }
+    for (const l of this.loose) out.push(l.draw);
     return out;
   }
 
@@ -975,6 +1048,11 @@ export class Arena {
       const age = this.time - c.born;
       c.draw.anim = age < 1.3 ? 'fall' : 'dead';
       c.draw.animTime = age < 1.3 ? age : age - 1.3;
+      if (c.spill) {
+        const q = spillAt(c.spill, this.time);
+        c.draw.x = c.x! + (q ? (c.spill.x - c.x!) * q.k : 0); c.draw.z = c.z! + (q ? (c.spill.z - c.z!) * q.k : 0); c.draw.y = c.y! + (q ? q.y : 0);
+        if (!q) c.spill = undefined;
+      }
       out.push(c.draw);
     }
     return out;
@@ -1232,9 +1310,11 @@ export class Arena {
   /** The rider is out of the saddle (his horse down, or a blow that took him off it): thrown, hurt, on the ground. */
   throwRider(rider: Fighter): void {
     if (!rider.mounted) return;
+    // (a war saddle's high back holds him in, as long as she stands)
+    if (rider.isPlayer && rider.mountHp > 0 && this.rng.next() > (this.env.ctx.services?.hero?.mount?.()?.hold ?? 1)) { this.rattle(rider); return; }
     rider.unhorse = true;
     if (rider.isPlayer) { rider.mounted = false; this.env.notify('danger', 'You are thrown from the saddle!', rider.personId); }
-    else this.dismount(rider);
+    else this.spill(rider, rider.mountHp <= 0);
     // the fall hurts: a blunt blow to a limb or the back
     const p = rider.person;
     if (p) {
@@ -1254,7 +1334,7 @@ export class Arena {
     if (rider.mountHp <= 0) {
       // the horse goes down where it stands and its rider with it
       this.addHorseCorpse(rider);
-      if (rider.isPlayer) this.env.notify('danger', 'Your horse goes down and throws you!', rider.personId);
+      if (rider.isPlayer) { rider.horseDown = true; this.env.notify('danger', 'Your horse goes down and throws you!', rider.personId); }
       this.throwRider(rider);
     }
   }
@@ -1262,12 +1342,13 @@ export class Arena {
   /** The body of a horse that was killed under its rider, lying where it fell. */
   private addHorseCorpse(rider: Fighter): void {
     const a = rider.person ? this.env.zone?.agent(rider.personId) : null;
-    const coat = a?.draw.mount?.coat ?? (rider.coat >= 0 ? rider.coat : hash3(rider.key, 41) % 6);
+    const m = rider.isPlayer ? this.env.playerMount?.() ?? undefined : a?.draw.mount;
+    const coat = m?.coat ?? (rider.coat >= 0 ? rider.coat : hash3(rider.key, 41) % 6);
     const draw: AnimalDrawItem = {
       id: 31_000_000 + rider.key, kind: 'horse', x: rider.x, y: rider.y, z: rider.z, yaw: rider.yaw, anim: 'dead', animTime: 0, moveSpeed: 0,
-      scale: 1, coat, highlight: 0,
+      scale: 1, coat, highlight: 0, tack: 1, barding: m?.barding, plate: m?.plate, mail: m?.mail,
     };
-    this.beastCorpses.push({ draw, until: this.time + CORPSE_SECONDS });
+    this.beastCorpses.push({ draw, until: this.time + CORPSE_SECONDS, born: this.time });
   }
 
   // ---- movement ----
@@ -1740,6 +1821,7 @@ export class Arena {
       f.fight = 0;
       if (f.mounted && !f.isPlayer) this.dismount(f);
       if (f.isPlayer) { f.target = null; if (f.st !== S.Dead && f.st !== S.Down) this.toIdle(f); continue; }
+      if (f.spill) { const a = f.person ? this.env.zone?.agent(f.personId) : null; if (a) { a.x = f.x; a.y = f.y; a.z = f.z; } f.spill = undefined; }
       this.free(f);
       if (!f.isAnimal || f.st === S.Dead) { /* keep the fighter record until swept */ }
       f.gone = true;
@@ -1801,6 +1883,11 @@ export class Arena {
   private writeAgent(f: Fighter, a: ZoneAgent, dt: number): void {
     const b = a as unknown as ZoneAgent & BodyExtras;
     a.x = f.x; a.z = f.z; a.y = f.y; a.yaw = f.yaw;
+    if (f.spill) {
+      // on his way out of the saddle
+      const q = spillAt(f.spill, this.time);
+      if (q) { a.x += (f.spill.x - f.x) * q.k; a.z += (f.spill.z - f.z) * q.k; a.y += q.y; } else f.spill = undefined;
+    }
     a.speed = f.speed;
     a.activity = 'fight';
     b.dx = f.x - f.px; b.dz = f.z - f.pz; b.dy = 0;

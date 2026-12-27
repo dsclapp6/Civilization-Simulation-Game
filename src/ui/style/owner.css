@@ -115,7 +115,7 @@
 /* ---- Small prompts (Dec 24 2026; docs/CLARITY.md §Hints): a line of type on the world, not a card over it ---- */
 .mu-look-hint, .mu-once { opacity: 0; visibility: hidden; transition: opacity 0.9s ease, visibility 0s linear 0.9s; }
 .mu-look-hint.on, .mu-once.on { opacity: 1; visibility: visible; transition: opacity 0.4s ease; }
-.mu-root .mu-look-hint, .mu-look-hint, .mu-look-hint:hover { bottom: 30px; padding: 5px 12px; border: 0; border-radius: 4px; background: rgba(14, 10, 6, 0.5); color: #f3e8cd !important; box-shadow: none; font-size: 13.5px; text-shadow: 0 1px 2px #000; filter: none; }
+.mu-root .mu-look-hint, .mu-look-hint, .mu-look-hint:hover { bottom: 146px; padding: 5px 12px; border: 0; border-radius: 4px; background: rgba(14, 10, 6, 0.5); color: #f3e8cd !important; box-shadow: none; font-size: 13.5px; text-shadow: 0 1px 2px #000; filter: none; }
 
 .mu-xhair-label { top: calc(50% + 20px); padding: 0; background: none; font-size: 13px; display: flex; align-items: center; gap: 7px; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
 .mu-xhair-label.mu-hide { display: none; }

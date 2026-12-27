@@ -194,6 +194,8 @@ export interface GameRenderer {
    * player is in — cut away round him — and near ones with a door open) and how far each door stands open. null stops it.
    */
   setInteriors?(view: (() => InteriorsView | null) | null): void;
+  /** The things it has set about houses and roads of its own accord (carts, barrels, benches, fences), for whoever keeps bodies out of them. */
+  yardThings?(): { version: number; items: ReadonlyArray<{ kind: string; x: number; z: number; rot: number }> };
 
   // ---- lifecycle ----
   setQuality(q: QualityLevel): void;

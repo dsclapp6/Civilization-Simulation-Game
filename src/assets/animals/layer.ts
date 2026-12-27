@@ -82,7 +82,7 @@ export function createAnimalLayer(palette: Palette): AnimalLayer {
 
   function keyOf(item: AnimalDrawItem, seed: number): string {
     const m = modelOf(item, seed);
-    return `${item.kind}:${item.coat}:${item.young ? 1 : 0}:${maleOf(item, seed) ? 1 : 0}:${Math.round(item.scale * 20)}${item.tack ? `:t${item.tack}` : ''}${m ? `:${m.path}` : ''}`;
+    return `${item.kind}:${item.coat}:${item.young ? 1 : 0}:${maleOf(item, seed) ? 1 : 0}:${Math.round(item.scale * 20)}${item.tack ? `:t${item.tack}` : ''}${item.barding !== undefined ? `:b${item.barding}${item.plate ? 'p' : ''}${item.mail ? 'm' : ''}` : ''}${m ? `:${m.path}` : ''}`;
   }
 
   function build(st: AnimalState, item: AnimalDrawItem): void {
@@ -106,7 +106,7 @@ export function createAnimalLayer(palette: Palette): AnimalLayer {
     if (!g) {
       const model = st.bird ? null : modelOf(item, st.seed);
       const body = model ? glbQuadBody(model, st.qd!) : null;
-      const tack = item.tack ? { saddle: true, bridle: true, load: item.tack } : undefined;
+      const tack = item.tack ? { saddle: true, bridle: true, load: item.tack, barding: item.barding, plate: item.plate, mail: item.mail } : undefined;
       g = st.bird ? buildBird(st.bd!, !!item.young) : body ? buildQuadrupedFrom(st.qd!, body, tack) : buildQuadruped(st.qd!, tack);
       if (cache.size > 300) cache.clear();
       cache.set(key, g);

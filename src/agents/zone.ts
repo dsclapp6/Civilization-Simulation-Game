@@ -15,7 +15,7 @@ import { kinshipLabel } from '../sim/api';
 import { AnimalSystem } from './animals';
 import { Agent, St } from './agent';
 import { Mode } from './schedule';
-import { endOrder, replan, updateAgent } from './behaviour';
+import { endOrder, replan, stepAside, updateAgent } from './behaviour';
 import { ADULT_RADIUS, CHILD_RADIUS, ENTER_RADIUS, LEAVE_RADIUS, NAV_BUILD_BUDGET_MS, PATH_BUDGET_MS, RIDER_RADIUS, SPAWN_BUDGET_MS } from './config';
 import { SpatialHash } from './hash';
 import { findInteractables } from './interact';
@@ -43,6 +43,7 @@ import type {
 import { MAX_AGENTS } from './types';
 import { DoorBook } from './doors';
 import { Indoors } from './indoors';
+import { seatNear, type Seat } from './seats';
 
 export interface AgentsDeps { economy: EconomyApi; social: SocialApi }
 
@@ -782,6 +783,7 @@ export class Zone {
   /** Sets (sepX, sepZ): the velocity (m/s) with which `a` is pushed off bodies that are too close. */
   separation(a: Agent): void {
     let sx = 0, sz = 0;
+    const hx = Math.sin(a.yaw), hz = Math.cos(a.yaw);
     const n = this.grid.query(a.x, a.z, 2.2, this.nbuf);
     const arr = this.agentsArr;
     for (let k = 0; k < n; k++) {
@@ -798,6 +800,9 @@ export class Zone {
       const w = (diff > 0 ? 1.5 + 0.4 * diff : diff < 0 ? 0.55 : 1) * 1.6;
       if (d2 < 1e-6) { sx += (hash01(a.personId, b.personId) - 0.5) * w; sz += (hash01(b.personId, a.personId) - 0.5) * w; continue; }
       sx += (dx / d) * push * w; sz += (dz / d) * push * w;
+      // one right ahead: both keep to their own right, and so get past each other
+      const on = -(dx * hx + dz * hz) / d;
+      if (on > 0.5) { sx -= hz * push * w * on; sz += hx * push * w * on; }
     }
     const p = this.player;
     if (p) {
@@ -810,9 +815,72 @@ export class Zone {
         const push = (rr - d) / rr;
         const w = (diff > 0 ? 2.2 : 1.4) * 1.6;
         sx += (dx / d) * push * w; sz += (dz / d) * push * w;
+        const on = -(dx * hx + dz * hz) / d;
+        if (on > 0.5) { sx -= hz * push * w * on; sz += hx * push * w * on; }
       }
     }
     this.sepX = sx; this.sepZ = sz;
+  }
+
+  /**
+   * Bodies are firm (docs/INTERIORS.md §Solid things): the step from (x0, z0) to `p` of a body of radius `r` with its feet at `y` is held
+   * out of the people and beasts there. Two that already overlap may part, never go deeper. `ease` < 1: he squeezes by. Returns whom he met.
+   */
+  bodies(x0: number, z0: number, p: { x: number; z: number }, r: number, y: number, self: Agent | null, beast: { id: number; leader?: number } | null, ease = 1): Agent | true | null {
+    let met: Agent | true | null = null;
+    const hold = (bx: number, bz: number, br: number): boolean => {
+      const dx = p.x - bx, dz = p.z - bz, rr = (r + br) * ease, d2 = dx * dx + dz * dz;
+      if (d2 >= rr * rr) return false;
+      const eff = Math.min(rr, Math.hypot(x0 - bx, z0 - bz)), d = Math.sqrt(d2);
+      if (d >= eff - 1e-4) return false;
+      if (d < 1e-4) { p.x = x0; p.z = z0; } else { p.x = bx + (dx / d) * eff; p.z = bz + (dz / d) * eff; }
+      return true;
+    };
+    const n = this.grid.query(p.x, p.z, r + 1, this.bbuf), arr = this.agentsArr;
+    for (let k = 0; k < n; k++) {
+      const b = arr[this.bbuf[k]];
+      if (!b || b === self || b.dead || !b.visible || Math.abs(b.y - y) > 1.2 || (beast && beast.leader === b.personId)) continue;
+      const an = b.draw.anim;
+      if (an === 'fall' || an === 'dead' || an === 'sleep') continue;
+      if (hold(b.x, b.z, b.mounted ? 0.6 : 0.22)) met = b;
+    }
+    const pl = this.player;
+    if ((self || beast) && pl && Math.abs(pl.draw.y - y) < 1.2 && beast?.leader !== pl.person && hold(pl.x, pl.z, pl.draw.mount ? 0.6 : 0.25)) met = met ?? true;
+    for (const b of this.fauna.near(p.x, p.z)) {
+      if (b === beast || b.claimed || b.dead || (self && b.leader === self.personId)) continue;
+      const br = b.info.radius * 0.85;
+      if (br > 0.2 && hold(b.x, b.z, br)) met = met ?? true;
+    }
+    return met;
+  }
+  /** The free seat nearest a place (docs/INTERIORS.md §Sitting). */
+  seatNear(x: number, z: number, y: number, reach: number): Seat | null { return seatNear(this, x, z, y, reach); }
+  /** The alehouse whose tables stand here, or −1. */
+  houseBy(x: number, z: number): number {
+    let best = -1, bd = 16;
+    for (const b of this.state.buildings.values()) {
+      if (b.kind !== 'tavern' && b.kind !== 'alehouse' && b.kind !== 'brewhouse') continue;
+      const d = Math.hypot(b.x - x, b.z - z);
+      if (d < bd) { bd = d; best = b.id; }
+    }
+    return best;
+  }
+  /** Where the player sits (he keeps it as what he turns to), or null. */
+  sitting: { x: number; z: number } | null = null;
+  private readonly bbuf = new Int32Array(GRID_CAP);
+  private pressT = 0;
+  private pressAt = -1;
+
+  /** The player's step among people and beasts, out of doors and in: those he walks at step aside, and in a crush he works his way through. */
+  firm(x0: number, z0: number, p: { x: number; z: number }, r: number, y: number, dt: number): boolean {
+    const ease = this.pressT > 2 ? Math.max(0.35, 1 - (this.pressT - 2) * 0.9) : 1;
+    const hx = p.x - x0, hz = p.z - z0, h = Math.hypot(hx, hz) || 1;
+    const who = this.bodies(x0, z0, p, r, y, null, null, ease);
+    const inn = this.indoors.firm(x0, z0, p, r * 0.8, y, ease);
+    if (!who && !inn) { if (this.zoneT - this.pressAt > 0.4) this.pressT = 0; return false; }
+    this.pressT += dt; this.pressAt = this.zoneT;
+    if (who && who !== true && this.pressT > 0.3 && !this.sim.services.combat?.isFighting(who.personId)) stepAside(this, who, hx / h, hz / h);
+    return true;
   }
 
   /** Where a person's body is (agent or the player), or null. */

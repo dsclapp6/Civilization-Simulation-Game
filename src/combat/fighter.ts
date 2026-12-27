@@ -225,6 +225,10 @@ export class Fighter {
   mounted = false;
   mountHp = 0;
   unhorse = false;
+  /** Her fall under him (the player's port reads it once). */
+  horseDown = false;
+  /** On his way from the saddle to the ground (arena.spill). */
+  spill: import('./arena').Spill | undefined = undefined;
   /** An NPC rider's own weapon, taken up again when the lance is spent. */
   sidearm: WeaponDef | null = null;
   /** Seconds an NPC rider still wheels away after a pass with the lance. */

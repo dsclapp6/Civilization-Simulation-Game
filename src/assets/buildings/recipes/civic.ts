@@ -18,11 +18,12 @@ export function well(ctx: Ctx, def: BuildingDef): void {
   b.state({ layer: Layer.Detail, mat: Mat.Water, flags: F.NoAO }, () => b.cyl(0, 0, 0.25, 0.3, 0.62, 0.62, n, COL.waterDeep, { bottom: false }));
   // Posts, windlass with crank, bucket and a small roof.
   b.state({ layer: Layer.Wall, flags: F.Snow | F.Burn }, () => {
-    for (const x of [-0.75, 0.75]) b.box(x - 0.07, 0, -0.07, x + 0.07, 2.0, 0.07, s.timber);
+    for (const x of [-0.75, 0.75]) b.box(x - 0.07, 0, -0.07, x + 0.07, 2.45, 0.07, s.timber);
     b.tube([-0.82, 1.25, 0], [0.82, 1.25, 0], 0.11, 0.11, 6, COL.timberRaw);
     b.beam([0.85, 1.25, 0], [0.85, 1.0, 0.25], 0.04, 0.04, COL.iron);
     b.beam([0.85, 1.0, 0.25], [1.05, 1.0, 0.25], 0.04, 0.04, COL.iron);
-    b.beam([0, 1.18, 0], [0, 0.75, 0], 0.02, 0.02, COL.rope);
+    b.beam([0, 1.18, 0], [0, 0.72, 0], 0.02, 0.02, COL.rope);
+    b.tube([-0.16, 0.7, 0], [0.16, 0.7, 0], 0.012, 0.012, 4, COL.iron);
     b.lathe([[0.13, 0.42], [0.16, 0.7]], 6, 0x8a6440, { capTop: false });
   });
   const mat: RoofMat = s.id === 'norse' ? 'turf' : s.id === 'gael' ? 'heather' : s.id === 'anglo' ? 'thatch' : s.richRoof === 'slate' ? 'slate' : 'tile';

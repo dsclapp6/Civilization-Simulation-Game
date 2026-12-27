@@ -1,6 +1,7 @@
 // The player's body: position, gait, stamina, mounting locks and the per-step integration against the
 // zone's navigation (collisions, ground snapping). Everything here is plain data + pure-ish functions
 // so the movement can be unit-tested against a fake `NavApi`.
+import { footing, jump, launch, stepAir, type AirState } from './air';
 import type { MoveResult, NavApi } from '../agents/types';
 import { angleDiff, clamp } from '../core/math';
 import type { InputState } from './types';
@@ -25,6 +26,9 @@ export interface MountState {
   coat: number;
   barding?: number;
   plate?: boolean;
+  mail?: boolean;
+  /** × the chance that a blow throws her rider (a war saddle). */
+  hold?: number;
   /** × the paces of a good riding horse, and what she stands in a fight (the hero's own horse, hero/mounts.ts); absent = an ordinary one. */
   pace?: number;
   hp?: number;
@@ -76,6 +80,13 @@ export interface BodyState {
   rung: { r: NonNullable<ReturnType<NonNullable<NavApi['rungNear']>>>; k: number; auto: number } | null;
   /** Turning on the spot (the turn keys, nothing else): the feet shuffle round. */
   turning: boolean;
+  /** Off the ground: a jump, a vault, a fall (air.ts), else null. */
+  air: AirState | null;
+  /** Standing on a thing (a table, a crate), not on the ground or a floor. */
+  onThing: boolean;
+  /** Seconds he is still gathering himself after coming down, and how far he came down (0 = read). */
+  landT: number;
+  landed: number;
   /** Off his feet in deep water (swim.ts), else null. */
   swim: SwimState | null;
 }
@@ -111,6 +122,8 @@ export interface BodyTraits {
 export interface BodyEnv {
   nav: NavApi;
   traits: BodyTraits;
+  /** Up he goes this step (air.ts). */
+  jump?: boolean;
   /** An action, conversation or event holds the body in place. */
   frozen: boolean;
   /** Stamina drain per second from heavy work. */
@@ -125,6 +138,8 @@ export interface BodyEnv {
   driveX?: number;
   driveZ?: number;
   /** Light walls the navigation knows nothing of (a tent's canvas): where a step from (x0, z0) to (x1, z1) is stopped, or null. */
+  /** People and beasts are firm (Zone.firm): holds the step from (x0, z0) to `p` out of them; true when one was met. */
+  firm?: ((x0: number, z0: number, p: { x: number; z: number }, r: number, y: number, dt: number) => boolean) | null;
   cloth?: ((x0: number, z0: number, x1: number, z1: number) => { x: number; z: number } | null) | null;
 }
 
@@ -133,7 +148,7 @@ export function createBody(x: number, z: number, yaw: number, y: number, enduran
   return {
     x, y, z, yaw, px: x, py: y, pz: z, pyaw: yaw, vx: 0, vz: 0, speed: 0, baseSpeed: 0, gait: 'idle',
     stamina: { value: max, max, exhausted: false }, sitting: false, mounted: null, lock: null,
-    dodgeT: 0, dodgeCd: 0, dodgeDx: 0, dodgeDz: 0, dodgeDur: DODGE_SECONDS, dodgeRoll: false, wading: false, blocked: false, odometer: 0, rideHeld: 0, onWalk: false, fell: 0,
+    dodgeT: 0, dodgeCd: 0, dodgeDx: 0, dodgeDz: 0, dodgeDur: DODGE_SECONDS, dodgeRoll: false, wading: false, blocked: false, odometer: 0, rideHeld: 0, air: null, onThing: false, landT: 0, landed: 0, onWalk: false, fell: 0,
     hx: Math.sin(yaw), hz: Math.cos(yaw), turning: false, ladder: null, rung: null, swim: null,
   };
 }
@@ -146,6 +161,7 @@ export function placeBody(b: BodyState, x: number, z: number, yaw: number, nav: 
   // wall or a tower (a body saved on the walk) is set down beside it
   const top = walkY !== undefined && nav.walkTopAt ? nav.walkTopAt(x, z, walkY) : NaN;
   b.onWalk = top === top;
+  b.air = null; b.onThing = false; b.landT = 0;
   b.fell = 0;
   b.swim = null;
   b.rung = null;
@@ -232,6 +248,14 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
 
   if (b.rung) { stepRung(b, input, env, dt); return; }
 
+  if (b.air) {
+    b.fell = 0;
+    stepAir(b, env, dt);
+    stepStamina(b.stamina, { dt, sprinting: false, galloping: false, cantering: false, moving: true, sitting: false, effort: 0, hunger: t.hunger, rest: t.rest });
+    return;
+  }
+  b.landT = Math.max(0, b.landT - dt);
+
   const f = clamp(input.forward, -1, 1), r = clamp(input.right, -1, 1);
   const mag = env.frozen ? 0 : Math.min(1, Math.hypot(f, r));
   const mounted = b.mounted !== null;
@@ -246,6 +270,8 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
   b.turning = false;
   // face to the foe: the keys move the feet, not the body
   const facing = env.faceTo !== undefined && env.faceTo !== null && !mounted;
+
+  if (env.jump && !env.frozen && b.dodgeT <= 0 && jump(b, env, dirX, dirZ, mag)) { b.fell = 0; b.vx = b.vz = 0; return; }
 
   // ---- dodge: a short roll along the input (or facing) direction ----
   if (!mounted && !env.frozen && b.dodgeT <= 0 && env.dodge && b.dodgeCd <= 0 && b.stamina.value >= DODGE_COST && !b.sitting) {
@@ -310,6 +336,7 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
     if (target > 0) {
       target *= agilityFactor(t.agility) * ageFactor(t.age) * loadFactor(t.weight, t.capacity) * clamp(nav.footing?.(b.x, b.z) ?? nav.speedFactor(b.x, b.z), 0.3, 1.6);
       if (b.wading) target *= WADE_FACTOR;
+      if (b.landT > 0) target *= 0.45;
       if (b.ladder !== null) target *= RUNG_PACE;
       // slope one metre ahead along the intended direction (the floor of the wall-walk is level)
       const ahead = b.onWalk ? 0 : nav.groundY(b.x + dirX, b.z + dirZ) - b.y;
@@ -392,7 +419,7 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
     b.odometer += Math.hypot(dx, dz);
     b.vx = dx / dt; b.vz = dz / dt;
     if (wm.blocked) b.speed = Math.min(b.speed, Math.hypot(dx, dz) / dt);
-    if (wm.fell) { b.fell = b.y - nav.groundY(b.x, b.z); b.onWalk = false; }
+    if (wm.fell) { launch(b, 'fall', b.vx, 0, b.vz).wall = false; b.onWalk = false; return; }
     else b.y += clamp(wm.y - b.y, -STAIR_SPEED * dt, STAIR_SPEED * dt);
   } else if (intended > 1e-6) {
     // with its height the body walks through the insides of buildings near it (docs/INTERIORS.md)
@@ -402,6 +429,7 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
     nav.swimmer = false;
     const cloth = env.cloth?.(b.x, b.z, mr.x, mr.z);
     if (cloth) { mr.x = cloth.x; mr.z = cloth.z; }
+    if (env.firm?.(b.x, b.z, mr, mounted ? 0.55 : 0.26, b.y, dt)) mr.blocked = true;
     const dx = mr.x - b.x, dz = mr.z - b.z;
     const moved = Math.hypot(dx, dz);
     b.x = mr.x; b.z = mr.z;
@@ -424,10 +452,15 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
       // standing still on the walk: the floor under the feet (or, if it was battered away, the ground)
       const top = nav.walkTopAt(b.x, b.z, b.y);
       if (top === top) b.y += clamp(top - b.y, -STAIR_SPEED * dt, STAIR_SPEED * dt);
-      else { b.fell = b.y - nav.groundY(b.x, b.z); b.onWalk = false; b.y = nav.groundY(b.x, b.z); }
+      else { launch(b, 'fall', 0, 0, 0).wall = false; b.onWalk = false; return; }
     }
   } else if (!b.onWalk) {
-    if (nav.floorY) {
+    if (b.onThing) {
+      // on a table, a crate, a cart: on its top while it is under him, and off its edge he steps down
+      const f = footing(nav, b.x, b.z, b.y + 0.05, true);
+      if (f.thing) b.y = f.y;
+      else if (b.y - f.y > 0.3) { launch(b, 'fall', b.vx, 0, b.vz); return; } else { b.onThing = false; b.y = f.y; }
+    } else if (nav.floorY) {
       // the floor under the feet: a storey, a stair, a ladder, the ground; up a flight onto the wall-walk at its head
       const fy = nav.floorY(b.x, b.z, b.y);
       const top = nav.walkTopAt && b.y > nav.groundY(b.x, b.z) + 2 ? nav.walkTopAt(b.x, b.z, fy) : NaN;

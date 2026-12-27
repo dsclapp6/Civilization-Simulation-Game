@@ -330,7 +330,9 @@ describe('animals', () => {
     setClock(sim, 1, 2, 0.02);
     zone.resync();
     const night = kinds();
-    for (const k of ['chicken', 'pig', 'goose', 'cow', 'ox', 'horse']) expect(night[k] ?? 0).toBe(0);
+    for (const k of ['chicken', 'pig', 'goose', 'cow', 'ox']) expect(night[k] ?? 0).toBe(0);
+    // (the horses tied at the rail before the taverns and the stable stand there all night)
+    for (const a of rig.zone.animals()) if (a.kind === 'horse') expect((a as { tethered?: boolean }).tethered).toBe(true);
   });
 
   it('puts every beast on firm ground and gives each draw item the contract fields', () => {

@@ -6,6 +6,8 @@ import { RANK_NAMES } from '../../core/domain';
 import { h } from '../core/dom';
 import { MOOD_LABEL, chanceBand, moodTone, opinionFraction, opinionWords, orderOptions } from '../core/dialogueModel';
 import { signed } from '../core/format';
+import { split, talkTier } from '../core/relevance';
+import { whoIs } from './who';
 import { icon } from '../core/icons';
 import { OPTION_ICON, OPTION_LABEL } from '../core/iconMap';
 import { chip } from '../components/widgets';
@@ -28,6 +30,7 @@ export function dialoguePanel(ctx: PanelCtx, conversationId: number): UiPanel {
   let shown = 0;
   let ordered: DialogueOption[] = [];
   let ended = false;
+  let all = false;
 
   function close(): void {
     if (conv && !ended) { ended = true; ctx.social.end(conv.id); }
@@ -83,7 +86,21 @@ export function dialoguePanel(ctx: PanelCtx, conversationId: number): UiPanel {
     shown = conv.lines.length;
     transcript.scrollTop = transcript.scrollHeight;
     // options
-    ordered = orderOptions(conv.options);
+    const root = conv.options.some((o) => o.id === 'nav.chat' || o.id === 'nav.ask');
+    const sorted = orderOptions(conv.options);
+    let more = 0;
+    if (root && other) {
+      const w = whoIs(ctx, other, conv.opinion, conv.relation);
+      const leave = sorted.filter((o) => o.kind === 'leave');
+      const cut = split(sorted.filter((o) => o.kind !== 'leave'), (o) => talkTier(o.id, o.enabled, w), all);
+      ordered = [...cut.shown, ...leave];
+      more = cut.more;
+    } else ordered = sorted;
+    const moreBtn = (): HTMLElement => {
+      const b = h<HTMLButtonElement>('button.mu-dopt.mu-dopt-more', { type: 'button' }, h('span.mu-key.mu-hide'), h('span.mu-dopt-ico', null, icon('arrow_down', 15)), h('span.mu-dopt-main', null, h('span.mu-dopt-label', null, 'More…')));
+      b.addEventListener('click', () => { all = true; render(); });
+      return b;
+    };
     optsEl.replaceChildren(...ordered.map((o, i) => {
       const band = o.chance !== undefined ? chanceBand(o.chance) : null;
       const b = h<HTMLButtonElement>('button.mu-dopt', { type: 'button', class: o.enabled ? '' : 'is-disabled', tip: o.enabled ? undefined : o.reason },
@@ -97,7 +114,7 @@ export function dialoguePanel(ctx: PanelCtx, conversationId: number): UiPanel {
           : h('span.mu-dopt-kind', null, OPTION_LABEL[o.kind]));
       b.addEventListener('click', () => run(o));
       return b;
-    }));
+    }), ...(more ? [moreBtn()] : []));
   }
 
   if (!conv || conv.id !== conversationId) {

@@ -321,6 +321,11 @@ export function evaluatePose(st: HumanAnimState, item: CharacterDrawItem, ctx: A
       const side: ArmSide = mainDef.hand === 'R' ? 'R' : 'L';
       if (!(riding && clipName === 'ride_charge' && item.mainHand === 'lance')) holdPose(out, side, item.mainHand, mainDef, side === 'R' ? swingR : swingL);
     }
+    // at table with a cup: set down in front of him, and every little while lifted to the mouth
+    if (item.mainHand === 'cup' && (clipName === 'sit_seat' || clipName === 'sit_ground')) {
+      const t = (item.animTime + (item.id % 17) * 0.61) % 8.5, k = t < 2.6 ? Math.sin((t / 2.6) * Math.PI) ** 0.6 : 0;
+      setArm(out, 'R', -28 - 34 * k, 0, -10 - 8 * k, -62 - 62 * k, 0, 0, 0, 0, 0);
+    }
     if (offDef && !(mainDef && mainDef.hand !== 'R')) holdPose(out, 'L', item.offHand, offDef, swingL);
     if (item.carry !== 'none' && !riding) carryPose(out, item.carry);
   }

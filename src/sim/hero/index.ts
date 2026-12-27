@@ -49,7 +49,8 @@ import { CRAFT_WORD, craftLine, craftOf } from '../../world/crafts';
 import { FAMED_REFORGE, TOP_LEVEL, craftOfItem, madeLine, makerOf, shieldStands } from './makers';
 import { fitFor, type Fit } from './fit';
 import { shieldState, shieldWord } from '../shield';
-import { REMEDIES, REMEDY_WAIT, quickList, quickUse } from './quick';
+import { stableKeptBy } from '../stables';
+import { REMEDIES, REMEDY_WAIT, barChoices, barList, quickList, quickUse, setBar } from './quick';
 import { breaks, edgeLeft, wearBy, wearOf, wearProvider, wearWord, type Met } from './wear';
 import type { GearSlot, HeroApi, HeroClass, HeroSave, HeroSite, HeroTask, ItemInst, LootSource, Rarity, Stats } from './types';
 import { GEAR_SLOTS, MAX_LEVEL } from './types';
@@ -59,7 +60,7 @@ import { heroVisual } from './visual';
 /** What another calling's weapon is worth in his hand, and what he learned with his own that does nothing for it (§Side arms). */
 const SIDE_ARM = 0.5;
 /** How many arrows are lit at once, how long the pitch burns (s), and how long a torch does (days). */
-const LIT_ARROWS = 10, LIT_SECONDS = 150, TORCH_DAYS = 0.3, KIT_TORCHES = 3;
+const LIT_ARROWS = 10, LIT_SECONDS = 150, TORCH_DAYS = 0.3, KIT_TORCHES = 3, KIT_BANDAGES = 3;
 const ARMS_STATS = ['attack', 'crit', 'critDmg', 'accuracy', 'backstab', 'multishot', 'lifesteal', 'holy', 'dread'] as const;
 
 const d0cls = (d: HeroSave | null): HeroClass => d?.cls ?? 'knight';
@@ -120,6 +121,16 @@ export interface HeroView {
   /** What the smith here would make to order (craft.ts): the piece, the stuff it takes, the fee, and what he still lacks for it. */
   forge?: Array<{ index: number; item: ItemRow; bill: string; fee: number; lacks: string }>;
   /** Second round (bazaar.ts): the market where the hero stands, if it has one. */
+  /** His horse, what she wears and what he has for her; `shop` = he stands at a stable or a horse fair (mounts.ts). */
+  horse?: {
+    name: string; about: string; hp: number; pace: number; coat: number;
+    slots: Array<{ slot: MO.HarnessSlot; label: string; item: string | null }>;
+    own: Array<{ id: string; slot: MO.HarnessSlot; name: string; about: string; facts: string; on: boolean }>;
+    shop: {
+      name: string; horses: Array<{ tier: number; name: string; about: string; facts: string; price: number; why: string | null }>;
+      harness: Array<{ id: string; slot: MO.HarnessSlot; name: string; about: string; facts: string; price: number; why: string | null }>;
+    } | null;
+  };
   bazaar: { name: string; tier: BZ.BazaarTier; books: number; /** Only a smith's rack. */ rack: boolean; /** What the place is known for. */ known: string; wares: Array<{ index: number; kind: 'item' | 'book'; price: number; sold: boolean; name: string; item?: ItemRow }> } | null;
 }
 
@@ -131,6 +142,10 @@ export interface HeroRuntime extends HeroApi {
   unequip(slot: GearSlot): Result;
   sell(uid: number): Result;
   salvage(uid: number): Result;
+  /** The horse's page (mounts.ts): a horse, and what she wears. */
+  buyMount(tier: number): Result;
+  buyHarness(id: string): Result;
+  wearHarness(id: string): Result;
   reforge(uid: number): Result;
   learn(node: string): Result;
   respec(): Result;
@@ -311,8 +326,8 @@ export class Hero implements C.HeroCore {
     p.inventory[itemKey(PICK)] = (p.inventory[itemKey(PICK)] ?? 0) + (cls === 'thief' ? 6 : 2);
     if (cls === 'archer') p.inventory[itemKey('arrow', 1)] = (p.inventory[itemKey('arrow', 1)] ?? 0) + 40;
     this.state.touch(p);
-    // everybody has a horse, of a sort; in the tale the captain gives him her (script.ts 'dapple')
-    if (run.hero.story === false) MO.giveHorse(this, 0);
+    // everybody has a horse, of a sort, from the first morning (in the tale the captain has his say about her: script.ts 'dapple')
+    MO.giveHorse(this, 0);
     this.touch();
     this.recompute();
     const lord = save.liege ? this.state.persons.get(save.liege) : undefined;
@@ -458,6 +473,14 @@ export class Hero implements C.HeroCore {
     d.torch = this.day + TORCH_DAYS;
     this.touch();
     return { ok: true, message: 'Your torch is lit.' };
+  }
+
+  /** Something to bind a wound with is in every man's pack from the start (docs/HERO.md §Quick bar); a game begun before finds it there, once. */
+  private packBandages(d: HeroSave): void {
+    d.dressed = 1;
+    const p = this.me(), have = this.countGood('bandage');
+    if (p && have < KIT_BANDAGES) { p.inventory[itemKey('bandage')] = KIT_BANDAGES; this.state.touch(p); }
+    this.touch();
   }
 
   /** A game begun before every man had torches in his pack: he finds some there now, once. */
@@ -687,7 +710,7 @@ export class Hero implements C.HeroCore {
   // The bag
   // ---------------------------------------------------------------------------------------------
 
-  bagCap(): number { return BASE_BAG + (this.me()?.might?.carry ?? 0); }
+  bagCap(): number { return BASE_BAG + (this.me()?.might?.carry ?? 0) + (MO.horseNow(this)?.bag ?? 0); }
 
   owned(): Set<string> {
     const d = this.data();
@@ -1088,6 +1111,18 @@ export class Hero implements C.HeroCore {
   // ---------------------------------------------------------------------------------------------
   // Where the hero stands
   // ---------------------------------------------------------------------------------------------
+
+  /** The place whose horses and harness are for sale where he stands: at a stable, or at a town's horse fair; −1 elsewhere. */
+  horseShop(): number {
+    const b = this.deps.player?.body();
+    const s = b ? this.sim.world.settlementAt(b.x, b.z) ?? this.nearInside(b.x, b.z) : null;
+    if (!b || !s) return -1;
+    const fair = s.kind === 'town' || s.kind === 'city';
+    return (this.state.buildingsAt.get(s.id) ?? []).some((q) => (q.kind === 'stable' || (fair && FAIR_KINDS.has(q.kind))) && q.construction >= 1 && Math.hypot(q.x - b.x, q.z - b.z) < 20) ? s.id : -1;
+  }
+  buyMount(tier: number): Result { const r = MO.buyHorse(this, this.horseShop(), tier); if (r.ok) this.dressHorse(); return r; }
+  buyHarness(id: string): Result { const r = MO.buyHarness(this, this.horseShop(), id); if (r.ok) this.dressHorse(); return r; }
+  wearHarness(id: string): Result { const r = MO.wearHarness(this, id); if (r.ok) this.dressHorse(); return r; }
 
   /** Where he stands, and the zone as his men's orders want it (companions.ts). */
   at(): { x: number; z: number; yaw: number } | null { return this.deps.player?.body() ?? null; }
@@ -2348,6 +2383,7 @@ export class Hero implements C.HeroCore {
     }
     if (this.lit && (this.litFor -= dt) <= 0) { this.lit = 0; this.notify('info', 'The last of your lit arrows has gone out.'); }
     if (!d.torches) this.packTorches(d);
+    if (!d.dressed) this.packBandages(d);
     if (d.torch && d.torch <= this.day) { d.torch = undefined; any = true; this.notify('info', 'Your torch has burned down.'); }
     if (d.remedyIn) { d.remedyIn = d.remedyIn > dt ? d.remedyIn - dt : undefined; any = true; }
     if (any) this.rev++;
@@ -2365,6 +2401,7 @@ export class Hero implements C.HeroCore {
       if (sp && ST.ensureStory(sp)) ST.storyTick(sp);
       return;
     }
+    if (d.mount === undefined) this.giveHorse(0); // (a run begun before every hero had one)
     if (d.stable === undefined && !underArms(this.sim)) this.ensureLivery(d, b.x, b.z);
     this.placeTick(b.x, b.z);
     this.siteTick(b.x, b.z);
@@ -2424,6 +2461,20 @@ export class Hero implements C.HeroCore {
       },
       makers: this.knownPlaces(),
       story: (() => { const sp = this.storyPorts(); return sp ? ST.storyView(sp) : null; })(),
+      horse: (() => {
+        const k = MO.horseNow(this), sid = this.horseShop(), on = d.tackOn ?? {};
+        const facts = (x: MO.Harness): string => [x.hp ? `+${x.hp} health` : '', x.pace ? `${x.pace > 1 ? '+' : '−'}${Math.round(Math.abs(x.pace - 1) * 100)}% speed` : '', x.bag ? `+${x.bag} room` : '', x.hold ? 'harder to throw' : ''].filter(Boolean).join(' · ');
+        return {
+          name: k ? k.name : '', about: k?.about ?? '', hp: k?.hp ?? 0, pace: Math.round((k?.speed ?? 0) * 100), coat: k?.coat ?? 0,
+          slots: MO.HARNESS_SLOTS.map(([slot, label]) => ({ slot, label, item: MO.harnessDef(on[slot])?.name ?? null })),
+          own: MO.HARNESS.filter((h) => d.harness?.includes(h.id)).map((h) => ({ id: h.id, slot: h.slot, name: h.name, about: h.about, facts: facts(h), on: on[h.slot] === h.id })),
+          shop: sid < 0 ? null : {
+            name: this.sim.world.settlements[sid]?.name ?? '',
+            horses: MO.forSale(this, sid).map((o) => ({ tier: o.kind.tier, name: o.kind.name, about: o.kind.about, facts: `${o.kind.hp} health · ${Math.round(o.kind.speed * 100)}% speed`, price: o.price, why: o.why })),
+            harness: MO.harnessForSale(this, sid).map((o) => ({ id: o.item.id, slot: o.item.slot, name: o.item.name, about: o.item.about, facts: facts(o.item), price: o.price, why: o.why })),
+          },
+        };
+      })(),
       forge: this.patternsHere().map((x) => ({ index: x.index, item: { ...row({ uid: -500 - x.index, def: x.def, level: x.level, by: x.by }), equipped: false }, bill: CR.billText(x.bill), fee: x.fee, lacks: x.lacks })),
       bazaar: (() => {
         const bz = this.bazaarHere();
@@ -2503,9 +2554,8 @@ function provider(H: Hero): ActionProvider {
         }
         // a stable, or the horse fair on a town's market: a better horse than the one he has (mounts.ts)
         const fair = H.sim.world.settlements[b.settlement];
-        if (b.kind === 'stable' || (FAIR_KINDS.has(b.kind) && (fair?.kind === 'town' || fair?.kind === 'city'))) for (const o of MO.forSale(H, b.settlement)) {
-          out.push(opt({ id: `hero.horse.${o.kind.tier}`, label: `Buy ${o.kind.name} (${formatMoney(o.price)})`, category: 'trade', target, range: 12, priority: 70 + o.kind.tier, enabled: !o.why, reason: o.why ?? undefined,
-            preview: `${o.kind.about[0].toUpperCase()}${o.kind.about.slice(1)}`, data: { sid: b.settlement, tier: o.kind.tier } }));
+        if (b.kind === 'stable' || (FAIR_KINDS.has(b.kind) && (fair?.kind === 'town' || fair?.kind === 'city'))) {
+          out.push(opt({ id: 'hero.stable', label: 'Horses and harness', category: 'trade', target, range: 12, priority: 72, preview: 'Buy a horse, armor for her, a saddle, bags' }));
         }
         // the hall of another place: what he could agree with it (treaties.ts)
         if (treatyHall(H, b)) {
@@ -2533,6 +2583,8 @@ function provider(H: Hero): ActionProvider {
       if (target.kind !== 'person') return;
       const g = H.state.persons.get(target.id);
       if (!g || g.death || g.id === actor) return;
+      // the stable keeper at his stable: horses, and what a horse wears
+      if (stableKeptBy(H.state, g, H.day) >= 0 && H.horseShop() >= 0) out.push(opt({ id: 'hero.stable', label: 'Horses and harness', target, range: 5, priority: 92, preview: 'Buy a horse, armor for her, a saddle, bags' }));
       // whoever keeps a counter, or the smith, in his shop
       if (g.career === 'merchant' || g.career === 'shopkeeper' || g.career === 'smith') {
         const at = H.shop();
@@ -2609,8 +2661,7 @@ function provider(H: Hero): ActionProvider {
         return { ok: true, message: sr.message }; // a scene opens itself (story.ts showPending)
       }
       let r: Result;
-      if (option.id.startsWith('hero.horse.')) { r = MO.buyHorse(H, data.sid ?? -1, data.tier ?? 0); if (r.ok) H.dressHorse(); }
-      else switch (option.id) {
+      switch (option.id) {
         case 'hero.seize': return SZ.seize(H.seizePorts());
         case 'hero.turnin': r = H.turnIn(data.task ?? 0); break;
         case 'hero.work': {
@@ -2647,6 +2698,7 @@ function provider(H: Hero): ActionProvider {
         case 'hero.extend': r = CO.extendCompany(H); break;
         case 'hero.payoff': C.dismissRetinue(H); r = { ok: true, message: 'Your men are paid off.' }; break;
         case 'hero.treaty': r = TR.sign(H, data.sid ?? -1); break;
+        case 'hero.stable': return { ok: true, ui: { panel: 'ext', name: 'hero', data: { tab: 'horse' } } };
         case 'hero.bazaar': return { ok: true, ui: { panel: 'ext', name: 'hero', data: { tab: 'bazaar' } } };
         case 'hero.swear': r = H.swear(data.lord ?? 0); break;
         case 'hero.raid': r = H.raidArmoury(option.target.kind === 'building' ? option.target.id : -1); break;
@@ -2733,24 +2785,22 @@ export function installHero(sim: Simulation, deps: Wave3Deps, opts: HeroOptions 
     make: (index) => H.make(index),
     quick: () => (H.active() ? quickList(H) : []),
     useQuick: (id) => quickUse(H, id),
+    bar: () => (H.active() ? barList(H) : []), barChoices: () => barChoices(H), setBar: (slot, id) => setBar(H, slot, id),
     burning: () => H.burning(), torchLit: () => H.torchLit(), lightArrows: () => H.lightArrows(), lightTorch: () => H.lightTorch(), arson: (b, arrow) => H.arson(b, arrow), level: () => H.level(), bowed: () => H.bowed(),
     props: () => (H.active() ? ST.strawProps() : []), propsVersion: () => ST.strawVersion(),
     spares: (id) => H.spares(id),
     stoodOver: () => H.fallen(),
     company: (id) => ST.atHeel(id) || !!H.data()?.retinue?.includes(id) || !!H.data()?.company?.men.includes(id),
     band: () => CO.followers(H, C.aliveRetinue(H)).map((p) => p.id),
-    mount: () => (H.active() ? MO.horseOf(H) : null),
+    mount: () => (H.active() ? MO.horseNow(H) : null),
     burden: () => {
       const d = H.active() ? H.data() : null;
       let worn = 0, spare = 0;
       if (d) { const on = new Set(Object.values(d.equip)); for (const it of d.bag) { const w = gearKg(it.def); if (on.has(it.uid)) worn += w; else spare += w; } }
       return { worn, spare };
     },
-    noHorse: () => {
-      const s = H.active() ? ST.storyOf(H.data()) : null;
-      if (H.data()?.mount !== undefined) return null;
-      return s && !s.flags.sworn ? 'Your lord\'s horses are not for trainees. The stable hires one out for a few pence.' : null;
-    },
+    noHorse: () => ((H.data()?.mends ?? 0) > H.day ? 'Your horse was hurt: she is at home, and can be ridden again tomorrow.' : null),
+    hurtHorse: () => { const d = H.data(); if (d) { d.mends = H.day + 1; H.touch(); } },
     tale: () => (H.active() ? H.tale() : null),
     marks: () => { const sp = H.active() ? H.storyPorts() : null; return sp ? ST.storyMarks(sp) : []; },
     view: () => H.view(),
@@ -2759,6 +2809,7 @@ export function installHero(sim: Simulation, deps: Wave3Deps, opts: HeroOptions 
     sell: (uid) => H.sell(uid),
     salvage: (uid) => H.salvage(uid),
     reforge: (uid) => H.reforge(uid),
+    buyMount: (tier) => H.buyMount(tier), buyHarness: (id) => H.buyHarness(id), wearHarness: (id) => H.wearHarness(id),
     learn: (id) => H.learn(id),
     respec: () => H.respec(),
     buyUpgrade: (id) => H.buyUpgrade(id),

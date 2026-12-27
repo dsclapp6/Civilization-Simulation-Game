@@ -79,6 +79,8 @@ export interface Block {
   openings: Opening[][];
   /** Inner rect per storey (where one stands). */
   inner: PRect[];
+  /** The floor of a storey under a sloping roof, wall to wall, where `inner` is only the part one stands upright in (headBand). */
+  full?: Array<PRect | undefined>;
   /** Level index per storey. */
   lv: number[];
   eave: number;
@@ -148,6 +150,7 @@ export function makePlan(kind: BuildingKind, level: number, culture: CultureId, 
   gateBridge(pc);
   towerFloors(pc);
   doorFloors(pc, doorways);
+  for (const b of pc.blocks) if (b.ys.length > 1 && !b.tower) headBand(b, b.ys.length - 1);
   makeLevels(pc);
   placeDoors(pc, doorways, hints);
   joinBlocks(pc);
@@ -754,17 +757,49 @@ function keepStairClear(pc: PlanCtx, st: PStair, lo: number, hi: number): void {
   pc.clear.push({ ...st, level: lo, stair: true }, { ...foot, level: lo, stair: true }, { ...st, level: hi, stair: true }, { ...head, level: hi, stair: true });
 }
 
+/** Room for a head (and the hat on it) under the rafters. */
+const HEAD = 2.05;
+
+/** The part of `r` over a floor at `y` where one stands upright under the block's roof; null when there is none. */
+function standing(b: Block, r: PRect, y: number): PRect | null {
+  const roof = b.shell.roof;
+  if (!roof) return { ...r };
+  const up = (x: number, z: number): number => b.shell.oy + roof.under(x - b.shell.ox, z - b.shell.oz) - y;
+  const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
+  const q = { ...r };
+  // (the ridge's middle, or the middle of a block whose ridge lies aside, is where one starts from)
+  if (up(cx, cz) < HEAD) return null;
+  while (q.x0 < cx && up(q.x0, cz) < HEAD) q.x0 += 0.05;
+  while (q.x1 > cx && up(q.x1, cz) < HEAD) q.x1 -= 0.05;
+  while (q.z0 < cz && up(cx, q.z0) < HEAD) q.z0 += 0.05;
+  while (q.z1 > cz && up(cx, q.z1) < HEAD) q.z1 -= 0.05;
+  return q;
+}
+
+/** An upper storey under the roof is as wide as one stands upright in it (its floor runs on to the walls). */
+function headBand(b: Block, k: number): void {
+  const r = b.inner[k], q = standing(b, r, b.ys[k]);
+  if (!q || Math.min(q.x1 - q.x0, q.z1 - q.z0) < 1.6 || areaEq(q, r)) return;
+  (b.full ??= [])[k] = { ...r };
+  b.inner[k] = q;
+}
+const areaEq = (a: PRect, b: PRect): boolean => a.x0 === b.x0 && a.x1 === b.x1 && a.z0 === b.z0 && a.z1 === b.z1;
+
 /** A hay loft under the roof of a one-storey block, at the eaves, with a ladder up to it. */
 function addLoft(pc: PlanCtx, b: Block, y: number): void {
   const k0 = b.ys.length - 1;
   const r = b.inner[k0];
   const loftY = Math.min(y, b.ys[k0] + b.hs[k0]);
   if (loftY - b.ys[k0] < 2.0) return;
+  // under a roof too low to stand upright in there is no loft: the roof is open to the floor below
+  const band = standing(b, r, loftY);
+  if (!band || Math.min(band.x1 - band.x0, band.z1 - band.z0) < 1.6) return;
   // half the block, the end of the loft door
   b.ys.push(loftY);
   b.hs.push(Math.max(0.5, b.ridge - loftY));
   b.rects.push({ ...b.rects[k0] });
-  b.inner.push({ ...r });
+  b.inner.push(band);
+  (b.full ??= [])[k0 + 1] = { ...r };
   b.open.push([]);
   b.walls.push(b.walls[k0]);
   b.openings.push([]);
@@ -840,6 +875,12 @@ function makeWalls(pc: PlanCtx): void {
   const S = pc.plan.solids;
   const doors = pc.plan.doors;
   for (const b of pc.blocks) if (b.round) roundMasonry(pc, b);
+  // where the roof comes down lower than a head, nobody goes
+  for (const b of pc.blocks) b.full?.forEach((f, k) => {
+    const r = b.inner[k];
+    if (!f || !r || b.skip.has(k)) return;
+    for (const q of subtract(f, r)) S.push({ ...q, y0: b.ys[k] + 0.3, y1: b.ys[k] + 2 });
+  });
   for (const b of pc.blocks) {
     b.rects.forEach((r, k) => {
       const y0 = b.ys[k], y1 = b.ys[k] + b.hs[k];
@@ -893,8 +934,9 @@ function makeWalls(pc: PlanCtx): void {
 function makeFloors(pc: PlanCtx): void {
   const plan = pc.plan;
   for (const b of pc.blocks) {
-    b.inner.forEach((r, k) => {
+    b.inner.forEach((inner, k) => {
       if (b.skip.has(k)) return;
+      const r = b.full?.[k] ?? inner;
       let parts: PRect[] = [r];
       // the stairwell: the floor above a flight is cut where the flight comes up through it
       for (const st of plan.stairs) {
@@ -911,7 +953,7 @@ function makeFloors(pc: PlanCtx): void {
         const foot = stairEnd(st, 0, 0.05);
         rails.push({ ...foot, y0: y, y1: y + 0.95 });
         // keep only rails that are not against a wall
-        for (const rl of rails) if (contains(r, (rl.x0 + rl.x1) / 2, (rl.z0 + rl.z1) / 2, -0.08) && !overlaps(rl, head)) { plan.solids.push({ ...rl, y0: y + 0.05 }); plan.rails.push({ ...rl }); }
+        for (const rl of rails) if (contains(inner, (rl.x0 + rl.x1) / 2, (rl.z0 + rl.z1) / 2, -0.08) && !overlaps(rl, head)) { plan.solids.push({ ...rl, y0: y + 0.05 }); plan.rails.push({ ...rl }); }
       }
       // a scrap of floor boxed in behind a stairwell is no room at all
       const heads = plan.stairs.filter((st) => st.to === b.lv[k]).map((st) => stairEnd(st, 1, 0.4));

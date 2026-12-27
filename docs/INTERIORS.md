@@ -238,3 +238,16 @@ new lord's seat, with the captain and the friends come after him and the old lor
 (`HeroSave.nemesis`): his lands are closed to him, and riders come after him every few days until that lord is dead or has lost his hall to him.
 The new lord may send him to do just that. A man who serves nobody pays double and has nobody to swear to; a lord he once left will not have
 him. (`src/sim/hero/turncoat.ts`, `bound.ts`; tests: `tests/sim/hero/below.test.ts`)
+
+## Headroom
+
+No roof, beam or lintel is lower than a man where he can stand (`tests/assets/headroom.test.ts`). What lies above the cut is taken off with its candles.
+
+## Solid things
+
+Tables, benches, barrels, carts and the like stop everybody, on foot and on horseback (`src/agents/nav/things.ts`, `src/app/solids.ts`); walkers go round them. People and horses stop each other too (`Zone.firm`).
+
+## Sitting
+
+Benches stand on both sides of a table and face it. **E** at a free place sits you down among the others; in a tavern **E** again calls for ale or a hot bowl, and whoever keeps the house brings it
+(`src/agents/seats.ts`, `src/app/seats.ts`).

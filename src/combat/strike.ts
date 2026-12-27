@@ -275,6 +275,12 @@ function after(a: Arena, f: Fighter, v: Fighter, mv: Move, r: BlowResult): void 
     return;
   }
   if (v.mounted) return;
+  if (mv.knock && r.outcome === 'hit' && r.damage > 0) {
+    interrupt(v);
+    a.knockDown(v, 2.1);
+    if (f.isPlayer) a.env.notify('gain', 'You bear him to the ground!', f.personId);
+    return;
+  }
   if (mv.shove) {
     // a shield or a boot drives him back whether he guards or not; his guard flies open
     push(v, f.x, f.z, mv.shove * clamp(1 + 0.05 * (f.str - v.str) - v.gear.worn * 0.008, 0.5, 1.5));
@@ -384,7 +390,9 @@ function strikeBody(a: Arena, att: Fighter | null, v: Fighter, b0: Blow): BlowRe
   v.lastBlow = 0;
   const asleep = v.st === S.Down;
   // ---- the horse takes it ----
-  if (v.mounted && v.mountHp > 0 && b.melee && !asleep && rng.next() < 0.28) {
+  // (a blow at the legs of a rider finds the horse; one struck from the air does not)
+  const atHorse = att?.isPlayer && att.line === 'low' ? 1 : att?.move?.knock ? 0 : 0.28;
+  if (v.mounted && v.mountHp > 0 && b.melee && !asleep && rng.next() < atHorse) {
     a.horseStruck(v, b.dmg * 0.9, b.fromX, b.fromZ);
     return { ...none, outcome: 'stopped' };
   }

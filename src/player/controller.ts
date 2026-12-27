@@ -2,6 +2,7 @@
 // the interaction target and prompt, the HUD model, map travel with encounters, and the hand-over when the
 // character dies or the player switches to someone else. Input arrives as an InputState (src/app/input.ts);
 // the body is advanced in the sim's fixed sub-steps and smoothed between them for drawing.
+import { airLeft, fallHurts, launch } from './air';
 import { maxHpOf } from '../combat/wounds';
 import { SPLIT, shieldKeyOf, shieldState } from '../sim/shield';
 import type { InteractCandidate, ZoneApi } from '../agents/types';
@@ -241,7 +242,7 @@ export class PlayerController implements PlayerApi {
   private readonly markerList: MapMarker[] = [];
   private readonly mapFocusObj: { x: number; z: number; altitude?: number } = { x: 0, z: 0 };
   private readonly walkOut: P2 = { x: 0, z: 0 };
-  private readonly bodyView: { x: number; y: number; z: number; yaw: number; walk?: boolean; climbing?: boolean; swim?: SwimState | null } = { x: 0, y: 0, z: 0, yaw: 0 };
+  private readonly bodyView: { x: number; y: number; z: number; yaw: number; walk?: boolean; climbing?: boolean; swim?: SwimState | null; sitting?: boolean } = { x: 0, y: 0, z: 0, yaw: 0 };
   private rideMark = 0;
   private readonly offs: Array<() => void> = [];
   private persisted: PlayerExt | null = null;
@@ -626,7 +627,7 @@ export class PlayerController implements PlayerApi {
     const problem = this.rangeProblem(option);
     if (problem) return { ok: false, message: problem };
     if (option.seconds > 0 || option.target.kind === 'person') this.faceTarget(option.target);
-    if (option.id !== 'stand' && option.id !== 'sit') this.avatar.sitting = false;
+    if (option.id !== 'stand' && option.id !== 'sit' && option.provider !== 'seats') this.avatar.sitting = false;
     return this.sim.actions.start(this.personId, option);
   }
 
@@ -741,7 +742,7 @@ export class PlayerController implements PlayerApi {
     return true;
   }
 
-  body(): { x: number; y: number; z: number; yaw: number; walk?: boolean; climbing?: boolean; swim?: SwimState | null } | null {
+  body(): { x: number; y: number; z: number; yaw: number; walk?: boolean; climbing?: boolean; swim?: SwimState | null; sitting?: boolean } | null {
     return this.dead ? null : this.bodyView;
   }
 
@@ -909,7 +910,11 @@ export class PlayerController implements PlayerApi {
       nav: this.zone.nav, traits: this.traits, frozen, effort: working && active ? workEffort(active.option.anim) : 0,
       dodge: (eDodge || !!this.combat()?.dodgeWaits?.()) && !frozen && !rs,
     };
+    // Space: with a foe before him and his feet under him a quick step, else (and always at a run, or in the saddle) a jump
+    const jumps = eDodge && !frozen && !rs && (b.mounted !== null || combatPose === null || !combatPose.engaged || input.sprint);
+    if (jumps) { env.jump = true; env.dodge = false; }
     if (this.tentsNear.length) env.cloth = this.clothStop;
+    if (this.zone.firm) env.firm = this.firmStop;
     if (combatPose !== null) {
       env.speedScale = combatPose.moveScale;
       env.effort = Math.max(env.effort, combatPose.effort);
@@ -917,7 +922,7 @@ export class PlayerController implements PlayerApi {
       const go = combatPose.lunge ?? 0;
       env.driveX = (combatPose.pushX ?? 0) + Math.sin(b.yaw) * go; env.driveZ = (combatPose.pushZ ?? 0) + Math.cos(b.yaw) * go;
       // the roll costs breath in the body; the combat port only says whether this is the moment for one
-      if (env.dodge && !(this.combat()?.dodge() ?? true)) env.dodge = false;
+      if (env.dodge && !jumps && !(this.combat()?.dodge() ?? true)) env.dodge = false;
       if (combatPose.staminaCost > 0) b.stamina.value = Math.max(0, b.stamina.value - combatPose.staminaCost);
     }
     if (this.faceYaw !== null && frozen) {
@@ -933,7 +938,7 @@ export class PlayerController implements PlayerApi {
     if (b.blocked && !b.mounted && b.baseSpeed > 0.3) this.bumpDoor(b);
     if (combatPose !== null) {
       if (combatPose.faceYaw !== null && !b.mounted && b.dodgeT <= 0) b.yaw = turnToward(b.yaw, combatPose.faceYaw, 15, dt);
-      if (combatPose.unhorse && b.mounted) this.throwRider();
+      if (combatPose.unhorse && b.mounted) this.throwRider(combatPose.horseDown === true);
     }
     if (wasLocked && !b.lock && wasLocked.kind === 'dismount') this.finishDismount();
     if (b.mounted && b.odometer - this.rideMark > 100) { this.rideMark = b.odometer; gainSkill(this.sim, p, 'riding', 2); }
@@ -971,6 +976,7 @@ export class PlayerController implements PlayerApi {
     const b = this.avatar;
     const f = this.cframe;
     f.person = p.id; f.x = b.x; f.y = b.y; f.z = b.z; f.yaw = b.yaw; f.speed = b.speed; f.mounted = b.mounted !== null; f.mountHp = b.mounted?.hp;
+    f.air = b.air ? airLeft(b.air, b.y - this.zone.nav.groundY(b.x, b.z)) : 0;
     f.dodgeT = b.dodgeT; f.dodgeDur = b.dodgeDur; f.stamina = b.stamina.value; f.staminaMax = b.stamina.max;
     f.busy = working || held || b.lock !== null || b.sitting;
     f.dt = dt;
@@ -983,13 +989,21 @@ export class PlayerController implements PlayerApi {
   }
 
   /** The horse went down under the rider. */
-  private throwRider(): void {
+  private throwRider(down: boolean): void {
     const b = this.avatar;
     const m = b.mounted;
     if (!m) return;
-    if (m.animal >= 0) this.zone.releaseAnimal?.(m.animal, b.x, b.z, b.yaw);
+    if (m.animal >= 0) {
+      const own = this.zone.animals().find((x) => x.id === m.animal)?.owner === this.person()?.household;
+      this.zone.releaseAnimal?.(m.animal, b.x, b.z, b.yaw);
+      // she lies where she fell (combat/arena.ts draws her); a horse of his own is led home and mends, a hired one is lost to him
+      if (down) { this.zone.dismissAnimal?.(m.animal); if (own) this.sim.services.hero?.hurtHorse?.(); else if (this.hired?.animal === m.animal) this.hired = null; }
+    }
     b.mounted = null;
-    b.speed = 0;
+    // over her head and down, the way she was going (the wound and the fall itself are the fight's)
+    const v = clamp(b.speed * 0.6, 1.8, 5), yaw = b.yaw;
+    b.y += 1.05;
+    launch(b, 'thrown', Math.sin(yaw) * v, 2.4, Math.cos(yaw) * v);
     this.interaction.invalidate();
   }
 
@@ -1141,7 +1155,7 @@ export class PlayerController implements PlayerApi {
       if (this.hired && this.hired.animal === a.id && (this.sim.absDay < this.hired.until || this.avatar.mounted?.animal === a.id)) return { owned: true };
       return { owned: false, reason: this.hired && this.hired.animal === a.id ? 'Your hire of her has run out: hire her again.' : 'A livery horse: hire her first.' };
     }
-    if (a.wild || a.owner === 0) return { owned: false, reason: 'That horse belongs to no one you know.' };
+    if (a.wild || a.owner === 0) return { owned: false, reason: 'Somebody rode her here, and she waits for him.' };
     if (!p) return { owned: false, reason: 'That horse is not your household\'s.' };
     if (a.owner === p.household) {
       const not = this.sim.services.hero?.noHorse?.();
@@ -1254,7 +1268,7 @@ export class PlayerController implements PlayerApi {
     if (a.livery) return { pace: 0.86 };
     const k = a.owner === this.person()?.household ? hero.mount() : null;
     if (!k) return {};
-    return { coat: k.coat, pace: k.speed, hp: k.hp, ...(k.barded ? { barding: this.draw?.look.heraldry?.field ?? 0x7a2a22, plate: k.tier >= 4 } : {}) };
+    return { coat: k.coat, pace: k.speed, hp: k.hp, hold: k.hold ?? 1, barding: k.barded ? this.draw?.look.heraldry?.field ?? 0x7a2a22 : undefined, plate: k.armor === 'plate', mail: k.armor === 'mail' };
   }
 
   /** Mount and dismount clips run in real time, so the lock lasts longer in sim seconds at 3×/8×. */
@@ -1276,12 +1290,13 @@ export class PlayerController implements PlayerApi {
     return { ok: true, message: 'You slip down from the saddle.' };
   }
 
-  /** The wall-walk gave way under him: he drops to the ground, and the height is a wound (a bad knock from 4 m, worse from a tower). */
+  /** He came down from a height (air.ts): what it does to him by how far it was. */
   private fallFromWalk(height: number): void {
     this.avatar.fell = 0;
-    if (height < 2.5) return;
-    this.sim.services.combat?.harm?.(this.personId, Math.min(0.9, 0.12 + height * 0.045), 'a fall from the wall');
-    this.sim.events.emit('notify', { kind: 'danger', text: 'The wall gives way under you, and you fall!', person: this.personId });
+    const hurt = fallHurts(height) * (this.avatar.mounted ? 0.5 : 1);
+    if (hurt <= 0) return;
+    this.sim.services.combat?.harm?.(this.personId, Math.min(0.96, hurt), 'a fall');
+    this.notify('danger', hurt > 0.5 ? 'You fall a long way, and something breaks.' : 'You land badly.');
   }
 
   private finishDismount(): void {
@@ -1313,6 +1328,24 @@ export class PlayerController implements PlayerApi {
     this.seatHeight = this.benchNear() ? 0.45 : 0;
     return { ok: true, message: this.seatHeight > 0 ? 'You sit on a bench.' : 'You sit down.' };
   }
+
+  /** Down on a seat (docs/INTERIORS.md §Sitting): he is set on it, facing the way it faces. */
+  sitAt(s: { x: number; y: number; z: number; yaw: number; h: number }): boolean {
+    const b = this.avatar;
+    if (this.dead || b.mounted || b.lock || b.swim || this.restraintNow) return false;
+    this.sim.actions.cancel(this.personId, 'cancelled');
+    this.followId = null; this.go = null;
+    b.x = b.px = s.x; b.z = b.pz = s.z; b.y = b.py = s.y; b.yaw = b.pyaw = s.yaw;
+    b.vx = b.vz = 0; b.speed = 0; b.onWalk = false;
+    b.sitting = true;
+    this.seatHeight = s.h;
+    this.drawnWeapon = false;
+    this.cup = 0;
+    this.interaction.invalidate(); this.scanT = SCAN_INTERVAL;
+    return true;
+  }
+  /** Seconds the cup before him lasts yet (he drinks from it while he sits). */
+  cup = 0;
 
   private benchNear(): boolean {
     const st = this.sim.state;
@@ -2078,6 +2111,8 @@ export class PlayerController implements PlayerApi {
   private markDead(): void {
     this.combatPose = null;
     this.restraintNow = null;
+    // killed in the saddle: out of it he comes, and she is off
+    if (this.avatar.mounted) this.throwRider(false);
     this.dead = true;
     this.deadFor = 0;
     this.followId = null;
@@ -2234,7 +2269,8 @@ export class PlayerController implements PlayerApi {
 
     const cp = this.dead ? null : this.combatPose;
     // (in the saddle the blow, the guard and the bow play on the upper body, the seat and the horse keep the gait: human/animator.ts)
-    const cpAnim = cp !== null && cp.anim !== null && !b.lock && (!mounted || cp.anim !== 'dodge');
+    // (off the ground only a blow is seen before the leap itself)
+    const cpAnim = cp !== null && cp.anim !== null && !b.lock && (!mounted || cp.anim !== 'dodge') && !(b.air && !mounted && (b.air.kind === 'thrown' || !cp.anim.startsWith('attack')));
     if (this.dead) anim = this.deadFor < DEAD_FALL_SECONDS ? 'fall' : 'dead';
     else if (b.lock) anim = b.lock.kind === 'mount' ? 'mount' : 'dismount';
     else if (clock.skip?.kind === 'sleep') anim = 'sleep';
@@ -2249,7 +2285,9 @@ export class PlayerController implements PlayerApi {
       off = st?.offHand ?? active.option.offHand ?? 'none';
       carry = active.option.carry ?? 'none';
     } else if (this.restraintNow) anim = b.speed > 0.2 ? 'bound_walk' : 'bound';
-    else if (b.sitting) anim = 'sit';
+    else if (b.sitting) { anim = 'sit'; if (this.cup > 0) { main = 'cup'; this.cup -= frameDt; } }
+    else if (b.air && !mounted) anim = b.air.kind === 'thrown' ? 'fall' : b.air.kind === 'vault' ? 'vault' : 'jump';
+    else if (b.landT > 0 && !mounted && (b.landT > 0.2 || b.speed < 1)) anim = 'jump';
     else if (b.dodgeT > 0) anim = 'dodge';
     else if (mounted) {
       const r = rideAnim(travelling ? b.baseSpeed : b.speed);
@@ -2303,6 +2341,8 @@ export class PlayerController implements PlayerApi {
       d.animVariant = b.dodgeRoll ? 5 : sideOf(b.dodgeDx, b.dodgeDz, b.yaw);
       d.animTime = gone * (b.dodgeRoll ? 1.12 : 0.4);
     }
+    if (anim === 'jump') d.animTime = b.air ? 0.1 + 0.62 * clamp(b.air.t / b.air.dur, 0, 1) : 0.74 + 0.22 * (1 - clamp(b.landT / 0.25, 0, 1));
+    else if (anim === 'vault' && b.air) d.animTime = 0.8 * clamp(b.air.t / b.air.dur, 0, 1);
     // the way the feet go against the way he faces (circling a foe, giving ground)
     const sp2 = b.vx * b.vx + b.vz * b.vz;
     d.moveYaw = !mounted && d.moveSpeed > 0 && sp2 > 0.04 ? angleDiff(b.yaw, Math.atan2(b.vx, b.vz)) : 0;
@@ -2322,14 +2362,17 @@ export class PlayerController implements PlayerApi {
     } else { d.sheathed = undefined; d.backShield = undefined; d.gearTier = undefined; }
     if (mounted && b.mounted) {
       const ml = d.mount;
-      if (ml) { ml.coat = b.mounted.coat; ml.anim = horse; ml.animTime = this.animT; ml.barding = b.mounted.barding; ml.plate = b.mounted.plate; }
+      if (ml) { ml.coat = b.mounted.coat; ml.anim = horse; ml.animTime = this.animT; ml.barding = b.mounted.barding; ml.plate = b.mounted.plate; ml.mail = b.mounted.mail; }
       else d.mount = { coat: b.mounted.coat, anim: horse, animTime: this.animT };
+      const arms = this.sim.services.wilds?.packs;
+      if (arms) arms.colour = this.draw?.look.heraldry?.field ?? arms.colour;
       const load = this.sim.services.hero?.active() ? (this.sim.services.wilds?.packs?.mask() ?? 1) & ~1 : 0;
       if (d.mount) d.mount.load = load || undefined;
     } else if (d.mount) d.mount = undefined;
 
     // keep the plain-data views current
     const bv = this.bodyView;
+    bv.sitting = this.avatar.sitting;
     bv.climbing = b.rung !== null;
     bv.x = b.x; bv.y = b.y; bv.z = b.z; bv.yaw = b.yaw;
     // (only a navigation with wall-walks says whether he is on one; without, the storm's own idea of the wall stands)
@@ -2446,6 +2489,8 @@ export class PlayerController implements PlayerApi {
   /** Tents within a few steps: their canvas stops him (sim/wilds/tents.ts). */
   private tentsNear: ReadonlyArray<{ x: number; z: number; rot: number; level: number }> = [];
   private readonly clothStop = (x0: number, z0: number, x1: number, z1: number): { x: number; z: number } | null => canvasStop(this.tentsNear, x0, z0, x1, z1, this.avatar.mounted ? 0.7 : 0.3);
+
+  private readonly firmStop = (x0: number, z0: number, p: { x: number; z: number }, r: number, y: number, dt: number): boolean => this.zone.firm!(x0, z0, p, r, y, dt);
 
   private refreshTraits(p: Person): void {
     const t = this.traits;

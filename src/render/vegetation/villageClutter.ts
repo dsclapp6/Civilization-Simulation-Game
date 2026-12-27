@@ -122,8 +122,7 @@ function standable(world: WorldModel, x: number, z: number): number | null {
 
 /**
  * Road life along one road (the targeted visual upgrade; deterministic): a signpost where it leaves a place or meets
- * another way, milestones along the highways and roads, now and then a wayside shrine or cross, lanterns on posts through
- * the villages, and the odd broken run of fence beside the tracks and paths. Laid on the verge, facing the way.
+ * another way, milestones along the highways and roads, now and then a wayside shrine or cross, and the odd broken run of fence beside the tracks and paths. Laid on the verge, facing the way.
  */
 export function roadsideFor(world: WorldModel, rd: Road): ClutterItem[] {
   const out: ClutterItem[] = [];
@@ -169,11 +168,7 @@ export function roadsideFor(world: WorldModel, rd: Road): ClutterItem[] {
     const [x, z] = pointAt(pts, s);
     const village = inVillage(x, z);
     const side = hash(id, k, 63) < 0.5 ? 1 : -1;
-    if (village) {
-      // lanterns on posts through the villages, every 18 m on alternate sides
-      if (k % 3 === 0) put('lantern_post', s, k % 2 ? 1 : -1, 0.55, false);
-      continue;
-    }
+    if (village) continue; // (the villages are lit by their torches: sim/torches.ts)
     if (major && k % 25 === 0) put('milestone', s, side, 0.5, false, Math.floor(hash(id, k, 64) * 4));
     else if (hash(id, k, 65) < (major ? 0.012 : 0.008)) put(hash(id, k, 66) < 0.55 ? 'shrine' : 'wayside_cross', s, side, 1.4, false, Math.floor(hash(id, k, 67) * 4));
     else if (!major && hash(id, k, 68) < 0.03) {
@@ -339,6 +334,9 @@ export class VillageClutter {
     return false;
   };
 
+  /** What lies about now, for the navigation (docs/INTERIORS.md §Solid things). */
+  readonly laid: { version: number; items: ClutterItem[] } = { version: 0, items: [] };
+
   private layOut(px: number, pz: number): void {
     const R = this.radius + CELL * 0.5;
     for (const g of this.groups.values()) g.items.length = 0;
@@ -359,6 +357,8 @@ export class VillageClutter {
     if (this.cache.size > seen.size * 2 + 64) for (const id of [...this.cache.keys()]) if (!seen.has(id)) this.cache.delete(id);
     this.layOutSide(px, pz, R);
     for (const g of this.groups.values()) this.fill(g);
+    this.laid.version++;
+    this.laid.items = [...this.groups.values()].flatMap((g) => g.items);
     const arms: ClutterItem[] = [];
     for (let v = 0; v < 4; v++) arms.push(...this.groups.get(`sign_arm|${v}`)?.items ?? []);
     this.letters.set(arms);

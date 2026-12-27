@@ -57,9 +57,9 @@ Wood is for the yard. The smith of {seat} has something for you.
 
 > **Old Dapple**
 >
-> **{captain}:** That is a better noise than the wood made. Now. Come round to the stable.
+> **{captain}:** That is a better noise than the wood made. Now. About that horse of yours.
 > _She is grey, and wide, and asleep. Her name is Dapple. She pulled the plough at {seat} for eleven years, and then she stopped, and nobody has been able to change her mind._
-> **{captain}:** Nobody else will have her, so she is yours. She is slow, and she has a blanket where a war horse has mail. But she is a horse, and it is a long way to anywhere.
+> **{captain}:** Nobody else would have her, so she is yours, and I have written it down. She is slow, and she has a blanket where a war horse has mail. But she is a horse, and it is a long way to anywhere.
 > **Perrin:** My cousin's horse is faster than that.
 > **Old Cuddy:** Your cousin's horse is not here. When you have silver, {hero}, any stable will take her in part payment for something with legs.
 

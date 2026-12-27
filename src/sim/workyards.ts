@@ -216,7 +216,7 @@ function brewer(hw: number, hd: number): Layout {
   const pot: T = { at: 5, x: C.x - 0.8, z: C.z, y: PI / 2, a: 'work_stir', s: 24, m: 'ladle', l: 'Stirring the pottage' };
   const jug = (s: number): T => ({ at: -1, x: 0.9, z: hd + 0.6, y: PI, a: 'work_lift', s, l: 'Drawing ale', m: 'none' });
   return {
-    props: [{ k: 'mash_tun', x: M.x, z: M.z }, { k: 'table', x: A.x, z: A.z }, { k: 'bench', x: A.x, z: A.z + 0.78 }, { k: 'bench', x: A.x, z: A.z - 0.78 }, { k: 'table', x: B.x, z: B.z }, { k: 'cauldron', x: C.x, z: C.z }, { k: 'bench', x: B.x, z: B.z + 0.78 }, { k: 'bench', x: B.x, z: B.z - 0.78 }],
+    props: [{ k: 'mash_tun', x: M.x, z: M.z }, { k: 'table', x: A.x, z: A.z }, { k: 'form', x: A.x, z: A.z + 0.78 }, { k: 'form', x: A.x, z: A.z - 0.78 }, { k: 'table', x: B.x, z: B.z }, { k: 'cauldron', x: C.x, z: C.z }, { k: 'form', x: B.x, z: B.z + 0.78 }, { k: 'form', x: B.x, z: B.z - 0.78 }],
     rounds: [
       { id: 'alewife', label: 'Stirring the mash', t: [{ at: 0, x: M.x, z: M.z + 0.86, y: PI, a: 'work_stir', s: 26, m: 'ladle' }, jug(5), serve(1, A, 'Serving the tables'), jug(5), serve(4, B, 'Serving the tables')] },
       { id: 'cook', label: 'Cooking', t: [pot, serve(4, B, 'Serving the pottage'), { ...pot, s: 14 }, serve(1, A, 'Serving the pottage')] },

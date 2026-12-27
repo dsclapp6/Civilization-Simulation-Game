@@ -8,6 +8,8 @@ import { createAssetLibrary, type MillenniaAssetLibrary } from '../assets/librar
 import { wrapAngle } from '../core/math';
 import { installPlayer } from '../player';
 import { InteriorMode } from './interior';
+import { solidThings } from './solids';
+import { SeatMode } from './seats';
 import { CampaignMode, planAttack } from './campaign';
 import { GotoMode } from './goto';
 import type { HoverMark, PickPort, PickRay } from '../player/types';
@@ -51,6 +53,7 @@ export interface Session {
   readonly controls: UiRendererControls;
   /** Interiors in the world: doors, insides, "Go inside" (docs/INTERIORS.md). */
   readonly interior: InteriorMode;
+  readonly seats?: SeatMode;
   /** Riding with the host: march, camp, storm. */
   readonly campaign: CampaignMode;
   dispose(): void;
@@ -141,6 +144,9 @@ export async function buildSession(sim: Simulation, o: SessionOptions): Promise<
   // the verbs of doors and "Go inside" / "Leave" for the player
   const interior = new InteriorMode(sim, renderer, player, zoneImpl);
   offs.push(sim.actions.register(interior.provider()), () => interior.dispose());
+  offs.push(solidThings(sim, renderer, zoneImpl));
+  const seats = new SeatMode(sim, player, zoneImpl, economy);
+  offs.push(sim.actions.register(seats.provider()));
 
   const campaign = new CampaignMode(sim, zone, player);
   offs.push(sim.actions.register(campaign.provider()));
@@ -179,7 +185,7 @@ export async function buildSession(sim: Simulation, o: SessionOptions): Promise<
   offs.push(sim.actions.register(gotoMode.provider()), () => gotoMode.dispose());
   const services: GameServices = { sim, economy, social, zone, player, objectives, territory, construction, realm, law, campaign: campaignApi, goto: gotoMode.api() };
   return {
-    interior, campaign,
+    interior, seats, campaign,
     loadMs: { assets: t1 - t0, renderer: t2 - t1, modules: t3 - t2, settle: t5 - t4 },
     sim, services, renderer, assets, controls: makeControls(renderer),
     dispose() {

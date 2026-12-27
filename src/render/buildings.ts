@@ -7,6 +7,7 @@
 // night and feeds the FX layer from the asset's smokePoints / emitters / firePoints.
 import type { PRect } from '../assets/interiors/types';
 import * as THREE from 'three';
+import { awake, cooking, kept } from '../core/hearths';
 import { BUILDINGS, type BuildingKind } from '../content/types';
 import type { CultureId } from '../core/domain';
 import { hash01 } from '../core/math';
@@ -188,6 +189,8 @@ export class BuildingSystem {
   private readonly detailRoot = new THREE.Group();
   private readonly entries = new Map<number, Entry>();
   private version = -1;
+  /** The hour of the day (0..24): whose fire smokes and whose windows are lit. */
+  hour = 12;
   private wallMesh: THREE.InstancedMesh;
   private roofMesh: THREE.InstancedMesh;
   private towerMesh: THREE.InstancedMesh;
@@ -605,7 +608,7 @@ export class BuildingSystem {
       const d = Math.sqrt((e.x - cp.x) ** 2 + (e.y - cp.y) ** 2 + (e.z - cp.z) ** 2);
       if (d < 700) e.asset.update?.(time, dt);
       // the library multiplies by the night level itself (docs/ART.md section 6)
-      const lit = e.occupied ? 1 : 0;
+      const lit = kept(e.kind, e.occupied) && awake(e.kind, e.id, this.hour) ? 1 : 0;
       if (lit !== e.lit) { e.asset.setLit?.(lit); e.lit = lit; e.solid = false; this.batchDirty = true; }
       this.dress(e);
       if (d < 450) this.emitFx(e, dt);
@@ -664,7 +667,7 @@ export class BuildingSystem {
     for (const e of this.detailedList) {
       if (n >= MAX_POOLS) break;
       const a = e.asset;
-      if (!a || !e.occupied || e.onFire || e.construction < 1 || e.dist > 240 || !POOL_KINDS.has(e.kind) || !a.doors.length) continue;
+      if (!a || !e.lit || !kept(e.kind, e.occupied) || e.onFire || e.construction < 1 || e.dist > 240 || !POOL_KINDS.has(e.kind) || !a.doors.length) continue;
       const def = BUILDINGS[e.kind];
       const cr = Math.cos(e.rot), sr = Math.sin(e.rot);
       for (let k = 0; k < Math.min(2, a.doors.length) && n < MAX_POOLS; k++) {
@@ -762,16 +765,17 @@ export class BuildingSystem {
       return;
     }
     if (e.construction < 1) return;
-    if (e.occupied && e.smoke.length) {
+    // smoke only while something is on the fire (core/hearths.ts), thin and light
+    if (kept(e.kind, e.occupied) && e.smoke.length && cooking(e.kind, e.id, this.hour)) {
       e.smokeTimer -= dt;
       if (e.smokeTimer <= 0) {
-        e.smokeTimer = 0.28 * (0.85 + hash01(e.id, this.frame) * 0.3);
-        for (const p of e.smoke) out.push({ kind: 'hearth_smoke', x: p.x, y: p.y, z: p.z, intensity: 0.6 });
+        e.smokeTimer = 0.75 * (0.85 + hash01(e.id, this.frame) * 0.3);
+        for (const p of e.smoke) out.push({ kind: 'hearth_smoke', x: p.x, y: p.y, z: p.z, intensity: 0.85 });
       }
     }
     for (const em of e.emitters) {
       // working anchors (forge sparks) need someone home; mill splash runs regardless
-      if (!e.occupied && em.kind !== 'splash') continue;
+      if (em.kind !== 'splash' && !(e.occupied || (kept(e.kind, false) && cooking(e.kind, e.id, this.hour)))) continue;
       em.acc += dt * em.rate;
       let n = 0;
       while (em.acc >= 1 && n < 4) {

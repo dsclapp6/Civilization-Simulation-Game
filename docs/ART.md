@@ -315,3 +315,8 @@ mesh of its model plus 2, the orders 3.
   hangs over the bank or through a bridge. The shallows are cut fine, the deep coarse.
 - **Noise in shaders takes world metres**: keep the cell small (`mod 289`) before it is hashed. The old water hash lost its digits thousands of
   metres from the map's corner, and the lakes lay in big squares.
+
+## Smoke and lamplight
+
+`src/core/hearths.ts` is the one rule: a chimney smokes while something is cooked or worked over the fire under it (a home for about half an hour before a meal), and windows show firelight while
+people behind them are up. Every light comes from a flame that is drawn: hearth, candle, torch, brazier.

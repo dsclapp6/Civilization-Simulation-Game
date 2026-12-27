@@ -30,7 +30,9 @@ export type AnimState =
   /** In deep water: stretched out and swimming, and treading water. */
   | 'swim' | 'tread'
   /** A weapon coming out of its sheath or off the back, and going home again (the hand closes on it, or lets it go, at WIELD_GRIP). */
-  | 'draw_hip' | 'draw_back' | 'sheathe_hip' | 'sheathe_back';
+  | 'draw_hip' | 'draw_back' | 'sheathe_hip' | 'sheathe_back'
+  /** Off the ground: the knees drawn up, and down on bent legs (0–0.74 the flight, to 0.96 the landing); a hand on it and over (0–0.8). */
+  | 'jump' | 'vault';
 
 export type HorseAnim = 'idle' | 'walk' | 'trot' | 'gallop' | 'rear' | 'fall' | 'dead' | 'graze';
 
@@ -103,6 +105,8 @@ export interface MountLook {
   barding?: number;
   /** Steel over the cloth: a chanfron on the face and lames down the neck (the best horses). */
   plate?: boolean;
+  /** The trapper is of riveted mail, not cloth. */
+  mail?: boolean;
   /** What is tied on her (sim/wilds/packs.ts LOAD): 2 a rolled tent, 4 saddlebags, 8 sacks, 16 spare arms. */
   load?: number;
   anim: HorseAnim;
@@ -205,7 +209,7 @@ export interface CharacterDrawItem {
 
 export type LabelTone = 'player' | 'kin' | 'household' | 'friend' | 'rival' | 'enemy' | 'lord' | 'clergy' | 'stranger' | 'quest';
 
-export type AnimalAnim = 'idle' | 'graze' | 'walk' | 'trot' | 'run' | 'lie' | 'sleep' | 'eat' | 'attack' | 'hit' | 'dead';
+export type AnimalAnim = 'idle' | 'graze' | 'walk' | 'trot' | 'run' | 'lie' | 'sleep' | 'eat' | 'attack' | 'hit' | 'dead' | 'rear' | 'fall';
 export interface AnimalDrawItem {
   id: number;
   kind: AnimalKind;
@@ -227,6 +231,10 @@ export interface AnimalDrawItem {
   ledBy?: number;
   /** A horse that stands saddled (sim/wilds/packs.ts LOAD): 1 the saddle and bridle, and with it whatever is tied on. */
   tack?: number;
+  /** What such a horse wears besides (MountLook): the colour of its trapper, steel over it, mail for cloth. */
+  barding?: number;
+  plate?: boolean;
+  mail?: boolean;
 }
 
 export interface ProjectileDrawItem {

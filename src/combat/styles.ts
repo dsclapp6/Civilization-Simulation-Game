@@ -6,7 +6,7 @@ import type { AttackKey, WeaponDef } from './weapons';
 
 export type Family = 'sword' | 'great' | 'axe' | 'mace' | 'spear' | 'bill' | 'staff' | 'knife' | 'fists' | 'lance' | 'beast';
 /** How a blow is thrown: a click, a hold, a click behind the shield, the shield or the boot, out of a dodge or a run, off a parry. */
-export type Throw = 'light' | 'heavy' | 'jab' | 'shove' | 'dash' | 'riposte';
+export type Throw = 'leap' | 'light' | 'heavy' | 'jab' | 'shove' | 'dash' | 'riposte';
 
 export interface Move {
   /** Whose numbers it takes, and so the clip it plays. */
@@ -42,6 +42,8 @@ export interface Move {
   shove?: number;
   /** Struck with the body or the shield, not the weapon: its own weight and reach. */
   own?: { dmg: number; reach: number };
+  /** Takes a man off his feet if it goes home. */
+  knock?: boolean;
   /** What the duel's note calls it (named moves only). */
   name?: string;
 }
@@ -232,6 +234,10 @@ export function styleOf(w: Pick<WeaponDef, 'id' | 'held'>): Style {
   return BY_HELD[w.held] ?? SWORD;
 }
 
+/** Struck out of the air with his whole weight in it (docs/HERO.md §The leaping strike): it floors the man it hits, and only then. */
+const LEAP = m('overhead', 4, 1, 1.12, 1.75, { bite: 1.7, crush: 2, reel: 0.5, breath: 1.5, knock: true, unhorse: 0.7, name: 'Leaping strike' });
+const LEAP_POINT = m('thrust', 4, 1, 1.08, 1.75, { bite: 1.4, crush: 1.6, reel: 0.5, breath: 1.4, knock: true, unhorse: 0.6, name: 'Leaping strike' });
+
 export interface Choice { move: Move; chain: string }
 
 /**
@@ -241,6 +247,7 @@ export interface Choice { move: Move; chain: string }
 export function nextMove(st: Style, how: Throw, chain: string, shield: boolean, named?: AttackKey): Choice {
   if (how === 'jab') return { move: st.family === 'spear' ? m('thrust', 4, 0.7, 0.95, 1, { breath: 0.65 }) : JAB, chain: '' };
   if (how === 'shove') return { move: shield ? BASH : KICK, chain: 'L' };
+  if (how === 'leap') return { move: st.family === 'spear' || st.family === 'lance' || st.family === 'knife' ? LEAP_POINT : LEAP, chain: '' };
   if (how === 'dash') return { move: st.dash, chain: 'L' };
   if (how === 'riposte') return { move: st.riposte, chain: 'L' };
   const open = chain.length >= CHAIN ? '' : chain;

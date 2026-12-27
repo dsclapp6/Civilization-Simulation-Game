@@ -173,7 +173,7 @@ describe('who may ride what', () => {
     expect(opt(602).enabled).toBe(false);
     expect(opt(602).reason).toMatch(/not your household/);
     expect(opt(603).enabled).toBe(false);
-    expect(opt(603).reason).toMatch(/no one you know/);
+    expect(opt(603).reason).toMatch(/no one you know|waits for him/);
     // a man of another House is not in the lord's service
     p.house = p.house + 1000;
     expect(opt(601).enabled).toBe(false);

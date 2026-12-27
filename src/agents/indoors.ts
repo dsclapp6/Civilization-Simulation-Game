@@ -5,6 +5,8 @@
 // while the room is drawn walks in to their place (the door opens and swings to behind them); someone whose day takes them
 // out walks to the door and is handed back to the street. When the player crosses swords in the house, its people run out of it.
 // A pure observer: nothing here is saved or written to the sim.
+import { DAYS_PER_YEAR } from '../core/time';
+import { cooking } from '../core/hearths';
 import type { CarryLook, CharacterDrawItem, AnimState, HeldItem } from '../core/view';
 import { hash01 } from '../core/math';
 import type { Person, PersonId } from '../sim/state';
@@ -47,7 +49,13 @@ interface Occ {
   seat?: number;
   draw: CharacterDrawItem;
   seen: number;
+  /** How long he has waited for somebody in his way (s). */
+  waitT: number;
+  /** What happens when he has brought the player his cup. */
+  brings?: (who: PersonId) => void;
 }
+
+const SEATED_ANIMS: ReadonlySet<string> = new Set(['sit', 'sleep']);
 
 const SEATED: ReadonlySet<SpotUse> = new Set<SpotUse>(['sit', 'eat', 'drink', 'read', 'pray']);
 
@@ -102,6 +110,7 @@ function usesFor(activity: string, career: string): SpotUse[] {
   switch (activity) {
     case 'sleep': return ['sleep'];
     case 'eat': return ['eat', 'sit', 'drink', 'cook'];
+    case 'cook': return ['cook', 'work', 'sit'];
     case 'home': return ['sit', 'eat', 'cook', 'work', 'read'];
     case 'work': return career === 'priest' || career === 'clerk' ? ['preach', 'read', 'pray'] : ['work', 'cook', 'sell', 'serve', 'ring', 'read', 'guard'];
     case 'church': return career === 'priest' || career === 'bishop' || career === 'abbot' || career === 'prior' ? ['preach', 'pray'] : ['pray', 'sit'];
@@ -193,6 +202,18 @@ export class Indoors {
         want.set(id, { room: r, act: this.I.activity });
         n++;
       }
+    }
+    // while the fire smokes (core/hearths.ts) somebody of the house stands at the pot
+    for (const r of this.rooms) {
+      if (r.id === this.alarm || !cooking(r.loaded.b.kind, r.id, (((z.now % 1) + 1) % 1) * 24)) continue;
+      let who: { id: PersonId; k: number } | null = null;
+      for (const [id, w] of want) {
+        if (w.room.id !== r.id || (w.act !== 'home' && w.act !== 'eat' && w.act !== 'work')) continue;
+        const q = st.persons.get(id)!, age = (z.now - q.birthDay) / DAYS_PER_YEAR;
+        const k = (q.career === 'cook' ? 0 : q.career === 'servant' ? 1 : q.sex === 'f' ? 2 : 4) + (age < 12 ? 6 : 0) + (w.act === 'home' ? 0 : 1.5);
+        if (!who || k < who.k) who = { id, k };
+      }
+      if (who && who.k < 6) want.get(who.id)!.act = 'cook';
     }
     // out: those whose day has taken them elsewhere walk to the door (if anyone can see) and go
     for (const o of [...this.occ.values()]) {
@@ -311,7 +332,7 @@ export class Indoors {
     };
     const target = s ? { x: s.x, y: s.y, z: s.z } : this.standPlace(plan, l.id, q.id);
     if (!target) return; // (the house is full to the walls: he is somewhere at the back)
-    const o: Occ = { person: q.id, building: l.id, spot, x: 0, y: 0, z: 0, yaw: 0, path: [], pi: 0, sx: 0, sz: 0, act, leaving: false, serve: 0, serveT: this.t + 5 + 8 * hash01(q.id, 12), serveYaw: 0, anim: 'idle', draw, seen: this.t };
+    const o: Occ = { person: q.id, building: l.id, spot, x: 0, y: 0, z: 0, yaw: 0, path: [], pi: 0, sx: 0, sz: 0, act, leaving: false, serve: 0, serveT: this.t + 5 + 8 * hash01(q.id, 12), serveYaw: 0, anim: 'idle', draw, seen: this.t, waitT: 0 };
     const door = plan.main >= 0 ? plan.doors[plan.main] : null;
     if (!atPlace && door) {
       const from = { x: door.x - door.nx * (door.t + 0.3), y: door.y, z: door.z - door.nz * (door.t + 0.3) };
@@ -384,6 +405,28 @@ export class Indoors {
     }
   }
 
+  /** Somebody of the house who is up and about brings the player something where he sits: who, or 0 when there is nobody. */
+  bringTo(building: number, x: number, z: number, yaw: number, done: (who: PersonId) => void): PersonId {
+    const room = this.rooms.find((r) => r.id === building);
+    if (!room) return 0;
+    const l = room.loaded, plan = l.plan, p = this.zone.nav.interiors.toLocal(l, x, z, { x: 0, z: 0 }), y = this.zone.player ? this.zone.player.draw.y - l.y : 0, ly = yaw - l.rot;
+    const keeps = (o: Occ): number => {
+      const c = this.zone.state.persons.get(o.person)?.career, use = o.spot >= 0 ? plan.spots[o.spot].use : '';
+      return c === 'tavern_keeper' || c === 'alewife' ? 0 : use === 'serve' || use === 'sell' ? 1 : use === 'cook' || c === 'servant' || c === 'cook' ? 2 : 9;
+    };
+    const staff = [...this.occ.values()].filter((o) => o.building === building && !o.leaving && o.anim !== 'sleep' && keeps(o) < 9).sort((a, b) => keeps(a) - keeps(b));
+    for (const o of staff) for (const [side, back] of [[0.6, 0.35], [-0.6, 0.35], [0, 0.85], [0.8, 0.8], [-0.8, 0.8]] as const) {
+      const tx = p.x + Math.cos(ly) * side - Math.sin(ly) * back, tz = p.z - Math.sin(ly) * side - Math.cos(ly) * back;
+      if (this.crowded(o, tx, tz, y, 0.4)) continue;
+      if (!this.walkTo(o, plan, { x: tx, y, z: tz })) continue;
+      o.serve = 1; o.serveYaw = Math.atan2(p.x + Math.sin(ly) * 0.4 - tx, p.z + Math.cos(ly) * 0.4 - tz);
+      o.draw.mainHand = 'cup'; o.draw.offHand = 'none';
+      o.brings = done;
+      return o.person;
+    }
+    return 0;
+  }
+
   private walkTo(o: Occ, plan: InteriorPlan, to: { x: number; y: number; z: number }): boolean {
     const way = findPath(plan, { x: o.x, y: o.y, z: o.z }, to);
     if (!way?.length) return false;
@@ -420,6 +463,7 @@ export class Indoors {
   private settle(o: Occ, plan: InteriorPlan): void {
     const s = o.spot >= 0 ? plan.spots[o.spot] : null;
     if (!s) { o.anim = 'idle'; o.seat = undefined; this.hold(o, BARE); return; }
+    if (o.serve === 1 && o.brings) { const f = o.brings; o.brings = undefined; f(o.person); }
     if (o.serve === 1) { o.serve = 2; o.serveT = this.t + 2.6; o.anim = 'work_lift'; o.yaw = o.serveYaw; return; }
     o.yaw = s.yaw;
     const furn = nearestFurn(plan, s);
@@ -429,6 +473,42 @@ export class Indoors {
   }
 
   private hold(o: Occ, t: Tools): void { o.draw.mainHand = t.main; o.draw.offHand = t.off; o.draw.carry = t.carry; }
+
+  /** The player's step to `p` is held out of the people in the rooms (Zone.bodies). */
+  firm(x0: number, z0: number, p: { x: number; z: number }, r: number, y: number, ease: number): boolean {
+    let hit = false;
+    for (const o of this.occ.values()) {
+      const l = this.rooms.find((q) => q.id === o.building)?.loaded;
+      if (!l || o.anim === 'sleep' || Math.abs(l.y + o.y - y) > 1.2) continue;
+      const w = this.zone.nav.interiors.toWorld(l, o.x, o.z, this.at);
+      const dx = p.x - w.x, dz = p.z - w.z, rr = (r + 0.2) * ease, d = Math.hypot(dx, dz);
+      if (d >= rr) continue;
+      const eff = Math.min(rr, Math.hypot(x0 - w.x, z0 - w.z));
+      if (d >= eff - 1e-4) continue;
+      if (d < 1e-4) { p.x = x0; p.z = z0; } else { p.x = w.x + (dx / d) * eff; p.z = w.z + (dz / d) * eff; }
+      hit = true;
+    }
+    return hit;
+  }
+  private readonly at = { x: 0, z: 0 };
+
+  /** Somebody stands in his way in the room, the player or another of the house: he waits a moment, then goes by. */
+  private held(o: Occ, l: Loaded, x: number, z: number): boolean {
+    let near = false;
+    const p = this.zone.player;
+    if (p) {
+      const w = this.zone.nav.interiors.toWorld(l, x, z, this.at), v = this.zone.nav.interiors.toWorld(l, o.x, o.z, { x: 0, z: 0 });
+      const d = Math.hypot(p.draw.x - w.x, p.draw.z - w.z);
+      near = Math.abs(p.draw.y - l.y - o.y) < 1.2 && d < 0.48 && d < Math.hypot(p.draw.x - v.x, p.draw.z - v.z);
+    }
+    if (!near) for (const q of this.occ.values()) {
+      if (q === o || q.building !== o.building || q.pi < q.path.length === (q.person > o.person) || Math.abs(q.y - o.y) > 1 || SEATED_ANIMS.has(q.anim)) continue;
+      const d = Math.hypot(q.x - x, q.z - z);
+      if (d < 0.42 && d < Math.hypot(q.x - o.x, q.z - o.z)) { near = true; break; }
+    }
+    if (!near) { if (o.waitT > 0) o.waitT = Math.max(0, o.waitT - 0.01); return false; }
+    return o.waitT < 1.6;
+  }
 
   private move(o: Occ, dt: number): void {
     const room = this.rooms.find((r) => r.id === o.building);
@@ -460,6 +540,7 @@ export class Indoors {
           this.settle(o, plan);
         }
       } else {
+        if (!fl && !flee && this.held(o, room.loaded, o.x + (dx / d) * step, o.z + (dz / d) * step)) { o.waitT += dt; o.anim = 'idle'; return; }
         o.x += (dx / d) * step; o.z += (dz / d) * step;
         o.y = fl ? flightY(fl, o.x, o.z) : w.y;
         o.yaw = Math.atan2(dx, dz);

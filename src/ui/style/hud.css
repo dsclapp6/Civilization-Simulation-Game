@@ -436,3 +436,6 @@ body.mu-looking .mu-hud-prompt { display: none; }
 .mu-breath.low { animation: mu-breath-low 0.8s ease-in-out infinite alternate; }
 @keyframes mu-breath-low { to { box-shadow: 0 0 0 2px rgba(224, 88, 60, 0.95); } }
 @media (prefers-reduced-motion: reduce) { .mu-breath.low { animation: none; } }
+
+/* folded with no task on it, the card is nothing but a strip */
+.mu-tracker.folded.mu-tracker-none { display: none; }

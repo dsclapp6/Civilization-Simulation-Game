@@ -3,6 +3,7 @@
 // "Lord of Dromore"); the colour family follows the relationship; kin, household, people with a task for the player
 // and the tracked person show their plate from further away (≈ 40 m, others ≈ 15 m). Pure reading of the sim state
 // and the social module: no state is written and no random stream is used.
+import { stableKeptBy } from '../sim/stables';
 import { roleLabel } from '../sim/careers';
 import { kinshipLabel } from '../sim/api';
 import type { SocialApi } from '../sim/social/types';
@@ -104,7 +105,7 @@ function apprenticeOf(c: PlateContext, p: Person): string {
 export function makePlate(c: PlateContext, viewer: Person | null, p: Person, quest: boolean | 'quest' | 'turnin', tracked: boolean): Plate {
   const name = fullName(p);
   const office = officeLine(c, p);
-  const job = trade(p);
+  const job = stableKeptBy(c.state, p, 0) >= 0 ? 'stable keeper' : trade(p);
   let tone: LabelTone = 'stranger';
   let rel = '';
   if (viewer) {

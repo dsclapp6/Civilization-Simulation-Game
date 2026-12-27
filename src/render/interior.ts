@@ -6,6 +6,7 @@
 // swings as people come and go (InstancedMesh per leaf shape; the near models are drawn with their doorways dark).
 import * as THREE from 'three';
 import type { AssetLibrary, BuildingAsset } from '../assets/types';
+import { flameSpots, type FlameSpot } from '../assets/interiors/model';
 import { archShape, F, Layer, MeshBuilder, shade, type V2 } from '../assets/core/builder';
 import { OCCLUDERS } from './post/postFx';
 import { BUILDING_CUT, INDOOR_LIGHTS, holedOf, withBuildingCut } from '../assets/core/materials';
@@ -325,6 +326,7 @@ export class InteriorLayer {
     this.stats.rooms = this.placed.size;
     this.stats.inside = inside.size ? [...inside][0] : -1;
     this.lights(rooms, focus);
+    this.fires(rooms, focus);
     // the panes: the light of the day outside
     const k = Math.max(0.08, daylight);
     this.paneMat.color.setRGB(0.55 * k + 0.05, 0.62 * k + 0.07, 0.72 * k + 0.12);
@@ -398,6 +400,25 @@ export class InteriorLayer {
       on: cutaway ? 2 : 1, inv, cutY: cutaway ? cutOf(plan, r.level, fl.x, fl.z) : 1e9,
       bounds: new THREE.Vector4(b.x0 - 1.4, b.z0 - 1.4, b.x1 + 1.4, b.z1 + 1.4), eye, focus: new THREE.Vector3(fl.x, lv.y, fl.z), holes,
     };
+  }
+
+  /** Every fire burning in the rooms drawn, in the world: feedback/flames.ts draws a flame at each. */
+  readonly flames: FlameSpot[] = [];
+  private readonly spots = new WeakMap<object, FlameSpot[]>();
+  private fires(rooms: readonly InteriorRoomView[], focus: THREE.Vector3): void {
+    this.flames.length = 0;
+    for (const r of rooms) {
+      const p = this.placed.get(r.id);
+      if (!p || !this.seen.has(r.id)) continue;
+      let list = this.spots.get(r.plan);
+      if (!list) { list = flameSpots(r.plan); this.spots.set(r.plan, list); }
+      for (const q of list) {
+        // (what lies above the cut is taken off with the floor over him, and its candles with it: none is left burning in the air)
+        if (r.inside && q.y > cutOf(r.plan, r.level, q.x, q.z)) continue;
+        this.tmpV.set(q.x, q.y, q.z).applyMatrix4(p.group.matrixWorld);
+        if (this.tmpV.distanceToSquared(focus) < 900) this.flames.push({ x: this.tmpV.x, y: this.tmpV.y, z: this.tmpV.z, size: q.size });
+      }
+    }
   }
 
   /** The hearths and candles nearest the player in the rooms drawn: four at most, flickering. */

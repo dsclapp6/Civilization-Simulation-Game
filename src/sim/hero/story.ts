@@ -443,7 +443,12 @@ export function castOf(P: StoryPorts, S: StorySave, role: Role): Person | undefi
     case 'hermit': { const ab = placeOf(P, S, 'abbey'); p = near(ab, (x) => x.career === 'prior' || x.career === 'monk' || x.career === 'abbot') ?? near(ab, (x) => x.estate === 'clergy') ?? castOf(P, S, 'priest'); break; }
     case 'rival': { const rs = placeOf(P, S, 'rivalSeat'); p = alive(P, rs >= 0 ? P.lordOf(rs) : 0) ?? near(rs, (x) => x.rankTier >= 4); break; }
     case 'king': { const ct = placeOf(P, S, 'court'); const l = ct >= 0 ? P.lordOf(ct) : 0; p = (l !== d.liege ? alive(P, l) : undefined) ?? near(ct, (x) => x.rankTier >= 5) ?? near(ct, (x) => x.career === 'clerk' || x.career === 'merchant'); break; }
-    case 'smith': p = nearAny((x) => x.career === 'smith'); break;
+    case 'smith': {
+      // one with a forge to stand at
+      const forge = (x: Person): boolean => (P.H.sim.state.buildingsAt.get(x.settlement) ?? []).some((b) => (b.kind === 'smithy' || b.kind === 'bloomery') && b.construction >= 1);
+      p = nearAny((x) => x.career === 'smith' && forge(x)) ?? nearAny((x) => x.career === 'smith');
+      break;
+    }
     case 'shepherd': p = near(seat, (x) => x.career === 'shepherd' || x.career === 'swineherd') ?? near(seat, (x) => (x.career === 'farmer' || x.career === 'cottar' || x.career === 'labourer') && ageOf(P, x) >= 25) ?? nearAny((x) => x.career === 'shepherd' || x.career === 'farmer'); break;
     case 'tavern': p = nearAny((x) => x.career === 'tavern_keeper' || x.career === 'alewife'); break;
     case 'merchant': p = near(placeOf(P, S, 'town'), (x) => x.career === 'merchant' || x.career === 'shopkeeper') ?? nearAny((x) => x.career === 'merchant' || x.career === 'peddler' || x.career === 'shopkeeper'); break;

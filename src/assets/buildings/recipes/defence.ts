@@ -171,7 +171,7 @@ export function palisade(ctx: Ctx, def: BuildingDef): void {
   // every other length of a fighting palisade has its ladder up to the platform (agents/nav/walls.ts: the same lengths)
   if (q >= 2 && ((ctx.bucket ?? 0) % 2) === 0) {
     b.state({ layer: Layer.Detail, flags: F.Snow | F.Burn }, () => {
-      for (const x of [-0.3, 0.3]) b.beam([x, 0, -2.0], [x, 2.6, -0.55], 0.06, 0.08, s.timber);
+      for (const x of [-0.3, 0.3]) b.beam([x, 0, -2.0], [x, 2.6, -0.07], 0.06, 0.08, s.timber);
       for (let i = 1; i < 7; i++) { const t = i / 7; b.box(-0.3, 1.95 * t - 0.03, -2.0 + 1.45 * t - 0.03, 0.3, 1.95 * t + 0.03, -2.0 + 1.45 * t + 0.03, s.timber); }
     });
     hint(ctx, { kind: 'steps', x: 0, y: 0, z: -2.05, x1: 0, y1: 1.95, z1: -0.5, w: 0.6 });
@@ -725,6 +725,7 @@ export function trainingYard(ctx: Ctx, def: BuildingDef): void {
       b.box(st.x0, -0.3, st.z0, st.x1, 0.9, st.z1, { top: 0x9a7a52, side: 0x7a5a3a });
       for (const [x, z] of [[st.x0 + 0.1, st.z0 + 0.1], [st.x1 - 0.1, st.z0 + 0.1], [st.x0 + 0.1, st.z1 - 0.1], [st.x1 - 0.1, st.z1 - 0.1]] as [number, number][]) b.box(x - 0.08, 0.9, z - 0.08, x + 0.08, 3.0, z + 0.08, s.timber);
       b.box(st.x0, 1.6, st.z0 + 0.6, st.x1, 1.7, st.z0 + 1.1, 0x8a6a46);
+      for (let i = 0; i <= 3; i++) { const x = st.x0 + 0.1 + ((st.x1 - st.x0 - 0.2) * i) / 3; b.box(x - 0.05, 0.9, st.z0 + 0.65, x + 0.05, 1.6, st.z0 + 1.05, 0x7a5a3a); }
     });
     const mat: RoofMat = s.id === 'norse' ? 'turf' : 'shingle';
     buildRoof(b, { x0: st.x0, x1: st.x1, z0: st.z0, z1: st.z1, eaveY: 3.0, type: 'shed', low: 'pz', pitch: 18, ov: 0.2, gov: 0.15, frame: false }, { ...roofLook(mat, roofTint(mat, s)), thickness: 0.14 }, lod);

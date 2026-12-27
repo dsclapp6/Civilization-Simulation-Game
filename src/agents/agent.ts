@@ -103,6 +103,12 @@ export class Agent implements ZoneAgent {
   cont = false;
   contN = 0;
   stuck = 0;
+  /** Until when (zone seconds) things in the open do not stop him: he found no way round. */
+  light = 0;
+  /** The corner he makes for round something in the open, and until when (zone seconds; 0 = straight on). */
+  cornX = 0; cornZ = 0; cornT = 0; corner = false;
+  /** How fast he really gets on (m/s, smoothed): the legs go by it. */
+  real = 0;
   progX = 0; progZ = 0; progT = 0;
   ghostX = 0; ghostZ = 0;
   /** Passing a shut gate by its wicket: the steps still to go, and the place beyond it. */

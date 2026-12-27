@@ -32,6 +32,12 @@ function trestles(b: MeshBuilder, half: number, y: number): void {
 }
 
 export const YARD_PROPS: Record<string, Fn> = {
+  /** A plank on two pairs of legs: people sit on it from either side. */
+  form(b) {
+    b.box(-0.8, 0.4, -0.16, 0.8, 0.46, 0.16, { side: WOOD, top: shade(WOOD, 1.2) });
+    for (const x of [-0.62, 0.62]) for (const z of [-0.1, 0.1]) b.beam([x, 0, z * 1.3], [x, 0.41, z * 0.7], 0.06, 0.06, WOOD_D);
+    b.box(-0.6, 0.18, -0.025, 0.6, 0.23, 0.025, WOOD_D);
+  },
   /** The open hearth: a stone box of coals under a hood of clay on posts, the bellows behind it and the pole that works them (at −x). */
   forge_hearth(b, r, lod, meta) {
     b.box(-0.62, 0, -0.48, 0.62, 0.72, 0.48, { side: COL.stoneGrey, top: COL.stoneDark });
@@ -237,7 +243,7 @@ export const YARD_PROPS: Record<string, Fn> = {
   },
 };
 
-export type YardPropKind = 'forge_hearth' | 'mould_bench' | 'quench_tub' | 'saw_horse' | 'hewn_beam' | 'cask_work' | 'wheel_work' | 'stone_banker' | 'hide_beam' | 'tan_vat'
+export type YardPropKind = 'form' | 'forge_hearth' | 'mould_bench' | 'quench_tub' | 'saw_horse' | 'hewn_beam' | 'cask_work' | 'wheel_work' | 'stone_banker' | 'hide_beam' | 'tan_vat'
   | 'dough_trough' | 'mash_tun' | 'chop_block' | 'potters_wheel' | 'work_bench' | 'candle_vat' | 'quintain' | 'rubble_heap' | 'charred_heap';
 export const YARD_PROP_KINDS = Object.keys(YARD_PROPS);
 /** The kinds whose `count` is a pile size. */

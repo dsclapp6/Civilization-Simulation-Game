@@ -333,16 +333,12 @@ export function createFxLayer(u: SharedUniforms, envRef: () => AssetEnvironment)
         }
         break;
       case 'hearth_smoke':
-        for (let i = 0; i < 2; i++) {
-          // wood smoke: a dense, dark plume at the pot that pales and thins as it spreads (alpha falls with growth);
-          // two puffs a beat apart so the column reads as one rope rather than a string of beads
-          at(e, 0.12); sp.vx = (rnd() - 0.5) * 0.12; sp.vy = 0.65 + rnd() * 0.3; sp.vz = (rnd() - 0.5) * 0.12;
-          col(i === 0 ? (rnd() < 0.5 ? 0x6f737b : 0x7c8089) : (rnd() < 0.5 ? 0x9a9fa8 : 0x8a8f98)); sp.a = i === 0 ? 0.7 : 0.55;
-          sp.life = 7.5 + rnd() * 3.5; sp.s0 = 0.45 + i * 0.15; sp.s1 = 4.2 + rnd() * 0.8; sp.grav = -0.1; sp.drag = 0.25; sp.wind = 0.8; sp.shape = SHAPE.soft;
-          sp.delay = i * 0.14;
-          write(alpha, sp);
-        }
-        if (rnd() < 0.4) {
+        // a cooking fire's smoke: one thin pale thread over the roof that is gone in a few breaths
+        at(e, 0.1); sp.vx = (rnd() - 0.5) * 0.1; sp.vy = 0.6 + rnd() * 0.25; sp.vz = (rnd() - 0.5) * 0.1;
+        col(rnd() < 0.5 ? 0xb4b8be : 0xc4c8cd); sp.a = 0.3;
+        sp.life = 4 + rnd() * 1.6; sp.s0 = 0.3; sp.s1 = 1.7 + rnd() * 0.5; sp.grav = -0.08; sp.drag = 0.25; sp.wind = 0.6; sp.shape = SHAPE.soft;
+        write(alpha, sp);
+        if (rnd() < 0.06) {
           // now and then an ember rides up out of the pot and winks out (brightest against the night)
           at(e, 0.08); sp.vx = (rnd() - 0.5) * 0.5; sp.vy = 1.4 + rnd() * 1.2; sp.vz = (rnd() - 0.5) * 0.5;
           col(rnd() < 0.5 ? 0xff8a2a : 0xffb347, 2.4); sp.a = 1;

@@ -11,7 +11,7 @@ export function hovel(ctx: Ctx, def: BuildingDef): void {
   const wall: WallKind = s.id === 'norse' ? 'planks' : s.id === 'gael' ? 'rubble' : s.id === 'cymric' ? 'rubble' : 'daub';
   vernacular(ctx, {
     W: def.w, D: def.d, q: 1,
-    wallH: s.id === 'gael' ? 1.45 : 1.6,
+    wallH: s.id === 'gael' ? 2.2 : 2.3, // (nobody's head goes through the thatch: tests/assets/headroom.test.ts)
     wall,
     frame: wall === 'daub' ? (s.id === 'teuton' ? 'fachwerk' : s.id === 'franc' ? 'none' : 'cruck') : 'none',
     roofMat: s.id === 'norse' ? 'turf' : s.id === 'gael' ? 'heather' : 'thatch',
@@ -35,7 +35,7 @@ export function cottage(ctx: Ctx, def: BuildingDef): void {
   vernacular(ctx, {
     W: def.w, D: def.d, q,
     storeys: q >= 3 ? 2 : 1,
-    wallH: s.id === 'gael' && q < 3 ? 1.9 : q >= 3 ? 2.55 : 2.6,
+    wallH: s.id === 'gael' && q < 3 ? 2.3 : q >= 3 ? 2.55 : 2.6,
     jetty: q >= 3 && (s.id === 'anglo' || s.id === 'teuton' || s.id === 'franc') ? 0.38 : 0,
     chimney: chim,
     lean: q === 2 && (s.id === 'anglo' || s.id === 'teuton' || s.id === 'franc') ? 'px' : undefined,
@@ -57,7 +57,7 @@ export function longhouse(ctx: Ctx, def: BuildingDef): void {
   const res = vernacular(ctx, {
     W, D, q,
     storeys: 1,
-    wallH: s.id === 'gael' ? 1.9 : 2.3,
+    wallH: s.id === 'gael' ? 2.3 : 2.4,
     roofType: s.id === 'norse' ? 'gable' : s.id === 'gael' ? 'hip' : q >= 2 ? 'halfhip' : 'hip',
     pitch: s.id === 'norse' ? 36 : s.pitch,
     doorAt: -0.02,

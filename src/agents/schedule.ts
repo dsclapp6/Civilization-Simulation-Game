@@ -26,6 +26,7 @@ import { DETOUR, MAX_HURRY, WALK_BASE, walkSpeed } from './pace';
 import { Places, type SettlementPlaces } from './places';
 import { siteSpot, type SiteSpot, type SiteWork } from './sites';
 import type { AlertLevel } from '../sim/wave3';
+import { stableKeptBy } from '../sim/stables';
 import { workYards, type WorkYards, type Yard, type YardStop } from '../sim/workyards';
 import type { Activity, WallStation, Whereabouts } from './types';
 
@@ -344,6 +345,8 @@ export function dutiesOf(career: CareerId): string[] {
 const MONASTIC: ReadonlySet<CareerId> = new Set<CareerId>(['monk', 'nun', 'prior', 'abbot']);
 /** Trees a man takes an axe to. */
 const TIMBER: ReadonlySet<string> = new Set(['oak', 'beech', 'birch', 'ash', 'willow', 'pine', 'spruce', 'deadtree']);
+/** Whom one looks for by day, and where he is then: at his post. */
+export const POSTED: ReadonlySet<CareerId> = new Set<CareerId>(['smith', 'tavern_keeper', 'alewife', 'merchant', 'shopkeeper', 'baker', 'butcher', 'miller', 'priest', 'steward']);
 const MARKET_SELLERS: ReadonlySet<CareerId> = new Set<CareerId>([
   'merchant', 'shopkeeper', 'peddler', 'baker', 'butcher', 'weaver', 'tailor', 'cobbler', 'potter', 'chandler', 'cooper', 'tanner', 'saddler',
 ]);
@@ -434,9 +437,23 @@ export class Schedule {
   private readonly prev: Intent = newIntent();
   private readonly prev2: Intent = newIntent();
   private readonly pt: P2 = { x: 0, z: 0 };
-  private readonly yards: WorkYards;
+  readonly yards: WorkYards;
   /** Who has which round of a yard, by yard and half day: nobody works at an anvil that is taken. */
   private readonly rosters = new Map<string, Map<number, number>>();
+  private readonly rosterDay = new Map<string, number>();
+  /**
+   * Who has which place, for one place and one part of one day. When there are many, those of other days go: today's stay, or everybody who
+   * is asked again in the middle of the morning might be given another man's work.
+   */
+  private newRoster(key: string, day: number): Map<number, number> {
+    if (this.rosters.size > 4000) {
+      for (const [k, d] of this.rosterDay) if (d !== day) { this.rosterDay.delete(k); this.rosters.delete(k); }
+      if (this.rosters.size > 16000) { this.rosters.clear(); this.rosterDay.clear(); }
+    }
+    const taken = new Map<number, number>();
+    this.rosters.set(key, taken); this.rosterDay.set(key, day);
+    return taken;
+  }
 
   private readonly jobs: Itineraries;
   /** The part of the day places are being given out for (day × 4 + morning, afternoon, evening). */
@@ -537,6 +554,8 @@ export class Schedule {
     } else if (age < 3) {
       this.fromUntil(o, day, T.wake, T.bed);
       this.atHome(o, home, true, 'home', 'Indoors with the family');
+    } else if (sp && this.atPost(p, o, day, f, T, age, home, sp, ownMarket)) {
+      // ---- the smith at his forge, the seller at his counter, the host in his tavern: as long as it is day ----
     } else if (marketTown >= 0 && this.visitor(p, o, day, f, T, marketTown, wet, home, sp)) {
       // ---- a trip to the market town ----
     } else if (holy && age >= 3) {
@@ -548,6 +567,7 @@ export class Schedule {
     } else {
       this.workDay(p, o, day, f, T, age, wet, cold, home, sp, ownMarket);
     }
+    this.roundPost(p, o, day, f, T, age);
     o.until = Math.max(o.until, absDay + 1e-6);
     // ---- travel: people set out early enough to be at their next place when its stretch of the day begins ----
     o.travel = 1;
@@ -1102,6 +1122,71 @@ export class Schedule {
 
   // ---- a working day ----
 
+  /**
+   * Those a place cannot do without in the day are where one looks for them from morning until dusk, market day, holy day, old or not:
+   * no dinner at home, no errand, no afternoon at a building site (docs/WORK.md §At their posts).
+   */
+  private postHours(p: Person, T: DayTimes, age: number): { a: number; b: number } | null {
+    if (age < 15 || age > 78 || (!POSTED.has(p.career) && stableKeptBy(this.state, p, T.wake) < 0)) return null;
+    const w = this.postWin;
+    w.a = Math.max(T.wake, 0.27);
+    // (a tavern lives from its evenings)
+    w.b = p.career === 'tavern_keeper' || p.career === 'alewife' ? T.bed - 0.01 : Math.min(T.bed - 0.02, 0.8);
+    return w.b > w.a ? w : null;
+  }
+  private readonly postWin = { a: 0, b: 0 };
+
+  /** The rest of such a day ends and begins with the hours at the post. */
+  private roundPost(p: Person, o: Intent, day: number, f: number, T: DayTimes, age: number): void {
+    const w = this.postHours(p, T, age);
+    if (!w) return;
+    if (f < w.a) o.until = Math.min(o.until, day + w.a); else if (f >= w.b) o.from = Math.max(o.from, day + w.b);
+  }
+
+  private atPost(p: Person, o: Intent, day: number, f: number, T: DayTimes, age: number, home: BuildingState | null, sp: SettlementPlaces, marketDay: boolean): boolean {
+    const w = this.postHours(p, T, age);
+    if (!w || f < w.a || f >= w.b) return false;
+    this.day = day; this.dayHalf = this.half(f);
+    const c = p.career;
+    this.fromUntil(o, day, w.a, w.b);
+    if (c === 'merchant' || c === 'shopkeeper') {
+      this.dayHalf = true; // (one shift, the day through)
+      if (this.keepsBazaar(p, o, sp)) return true;
+      const town = sp.settlement.kind === 'town' || sp.settlement.kind === 'city';
+      if (!sp.stalls.length || !(marketDay || town)) return false;
+      this.marketSpot(p, o, sp, true, day, true);
+      return true;
+    }
+    const stable = stableKeptBy(this.state, p, day);
+    if (stable >= 0) {
+      // the stable keeper stands before his doors, beside the horses he has for sale and for hire
+      const b = this.state.buildings.get(stable)!;
+      this.offRounds(o);
+      frontPoint(b, BUILDINGS.stable.w * 0.22, BUILDINGS.stable.d / 2 + 1.1, this.door2, 0);
+      o.x = this.door2.x; o.z = this.door2.z; o.yaw = this.door2.yaw; o.building = b.id;
+      o.activity = 'work'; o.label = 'Keeping the stable'; o.anim = 'idle'; o.mode = Mode.Stay;
+      return true;
+    }
+    const wk = WORK[c];
+    if (!wk) return false;
+    if (wk.where === 'door' && !sp.choose(wk.kinds ?? [], p.id)) return false;
+    if (wk.where === 'church' && !sp.church) return false;
+    if (c === 'tavern_keeper' || c === 'alewife') {
+      // the host is behind his bar, where people look for him; those who help him have the tables outside
+      const b = sp.choose(wk.kinds ?? [], p.id)!;
+      this.part = day * 4;
+      if (b.kind !== 'brewhouse' && this.slot(`host:${b.id}`, p.id, 1) >= 0) {
+        this.offRounds(o);
+        doorStand(b, this.door2, 0.25);
+        o.x = this.door2.x; o.z = this.door2.z; o.yaw = this.door2.yaw; o.building = b.id; o.indoors = true;
+        o.activity = 'work'; o.label = 'Keeping the tavern'; o.anim = 'talk'; o.mode = Mode.Stay;
+        return true;
+      }
+    }
+    if (!this.workPlace(p, day, f, home, sp, o, wk)) { this.clearLook(o); return false; }
+    return true;
+  }
+
   private workDay(
     p: Person, o: Intent, day: number, f: number, T: DayTimes, age: number, wet: number, cold: boolean,
     home: BuildingState | null, sp: SettlementPlaces | null, marketDay: boolean,
@@ -1278,8 +1363,7 @@ export class Schedule {
     const key = `${id}:${day * 2 + (morning ? 0 : 1)}`;
     let taken = this.rosters.get(key);
     if (!taken) {
-      if (this.rosters.size > 4000) this.rosters.clear();
-      taken = new Map(); this.rosters.set(key, taken);
+      taken = this.newRoster(key, day);
     }
     let i = taken.get(p.id) ?? -1;
     if (i < 0) {
@@ -1306,8 +1390,7 @@ export class Schedule {
     const key = `${name}@${this.part}`;
     let taken = this.rosters.get(key);
     if (!taken) {
-      if (this.rosters.size > 4000) this.rosters.clear();
-      taken = new Map(); this.rosters.set(key, taken);
+      taken = this.newRoster(key, Math.floor(this.part / 4));
     }
     const mine = taken.get(person);
     if (mine !== undefined) return mine < n ? mine : -1;
@@ -1866,7 +1949,7 @@ export class Schedule {
     if (!l) return false;
     const key = `lane:${site.id}:${this.day * 2 + (this.dayHalf ? 0 : 1)}`;
     let t = this.rosters.get(key);
-    if (!t) { t = new Map(); this.rosters.set(key, t); }
+    if (!t) t = this.newRoster(key, this.day);
     if (t.size > 0 && !t.has(p.id)) return false;
     t.set(p.id, 0);
     let stops = this.beats.get(key);

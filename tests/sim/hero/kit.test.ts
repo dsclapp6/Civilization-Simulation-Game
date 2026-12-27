@@ -32,6 +32,9 @@ describe('the quick menu', () => {
   it('lists what is in the bag and nothing else; a bandage stops the blood and mends, one at a time', () => {
     const { hero, me } = rig('quick-1');
     const has = (id: string) => hero.quick!().find((q) => q.id === id);
+    // three in every pack from the start; without them there is nothing to put on
+    expect(has('heal:bandage')).toMatchObject({ n: 3 });
+    delete me.inventory.bandage;
     expect(has('heal:bandage')).toMatchObject({ n: 0 });
     expect(hero.useQuick!('heal:bandage').ok).toBe(false);
     me.inventory.bandage = 2; me.inventory.roast_meat = 1; me.health.hp = 0.4; me.needs.hunger = 0.3;

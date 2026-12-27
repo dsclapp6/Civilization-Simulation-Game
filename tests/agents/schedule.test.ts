@@ -1,3 +1,4 @@
+import { POSTED } from '../../src/agents/schedule';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { BUILDINGS } from '../../src/content/types';
 import { pointInPolygon } from '../../src/core/math';
@@ -111,13 +112,16 @@ describe('whereabouts', () => {
 
   it('turns the holy-day afternoon to leisure: archery for men, the alehouse, play and gossip', () => {
     const tally: Record<string, number> = {};
+    let posted = 0;
     for (const p of adults()) {
       const w = where(p, SUMMER, 4, 0.58);
+      // those people look for (the smith, the sellers, the host, the stable's keeper) are at their posts on a holy day too
+      if (w.activity === 'work') { expect(POSTED.has(p.career) || /stable/i.test(w.label), `${p.career}: ${w.label}`).toBe(true); posted++; continue; }
       tally[w.activity] = (tally[w.activity] ?? 0) + 1;
     }
-    expect(tally['work'] ?? 0).toBe(0);
+    expect(posted).toBeLessThan(adults().length * 0.25);
     const leisure = (tally['practice'] ?? 0) + (tally['alehouse'] ?? 0) + (tally['talk'] ?? 0) + (tally['home'] ?? 0) + (tally['eat'] ?? 0) + (tally['play'] ?? 0) + (tally['walk'] ?? 0) + (tally['church'] ?? 0) + (tally['travel'] ?? 0);
-    expect(leisure).toBeGreaterThan(adults().length * 0.9);
+    expect(leisure).toBeGreaterThan((adults().length - posted) * 0.9);
     expect((tally['practice'] ?? 0) + (tally['alehouse'] ?? 0)).toBeGreaterThan(0);
   });
 

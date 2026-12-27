@@ -115,7 +115,7 @@ describe('horses', () => {
       if (fk.mountHp < 110) horseHit++;
       if (!fk.mounted && fk.unhorse) {
         thrown++;
-        if (r.combat.arena.beastCorpses.some((c) => c.draw.kind === 'horse' && c.draw.anim === 'dead')) { corpses++; expect(k.health.hp).toBeLessThan(1); }
+        if (r.combat.arena.beastCorpses.some((c) => c.draw.kind === 'horse')) { corpses++; expect(k.health.hp).toBeLessThan(1); }
       }
     }
     expect(horseHit).toBeGreaterThanOrEqual(4);
@@ -139,9 +139,31 @@ describe('horses', () => {
     expect(fk.st === S.Down || k.health.hp < 1).toBe(true);
     expect(agent.draw.mount).toBeUndefined();
     const corpse = r.combat.arena.beastCorpses.find((c) => c.draw.kind === 'horse');
-    expect(corpse?.draw.anim).toBe('dead');
-    // and the corpse reaches the view
+    expect(corpse).toBeDefined();
+    // she collapses before one's eyes, and then lies there; he comes over her head from the height of the saddle and lies beyond her
+    expect(r.sim.view.animals().some((a) => a.kind === 'horse' && a.anim === 'fall')).toBe(true);
+    r.sim.step(SIM_DT);
+    expect(agent.y - fk.y).toBeGreaterThan(0.8);
+    for (let i = 0; i < 30; i++) r.sim.step(SIM_DT);
+    expect(agent.y - fk.y).toBeLessThan(0.01);
+    expect(Math.hypot(fk.x - corpse!.draw.x, fk.z - corpse!.draw.z)).toBeGreaterThan(1.3);
     expect(r.sim.view.animals().some((a) => a.kind === 'horse' && a.anim === 'dead')).toBe(true);
+  });
+
+  it('a rider killed in the saddle falls out of it, and his horse shies and runs off without him', () => {
+    const { r, fk, k } = riderRig('hdead', { weapon: 'dagger' });
+    for (let i = 0; i < 4; i++) r.sim.step(SIM_DT);
+    r.combat.arena.markDead(fk, null);
+    const horses = () => r.sim.view.animals().filter((a) => a.kind === 'horse' && a.id >= 32_000_000);
+    const body = () => r.combat.arena.corpseDraws().find((d) => d.id === k.id)!;
+    r.sim.step(SIM_DT);
+    expect(horses()[0].anim).toBe('rear');
+    expect(body().y - fk.y).toBeGreaterThan(0.8);
+    for (let i = 0; i < 80; i++) r.sim.step(SIM_DT);
+    expect(body().y - fk.y).toBeLessThan(0.01);
+    expect(body().mount).toBeUndefined();
+    expect(horses()).toHaveLength(1);
+    expect(Math.hypot(horses()[0].x - 500, horses()[0].z - 500)).toBeGreaterThan(10);
   });
 
   it('a wounded horse is slower', () => {

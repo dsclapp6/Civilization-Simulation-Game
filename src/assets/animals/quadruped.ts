@@ -136,6 +136,8 @@ export interface TackOpts {
   war?: boolean;
   /** Steel over the cloth: a chanfron and a crinet. */
   plate?: boolean;
+  /** Mail for cloth. */
+  mail?: boolean;
   /** What is tied on behind the saddle (sim/wilds/packs.ts LOAD): 2 a rolled tent, 4 saddlebags, 8 sacks, 16 spare arms. */
   load?: number;
 }
@@ -541,12 +543,12 @@ function foot(b: MeshBuilder, kind: Feet, x: number, y: number, z: number, r: nu
  */
 function caparison(b: MeshBuilder, q: QuadDims, t: TackOpts): void {
   const bh = q.s.barrelH * q.scale, len = q.len;
-  const c = t.barding!, ch = t.bardingCharge ?? shade(c, 1.4);
+  const c = t.mail ? 0x8b9199 : t.barding!, ch = t.mail ? t.barding! : t.bardingCharge ?? shade(c, 1.4);
   const topY = q.bodyY + bh * 0.02, hemY = Math.max(0.2, q.legF[0] * 0.95), drop = topY - hemY;
   const LEGS: readonly number[] = [QB.fl1, QB.fr1, QB.hl1, QB.hr1];
   const trunk = (bone: number): boolean => bone === QB.body || bone === QB.chest || LEGS.includes(bone);
   const [wide, zr, zf] = b.reach((y, bone, flag) => flag === MAT.fur && trunk(bone) && Math.abs(y - topY) < bh * 0.35);
-  b.flag(MAT.cloth);
+  b.flag(t.mail ? MAT.steel : MAT.cloth);
   b.shell(0.022, (_x, y, _z, bone, flag) => {
     if (flag !== MAT.fur) return -1;
     if (bone === QB.neck1 || bone === QB.neck2) return c;

@@ -3,6 +3,7 @@
 // Each wave 3 builder adds only its own line.
 // Dec 2026: the quick menu (Tab in a hero run); first, so that while it is open the numbers are its own
 import '../hud/quick';
+import '../hud/bar';
 import './politics';
 import './combat';
 import './advancement';

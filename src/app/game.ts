@@ -237,6 +237,7 @@ export async function start(root: AppRoot, host: AppHost, request?: 'continue' |
         t2 = performance.now();
         g.player.frame?.(dt);
         s.interior.update();
+        s.seats?.update(dt);
         s.campaign.update(dt);
         const focus = g.player.mapFocus?.();
         if (focus) s.renderer.focusMap(focus.x, focus.z, focus.altitude);

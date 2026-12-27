@@ -127,6 +127,12 @@ export function findInteractables(zone: Zone, x: number, z: number, yaw: number,
     const pl = a.plate;
     push({ kind: 'person', id: a.personId }, a.x, a.z, Math.sqrt(d2), pl ? (pl.sub ? `${pl.name} · ${pl.sub}` : pl.name) : fullName(p), -0.4);
   }
+  // a seat to sit down on, or the one he sits on (docs/INTERIORS.md §Sitting)
+  if (zone.sitting) push({ kind: 'ground', x: zone.sitting.x, z: zone.sitting.z }, x, z, 0, 'Your seat', -0.5, false);
+  else if (zone.player) {
+    const s = zone.seatNear(x, z, zone.player.draw.y, 1.25);
+    if (s) push({ kind: 'ground', x: s.x, z: s.z }, s.x, s.z, Math.hypot(s.x - x, s.z - z), s.table ? 'A place at the table' : 'A seat', 0.3);
+  }
   // the people inside the rooms drawn (docs/INTERIORS.md)
   for (const o of zone.indoors.people()) {
     const w = zone.indoors.positionOf(o.person);

@@ -192,9 +192,9 @@ const SCENE_LIST: Scene[] = [
     { who: 'smith', text: 'Village work, mind. I make an honest blade. If you ever want a great one you must go to the cities. Each of them is proud of something. They say a shield of {shieldCity} has never been split by one man in one day.' },
   ] },
   { id: 'dapple', title: 'Old Dapple', lines: [
-    { who: 'captain', text: 'That is a better noise than the wood made. Now. Come round to the stable.', by: { archer: 'That has a better voice than the old one. Now. Come round to the stable.' } },
+    { who: 'captain', text: 'That is a better noise than the wood made. Now. About that horse of yours.', by: { archer: 'That has a better voice than the old one. Now. About that horse of yours.' } },
     { who: 'narrator', text: 'She is grey, and wide, and asleep. Her name is Dapple. She pulled the plough at {seat} for eleven years, and then she stopped, and nobody has been able to change her mind.' },
-    { who: 'captain', text: 'Nobody else will have her, so she is yours. She is slow, and she has a blanket where a war horse has mail. But she is a horse, and it is a long way to anywhere.' },
+    { who: 'captain', text: 'Nobody else would have her, so she is yours, and I have written it down. She is slow, and she has a blanket where a war horse has mail. But she is a horse, and it is a long way to anywhere.' },
     { who: 'Perrin', text: 'My cousin\'s horse is faster than that.' },
     { who: 'Old Cuddy', text: 'Your cousin\'s horse is not here. When you have silver, {hero}, any stable will take her in part payment for something with legs.' },
   ] },

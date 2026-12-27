@@ -8,6 +8,7 @@
 // the work, from the construction service's site views), the results at the new works from their keepers' stores
 // (carcasses on the slaughterhouse's rail and joints, hides, tallow; brick hacks at kilns, clay at pits, salt at the
 // pans, trunks at lumber camps), and a carcass hanging in the yard of a home whose larder holds one (`~h:` markers).
+import { Ground } from '../../world/types';
 import type { P2 } from '../../core/math';
 import { hash01, pointInPolygon } from '../../core/math';
 import { toDate } from '../../core/time';
@@ -194,7 +195,7 @@ export class PropFeed {
           const carc = carcassCount(hh.stores);
           if (carc > 0) pushAt(out, BASE.larder + b.id, 'carcass_hanging', b, def.w / 2 + 1.4, -def.d * 0.2, -0.4, 1);
           // the beds by the door of a household the player does not keep (their garden is drawn as the season has it)
-          if (!stocked && hh.kind === 'family' && near(b.x, b.z, -150)) npcGarden(out, hh.id, b, season);
+          if (!stocked && hh.kind === 'family' && near(b.x, b.z, -150)) npcGarden(out, hh.id, b, season, this.E.sim.world);
           // grain goes to the barn if the household has one, else it sits by the door
           if (!barnOf.has(hh.id)) {
             const sacks = Math.max(pileCount(grainOf(hh.stores), GRAIN_STEPS), stocked || !farms.has(hh.id) ? 0 : seasonalGrain(season, hh.id));
@@ -420,11 +421,17 @@ export function npcBeds(hhId: number, season: number, homeKind: string): { kind:
   return out;
 }
 
-function npcGarden(out: WorldPropView[], hhId: number, home: BuildingState, season: number): void {
+function npcGarden(out: WorldPropView[], hhId: number, home: BuildingState, season: number, world: { groundAt(x: number, z: number): number }): void {
   const beds = npcBeds(hhId, season, home.kind);
   if (beds.length === 0) return;
   const spots = bedSpots(home, beds.length);
-  for (let i = 0; i < beds.length; i++) out.push({ id: BASE.garden + hhId * 32 + i * 2, kind: beds[i].kind, x: spots[i].x, z: spots[i].z, rot: spots[i].rot, scale: 1, count: beds[i].count });
+  const paved = (q: { x: number; z: number; rot: number }): boolean => {
+    const c = Math.cos(q.rot), s = Math.sin(q.rot);
+    for (const [u, v] of [[0, 0], [1.3, 0], [-1.3, 0], [0, 0.8], [0, -0.8]]) if (world.groundAt(q.x + u * c + v * s, q.z - u * s + v * c) === Ground.Road) return true;
+    return false;
+  };
+  // (nobody digs up the street: a house that stands on it has no beds there)
+  for (let i = 0; i < beds.length; i++) if (!paved(spots[i])) out.push({ id: BASE.garden + hhId * 32 + i * 2, kind: beds[i].kind, x: spots[i].x, z: spots[i].z, rot: spots[i].rot, scale: 1, count: beds[i].count });
 }
 
 const GARDEN_PROP: Record<string, string> = { cabbage: 'cabbage', onions: 'onions', leeks: 'leeks', turnips: 'turnips' };

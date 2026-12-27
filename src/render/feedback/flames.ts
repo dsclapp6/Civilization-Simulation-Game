@@ -168,6 +168,8 @@ export class Flames {
   update(o: {
     torches: readonly TorchView[]; torchesVersion: number; props: readonly WorldPropView[]; propsVersion: number;
     chars: readonly CharacterDrawItem[]; shots: readonly ProjectileDrawItem[]; night: number; focus: THREE.Vector3; dt: number; under: boolean;
+    /** The fires in the rooms drawn (interior.ts). */
+    indoor?: readonly { x: number; y: number; z: number; size: number }[];
   }): void {
     this.time += o.dt;
     this.flameMat.uniforms.uTime.value = this.time; this.poolMat.uniforms.uTime.value = this.time;
@@ -207,6 +209,7 @@ export class Flames {
     };
     if (!o.under) for (const s of this.standing) each(s, false);
     for (const s of this.fires) each(s, true);
+    for (const s of o.indoor ?? []) flame(s.x, s.y, s.z, s.size, Math.abs(s.x * 3.7 + s.z * 5.3) % 1);
     for (const c of o.chars) {
       if (c.mainHand !== 'torch' && c.offHand !== 'torch') continue;
       const x = c.x + Math.sin(c.yaw) * 0.45, z = c.z + Math.cos(c.yaw) * 0.45;

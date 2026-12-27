@@ -1,3 +1,4 @@
+import { cooking } from '../../src/core/hearths';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { BuildingSystem } from '../../src/render/buildings';
@@ -76,7 +77,14 @@ describe('building integration with the asset library contract', () => {
     const list = views(1, 6000, 6000, 10);
     const c = cam(5990, 10, 5990);
     let smoke = 0, sparks = 0, sx = 0;
-    for (let f = 0; f < 120; f++) {
+    // smoke only while something is cooked under it (core/hearths.ts)
+    const at = (on: boolean): number => { for (let h = 5; h < 22; h += 0.1) if (cooking(list[0].kind, list[0].id, h) === on) return h; return -1; };
+    bs.hour = at(false);
+    expect(bs.hour).toBeGreaterThan(0);
+    for (let f = 0; f < 240; f++) for (const e of bs.update(list, 1, c, f / 60, 1 / 60, 50, true)) expect(e.kind).not.toBe('hearth_smoke');
+    bs.hour = at(true);
+    expect(bs.hour).toBeGreaterThan(0);
+    for (let f = 0; f < 240; f++) {
       const fx = bs.update(list, 1, c, f / 60, 1 / 60, 50, true);
       for (const e of fx) {
         if (e.kind === 'hearth_smoke') { smoke++; sx = e.x; }

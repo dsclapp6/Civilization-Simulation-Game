@@ -461,6 +461,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     water.update(atmo, time, weather.rain, mapBlend, pixelAngle, camera.position);
     roads.update(camera, slice(1));
     buildings.nightLight = atmo.nightLight * (1 - mapBlend);
+    buildings.hour = clock.dayFraction * 24;
     lastBuildings = view.buildings();
     vegetation.setBuildings(lastBuildings, view.buildingsVersion());
     buildings.setForts(view.forts?.() ?? NO_FORTS, view.fortsVersion?.() ?? 0);
@@ -505,7 +506,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     flames.root.visible = streetView; flames.posts.visible = streetView && !under;
     if (streetView) flames.update({
       torches: view.torches?.() ?? NO_TORCHES, torchesVersion: view.torchesVersion?.() ?? 0, props: view.worldProps?.() ?? NO_PROPS, propsVersion: view.worldPropsVersion?.() ?? 0,
-      chars, shots: view.projectiles(), night: atmo.nightLight, focus: focusFor(view), dt, under,
+      chars, shots: view.projectiles(), night: atmo.nightLight, focus: focusFor(view), dt, under, indoor: interiors.flames,
     });
     const pl = view.player();
     beacons.update(view.worldMarkers?.() ?? NO_MARKERS, camera, pl && pl.alive ? pl : null, dt, height, streetView && mapBlend < 0.5 && !under);
@@ -722,6 +723,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     setOverview(v: OverviewView | null): void { rig.setOverview(v); },
     setOrderMarks(m: readonly OrderMark[] | null): void { orders.set(m); },
     setInteriors(view): void { interiorView = view; },
+    yardThings: () => vegetation.clutter.laid,
     setQuality,
     getQuality(): QualityLevel { return quality.level; },
     setLook(l: SurfaceLook): void {

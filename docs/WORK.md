@@ -113,3 +113,8 @@ from the motion). Props stay under the 1500-triangle budget (`tests/assets/asset
 ## Left as it is
 
 * In the headless tool's `tick()` mode a Q pressed and released between frames is not seen (the real loop sees it).
+
+## At their posts
+
+By day the people others look for are where one looks for them (`POSTED`, `atPost` in `src/agents/schedule.ts`): the smith at the forge, sellers at their counters, baker, butcher and miller at
+work, the priest at the church, the steward, and whoever keeps the tavern behind its bar until bedtime. Errands and market trips wait. The tale sends you to a smith who has a smithy.

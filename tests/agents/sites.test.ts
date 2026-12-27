@@ -1,5 +1,6 @@
 // Buildings raised in play (docs/CIV.md §5): the people who work on a construction site go there in work hours and work; the zone's
 // navigation, doors and places follow buildings that are put up, finished and pulled down. The construction module is faked here.
+import { POSTED } from '../../src/agents/schedule';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { doorStand } from '../../src/agents/geometry';
 import { newIntent } from '../../src/agents/schedule';
@@ -44,7 +45,8 @@ beforeAll(() => {
   rig = makeRig();
   vil = village(rig.world, rig.zone);
   const adults = [...rig.sim.state.residentsOf(vil.id)].filter((p) => !p.death && ageYears(p, rig.sim.absDay) >= 18 && ageYears(p, rig.sim.absDay) < 50 && p.estate !== 'clergy' && p.career !== 'child');
-  workers = adults.slice(0, 8);
+  // (a smith or a miller stays at his post, whoever builds: docs/WORK.md §At their posts)
+  workers = adults.filter((p) => !POSTED.has(p.career)).slice(0, 8);
   const sp = rig.zone.places.of(vil.id)!;
   site = makeSite('cottage', sp.green.x + 22, sp.green.z + 14);
   sites = [site];

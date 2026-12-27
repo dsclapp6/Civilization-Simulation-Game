@@ -171,6 +171,7 @@ function bellcote(ctx: Ctx, x: number, z: number, y: number, double: boolean, co
     for (let i = 0; i < n; i++) {
       const zc = z + (n === 1 ? 0 : (i - 0.5) * 0.75);
       for (const sx of [-1, 1]) b.quad(sx > 0 ? [x + 0.31, y + 0.25, zc - 0.25] : [x - 0.31, y + 0.25, zc + 0.25], sx > 0 ? [x + 0.31, y + 0.25, zc + 0.25] : [x - 0.31, y + 0.25, zc - 0.25], sx > 0 ? [x + 0.31, y + 1.2, zc + 0.25] : [x - 0.31, y + 1.2, zc - 0.25], sx > 0 ? [x + 0.31, y + 1.2, zc - 0.25] : [x - 0.31, y + 1.2, zc + 0.25], 0x1a1612);
+      if (lod === 0) b.box(x - 0.31, y + 1.1, zc - 0.04, x + 0.31, y + 1.2, zc + 0.04, COL.timberDark);
       if (lod === 0) b.lathe([[0.03, y + 1.15], [0.12, y + 1.05], [0.17, y + 0.75], [0.21, y + 0.6]], 6, COL.gold, {});
     }
   });

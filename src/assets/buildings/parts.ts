@@ -971,7 +971,8 @@ export function windowRow(side: Side, L: number, count: number, o: Partial<Openi
 export function flagPole(ctx: Ctx, x: number, y: number, z: number, h: number, color: number, kind: FlagSpec['kind'] = 'banner', color2?: number): void {
   const { b } = ctx;
   b.state({ layer: Layer.Detail, flags: F.Snow }, () => {
-    b.cyl(x, z, y, y + h, 0.06, 0.045, 5, COL.timberDark);
+    // (its foot goes down through the leads it stands on)
+    b.cyl(x, z, y - 0.7, y + h, 0.06, 0.045, 5, COL.timberDark);
     b.blob(x, y + h + 0.06, z, 0.09, 0.09, 0.09, COL.gold, 0.1);
   });
   ctx.out.flags.push({ pos: [x, y + h - 0.08, z], w: kind === 'pennant' ? 2.2 : 1.5, h: kind === 'pennant' ? 0.6 : 1.0, color, color2, kind });
@@ -1181,6 +1182,8 @@ export function cupola(ctx: Ctx, x: number, z: number, y: number, size: number, 
       b.state({ flags: F.NoAO }, () => b.box(x - hw + 0.1, y + 0.15, z - hw + 0.1, x + hw - 0.1, y + 0.2, z + hw - 0.1, 0x1d1712));
     }
     if (opts.bell) {
+      // hung from its headstock
+      b.box(x - hw, y + h - 0.08, z - 0.05, x + hw, y + h + 0.03, z + 0.05, s.timber);
       b.lathe([[0.02, y + h - 0.05], [0.16, y + h - 0.12], [0.22, y + h - 0.45], [0.27, y + h - 0.6]], 7, COL.gold, { capTop: false });
     }
   });

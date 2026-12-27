@@ -93,7 +93,7 @@ Named pieces go by class (knight / archer / thief). One already owned gives a gr
 | Chapter | You learn |
 |---|---|
 | The Trainee | to strike and guard, with wood |
-| Steel | the forge, wearing gear, mounting: Old Dapple is yours, slow and bare |
+| Steel | the forge, wearing gear, mounting: Old Dapple comes when you whistle, slow and bare |
 | The Bench by the Fire | the tavern and its sellswords, a campfire, cooking |
 | The Lord's Acres, Meat for the Hall | farming and hunting |
 | Wolves at the Fold, The Long Night | fighting beasts |

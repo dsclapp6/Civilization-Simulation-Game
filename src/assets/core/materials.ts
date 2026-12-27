@@ -425,7 +425,9 @@ if (uBFade.y > 0.5) {
     dg = min(dg, 1.0 - dg);
     lead = mix(1.0, 0.28, step(min(dg.x, dg.y), 0.09));
   }
-  totalEmissiveRadiance += vColor.rgb * uGlow * fl * lead;
+  // the light of a fire on the hearth and a candle: deep orange, uneven, brighter low down where the fire is, never a flat bright pane
+  float lick = 0.72 + 0.28 * sin(vWPos.y * 5.0 - uTime * 2.3 + vFirePh) * sin((vWPos.x + vWPos.z) * 3.1 + uTime * 1.3 + vFirePh * 1.7);
+  totalEmissiveRadiance += vColor.rgb * vec3(0.62, 0.42, 0.2) * uGlow * fl * lead * lick;
 }`);
   };
   m.customProgramCacheKey = () => 'ml-window';

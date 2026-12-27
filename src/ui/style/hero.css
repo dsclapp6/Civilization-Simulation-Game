@@ -170,3 +170,11 @@
 .mu-hero-note { margin: 4px 0 0; } .mu-hero-note:empty { display: none; }
 .mu-hero-xpline { flex-wrap: wrap; column-gap: 14px; }
 .mu-hero-page .mu-hero-head { padding-bottom: 6px; margin-bottom: 4px; }
+
+/* the quick bar's places on the Gear page (panels/hero.ts, hud/bar.ts) */
+.mu-barset { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin: 4px 0 8px; }
+.mu-barset-it { position: relative; display: grid; justify-items: center; gap: 3px; padding: 9px 4px 6px; border: 1px solid var(--rule); border-radius: 5px; background: rgba(120, 90, 40, 0.07); color: inherit; font: inherit; cursor: pointer; min-width: 0; }
+.mu-barset-it:hover, .mu-barset-it.sel { border-color: var(--gold-hi); background: rgba(196, 154, 53, 0.18); }
+.mu-barset-it .k { position: absolute; left: 5px; top: 2px; font-size: 11px; font-weight: 700; opacity: 0.7; }
+.mu-barset-it .t { max-width: 100%; font-size: 12px; line-height: 1.15; text-align: center; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.mu-barpick { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 0 0 10px; }

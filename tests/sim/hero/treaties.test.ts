@@ -130,15 +130,33 @@ function real(story: boolean) {
 }
 
 describe('how a run begins', () => {
-  it('the tale: a wooden sword and no horse yet; the open world: steel, and Old Dapple', () => {
+  it('the tale: a wooden sword; the open world: steel; and a horse in both', () => {
     const t = real(true), o = real(false);
     expect(t.hero.view()!.equip.find((e) => e.slot === 'main')!.item!.name).toBe('Wooden Sword');
     expect(t.me.might!.kit!.look!.weaponTier).toBe(-1);
-    expect(t.hero.mount!()).toBeNull();
-    expect(t.hero.noHorse!()).toMatch(/not for trainees/);
+    expect(t.hero.mount!()!.name).toBe('Old Dapple');
+    expect(t.hero.noHorse!()).toBeNull();
     expect(o.hero.view()!.equip.find((e) => e.slot === 'main')!.item!.name).toMatch(/Arming Sword/);
     expect(o.hero.mount!()!.name).toBe('Old Dapple');
+    // something to bind a wound with, and it lies on the bar at the foot of the screen, where it can be used
+    const bar = o.hero.bar!();
+    expect(bar).toHaveLength(6);
+    const k = bar.findIndex((b) => b?.id === 'heal:bandage');
+    expect(bar[k]!.n).toBe(3);
+    o.me.health.hp = 0.5;
+    expect(o.hero.useQuick!('heal:bandage').ok).toBe(true);
+    expect(o.me.health.hp).toBeGreaterThan(0.6);
+    expect(o.hero.bar!()[k]!.n).toBe(2);
+    // his own choice of place holds, a thing has one place, and null gives the place back
+    o.hero.setBar!(0, 'heal:bandage');
+    expect(o.hero.bar!().filter((b) => b?.id === 'heal:bandage')).toHaveLength(1);
+    expect(o.hero.bar!()[0]!.id).toBe('heal:bandage');
+    o.hero.setBar!(0, null);
+    expect(o.hero.bar!()[0]!.id).toMatch(/^arm:/);
     expect(o.hero.noHorse!()).toBeNull();
+    // she goes down under him: at home for a day
+    o.hero.hurtHorse!();
+    expect(o.hero.noHorse!()).toMatch(/hurt/);
   });
 
   it('what he is offered at a forge, a market, a stable and another place\'s hall; what the level of each place is', () => {

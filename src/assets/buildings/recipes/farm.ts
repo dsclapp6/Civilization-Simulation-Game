@@ -41,7 +41,7 @@ export function loftGablet(ctx: Ctx, rc: Rect, eaveY: number, x: number, w: numb
   hint(ctx, { kind: 'loft', x, y: eaveY, z: z1 - 0.4 });
   const look = roofLook(mat, roofTint(mat, s));
   buildRoof(b, { x0: g.x0, x1: g.x1, z0: g.z0, z1: g.z1, eaveY: eaveY + h, type: 'gable', axis: 'z', pitch, ov: 0.18, gov: 0.15, ridge: 'plain', frame: false }, { ...look, thickness: Math.min(look.thickness, 0.3) }, lod);
-  if (lod === 0) b.state({ layer: Layer.Detail, flags: F.Burn }, () => b.beam([x, eaveY + h + 0.2, z1 - 0.2], [x, eaveY + h + 0.2, z1 + 0.3], 0.12, 0.14, s.timber));
+  if (lod === 0) b.state({ layer: Layer.Detail, flags: F.Burn }, () => b.beam([x, eaveY + h - 0.04, z1 - 0.3], [x, eaveY + h - 0.04, z1 + 0.35], 0.12, 0.14, s.timber));
 }
 
 export function barn(ctx: Ctx, def: BuildingDef): void {
@@ -144,7 +144,7 @@ export function titheBarn(ctx: Ctx, def: BuildingDef): void {
   if (lod < 2) b.state({ layer: Layer.Detail, flags: F.Snow }, () => {
     for (const x of [rect.x0 + 0.1, rect.x1 - 0.1]) {
       const y = res.roof.ridgeY + 0.6;
-      b.box(x - 0.1, y, -0.1, x + 0.1, y + 1.1, 0.1, s.stoneTrim);
+      b.box(x - 0.1, y - 0.8, -0.1, x + 0.1, y + 1.1, 0.1, s.stoneTrim);
       b.box(x - 0.1, y + 0.6, -0.42, x + 0.1, y + 0.8, 0.42, s.stoneTrim);
     }
   });
@@ -285,6 +285,7 @@ export function sheepfold(ctx: Ctx, def: BuildingDef): void {
       // V-shaped hay rack
       for (const sd of [-1, 1]) b.beam([-1.2, 0.5, 2 + sd * 0.05], [1.2, 1.2, 2 + sd * 0.45], 0.05, 0.05, COL.timberRaw);
       b.blob(0, 1.0, 2, 1.0, 0.25, 0.3, COL.hay, 0.3);
+      for (const sx of [-1, 1]) { for (const sd of [-1, 1]) b.beam([sx * 1.15, -0.1, 2 + sd * 0.4], [sx * 1.15, 1.2, 2 + sd * 0.42], 0.07, 0.07, COL.timberRaw); b.beam([sx * 1.15, 0.5, 1.6], [sx * 1.15, 0.5, 2.4], 0.05, 0.05, COL.timberRaw); b.beam([sx * 1.15, 1.18, 1.56], [sx * 1.15, 1.18, 2.44], 0.05, 0.05, COL.timberRaw); }
     });
   }
 }
