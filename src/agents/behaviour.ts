@@ -470,7 +470,8 @@ function walk(z: Zone, a: Agent, dt: number): void {
   a.yaw = turnToward(a.yaw, Math.atan2(vx, vz), TURN_RATE * dt);
   // animation: the clip follows the ground speed (the run clip only when really running; the far-off speed-up is not shown)
   if (a.overlay === '' && !a.mounted) {
-    const real = Math.min(sp2, a.real * 1.15) / wp;
+    // (the smoothed pace, or this very step's when it is quicker: whoever breaks into a run is drawn running at once)
+    const real = Math.min(sp2, Math.max(a.real * 1.15, got)) / wp;
     // (held up: he stands and waits, he does not tread on the spot)
     if (a.real < 0.18 && sp2 > 0.3 && a.stuck > 0) setAnim(a, 'idle'); else {
     const run = a.draw.anim === 'run' ? real > RUN_CLIP_OFF : real > RUN_CLIP_ON;
