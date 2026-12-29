@@ -102,8 +102,12 @@ export class Hud {
   private readonly stBar: BarHandle = bar('sta');
   private readonly foodBar: BarHandle = bar('food');
   private readonly foodNum = h('span.mu-hud-num');
-  private readonly foodRow = h('div.mu-hud-bar.mu-hud-food', { tip: 'Food. Fed, you get your breath back faster and mend sooner; hungry, neither.' });
+  private readonly foodRow = h('div.mu-hud-bar.mu-hud-food', { tip: 'Food. Below the half you are hungry, and soon weak with it. Four days without kills.' });
   private lastFood = -1;
+  private readonly drinkBar: BarHandle = bar('drink');
+  private readonly drinkNum = h('span.mu-hud-num');
+  private readonly drinkRow = h('div.mu-hud-bar.mu-hud-drink', { tip: 'Drink. Below the half you are thirsty, and soon weak with it. A day and a half without kills.' });
+  private lastDrink = -1;
   private readonly packNum = h('span.mu-num');
   private readonly packChip = h('span.mu-hud-pack.mu-hide', { tip: 'What you carry slows you and costs you breath. Beside your horse, B opens her saddlebags.' });
   private lastPack = '';
@@ -305,6 +309,7 @@ export class Hud {
     this.bloodRow.append(icon('drop', 15, 'blood'), this.bloodBar.el, this.bloodNum);
     this.stRow.append(icon('bolt', 15, 'sta'), this.stBar.el, this.stNum);
     this.foodRow.append(icon('bread', 15, 'food'), this.foodBar.el, this.foodNum);
+    this.drinkRow.append(icon('drop', 15, 'drink'), this.drinkBar.el, this.drinkNum);
     this.perkBadge.append(icon('star_f', 14), h('span', null, 'Perk ready'));
     this.perkBadge.addEventListener('click', () => this.openPerk());
     this.woundMark.addEventListener('click', () => this.deps.open({ panel: 'character', tab: 'wounds' }));
@@ -316,6 +321,7 @@ export class Hud {
       this.bloodRow,
       this.stRow,
       this.foodRow,
+      this.drinkRow,
       h('div.mu-row.mu-between.mu-hud-lower', null, needs, h('div.mu-row.mu-gap-6', null, this.packChip, this.woundMark, this.perkBadge)),
     );
   }
@@ -638,7 +644,17 @@ export class Hud {
       this.lastFood = food;
       this.foodBar.set(food, 100);
       this.foodNum.textContent = `${food}`;
-      this.foodRow.classList.toggle('low', food < 30);
+      this.foodRow.classList.toggle('low', food < 50);
+      this.foodRow.classList.toggle('faint', food < 38);
+    }
+    const drink = Math.round((hud.thirst ?? 1) * 100);
+    if (drink !== this.lastDrink) {
+      if (this.lastDrink >= 0 && drink > this.lastDrink) this.gained(this.drinkRow, drink - this.lastDrink);
+      this.lastDrink = drink;
+      this.drinkBar.set(drink, 100);
+      this.drinkNum.textContent = `${drink}`;
+      this.drinkRow.classList.toggle('low', drink < 50);
+      this.drinkRow.classList.toggle('faint', drink < 38);
     }
     const felt = hud.capacity > 0 && hud.carried > hud.capacity * LOAD_FELT && !hud.mounted;
     const pack = felt ? `${Math.round(hud.carried)} of ${Math.round(hud.capacity)} kg` : '';

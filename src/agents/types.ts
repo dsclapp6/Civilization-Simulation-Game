@@ -13,7 +13,7 @@ import type { BuildingState, Person, PersonId } from '../sim/state';
 
 export const ZONE_RADIUS = 250;
 export const MAX_AGENTS = 300;
-export const MAX_ANIMALS = 150;
+export const MAX_ANIMALS = 170;
 
 export type Activity =
   | 'sleep' | 'home' | 'work' | 'eat' | 'church' | 'market' | 'alehouse' | 'walk' | 'travel' | 'play'

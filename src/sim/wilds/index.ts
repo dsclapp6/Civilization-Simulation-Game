@@ -402,6 +402,7 @@ export function installWilds(sim: Simulation, deps: Wave3Deps, standing: Standin
 
   const api: WildsRuntime = {
     near,
+    carcasses: () => things.carcasses,
     parties: () => roads.parties.filter((p) => p.state !== 'lurk').map((p) => ({ id: p.id, kind: p.kind, label: p.label, x: p.spot.x, z: p.spot.z, from: p.way.from, to: p.way.to, robbed: p.robbed })),
     raise: (kind, tale) => roads.raise(kind as PartyKind, kind === 'gift' ? 0 : undefined, tale)?.id ?? 0,
     knock: (b, door) => halls.knock(b, door),

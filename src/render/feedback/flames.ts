@@ -79,7 +79,7 @@ void main() {
 }`;
 
 interface Source { x: number; y: number; z: number; size: number; seed: number; pool: number; light: number; k: number; /** The ground under it, and its lie. */ gy: number; nx: number; nz: number; /** Lit at this darkness. */ at: number }
-interface Lamp { x: number; y: number; z: number; r: number; k: number; d: number; seed: number; /** Its pool on the ground, given way to the light itself where it has one of the four. */ pool: number }
+interface Lamp { x: number; y: number; z: number; r: number; k: number; d: number; seed: number; /** Its pool on the ground, given way to the light itself where it has one of the four. */ pool: number; /** In a hand: it lights a room before the hearths do. */ hand: boolean }
 
 export class Flames {
   readonly root = new THREE.Group();
@@ -185,9 +185,9 @@ export class Flames {
       if (n >= MAX_FLAMES || size < 0.03) return;
       this.at.setXYZW(n, x, y, z, size); this.seeds.setX(n, seed); n++;
     };
-    const lamp = (x: number, y: number, z: number, r: number, k: number, seed: number, pool = -1): void => {
+    const lamp = (x: number, y: number, z: number, r: number, k: number, seed: number, pool = -1, hand = false): void => {
       const d = Math.hypot(x - f.x, y - f.y - 1.2, z - f.z);
-      if (k > 0.02 && d < LIGHT_FAR) this.lamps.push({ x, y, z, r, k, d, seed, pool });
+      if (k > 0.02 && d < LIGHT_FAR) this.lamps.push({ x, y, z, r, k, d, seed, pool, hand });
     };
     const pool = (x: number, gy: number, z: number, nx: number, nz: number, r: number, k: number, seed: number): number => {
       if (pools >= MAX_POOLS || k < 0.02) return -1;
@@ -213,8 +213,8 @@ export class Flames {
     for (const c of o.chars) {
       if (c.mainHand !== 'torch' && c.offHand !== 'torch') continue;
       const x = c.x + Math.sin(c.yaw) * 0.45, z = c.z + Math.cos(c.yaw) * 0.45;
-      const on = o.under || dark <= 0.05 ? -1 : pool(x, this.heightAt(x, z), z, 0, 0, 5.4, Math.min(1, dark * 1.1), 0.3);
-      lamp(x, c.y + 1.95, z, 10, 1.6 * Math.max(0.15, dark), 0.3, on);
+      const on = o.under || dark <= 0.05 ? -1 : pool(x, this.heightAt(x, z), z, 0, 0, 8.5, Math.min(1, dark * 1.1), 0.3);
+      lamp(x, c.y + 2.05, z, 22, 3.5 * Math.max(0.1, dark), 0.3, on, true);
     }
     for (const s of o.shots) if (s.fire) { flame(s.x, s.y - 0.08, s.z, s.stuck ? 0.3 : 0.42, (s.id % 17) / 17); lamp(s.x, s.y, s.z, 6, 1.1 * Math.max(0.2, dark), 0.6); }
 
@@ -232,8 +232,10 @@ export class Flames {
   private shine(): void {
     const free: number[] = [];
     for (let i = 0; i < 4; i++) if (INDOOR_LIGHTS.pos.value[i].w <= 0) free.push(i);
-    if (!free.length || !this.lamps.length) return;
     this.lamps.sort((a, b) => a.d - b.d);
+    // a torch in a hand close by gives light in a room too, where the hearths may have taken all four
+    if (!free.length && this.lamps[0]?.hand && this.lamps[0].d < 4) free.push(3);
+    if (!free.length || !this.lamps.length) return;
     const edge = this.lamps[free.length]?.d ?? LIGHT_FAR;
     free.forEach((slot, i) => {
       const l = this.lamps[i];

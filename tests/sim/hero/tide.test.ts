@@ -112,7 +112,11 @@ describe('fire and rebuilding', () => {
     expect(site).toBeTruthy();
     expect(site.work).toBe('repair');
     const seen: number[] = [];
-    for (let day = 0; day < 24 && b.damage + (1 - b.construction) > 0; day++) { sim.advanceDays(1); seen.push(b.construction); }
+    for (let day = 0; day < 24 && b.damage + (1 - b.construction) > 0; day++) {
+      const me = sim.state.persons.get(sim.state.run.playerId)!; // (a hero eats and drinks, or he does not live to see it built)
+      me.needs.hunger = me.needs.thirst = 1;
+      sim.advanceDays(1); seen.push(b.construction);
+    }
     expect(b.construction).toBe(1); expect(b.damage).toBe(0); expect(seen.some((v) => v < 1)).toBe(true);
   });
 });

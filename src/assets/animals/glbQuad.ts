@@ -212,7 +212,7 @@ export function glbQuadBody(asset: LoadedGlbAsset, q: QuadDims): GeometryData | 
   const want = [srgbByteToLin((q.coat >> 16) & 255), srgbByteToLin((q.coat >> 8) & 255), srgbByteToLin(q.coat & 255)];
   const coatFamily = src.materials.map((name, m) => m === main || /main|coat|fur|wool|body/i.test(name));
   const flags = src.materials.map((name) => flagOfMaterial(name, MAT.fur));
-  return warpToRig(src, plan, (i) => {
+  const g = warpToRig(src, plan, (i) => {
     const m = src.mat[i];
     let r = src.color[i * 3], g = src.color[i * 3 + 1], b = src.color[i * 3 + 2];
     if (coatFamily[m]) {
@@ -221,4 +221,36 @@ export function glbQuadBody(asset: LoadedGlbAsset, q: QuadDims): GeometryData | 
     }
     return { color: (linToSrgbByte(r) << 16) | (linToSrgbByte(g) << 8) | linToSrgbByte(b), flag: flags[m] };
   });
+  if (q.s.horns === 'ox' && !q.young) longHorns(src, g);
+  return g;
+}
+
+/** Draught oxen carry the long horns of the old breeds: each horn of the model drawn out sideways and swept up along its own middle line. */
+function longHorns(src: GlbMeshData, g: GeometryData): void {
+  const horn = src.materials.findIndex((m) => /horn/i.test(m));
+  if (horn < 0) return;
+  const p = g.position;
+  for (const side of [-1, 1]) {
+    const own: number[] = [];
+    for (let i = 0; i < src.vertexCount; i++) if (src.mat[i] === horn && p[i * 3] * side > 0) own.push(i);
+    if (own.length < 12) continue;
+    // the root: the middle of the tenth of it nearest the skull
+    own.sort((a, b) => Math.abs(p[a * 3]) - Math.abs(p[b * 3]));
+    const root = [0, 0, 0], n = Math.max(4, Math.floor(own.length / 10));
+    for (let k = 0; k < n; k++) for (let c = 0; c < 3; c++) root[c] += p[own[k] * 3 + c] / n;
+    const t = own.map((i) => Math.hypot(p[i * 3] - root[0], p[i * 3 + 1] - root[1], p[i * 3 + 2] - root[2])), L = Math.max(...t);
+    if (L < 1e-3) continue;
+    const old = own.map((i) => [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]]);
+    own.forEach((i, k) => {
+      let w = 0; const mid = [0, 0, 0];
+      for (let j = 0; j < own.length; j++) {
+        const e = (t[j] - t[k]) / (L * 0.12), v = Math.exp(-e * e);
+        w += v; for (let c = 0; c < 3; c++) mid[c] += old[j][c] * v;
+      }
+      for (let c = 0; c < 3; c++) mid[c] /= w;
+      const f = t[k] / L, thick = 1.1 - 0.25 * f;
+      const to = [root[0] + (mid[0] - root[0]) * 1.9 + side * L * 0.55 * f, root[1] + (mid[1] - root[1]) * 1.25 + L * 0.3 * f * f, root[2] + (mid[2] - root[2]) * 1.1];
+      for (let c = 0; c < 3; c++) p[i * 3 + c] = to[c] + (old[k][c] - mid[c]) * thick;
+    });
+  }
 }

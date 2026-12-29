@@ -313,6 +313,10 @@ export interface HeroSave {
   remedyIn?: number;
   /** Additive: the day (absDay) his torch burns out. */
   torch?: number;
+  /** Additive: what is left (days) of a torch he put out before it had burned down; it is the one he lights next. */
+  torchLeft?: number;
+  /** Additive: drinks left in his waterskin (absent = full). */
+  skin?: number;
   /** Additive (Dec 2026): 1 once torches were put in his pack (the starting kit). */
   torches?: number;
   /** What kind of horse he has (mounts.ts HORSES); absent = none of his own. */
@@ -472,6 +476,10 @@ export interface HeroApi {
   burning?(): boolean;
   torchLit?(): boolean;
   lightArrows?(): Result;
+  /** The waterskin: is there room in it; fill it (true when there was). Somebody holds him, and feeds him. */
+  skinShort?(): boolean;
+  fillSkin?(): boolean;
+  kept?(): boolean;
   bowed?(): boolean;
   lightTorch?(): Result;
   /** He puts fire to a building, with the torch in his hand or a burning arrow (docs/WAR.md §Fire and rebuilding). */

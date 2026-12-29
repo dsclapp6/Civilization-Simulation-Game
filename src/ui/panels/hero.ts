@@ -13,6 +13,7 @@ import type { GearSlot, HeroTask, Rarity, Stats, StatKey } from '../../sim/hero/
 import { formatMoney } from '../../sim/money';
 import { bar, button, chip, empty, heading, iconButton, tabs } from '../components/widgets';
 import { createWindow } from '../components/window';
+import { dropOn, pickable } from '../core/barPick';
 import { h } from '../core/dom';
 import { icon, type IconName } from '../core/icons';
 import type { PanelCtx, UiPanel } from '../app/panel';
@@ -351,17 +352,27 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
     const bar = hero?.bar?.();
     if (!bar?.length) return [];
     const put = (id: string | null): void => { hero!.setBar?.(barSel, id); barSel = -1; render(); };
-    const rows: HTMLElement[] = [heading('Quick bar', 'hand'), h('div.mu-barset', { role: 'group', 'aria-label': 'Quick bar' }, ...bar.map((i, k) => {
+    const rows: HTMLElement[] = [heading('Keys 1 to 6', 'hand'), h('div.mu-barset', { role: 'group', 'aria-label': 'Quick bar' }, ...bar.map((i, k) => {
       const b = h<HTMLButtonElement>('button.mu-barset-it', { type: 'button', class: barSel === k ? 'sel' : '', 'aria-label': `Place ${k + 1}: ${i?.label ?? 'empty'}` },
         h('span.k', null, String(k + 1)), icon(i?.icon ?? 'plus', 20), h('span.t', null, i?.label ?? 'Empty'));
+      dropOn(b, (id) => { hero!.setBar?.(k, id); render(); });
+      b.addEventListener('contextmenu', (e) => { e.preventDefault(); hero!.setBar?.(k, ''); render(); });
       b.addEventListener('click', () => { barSel = barSel === k ? -1 : k; render(); });
       return b;
-    }))];
+    })), h('div.mu-small.mu-dim.mu-barhint', null, 'Point at anything below and press 1 to 6, or drag it on to a place. Right-click empties one.')];
     if (barSel >= 0) rows.push(h('div.mu-barpick', null, h('span.mu-small.mu-dim', null, `Put in place ${barSel + 1}:`),
       ...(hero!.barChoices?.() ?? []).map((i) => button(`${i.label}${i.n ? ` (${i.n})` : ''}`, { size: 'small', icon: i.icon, variant: 'ghost', onClick: () => put(i.id) })),
       button('Nothing', { size: 'small', icon: 'cross', variant: 'ghost', onClick: () => put('') }),
       button('Let the game choose', { size: 'small', icon: 'sparkle', variant: 'ghost', onClick: () => put(null) })));
     return rows;
+  };
+
+  /** The row of a piece of gear can be put under a number, and shows the one it is under. */
+  const onKeys = (row: HTMLElement, it: ItemRow): HTMLElement => {
+    const id = `${it.slot === 'main' ? 'arm' : it.slot === 'off' && it.stats.block ? 'off' : 'wear'}:${it.uid}`;
+    const at = hero?.bar?.().findIndex((b) => b?.id === id) ?? -1;
+    if (at >= 0) row.querySelector('.mu-prow-name')?.append(' ', h('span.mu-keychip', { tip: `On key ${at + 1}` }, String(at + 1)));
+    return pickable(row, { id: it.cannot ? null : id, label: it.name });
   };
 
   const gearTab = (v: HeroView): HTMLElement[] => {
@@ -371,9 +382,9 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
     ];
     out.push(...barRows());
     const sel = bagFilter === 'all' ? null : v.equip.find((e) => e.slot === bagFilter)?.item;
-    if (sel) out.push(itemLine(sel, [
+    if (sel) out.push(onKeys(itemLine(sel, [
       ...(v.here.shop === 'smith' ? [button('Reforge', { size: 'small', icon: 'anvil', tip: 'One level up, for silver', onClick: () => say(hero!.reforge(sel.uid)) })] : []),
-      button('Take off', { size: 'small', variant: 'ghost', onClick: () => say(hero!.unequip(sel.slot)) })]));
+      button('Take off', { size: 'small', variant: 'ghost', onClick: () => say(hero!.unequip(sel.slot)) })]), sel));
     const spare = v.bag.filter((i) => !i.equipped);
     const chips = h('div.mu-gfilter', { role: 'group', 'aria-label': 'Show' }, ...([['all', 'Everything'], ...GROUPS] as ReadonlyArray<readonly ['all' | GearSlot, string]>).map(([id, name]) => {
       const n = id === 'all' ? spare.length : spare.filter((i) => i.slot === id).length;
@@ -399,7 +410,7 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
         ].filter((x): x is HTMLElement => !!x));
         const d = change(it, worn);
         if (d) row.querySelector('.mu-prow-main')?.append(d);
-        out.push(row);
+        out.push(onKeys(row, it));
       }
     }
     goods ??= bagView(ctx, { inside: true });

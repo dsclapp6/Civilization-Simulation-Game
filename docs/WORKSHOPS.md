@@ -51,6 +51,8 @@ Full teams were larger (up to eight oxen, often four or fewer, lent between neig
 - **The pace.** One strip is one day's work: 8 to 16 furrows, about 900 m, at an ox's walk. The farm still lands the strip at its own hour (docs/ECONOMY.md). The team works the daylight hours of the day before that, so it is done when the strip is.
 - **The soil** is turned exactly as far as the share has come. Without a team near you it follows the day's progress, furrow by furrow.
 - **The people** are the holder's own household if they can be spared, else others of the village who work the land. They are there when the day's work starts, eat by the plough at noon, and lead the oxen home at night. The plough stays in the field.
+- **All the warm half of the year.** On every working day of spring and summer two strips of the fallow are stirred to kill the weeds, those nearest the houses first
+  (`StripFeed.stir`), so a team is out from the first morning of a game. It is for the eye: the strip stays fallow in the books until its own ploughing in autumn.
 - **How many.** As many as the village has pairs of oxen, six at most, on strips within 250 m of you. Other strips being ploughed have people breaking clods on them.
 - **In its way.** Stand before the oxen and the team stops, and the driver tells you to stand clear.
 

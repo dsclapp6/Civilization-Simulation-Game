@@ -32,6 +32,8 @@ export interface Gear {
   ammoKey: string | null;
   /** Total weight of what is worn (kg): heavy mail tires. */
   worn: number;
+  /** A burning torch in the off hand instead of a shield (the player's: docs/HERO.md §Fire and light). */
+  torch?: boolean;
   /** A bow or crossbow is the equipped main-hand weapon (the player's bow is out). */
   rangedMain: boolean;
 }

@@ -173,6 +173,7 @@ Hunger falls 0.026 an hour awake; rest 0.036; warmth follows weather, clothes, s
 the player sits down at the household table while the household's last macro tick found the table laid (the ration is
 charged to the household); away from the home village there is no table. A hungry player eats from the pack, or at
 home from the stores. Hunger, tiredness and cold slow work; starvation and exposure kill.
+A hero's food and drink are meters of their own, with no table laid for him: docs/HERO.md §Food and drink.
 
 ## Perks
 

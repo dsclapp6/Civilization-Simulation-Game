@@ -355,7 +355,7 @@ export class Fighter {
     if (this.animalKind) return { main: 'none', off: 'none' };
     if (this.yielded) return { main: 'none', off: 'none' };
     if (g.ranged && this.rangedOut()) return { main: g.ranged.held, off: 'none' };
-    return { main: g.weapon === WEAPONS.fists ? 'none' : g.weapon.held, off: g.shield && g.weapon.hands === 1 ? g.shield.held : 'none' };
+    return { main: g.weapon === WEAPONS.fists ? 'none' : g.weapon.held, off: g.shield && g.weapon.hands === 1 ? g.shield.held : g.torch ? 'torch' : 'none' };
   }
 
   /** The bow is the weapon in hand (drawn, aiming or reloading). */

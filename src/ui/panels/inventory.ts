@@ -4,8 +4,9 @@ import type { EconomyUiExtras } from '../types';
 import { QUALITY_NAMES, parseItemKey, type EquipSlot, type InventoryView, type ItemStack } from '../../sim/economy/types';
 import { h } from '../core/dom';
 import { formatMoney, thousands, trim, weightText } from '../core/format';
+import { barIdOfGood, pickable } from '../core/barPick';
 import { icon } from '../core/icons';
-import { GOOD_CATEGORY_LABEL, GOOD_ICON, SLOT_ICON, SLOT_LABEL, SLOT_ORDER } from '../core/iconMap';
+import { GOOD_CATEGORY_LABEL, goodIcon, SLOT_ICON, SLOT_LABEL, SLOT_ORDER } from '../core/iconMap';
 import { bar, button, chip, empty, heading, tabs } from '../components/widgets';
 import { createWindow } from '../components/window';
 import type { PanelCtx, UiPanel } from '../app/panel';
@@ -39,6 +40,10 @@ export function bagView(ctx: PanelCtx, opts: { inside?: boolean; title?: (t: str
     return m;
   };
 
+  /** The hero, if this is a hero's bag: his torch is lit from it, and what is in it can be put under a number. */
+  const hero = ctx.sim.services.hero?.active() ? ctx.sim.services.hero : null;
+  const keyOf = (s: ItemStack): number => { const id = barIdOfGood(s.good, s.key); return id ? hero?.bar?.().findIndex((b) => b?.id === id) ?? -1 : -1; };
+
   const report = (r: { ok: boolean; reason?: string }, ok: string): void => {
     ctx.say(r.ok ? 'info' : 'warn', r.ok ? ok : r.reason ?? 'That cannot be done.');
     state.signature = '';
@@ -51,7 +56,7 @@ export function bagView(ctx: PanelCtx, opts: { inside?: boolean; title?: (t: str
     const person = ctx.sim.state.persons.get(id);
     const hh = person ? ctx.sim.state.households.get(person.household) : undefined;
     const stores = hh ? ctx.eco.stores(hh.id) : [];
-    const sig = JSON.stringify([inv.items.map((i) => [i.key, i.qty]), inv.money, inv.equipment, stores.map((s) => [s.key, s.qty]), state.view, state.selected, state.qty]);
+    const sig = JSON.stringify([inv.items.map((i) => [i.key, i.qty]), inv.money, inv.equipment, stores.map((s) => [s.key, s.qty]), state.view, state.selected, state.qty, hero?.bar?.().map((b) => b?.id), hero?.torchLit?.()]);
     if (sig === state.signature) return;
     state.signature = sig;
 
@@ -93,13 +98,16 @@ export function bagView(ctx: PanelCtx, opts: { inside?: boolean; title?: (t: str
     const rows = items.map((s) => {
       const slot = worn.get(s.key);
       const row = h('div.mu-inv-item.mu-li.click', { class: s.key === state.selected ? 'sel' : '' },
-        h('span.mu-inv-ico', null, icon(GOOD_ICON[s.good.category], 18)),
+        h('span.mu-inv-ico', null, icon(goodIcon(s.good), 18)),
         h('span.mu-grow.mu-row.mu-gap-8', null, h('b', null, ctx.describe(s.key)), slot ? chip(SLOT_LABEL[slot], 'lapis') : null),
         h('span.mu-inv-qty.mu-num', null, `× ${thousands(s.qty)}`),
         h('span.mu-inv-w.mu-num.mu-dim', null, weightText(s.good.weight * s.qty)),
         h('span.mu-inv-v.mu-num.mu-gold', { tip: 'Estimated worth at the nearest market' }, formatMoney(s.value)));
       row.addEventListener('click', () => { state.selected = s.key; state.qty = 1; state.signature = ''; render(); });
-      return row;
+      if (!hero || state.view !== 'carried') return row;
+      const at = keyOf(s);
+      if (at >= 0) row.children[1].append(h('span.mu-keychip', { tip: `On key ${at + 1}` }, String(at + 1)));
+      return pickable(row, { id: barIdOfGood(s.good, s.key), label: ctx.describe(s.key) });
     });
 
     const detail = sel ? detailPane(sel, worn.get(sel.key)) : h('p.mu-dim.mu-small.mu-ital.mu-center', null, items.length ? 'Select something to see what you can do with it.' : '');
@@ -124,6 +132,10 @@ export function bagView(ctx: PanelCtx, opts: { inside?: boolean; title?: (t: str
     const food = g.food !== undefined;
     const acts: HTMLElement[] = [];
     if (state.view === 'carried') {
+      if (hero && g.id === 'torch') {
+        const lit = !!hero.torchLit?.();
+        acts.push(button(lit ? 'Put it out' : 'Take in hand', { icon: 'torch', variant: 'primary', onClick: () => { const r = hero.useQuick?.('fire:torch'); report(r ?? { ok: false }, r?.message ?? ''); } }));
+      }
       if (food) acts.push(button(g.category === 'drink' ? 'Drink' : 'Eat', { icon: g.category === 'drink' ? 'cup' : 'bread', variant: 'primary', onClick: () => report(ctx.eco.consume(id, s.key, state.qty), `You ${g.category === 'drink' ? 'drink' : 'eat'} ${ctx.describe(s.key, state.qty)}.`) }));
       if (g.slot && slot === undefined && !(opts.inside && FOUGHT_WITH.has(g.slot))) acts.push(button(g.slot === 'main' || g.slot === 'off' ? 'Wield' : 'Wear', { icon: SLOT_ICON[g.slot], variant: food ? '' : 'primary', onClick: () => report(ctx.eco.equip(id, g.slot as EquipSlot, s.key), `You equip the ${ctx.describe(s.key)}.`) }));
       if (slot !== undefined) acts.push(button('Take off', { icon: SLOT_ICON[slot], onClick: () => report(ctx.eco.equip(id, slot, null), `You put away the ${ctx.describe(s.key)}.`) }));

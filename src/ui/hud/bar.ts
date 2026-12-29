@@ -3,6 +3,7 @@
 import type { QuickItem } from '../../sim/hero/quick';
 import { h } from '../core/dom';
 import { registerHotkey, registerHudPart, type HudPart, type HudPartCtx } from '../core/extHud';
+import { picked, tellPut } from '../core/barPick';
 import { icon } from '../core/icons';
 
 export const BAR_SLOTS = 6;
@@ -55,8 +56,15 @@ export class BarHud implements HudPart {
   private use(n: number): boolean {
     const hero = this.hero();
     if (!hero?.active() || !hero.bar) return false;
+    // with the pointer on something in the bag the number is given to that thing
+    const p = picked();
+    if (p) {
+      if (!p.id) { this.ctx.say('info', `There is nothing to do with ${p.label} at a touch.`); return true; }
+      if (hero.setBar?.(n - 1, p.id).ok) { this.ctx.say('info', `${p.label} is on ${n}.`); this.key = ''; tellPut(n); }
+      return true;
+    }
     const it = hero.bar()[n - 1];
-    if (!it) { this.ctx.say('info', 'Nothing there: fill it under Gear.'); return true; }
+    if (!it) { this.ctx.say('info', 'Nothing there: open your bag (U), point at a thing and press the number.'); return true; }
     if (it.why) { this.ctx.say('info', `${it.why}.`); return true; }
     const r = hero.useQuick?.(it.id);
     if (r && !r.ok) this.ctx.say('warn', `${r.reason ?? 'Not now'}.`);
@@ -80,7 +88,7 @@ export class BarHud implements HudPart {
     this.key = key;
     this.el.replaceChildren(...this.items.map((i, k) => {
       const b = h<HTMLButtonElement>('button.mu-qbar-it', { type: 'button', class: `${!i ? 'empty' : i.on ? 'on' : i.why ? 'no' : ''}${this.did === k ? ' did' : ''}`,
-        'aria-label': i ? i.label : 'Empty', tip: i ? `${i.label}${i.why ? `: ${i.why.toLowerCase()}` : i.note ? `: ${i.note}` : ''}` : 'Empty: fill it under Gear' },
+        'aria-label': i ? i.label : 'Empty', tip: i ? `${i.label}${i.why ? `: ${i.why.toLowerCase()}` : i.note ? `: ${i.note}` : ''}` : 'Empty: in your bag (U), point at a thing and press this number' },
         h('span.k', null, String(k + 1)), i ? icon(i.icon, 22) : null, i?.n !== undefined ? h('span.n', null, String(i.n)) : null);
       b.addEventListener('click', () => { this.use(k + 1); });
       return b;

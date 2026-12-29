@@ -154,7 +154,9 @@ describe('how a run begins', () => {
     o.hero.setBar!(0, 'heal:bandage');
     expect(o.hero.bar!().filter((b) => b?.id === 'heal:bandage')).toHaveLength(1);
     expect(o.hero.bar!()[0]!.id).toBe('heal:bandage');
-    o.hero.setBar!(0, null);
+    // (the weapon that lay there went to the linen's old place)
+    expect(o.hero.bar!()[k]!.id).toMatch(/^arm:/);
+    o.hero.setBar!(k, null); o.hero.setBar!(0, null);
     expect(o.hero.bar!()[0]!.id).toMatch(/^arm:/);
     expect(o.hero.noHorse!()).toBeNull();
     // she goes down under him: at home for a day

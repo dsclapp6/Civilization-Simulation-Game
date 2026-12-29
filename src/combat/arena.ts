@@ -225,6 +225,8 @@ export class Arena {
       g.worn = Math.max(0, g.worn - g.shield.weight);
       g.shield = null;
     }
+    // a torch in his off hand: the shield is slung on his back, where it weighs as much and stops nothing
+    if (p.id === this.env.ctx.state.run.playerId && g.weapon.hands === 1 && this.env.ctx.services?.hero?.torchLit?.()) { g.shield = null; g.torch = true; }
     return g;
   }
 

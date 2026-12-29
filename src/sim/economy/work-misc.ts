@@ -16,7 +16,7 @@ import { folkDeal, namesOf } from './folktrade';
 import { bagAdd, bagEntries, bagGet, bagTake, countGood } from './items';
 import { employmentOf } from './jobs';
 import { buyFreedom, fleeToTown, manumissionPrice } from './obligations';
-import { DRINK_SLAKE, POTTAGE, RAW_WORTH, consume, drinkWater, eatAtHome } from './needs';
+import { DRAUGHT, DRINK_SLAKE, HERO_FOOD, HUNGRY, POTTAGE, RAW_WORTH, consume, drinkWater, eatAtHome } from './needs';
 import { openChoices, perkSum } from './perks';
 import { butcher, listButchery, slaughter } from './butchery';
 import {
@@ -275,14 +275,14 @@ function listSelf(E: Econ, p: Person, out: ActionOption[]): void {
     const hungry = p.needs.hunger;
     const drink = g.category === 'drink';
     const thirst = p.needs.thirst ?? 1;
-    const worth = (g.food ?? 0.3) * (g.raw ? RAW_WORTH : 1);
-    const needed = drink ? Math.max(0.1, (0.97 - thirst) / DRINK_SLAKE) : Math.max(0.1, (0.95 - hungry) / worth);
+    const worth = (g.food ?? 0.3) * (g.raw ? RAW_WORTH : 1) * (p.might ? HERO_FOOD : 1), slakes = p.might ? DRAUGHT * 4 : DRINK_SLAKE;
+    const needed = drink ? Math.max(0.1, (0.97 - thirst) / slakes) : Math.max(0.1, (0.95 - hungry) / worth);
     const unit = drink ? 0.25 : 1;
     const qty = Math.min(have, Math.max(unit, Math.ceil(needed / unit) * unit));
     const o = option({
       id: `eat.${k}`, label: `${drink ? 'Drink' : g.raw ? 'Eat raw' : 'Eat'} ${g.name.toLowerCase()} (${round1(qty)})`, seconds: 3, anim: drink ? 'drink' : 'eat', mainHand: drink ? 'cup' : 'none',
-      preview: drink ? `Slakes thirst by ${Math.round(Math.min(1 - thirst, DRINK_SLAKE * qty) * 100)}%` : `Eases hunger by ${Math.round((g.raw ? worth : g.food ?? 0) * qty * 100)}%${g.raw ? ' · it may turn your stomach: better cooked over a fire' : ''}`,
-      priority: g.raw ? (hungry < 0.15 ? 55 : 6) : (drink ? thirst < 0.4 : hungry < 0.5) ? 60 : 10, ...base, data: { act: 'eat', key: k, qty } as WorkData,
+      preview: drink ? `Slakes thirst by ${Math.round(Math.min(1 - thirst, slakes * qty) * 100)}%` : `Eases hunger by ${Math.round(Math.min(1, worth * qty) * 100)}%${g.raw ? ' · it may turn your stomach: better cooked over a fire' : ''}`,
+      priority: g.raw ? (hungry < 0.15 ? 55 : 6) : (drink ? thirst < (p.might ? HUNGRY : 0.4) : hungry < 0.5) ? 60 : 10, ...base, data: { act: 'eat', key: k, qty } as WorkData,
     });
     if (drink ? thirst >= 0.95 && hungry >= 0.97 : hungry >= 0.97) { o.enabled = false; o.reason = drink ? 'You are not thirsty' : 'You are not hungry'; }
     out.push(o);
@@ -381,12 +381,12 @@ function listBuilding(E: Econ, p: Person, id: number, out: ActionOption[]): void
   }
   // water: the well, and the bucket by the door at home
   if (b.kind === 'well' || (hh && hh.home === id)) {
-    const thirst = p.needs.thirst ?? 1;
+    const thirst = p.needs.thirst ?? 1, skin = E.sim.services.hero?.skinShort?.() ?? false;
     const o = option({
       id: 'drink.water', label: b.kind === 'well' ? 'Draw a bucket and drink' : 'Drink from the water butt', seconds: 3, anim: 'drink', mainHand: 'cup', category: 'use',
-      priority: thirst < 0.4 ? 65 : 4, ...base, preview: 'Slakes your thirst', data: { act: 'drink_water' } as WorkData,
+      priority: thirst < (p.might ? HUNGRY : 0.4) ? 65 : 4, ...base, preview: skin ? 'Slakes your thirst, and fills your waterskin' : 'Slakes your thirst', data: { act: 'drink_water' } as WorkData,
     });
-    if (thirst >= 0.97) { o.enabled = false; o.reason = 'You are not thirsty'; }
+    if (thirst >= 0.97 && !skin) { o.enabled = false; o.reason = 'You are not thirsty'; }
     out.push(o);
   }
   // boards and halls

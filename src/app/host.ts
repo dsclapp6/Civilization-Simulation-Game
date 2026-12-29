@@ -157,7 +157,7 @@ export class AppHost implements UiHost {
       const seed = opts.seed ?? this.env.params.get('seed') ?? randomSeed();
       const t0 = performance.now();
       // new games have the hero pass's highland villages; the option is saved, so the world regenerates the same on load
-      const worldOptions = { highland: true, moreVillages: true, greatCastles: true, famedCities: true, closedWalls: true, greatCities: true, concentric: true, castleLands: true, broad: true };
+      const worldOptions = { highland: true, moreVillages: true, greatCastles: true, famedCities: true, closedWalls: true, greatCities: true, concentric: true, castleLands: true, nearWoods: true, broad: true };
       const [{ backgroundWorld }, { Simulation }] = await Promise.all([import('../world/background'), import('../sim/sim')]);
       const world = await backgroundWorld(seed, worldOptions);
       const t1 = performance.now();

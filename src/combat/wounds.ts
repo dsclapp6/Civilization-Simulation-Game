@@ -497,7 +497,8 @@ export class WoundBook {
 
   private healDay(p: Person, rec: HurtRec, dayNow: number, rng: Rng, medicine: number): void {
     const rest = 0.6 + 0.4 * p.needs.rest;
-    const food = 0.45 + 0.55 * p.needs.hunger;
+    // (nothing mends in a hero with nothing in him)
+    const food = p.might && Math.min(p.needs.hunger, p.needs.thirst ?? 1) <= 0 ? 0 : 0.45 + 0.55 * p.needs.hunger;
     const warm = 0.7 + 0.3 * p.needs.warmth;
     // recuperating in earnest (rest, care, a bed) mends far faster
     const recovering = this.recovering(p.id);

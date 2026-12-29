@@ -316,4 +316,6 @@ export interface WorldGenOptions {
   /** A castle lives off its own land (docs/WAR.md §What a castle is made of): kitchens and stores within, and outside the gate a home farm with
    *  cottages, a barn, a byre and fields. Saved with the game like `highland`: older saves keep the castles they have. */
   castleLands?: boolean;
+  /** Every village with a wood in walking distance, planted where the fields left none. Saved with the game like `highland`. */
+  nearWoods?: boolean;
 }

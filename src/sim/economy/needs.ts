@@ -18,15 +18,69 @@ import { parseItemKey, type ItemKey, type Result } from './types';
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 const r2 = (v: number): number => Math.round(v * 1000) / 1000;
 
+// ---- a hero's food and drink (docs/HERO.md §Food and drink) ----
+// Two meters of the same make. Full is just fed; eight hours take it to the half, where he is hungry; from there it falls half as fast, so
+// twelve hours bring it to three eighths (weak), sixteen to a quarter, a whole day to nothing. A meal, or a quart of drink, is half a meter:
+// after eight hours one fills him, after sixteen it takes one and a half, not two. An empty meter eats into his health, and at 36 hours
+// without drink, or 96 without food, there is none left.
+
+/** Hungry (or thirsty) from here down, and weak with it from here down. */
+export const HUNGRY = 0.5, FAINT = 0.375;
+/** A quart of drink on the meter, and what the food value of a thing (a loaf is 0.4) counts for on it: a loaf is a meal. */
+export const DRAUGHT = 0.5, HERO_FOOD = 1.25;
+/** Hours an empty meter takes to kill a sound man. */
+const PARCH_HOURS = 12, STARVE_HOURS = 72;
+
+/** The meter after `hours` more without. */
+export function meterAfter(v: number, hours: number): number {
+  const above = Math.max(0, v - HUNGRY) * 16;
+  return clamp01(hours <= above ? v - hours / 16 : Math.min(v, HUNGRY) - (hours - above) / 32);
+}
+
+/** How much of his strength hunger and thirst leave a hero: 1 until he is hungry, 0.7 when weak with it, less than half at the end. */
+export function vigour(p: Person): number {
+  if (!p.might) return 1;
+  const of = (v: number): number => (v >= HUNGRY ? 1 : v >= FAINT ? 0.7 + 0.3 * ((v - FAINT) / (HUNGRY - FAINT)) : 0.42 + 0.28 * (v / FAINT));
+  return Math.min(of(p.needs.hunger), of(p.needs.thirst ?? 1));
+}
+
+const fed = (p: Person, food: number): number => food * (p.might ? HERO_FOOD : 1);
+
+/** An hour of a hero's hunger and thirst, what he is told of them, and what an empty meter costs him. */
+function heroHour(E: Econ, p: Person, thrift: number): number {
+  const n = p.needs, was = { h: n.hunger, t: n.thirst ?? 1 };
+  n.hunger = r2(meterAfter(was.h, thrift)); n.thirst = r2(meterAfter(was.t, thrift));
+  const skip = E.sim.clock.skip;
+  if (p.flags.captive || E.sim.services.hero?.kept?.()) {
+    // whoever holds him feeds him: badly, but he is worth more alive
+    n.hunger = Math.max(n.hunger, 0.45); n.thirst = Math.max(n.thirst, 0.5);
+  } else if (skip && skip.kind !== 'sleep') {
+    // on the road every stream is a drink, and a man eats as he goes, out of his pack
+    if (n.thirst < 0.6) n.thirst = 0.8;
+    if (n.hunger < HUNGRY) autoEat(E, p, HUNGRY, 0.9);
+  }
+  const under = (a: number, b: number, line: number): boolean => a >= line && b < line;
+  const say = (text: string, level: 'info' | 'warn' | 'danger'): void => { E.notify(text, level, p.id); };
+  if (under(was.t, n.thirst, HUNGRY)) say('You are thirsty.', 'info');
+  else if (under(was.t, n.thirst, FAINT)) say('You are weak with thirst. Drink: a well, a stream, or your waterskin.', 'warn');
+  if (under(was.h, n.hunger, HUNGRY)) say('You are hungry.', 'info');
+  else if (under(was.h, n.hunger, FAINT)) say('You are weak with hunger. Eat something.', 'warn');
+  let cost = 0;
+  if (n.thirst <= 0) { cost += thrift / PARCH_HOURS; warn(E, p, 'parched', 'You are dying of thirst. Without water you will not see tomorrow.', 'danger'); }
+  if (n.hunger <= 0) { cost += thrift / STARVE_HOURS; warn(E, p, 'starve', 'You are starving. You have three days in you, no more.', 'danger'); }
+  return cost;
+}
+
 /** Work speed multiplier from hunger, tiredness, cold and injury (1 when all is well). */
 export function needsFactor(p: Person): number {
   const n = p.needs;
   let f = 1;
-  if (n.hunger < 0.3) f *= n.hunger < 0.1 ? 0.6 : 0.78;
+  if (p.might) f *= vigour(p);
+  else if (n.hunger < 0.3) f *= n.hunger < 0.1 ? 0.6 : 0.78;
   if (n.rest < 0.3) f *= n.rest < 0.1 ? 0.6 : 0.78;
   if (n.warmth < 0.25) f *= 0.85;
   const th = n.thirst ?? 1;
-  if (th < 0.25) f *= th < 0.08 ? 0.62 : 0.8;
+  if (!p.might && th < 0.25) f *= th < 0.08 ? 0.62 : 0.8;
   if (p.health.hp < 1) f *= 0.6 + 0.4 * p.health.hp;
   return f;
 }
@@ -39,9 +93,10 @@ export function needsFactor(p: Person): number {
  * `XP_SCALE`): the day's cost of work is what it was.
  */
 export function drainWork(E: Econ, p: Person, heavy: number): void {
-  const k = 600 / DAY_SECONDS;
+  // (a hero's meters go by the clock: work takes a little more, never so much that three meals will not do)
+  const k = (600 / DAY_SECONDS) * (p.might ? 0.25 : 1);
   p.needs.hunger = r2(clamp01(p.needs.hunger - (0.002 + 0.0055 * heavy) * k));
-  p.needs.rest = r2(clamp01(p.needs.rest - (0.0025 + 0.009 * heavy) * k));
+  p.needs.rest = r2(clamp01(p.needs.rest - (0.0025 + 0.009 * heavy) * (600 / DAY_SECONDS)));
   // sweat: a long day of heavy work dries a body out (a sickle in August more than a distaff by the fire)
   if (E.isPlayer(p.id)) p.needs.thirst = r2(clamp01((p.needs.thirst ?? 1) - (0.001 + 0.006 * heavy) * k));
   E.state.touch(p);
@@ -76,10 +131,10 @@ export function consume(E: Econ, p: Person, key: ItemKey, qty = 1): Result {
   if (p.needs.hunger >= 0.97 && !(drink && (p.needs.thirst ?? 1) < 0.95)) return { ok: false, reason: drink ? 'You are not thirsty' : 'You are not hungry' };
   if (bagGet(p.inventory, key) + 1e-6 < qty) return { ok: false, reason: `You do not have ${qty} ${g.unit}` };
   bagTake(p.inventory, key, qty);
-  p.needs.hunger = r2(clamp01(p.needs.hunger + g.food * qty * (g.raw ? RAW_WORTH : 1)));
+  p.needs.hunger = r2(clamp01(p.needs.hunger + fed(p, g.food) * qty * (g.raw ? RAW_WORTH : 1)));
   if (g.raw) rawFlesh(E, p, key, qty);
   // a quart of ale (0.25 gallon) slakes about a third of a day's thirst
-  if (drink) p.needs.thirst = r2(clamp01((p.needs.thirst ?? 1) + DRINK_SLAKE * qty));
+  if (drink) p.needs.thirst = r2(clamp01((p.needs.thirst ?? 1) + (p.might ? DRAUGHT * 4 : DRINK_SLAKE) * qty));
   if (g.meal) {
     // a hot dish cheers and warms
     adjustMood(E, p, 0.05 * qty);
@@ -115,7 +170,8 @@ export const THIRST_PER_HOUR = 0.06;
 
 /** A drink of water at a well, a stream or the house (free; it slakes but does not cheer). */
 export function drinkWater(E: Econ, p: Person): Result {
-  if ((p.needs.thirst ?? 1) >= 0.97) return { ok: false, reason: 'You are not thirsty' };
+  const skin = E.sim.services.hero?.fillSkin?.() ?? false;
+  if ((p.needs.thirst ?? 1) >= 0.97) return skin ? { ok: true } : { ok: false, reason: 'You are not thirsty' };
   p.needs.thirst = 1;
   E.state.touch(p);
   return { ok: true };
@@ -150,25 +206,27 @@ export function playerHour(E: Econ, info: HourInfo): void {
 
   // the hero's lean living (sim/hero might.thrift): hunger and thirst come slower
   const thrift = p.might?.thrift ?? 1;
-  n.hunger = r2(clamp01(n.hunger - (sleeping ? 0.01 : 0.026) * thrift));
+  const hero = !!p.might, lost = hero ? heroHour(E, p, thrift) : 0;
+  if (!hero) n.hunger = r2(clamp01(n.hunger - (sleeping ? 0.01 : 0.026) * thrift));
   if (!sleeping) n.rest = r2(clamp01(n.rest - 0.036 - (night ? 0.01 : 0)));
   else n.rest = r2(clamp01(n.rest + 0.12));
   // thirst: slow asleep (and on the road, where every stream is a drink), steady awake, quicker in the summer heat
   const hot = Math.min(0.02, Math.max(0, E.sim.view.weather().temperature - 18) * 0.003);
-  n.thirst = r2(clamp01((n.thirst ?? 1) - (sleeping || E.sim.clock.skip ? 0.012 : THIRST_PER_HOUR + hot) * thrift));
+  if (!hero) n.thirst = r2(clamp01((n.thirst ?? 1) - (sleeping || E.sim.clock.skip ? 0.012 : THIRST_PER_HOUR + hot) * thrift));
 
   // two meals a day at the household table, charged to the household by the macro tick (macro.ts): board and lodging,
   // the family's supper. Away from the home village there is no table: carry bread or buy a meal.
-  if ((info.hour === 7 || info.hour === 18) && n.hunger < 0.8 && E.save.last.board === 1) {
+  // (a hero sees to himself: the table is there when he sits down at it)
+  if (!hero && (info.hour === 7 || info.hour === 18) && n.hunger < 0.8 && E.save.last.board === 1) {
     const hh = E.hhOf(p);
     if (hh && hh.settlement === p.settlement) n.hunger = r2(Math.max(n.hunger, 0.92));
   }
   // small ale or water at the household table, morning and evening, whoever pays for the board: the noon drink is yours to find
-  if ((info.hour === 7 || info.hour === 18) && (n.thirst ?? 1) < 0.9) {
+  if (!hero && (info.hour === 7 || info.hour === 18) && (n.thirst ?? 1) < 0.9) {
     const hh = E.hhOf(p);
     if (hh && hh.settlement === p.settlement) n.thirst = 0.9;
   }
-  autoEat(E, p);
+  if (!hero) autoEat(E, p);
 
   // warmth: weather against clothes, shelter and fire
   const w = E.sim.view.weather();
@@ -192,27 +250,27 @@ export function playerHour(E: Econ, info: HourInfo): void {
   }
 
   // health
-  let hp = p.health.hp;
+  let hp = p.health.hp - lost;
   const ill = p.health.conditions.length > 0;
-  if (n.hunger <= 0.03) {
+  if (!hero && n.hunger <= 0.03) {
     hp -= 0.012;
     warn(E, p, 'starve', 'You are starving.', 'danger');
-  } else if (n.hunger < 0.2) warn(E, p, 'hungry', 'You are very hungry.', 'warn');
+  } else if (!hero && n.hunger < 0.2) warn(E, p, 'hungry', 'You are very hungry.', 'warn');
   if (n.warmth <= 0.1) {
     hp -= 0.015;
     warn(E, p, 'cold', 'You are freezing.', 'danger');
   } else if (n.warmth < 0.25) warn(E, p, 'chill', 'You are cold.', 'warn');
   if (n.rest < 0.12) warn(E, p, 'tired', 'You are exhausted: sleep.', 'warn');
   const thirst = n.thirst ?? 1;
-  if (thirst <= 0.03) {
+  if (!hero && thirst <= 0.03) {
     hp -= 0.015;
     warn(E, p, 'parched', 'You are parched: drink, at a well or from your pack.', 'danger');
-  } else if (thirst < 0.2) warn(E, p, 'dry', 'You are thirsty. A well, the alehouse or ale in your pack.', 'warn');
+  } else if (!hero && thirst < 0.2) warn(E, p, 'dry', 'You are thirsty. A well, the alehouse or ale in your pack.', 'warn');
   if (!ill && hp < 1 && n.hunger > 0.4 && n.warmth > 0.4 && n.rest > 0.25 && thirst > 0.25) hp += 0.006;
   hp = Math.max(0, Math.min(1, hp));
   if (hp !== p.health.hp) { p.health.hp = r2(hp); }
   E.state.touch(p);
-  if (p.health.hp <= 0.02 && !ill) {
+  if (p.health.hp <= 0.02 && (!ill || lost > 0)) {
     const cause = n.hunger <= 0.03 || thirst <= 0.03 ? 'famine' : 'exposure';
     killPerson(E.sim, p, cause, E.day);
   }
@@ -233,11 +291,11 @@ export function eatAtHome(E: Econ, p: Person): { ok: boolean; message: string } 
   for (const [k, have] of foods) {
     if (p.needs.hunger >= 0.9) break;
     const g = GOODS[parseItemKey(k).good];
-    const need = (0.92 - p.needs.hunger) / (g.food ?? 0.2);
+    const need = ((p.might ? 1 : 0.92) - p.needs.hunger) / fed(p, g.food ?? 0.2);
     const unit = g.category === 'drink' ? 0.25 : 1;
     const qty = Math.min(have, Math.max(unit, Math.ceil(need / unit) * unit), g.category === 'drink' ? 0.5 : 3);
     bagTake(hh.stores, k, qty);
-    p.needs.hunger = Math.min(1, Math.round((p.needs.hunger + (g.food ?? 0.2) * qty) * 1000) / 1000);
+    p.needs.hunger = Math.min(1, Math.round((p.needs.hunger + fed(p, g.food ?? 0.2) * qty) * 1000) / 1000);
     if (g.meal) { adjustMood(E, p, 0.05 * qty); p.needs.warmth = r2(clamp01(p.needs.warmth + 0.04 * qty)); }
     ate++;
     if (ate >= 3) break;
@@ -256,14 +314,16 @@ export function eatAtHome(E: Econ, p: Person): { ok: boolean; message: string } 
       break;
     }
   }
+  // there is small ale on the table
+  if (ate > 0 && p.might) p.needs.thirst = r2(clamp01((p.needs.thirst ?? 1) + DRAUGHT));
   E.state.touchHousehold(hh);
   E.state.touch(p);
   return ate > 0 ? { ok: true, message: 'You eat at the family table.' } : { ok: false, message: 'There is nothing to eat.' };
 }
 
 /** A hungry character with food in the pack, or at the family table in the home village, eats without being told: nobody should have to click a loaf twice a day. */
-function autoEat(E: Econ, p: Person): void {
-  if (p.needs.hunger >= 0.3) return;
+function autoEat(E: Econ, p: Person, below = 0.3, upTo = 0.8): void {
+  if (p.needs.hunger >= below) return;
   // (raw flesh only when there is nothing else, and he is starving)
   const all = Object.keys(p.inventory).filter((k) => k.charCodeAt(0) !== 126 && GOODS[parseItemKey(k).good]?.food && GOODS[parseItemKey(k).good].category !== 'livestock');
   const cooked = all.filter((k) => !GOODS[parseItemKey(k).good].raw);
@@ -279,11 +339,11 @@ function autoEat(E: Econ, p: Person): void {
   foods.sort((a, b) => order.indexOf(parseItemKey(a).good) - order.indexOf(parseItemKey(b).good));
   let ate = 0;
   for (const k of foods) {
-    if (p.needs.hunger >= 0.7) break;
+    if (p.needs.hunger >= upTo - 0.1) break;
     const g = GOODS[parseItemKey(k).good];
     const have = bagGet(p.inventory, k);
     const unit = g.category === 'drink' ? 0.25 : 1;
-    const qty = Math.min(have, Math.max(unit, Math.ceil(((0.8 - p.needs.hunger) / (g.food ?? 0.2)) / unit) * unit));
+    const qty = Math.min(have, Math.max(unit, Math.ceil(((upTo - p.needs.hunger) / fed(p, g.food ?? 0.2)) / unit) * unit));
     if (consume(E, p, k, qty).ok) ate++;
     if (ate >= 3) break;
   }

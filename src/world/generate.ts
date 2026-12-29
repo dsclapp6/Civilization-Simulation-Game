@@ -35,6 +35,7 @@ export function buildWorld(seed: string, opts: WorldGenOptions = {}): World {
     ...(opts.closedWalls ? { closedWalls: true } : {}),
     ...(opts.greatCities ? { greatCities: true } : {}),
     ...(opts.concentric ? { concentric: true } : {}),
+    ...(opts.nearWoods ? { nearWoods: true } : {}),
     ...(opts.castleLands ? { castleLands: true } : {}),
     ...(opts.broad ? { broad: true } : {}),
   };

@@ -15,7 +15,7 @@ import {
   Feed, feedForChronicle, feedForNotify, feedForOpinion, feedForSkip, feedForTrade, feedForTravel, gainChip, toastForPoints,
   toastForRank, toastForSkillLevel, type FeedKind, type ToastInput,
 } from '../core/feed';
-import { GOOD_ICON } from '../core/iconMap';
+import { goodIcon } from '../core/iconMap';
 import { keyIntent, type KeyIntent, type PanelKey } from '../core/keys';
 import { goldDefs } from '../core/ornament';
 import { PauseController } from '../core/pause';
@@ -421,7 +421,7 @@ export class UiApp implements GameUIExt {
       on('rankChanged', (e) => { const t = toastForRank(e, pid()); if (t) this.toasts.push(t, this.clock); }),
       on('action', (e) => {
         if (e.type !== 'completed' || e.actor !== pid() || !e.outcome.gains?.length) return;
-        this.hud.addGains(e.outcome.gains.map((g) => gainChip(g, (ref) => { const good = eco.good(ref); return good ? GOOD_ICON[good.category] : undefined; })));
+        this.hud.addGains(e.outcome.gains.map((g) => gainChip(g, (ref) => { const good = eco.good(ref); return good ? goodIcon(good) : undefined; })));
       }),
       on('trade', (e) => { const f = feedForTrade(e, pid(), (item, qty) => eco.describe(item, qty)); if (f) this.feed.push(f, this.clock); }),
       on('opinion', (e) => { const f = feedForOpinion(e, pid(), (id) => this.nameOf(id)); if (f) this.feed.push(f, this.clock); }),

@@ -26,6 +26,7 @@ interface Farm { id: number; x: number; z: number; R: number; maxStrips: number;
 export function generateFields(ctx: LayoutCtx): void {
   lapReset();
   const s = ctx.s, tm = ctx.tm;
+  edge = s.opts.nearWoods ? N * CELL - 80 : 15920;
   const rng = ctx.rng.fork('fields');
   // ---- who farms what ----
   const farms: Farm[] = [];
@@ -177,6 +178,7 @@ export function generateFields(ctx: LayoutCtx): void {
   });
   lap(s, 'f.strips');
   clearWoodland(s, farms, owner);
+  if (s.opts.nearWoods) plantWoods(ctx, farms);
   lap(s, 'f.clear');
   void totalStrips;
 }
@@ -186,6 +188,9 @@ function hash(x: number, z: number): number {
   h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
   return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
 }
+
+/** How far out strips may lie (m): lands made before the woods were planted stop at the old edge, so that saved ones come back the same. */
+let edge = 15920;
 
 function validateStrip(
   ctx: LayoutCtx, fi: number, cx: number, cz: number, ang: number, sw: number, L: number,
@@ -198,7 +203,7 @@ function validateStrip(
   for (const [lx, lz] of [[-hw, -hl], [-hw, hl], [hw, hl], [hw, -hl]]) { localToWorld(frame, lx, lz, tmp); corners.push({ x: tmp.x, z: tmp.z }); }
   for (const [lx, lz] of [[0, 0], [0, -hl], [0, hl], [-hw, -hl], [hw, hl]]) {
     localToWorld(frame, lx, lz, tmp);
-    if (tmp.x < 80 || tmp.z < 80 || tmp.x > 15920 || tmp.z > 15920) return null;
+    if (tmp.x < 80 || tmp.z < 80 || tmp.x > edge || tmp.z > edge) return null;
     if (ownerAt(tmp.x, tmp.z) !== fi) return null;
     if (suit(tmp.x, tmp.z) <= 0.04) return null;
   }
@@ -305,6 +310,52 @@ function convexish(poly: P2[]): boolean {
     if (sign === 0) sign = sg; else if (sg !== sign) return false;
   }
   return true;
+}
+
+/** Every village has its wood (docs/WORLD.md): where the clearing left none within a walk, a lobed one is planted on unfarmed ground a few
+ *  hundred metres out, for firewood, acorns for the swine, and game. Draws no random numbers, so nothing else of the land moves. */
+function plantWoods(ctx: LayoutCtx, farms: Farm[]): void {
+  const { forest, biome, land, height } = ctx.s, tm = ctx.tm;
+  const wooded = (x: number, z: number, r0: number, r1: number): boolean => {
+    for (let r = r0; r <= r1; r += 40) for (let a = 0; a < 24; a++) {
+      const q = (a / 24) * Math.PI * 2;
+      if (bilerp(forest, x + Math.sin(q) * r, z + Math.cos(q) * r) > 140) return true;
+    }
+    return false;
+  };
+  for (const f of farms) {
+    const st = ctx.s.settlements[f.id];
+    if (st.kind !== 'village' && st.kind !== 'hamlet' && st.kind !== 'castle') continue;
+    const near = st.radius + 150;
+    if (wooded(f.x, f.z, near, 560)) continue;
+    const turn = hash(f.x, f.z);
+    let done = false;
+    for (const size of [64, 50, 38]) {
+      for (let r = near + size * 0.6; r <= 760 && !done; r += 45) for (let i = 0; i < 20 && !done; i++) {
+        const a = turn * Math.PI * 2 + i * 2.399, x = f.x + Math.sin(a) * r, z = f.z + Math.cos(a) * r;
+        if (tm.coarseSlope(x, z) > 0.3) continue;
+        const poly: P2[] = [];
+        for (let k = 0; k < 8; k++) { const q = (k / 8) * Math.PI * 2; poly.push({ x: x + Math.sin(q) * size, z: z + Math.cos(q) * size }); }
+        if (!ctx.parcelFits(ccwFromAbove(poly), 2, 6)) continue;
+        if (ctx.s.settlements.some((o) => Math.hypot(o.x - x, o.z - z) < o.radius + 60 + size)) continue;
+        ctx.reserve(poly);
+        const R = size + CELL * 1.6, p = hash(z, x) * 6;
+        for (let j = Math.max(0, Math.floor((z - R) / CELL)); j <= Math.min(N - 1, Math.floor((z + R) / CELL)); j++) {
+          for (let c = Math.max(0, Math.floor((x - R) / CELL)); c <= Math.min(N - 1, Math.floor((x + R) / CELL)); c++) {
+            const dx = (c + 0.5) * CELL - x, dz = (j + 0.5) * CELL - z, th = Math.atan2(dz, dx), m = j * N + c;
+            if (!land[m]) continue;
+            const full = 1 - smoothstep(0.62, 1, Math.hypot(dx, dz) / (R * (1 + 0.1 * Math.sin(3 * th + p) + 0.07 * Math.sin(5 * th + 2 * p))));
+            const v = Math.round(232 * full);
+            if (v <= forest[m]) continue;
+            forest[m] = v;
+            if (v > 110 && biome[m] !== Biome.Marsh && biome[m] !== Biome.River && biome[m] !== Biome.Lake && biome[m] !== Biome.Sea) biome[m] = height[m] > 260 || biome[m] === Biome.Moor || biome[m] === Biome.Upland ? Biome.Pine : Biome.Broadleaf;
+          }
+        }
+        done = true;
+      }
+      if (done) break;
+    }
+  }
 }
 
 /** Woodland is cleared around farmed land: strips, parcels and the area near each farm. */

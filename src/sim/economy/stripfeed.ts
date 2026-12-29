@@ -9,11 +9,12 @@
 import { hash01 } from '../../core/math';
 import { daylight, toDate, type Season } from '../../core/time';
 import type { StripTask } from '../../core/view';
-import { peekExtra } from '../farming';
+import { dayOfYearF as dayInYear, peekExtra, roleOn } from '../farming';
+import type { Settlement as E_Settlement } from '../../world/types';
 import { macroPlan, nextTask, farmEff, type MacroAct } from './farm';
 import type { Econ } from './core';
 import type { PloughDay } from './types';
-import { ploughSpans, spanProgress } from '../ploughing';
+import { ploughHours, ploughSpans, spanProgress } from '../ploughing';
 import { partsOf } from './macro';
 import { slotOf } from './systems';
 
@@ -99,6 +100,33 @@ export class StripFeed {
     return !!c && Math.abs(c.x - fx) < NEAR + 120 && Math.abs(c.z - fz) < NEAR + 120;
   }
 
+  /**
+   * The fallow is stirred in spring and summer to kill the weeds: on every working day two of its strips, those nearest the houses first, so
+   * a plough team is out by a village all the warm half of the year. For the eye alone: the strip stays fallow in the books. A pure function
+   * of the day, so what was turned yesterday is still brown today. No more than two teams on a day, the season's own ploughing counted.
+   */
+  private stir(s: E_Settlement, now: number, fx: number, fz: number): void {
+    const E = this.E, d = dayInYear(now), today = Math.floor(now), first = today - Math.floor(d);
+    if (d >= 12) return;
+    const me = E.state.persons.get(E.state.run.playerId)?.household ?? 0;
+    const at = (id: number): number => { const c = E.stripCentre.get(id); return c ? Math.hypot(c.x - s.x, c.z - s.z) : Infinity; };
+    const fallow = s.strips.filter((id) => { const st = E.state.strips.get(id); return !!st && roleOn(st.field, now) === 2; }).sort((a, b) => at(a) - at(b) || a - b);
+    let free = STIRRED - this.ploughs.filter((q) => q.settlement === s.id).length, n = 0;
+    for (let day = first; day <= today && day < first + STIR_UNTIL; day++) {
+      const spans = ploughHours(day);
+      if (!spans.length) continue;
+      for (let i = 0; i < STIRRED; i++) {
+        const id = fallow[n++], st = id === undefined ? undefined : E.state.strips.get(id);
+        if (!st || (st.state !== 'fallow' && st.state !== 'stubble' && st.state !== 'bare') || (me && st.holder === me) || !this.nearFocus(id, fx, fz)) continue;
+        const ex = peekExtra(E.farm, id);
+        if ((ex?.k ?? 0) > 0.5 || (ex?.p ?? 0) > 0.001 || this.predicted.some((q) => q.id === id)) continue;
+        if (day === today && free-- <= 0) continue;
+        this.predicted.push({ id, task: 'plough', from: spans[0][0], to: spans[spans.length - 1][1], spans });
+        if (day === today) this.ploughs.push({ strip: id, settlement: s.id, holder: st.holder, spans });
+      }
+    }
+  }
+
   /** The strips of nearby settlements that the household farm will work at the next run of their day. */
   private findPredicted(now: number, fx: number, fz: number): void {
     const E = this.E;
@@ -158,8 +186,12 @@ export class StripFeed {
         const late = hash01(id, 11, 3) * 0.5 * (w.to - w.from);
         this.predicted.push({ id, task, from: w.from + late, to: w.to });
       }
+      this.stir(s, now, fx, fz);
     }
   }
 }
+
+/** Strips of the fallow stirred on a working day, and the last day of the year it is done on (then the winter corn's own ploughing begins). */
+const STIRRED = 2, STIR_UNTIL = 8;
 
 function quantise(w: number): number { return Math.min(1, Math.max(0, Math.round(w / STEP) * STEP)); }

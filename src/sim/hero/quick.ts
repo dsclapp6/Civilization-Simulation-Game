@@ -6,18 +6,18 @@ import { parseItemKey } from '../economy/types';
 import { SPLIT, shieldState, shieldWord } from '../shield';
 import type { Result } from './index';
 import { itemDef, itemName, itemScore } from './catalog';
-import type { Hero } from './index';
+import { SKIN, type Hero } from './index';
 import type { ItemInst } from './types';
 import { wearOf, wearWord } from './wear';
 
-export type QuickGroup = 'weapon' | 'fire' | 'heal' | 'food';
+export type QuickGroup = 'weapon' | 'fire' | 'heal' | 'food' | 'gear';
 export interface QuickItem {
   id: string;
   group: QuickGroup;
   label: string;
   /** What it does, or the state it is in, in a few words. */
   note: string;
-  icon: 'dagger' | 'archery' | 'shield' | 'drop' | 'heart' | 'bread' | 'cup' | 'hatchet' | 'hammer' | 'flame';
+  icon: 'dagger' | 'archery' | 'shield' | 'drop' | 'heart' | 'bread' | 'cup' | 'hatchet' | 'hammer' | 'flame' | 'torch' | 'skin' | 'horse' | 'helm' | 'armour' | 'tunic' | 'hand' | 'boot' | 'ring' | 'bag';
   /** In his hand now. */
   on: boolean;
   /** Why it cannot be used now. */
@@ -31,6 +31,7 @@ export const REMEDIES: Readonly<Record<string, { hp: number; label: string; note
   salve: { hp: 0.38, label: 'Healing salve', note: 'mends a third of you' },
 };
 export const REMEDY_WAIT = 7;
+const WORN_ICON: Partial<Record<string, QuickItem['icon']>> = { head: 'helm', body: 'armour', cloak: 'tunic', hands: 'hand', feet: 'boot', ring: 'ring', amulet: 'ring' };
 const WEAPONS = 4, FOODS = 3;
 /** One number each. */
 const MOST = 9;
@@ -66,8 +67,8 @@ export function quickList(H: Hero): QuickItem[] {
     if (spare) out.push({ id: `off:${spare.uid}`, group: 'weapon', label: itemName(spare), note: shieldWord(whole(spare)), icon: 'shield', on: false });
   }
   // ---- fire: his torch, and arrows to light when there is a fire within reach ----
-  const torches = H.countGood('torch'), burns = H.torchLit();
-  if (torches >= 1 || burns) out.push({ id: 'fire:torch', group: 'fire', label: burns ? 'Put the torch out' : 'Light a torch', note: burns ? 'it is burning' : '', icon: 'flame', on: burns, n: Math.floor(torches) });
+  const burns = H.torchLit();
+  if (H.torches() >= 1 || burns) out.push(torchItem(H));
   if (wall) out.push({ id: `fire:burn:${wall.id}`, group: 'fire', label: `Set fire to the ${wall.name}`, note: burns ? 'with the torch in your hand' : 'lights a torch', icon: 'flame', on: false });
   if (H.bowed() && (H.litArrows() > 0 || H.flameByHim())) {
     const n = H.litArrows();
@@ -83,15 +84,32 @@ export function quickList(H: Hero): QuickItem[] {
       why: n < 1 ? 'None left: markets sell them' : !hurt ? 'You are not hurt' : wait > 0 ? `In ${Math.ceil(wait)} s` : undefined,
     });
   }
+  out.push(skinItem(H));
   // ---- in the mouth: hot dishes first, then what fills most; raw flesh last ----
   const foods = Object.entries(me.inventory).map(([key, n]) => ({ key, n, g: GOODS[parseItemKey(key).good] })).filter((f) => f.g?.food && f.n >= 0.99);
   foods.sort((a, b) => worth(b.g) - worth(a.g));
   for (const f of foods.slice(0, Math.max(1, Math.min(FOODS, MOST - out.length)))) {
     const drink = f.g.category === 'drink';
-    const full = me.needs.hunger >= 0.97 && !(drink && (me.needs.thirst ?? 1) < 0.95);
-    out.push({ id: `eat:${f.key}`, group: 'food', label: f.g.name, note: f.g.meal ? 'a hot meal' : f.g.raw ? 'raw: cook it first' : '', icon: drink ? 'cup' : 'bread', on: false, n: Math.floor(f.n), why: full ? (drink ? 'You are not thirsty' : 'You are not hungry') : undefined });
+    const full = drink && me.might ? (me.needs.thirst ?? 1) >= 0.97 : me.needs.hunger >= 0.97 && !(drink && (me.needs.thirst ?? 1) < 0.95);
+    out.push({ id: `eat:${f.key}`, group: 'food', label: f.g.name, note: f.g.meal ? 'a hot meal' : f.g.raw ? 'raw: cook it first' : '', icon: drink ? 'cup' : 'bread', on: false, n: servings(f.g, f.n), why: full ? (drink ? 'You are not thirsty' : 'You are not hungry') : undefined });
   }
   return out.slice(0, MOST);
+}
+
+/** The waterskin: a drink of it, or at a stream his fill and the skin full again. */
+function skinItem(H: Hero): QuickItem {
+  const n = H.skin(), water = H.atWater(), slaked = (H.me()?.needs.thirst ?? 1) >= 0.97;
+  return { id: 'drink:skin', group: 'food', label: water ? 'Drink here and fill the waterskin' : 'Waterskin', note: water ? '' : 'a drink of water', icon: 'skin', on: false, n,
+    why: water ? (slaked && n >= SKIN ? 'It is full, and you are not thirsty' : undefined) : n < 1 ? 'It is empty: fill it at a well or a stream' : slaked ? 'You are not thirsty' : undefined };
+}
+
+/** What a thing to eat or drink shows: a drink is a quart of what he carries by the gallon. */
+const servings = (g: { category: string }, n: number): number => Math.floor(g.category === 'drink' ? n * 4 + 1e-6 : n);
+
+/** The torch: lit and in his hand, or in his pack. */
+function torchItem(H: Hero): QuickItem {
+  const burns = H.torchLit(), n = H.torches(), left = Math.round(H.torchLeft() * 100);
+  return { id: 'fire:torch', group: 'fire', label: burns ? 'Torch, burning' : 'Torch', note: burns ? `${left}% left: again to put it out` : left ? `one is ${left}% whole` : 'light in the dark', icon: 'torch', on: burns, n, why: n < 1 && !burns ? 'No torch left' : undefined };
 }
 
 function worth(g: { food?: number; meal?: boolean; raw?: boolean }): number { return (g.food ?? 0) + (g.meal ? 2 : 0) - (g.raw ? 1.5 : 0); }
@@ -109,19 +127,32 @@ export function quickUse(H: Hero, id: string): Result {
   }
   if (what === 'fire' && ref.startsWith('burn:')) return H.kindle(Number(ref.slice(5)));
   if (what === 'fire') return ref === 'torch' ? H.lightTorch() : H.lightArrows();
+  if (what === 'wear') {
+    const i = d.bag.find((x) => x.uid === Number(ref)), slot = i && itemDef(i.def)?.slot;
+    if (!i || !slot) return { ok: false, reason: 'Not now' };
+    return d.equip[slot] === i.uid ? H.unequip(slot) : H.equip(i.uid);
+  }
+  // (the whistle says for itself what comes of it)
+  if (what === 'do' && ref === 'horse') { const r = H.deps.player?.callHorse?.(); return r?.ok ? { ok: true } : { ok: false, reason: r?.reason?.replace(/\.$/, '') ?? 'Not now' }; }
   if (what === 'heal' || what === 'eat') { const why = thing(H, id)?.why; if (why) return { ok: false, reason: why }; }
   // (what comes out of the pouch is seen to: he reaches for it, and it is in his mouth or on his arm before the next)
   if (what === 'heal') {
     if (H.deps.player?.gesture?.('bind') === false) return { ok: false, reason: 'Your hands are not free' };
     return H.remedy(ref);
   }
+  if (what === 'drink') {
+    const why = skinItem(H).why;
+    if (why) return { ok: false, reason: why };
+    if (H.deps.player?.gesture?.('drink') === false) return { ok: false, reason: 'Your hands are not free' };
+    return H.drinkSkin();
+  }
   if (what === 'eat') {
     const g = GOODS[parseItemKey(ref).good];
     const drink = g?.category === 'drink';
     if (H.deps.player?.gesture?.(drink ? 'drink' : 'eat') === false) return { ok: false, reason: 'Your hands are not free' };
-    const r = H.deps.economy?.consume(d.person, ref, 1) ?? { ok: false, reason: 'Not now' };
+    const r = H.deps.economy?.consume(d.person, ref, drink ? 0.25 : 1) ?? { ok: false, reason: 'Not now' };
     if (!r.ok) return r;
-    return { ok: true, message: `You ${drink ? 'drink' : 'eat'} ${g?.unitOne ? `a ${g.unitOne}` : g?.name.toLowerCase() ?? 'it'}.` };
+    return { ok: true, message: `You ${drink ? `drink a quart of ${g?.name.toLowerCase()}` : `eat ${g?.unitOne ? `a ${g.unitOne}` : g?.name.toLowerCase() ?? 'it'}`}.` };
   }
   return { ok: false, reason: 'Nothing there' };
 }
@@ -154,9 +185,16 @@ function thing(H: Hero, id: string): QuickItem | null {
     return { id, group: 'heal', label: r.label, note: r.note, icon: ref === 'salve' ? 'heart' : 'drop', on: false, n, why: n < 1 ? 'None left: markets sell them' : !hurt ? 'You are not hurt' : wait > 0 ? `In ${Math.ceil(wait)} s` : undefined };
   }
   if (what === 'fire' && ref === 'torch') {
-    const n = H.countGood('torch'), burns = H.torchLit();
-    return { id, group: 'fire', label: burns ? 'Put the torch out' : 'Light a torch', note: burns ? 'it is burning' : '', icon: 'flame', on: burns, n: Math.floor(n), why: n < 1 && !burns ? 'No torch left' : undefined };
+    return torchItem(H);
   }
+  if (what === 'drink') return skinItem(H);
+  if (what === 'wear') {
+    const i = d.bag.find((x) => x.uid === Number(ref)), def = i && itemDef(i.def);
+    if (!i || !def) return null;
+    const on = d.equip[def.slot] === i.uid;
+    return { id, group: 'gear', label: itemName(i), note: on ? 'again to take it off' : 'puts it on', icon: WORN_ICON[def.slot] ?? 'bag', on, why: H.cannotWear(i) ?? undefined };
+  }
+  if (what === 'do' && ref === 'horse') return { id, group: 'gear', label: 'Whistle for your horse', note: '', icon: 'horse', on: false, why: (d.mends ?? 0) > H.day ? 'Your horse was hurt: she is at home until tomorrow' : undefined };
   if (what === 'fire' && ref === 'arrows') {
     const n = H.litArrows();
     return { id, group: 'fire', label: 'Light your arrows', note: n ? `${n} burning` : 'at a fire', icon: 'flame', on: n > 0, why: !H.bowed() ? 'You hold no bow' : !H.flameByHim() ? 'No fire within reach' : undefined };
@@ -164,8 +202,8 @@ function thing(H: Hero, id: string): QuickItem | null {
   if (what === 'eat') {
     const g = GOODS[parseItemKey(ref).good];
     if (!g?.food) return null;
-    const n = Math.floor(me.inventory[ref] ?? 0), drink = g.category === 'drink';
-    const full = me.needs.hunger >= 0.97 && !(drink && (me.needs.thirst ?? 1) < 0.95);
+    const drink = g.category === 'drink', n = servings(g, me.inventory[ref] ?? 0);
+    const full = drink && me.might ? (me.needs.thirst ?? 1) >= 0.97 : me.needs.hunger >= 0.97 && !(drink && (me.needs.thirst ?? 1) < 0.95);
     return { id, group: 'food', label: g.name, note: g.meal ? 'a hot meal' : g.raw ? 'raw: cook it first' : '', icon: drink ? 'cup' : 'bread', on: false, n, why: n < 1 ? 'None left' : full ? 'You are full' : undefined };
   }
   return null;
@@ -179,9 +217,11 @@ export function barChoices(H: Hero): QuickItem[] {
   const arms = d.bag.filter((i) => itemDef(i.def)?.slot === 'main' && !H.cannotWear(i)).sort((a, b) => H.armScore(b) - H.armScore(a));
   for (const i of arms) ids.push(`arm:${i.uid}`);
   for (const i of d.bag) if (itemDef(i.def)?.base.startsWith('shield') && !H.cannotWear(i)) ids.push(`off:${i.uid}`);
-  ids.push('heal:bandage', 'heal:salve', 'fire:torch');
+  ids.push('heal:bandage', 'heal:salve', 'fire:torch', 'drink:skin');
   if (arms.some((i) => kindOf(itemDef(i.def)!.base) === 'bow')) ids.push('fire:arrows');
   ids.push(...eatables(H));
+  ids.push('do:horse');
+  for (const i of d.bag) { const s = itemDef(i.def)?.slot; if (s && s !== 'main' && s !== 'off' && !H.cannotWear(i)) ids.push(`wear:${i.uid}`); }
   return ids.map((id) => thing(H, id)).filter((x): x is QuickItem => !!x);
 }
 
@@ -190,7 +230,7 @@ function eatables(H: Hero): string[] {
     .sort((a, b) => worth(b.g) - worth(a.g)).map((f) => `eat:${f.key}`);
 }
 
-/** What lies in each place: his choice, else the most useful thing for that place (two weapons, a bandage, a salve, food, drink). */
+/** What lies in each place: his choice, else the most useful thing for that place (two weapons or one and a torch, a bandage, a salve, food, drink). */
 export function barList(H: Hero): Array<QuickItem | null> {
   const d = H.data();
   if (!d) return [];
@@ -204,7 +244,7 @@ export function barList(H: Hero): Array<QuickItem | null> {
   }
   const arms = [...kinds.values()].filter((id) => !taken.has(id)), eat = eatables(H).filter((id) => !taken.has(id));
   const drinks = eat.filter((id) => GOODS[parseItemKey(id.slice(4)).good].category === 'drink'), food = eat.filter((id) => !drinks.includes(id));
-  const auto: Array<string | undefined> = [arms[0], arms[1], taken.has('heal:bandage') ? undefined : 'heal:bandage', taken.has('heal:salve') ? undefined : 'heal:salve', food[0], drinks[0] ?? food[1]];
+  const auto: Array<string | undefined> = [arms[0], arms[1] ?? (taken.has('fire:torch') || (H.torches() < 1 && !H.torchLit()) ? undefined : 'fire:torch'), taken.has('heal:bandage') ? undefined : 'heal:bandage', taken.has('heal:salve') ? undefined : 'heal:salve', food[0], taken.has('drink:skin') ? drinks[0] ?? food[1] : 'drink:skin'];
   for (let k = 0; k < BAR; k++) {
     const id = chosen[k];
     if (id === '') { out.push(null); continue; }
@@ -218,7 +258,12 @@ export function setBar(H: Hero, slot: number, id: string | null): Result {
   const d = H.data();
   if (!d || slot < 0 || slot >= BAR) return { ok: false, reason: 'Not now' };
   const bar = { ...(d.bar ?? {}) };
-  if (id) for (const k of Object.keys(bar)) if (bar[Number(k)] === id) delete bar[Number(k)];
+  if (id) {
+    // (what lay there goes where the thing comes from: nothing is lost by moving one)
+    const now = barList(H), from = now.findIndex((x) => x?.id === id), was = now[slot]?.id;
+    for (const k of Object.keys(bar)) if (bar[Number(k)] === id) delete bar[Number(k)];
+    if (from >= 0 && from !== slot) bar[from] = was ?? '';
+  }
   if (id === null) delete bar[slot]; else bar[slot] = id;
   d.bar = bar;
   H.touch();

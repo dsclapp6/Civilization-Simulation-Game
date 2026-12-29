@@ -4,6 +4,8 @@
 // the body is advanced in the sim's fixed sub-steps and smoothed between them for drawing.
 import { airLeft, fallHurts, launch } from './air';
 import { maxHpOf } from '../combat/wounds';
+import { vigour } from '../sim/economy/needs';
+import { WEAPONS } from '../combat/weapons';
 import { SPLIT, shieldKeyOf, shieldState } from '../sim/shield';
 import type { InteractCandidate, ZoneApi } from '../agents/types';
 import { angleDiff, clamp, dist, hash01, sideOf, type P2, yawTo } from '../core/math';
@@ -116,6 +118,9 @@ interface GoState {
 /** A long walk makes for a spot this far ahead on its road (m), and for the next when it has come this near. */
 const WAY_AHEAD = 46;
 const WAY_NEXT = 20;
+
+/** What takes both hands: no room for a torch beside it. */
+const TWO_HANDS: ReadonlySet<HeldItem> = new Set<HeldItem>([...Object.values(WEAPONS).filter((w) => w.hands === 2).map((w) => w.held), 'longbow', 'shortbow', 'crossbow']);
 
 export class PlayerController implements PlayerApi {
   readonly debug: PlayerDebug;
@@ -2357,8 +2362,11 @@ export class PlayerController implements PlayerApi {
     }
     if (this.pouch) { main = 'none'; d.moveSpeed = moveSpeed; if (this.pouch.anim === 'pouch_bind') off = 'none'; }
     if (anim === 'walk' && b.turning && b.speed < 0.15 && !mounted && !working) d.moveSpeed = 0.7;
-    // a lit torch, in the hand while there is nothing else in it
-    if (main === 'none' && !this.pouch && !working && !this.dead && carry === 'none' && !b.swim && this.sim.services.hero?.torchLit?.()) main = 'torch';
+    // a lit torch: in his right hand while that is empty, in his left beside a weapon that leaves it free (the shield goes on his back)
+    if (!working && !this.dead && carry === 'none' && !b.swim && this.sim.services.hero?.torchLit?.()) {
+      if (main === 'none' && !this.pouch) main = 'torch';
+      else if (off !== 'none' || !TWO_HANDS.has(main)) off = 'torch';
+    }
     // what he has on his back between one end of a task and the other (sim/hero/bondage.ts)
     const load = !working && !this.dead && !mounted && !b.swim ? this.sim.services.hero?.bearing?.() : undefined;
     if (load) { carry = load; main = off = 'none'; if (anim === 'walk' || anim === 'run' || anim === 'sprint') anim = d.anim = load === 'bucket' ? anim : 'carry_walk'; }
@@ -2389,7 +2397,7 @@ export class PlayerController implements PlayerApi {
       d.gearTier = hv.weaponTier < 0 ? -1 : Math.max(hv.weaponTier, this.heldShield !== 'none' ? hv.shieldTier : 0);
       d.sheathed = handsFree && main === 'none' && this.heldWeapon !== 'none' ? this.heldWeapon : undefined;
       if (hv.back === 'quiver') d.back = 'quiver';
-      else if (handsFree && off === 'none' && this.heldShield !== 'none') d.back = 'shield';
+      else if (handsFree && (off === 'none' || off === 'torch') && this.heldShield !== 'none') d.back = 'shield';
       d.backShield = d.back === 'shield' ? this.heldShield : undefined;
     } else { d.sheathed = undefined; d.backShield = undefined; d.gearTier = undefined; }
     if (mounted && b.mounted) {
@@ -2530,7 +2538,7 @@ export class PlayerController implements PlayerApi {
     t.endurance = p.trained.end;
     t.age = ageYears(p, this.sim.absDay);
     t.ridingLevel = skillOf(p, 'riding');
-    t.hunger = p.needs.hunger;
+    t.hunger = Math.min(p.needs.hunger, p.needs.thirst ?? 1);
     t.rest = p.needs.rest;
     t.hp = p.health.hp; // H1: wounds slow the breath's return
     const inv = this.economy.inventory(p.id);
@@ -2558,7 +2566,9 @@ export class PlayerController implements PlayerApi {
       this.weaponName = w ? (kit.name ?? w.replace(/_/g, ' ')) : '';
       this.heldShield = kit.ranged || (kit.shield && shieldState(this.sim.state, p.id, shieldKeyOf(p)) <= SPLIT) ? 'none' : kit.shield === 'shield' ? 'shield_round' : kit.shield === 'shield_heater' || kit.shield === 'shield_kite' ? kit.shield : 'none';
     }
-    const tired = tiredFactor(p.needs.rest);
+    const tired = tiredFactor(p.needs.rest) * vigour(p);
+    // weak with hunger or thirst he is slower on his feet as well
+    if (p.might) t.stride = (t.stride ?? 1) * (0.55 + 0.45 * vigour(p));
     const max = Math.round(maxStamina(p.trained.end) * (tired + (Math.max(tired, BATTLE_BREATH) - tired) * this.battle));
     const s = this.avatar.stamina;
     if (max !== s.max) { s.value = s.max > 0 ? s.value * (max / s.max) : max; s.max = max; }

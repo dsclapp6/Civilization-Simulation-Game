@@ -7,7 +7,7 @@ import { fullName } from '../../sim/state';
 import { h } from '../core/dom';
 import { formatMoney, thousands, unitPrice } from '../core/format';
 import { icon } from '../core/icons';
-import { GOOD_ICON } from '../core/iconMap';
+import { goodIcon } from '../core/iconMap';
 import { TradeBasket, settlementWords, trendLevel, trendWords } from '../core/tradeBasket';
 import { button, chip, empty, heading } from '../components/widgets';
 import { createWindow } from '../components/window';
@@ -94,7 +94,7 @@ export function tradePanel(ctx: PanelCtx, partner: TradePartnerRef): UiPanel {
       const q = l.quality !== undefined && l.good.quality ? QUALITY_NAMES[l.quality] : '';
       const lvl = trendLevel(l.trend);
       return h('div.mu-trade-row', { class: basket.qty(l.key) > 0 ? 'in' : '' },
-        h('span.mu-inv-ico', null, icon(GOOD_ICON[l.good.category], 17)),
+        h('span.mu-inv-ico', null, icon(goodIcon(l.good), 17)),
         h('span.mu-grow.mu-trunc', { tip: l.good.unit }, h('b', null, `${q && l.quality !== 1 ? `${q} ` : ''}${l.good.name}`)), plentyTag(l),
         h('span.mu-dim.mu-small.mu-num', { tip: 'In stock' }, `${thousands(l.stock)}`),
         h('span.mu-trade-price.mu-num', { tip: trendWords(l.trend) }, unitPrice(l.buy), lvl === 'flat' ? null : icon(lvl === 'up' ? 'tri_up' : 'tri_down', 11, `mu-trend ${lvl === 'up' ? 'bad' : 'good'}`)),
@@ -111,7 +111,7 @@ export function tradePanel(ctx: PanelCtx, partner: TradePartnerRef): UiPanel {
       const wanted = price > 0 && (partner.kind === 'market' || !!l);
       const lvl = l ? trendLevel(l.trend) : 'flat';
       return h('div.mu-trade-row', { class: `${basket.qty(s.key) < 0 ? 'in' : ''}${wanted ? '' : ' unwanted'}` },
-        h('span.mu-inv-ico', null, icon(GOOD_ICON[s.good.category], 17)),
+        h('span.mu-inv-ico', null, icon(goodIcon(s.good), 17)),
         h('span.mu-grow.mu-trunc', l?.why ? { tip: l.why } : null, h('b', null, ctx.describe(s.key))), l?.need ? h('span.mu-plenty.need', null, 'they need it') : l?.why ? h('span.mu-plenty.want', null, 'wanted') : plentyTag(l),
         h('span.mu-dim.mu-small.mu-num', { tip: 'You have' }, `×${thousands(s.qty)}`),
         h('span.mu-trade-price.mu-num', { tip: wanted ? l ? trendWords(l.trend) : 'What they will pay' : 'They do not buy this' }, wanted ? unitPrice(price) : '—', wanted && lvl !== 'flat' ? icon(lvl === 'up' ? 'tri_up' : 'tri_down', 11, `mu-trend ${lvl === 'up' ? 'good' : 'bad'}`) : null),

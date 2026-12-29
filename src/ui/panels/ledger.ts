@@ -10,7 +10,7 @@ import { ageYears, fullName, type Person } from '../../sim/state';
 import { h, replace } from '../core/dom';
 import { dueText, formatMoney, plural, relativeDay } from '../core/format';
 import { icon, type IconName } from '../core/icons';
-import { GOOD_ICON } from '../core/iconMap';
+import { goodIcon } from '../core/iconMap';
 import { TASK_LABEL, TASK_ORDER, authoritySlots, obligationAmount } from '../core/ledgerModel';
 import type { LedgerTab } from '../core/requests';
 import { SKILL_NAMES } from '../core/text';
@@ -86,7 +86,7 @@ export function ledgerPanel(ctx: PanelCtx, startTab: LedgerTab | undefined, sett
         h('thead', null, h('tr', null, ['Strip', 'Field', 'Crop', 'State', 'Growth', 'Task', 'Next'].map((t) => h('th', null, t)))),
         h('tbody', null, strips)) : h('p.mu-dim.mu-ital', null, 'You hold no strips in the open fields.'),
       heading('Household stores', 'home'),
-      hold.stores.length ? h('div.mu-row.mu-wrap.mu-gap-6', null, hold.stores.map((s) => chip(ctx.describe(s.key, s.qty), '', GOOD_ICON[s.good.category]))) : h('p.mu-dim.mu-ital', null, 'The stores are bare.'),
+      hold.stores.length ? h('div.mu-row.mu-wrap.mu-gap-6', null, hold.stores.map((s) => chip(ctx.describe(s.key, s.qty), '', goodIcon(s.good)))) : h('p.mu-dim.mu-ital', null, 'The stores are bare.'),
     );
   };
 

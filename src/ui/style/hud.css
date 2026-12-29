@@ -18,6 +18,11 @@
 .mu-hud-bar svg.food { color: #a5701a; }
 .mu-hud-bar .mu-bar.food i { background: linear-gradient(180deg, #e2b04a, #b27a1c); }
 .mu-hud-food.low .mu-bar.food i { background: linear-gradient(180deg, #e08a3a, #b8481c); }
+.mu-hud-bar svg.drink { color: #2f6f96; }
+.mu-hud-bar .mu-bar.drink i { background: linear-gradient(180deg, #5fa9cf, #2d759f); }
+.mu-hud-food.low svg.food, .mu-hud-drink.low svg.drink { color: #b8481c; }
+.mu-hud-food.faint, .mu-hud-drink.faint { animation: mu-pulse 1.1s ease-in-out infinite; }
+.mu-hud-food .mu-bar::after, .mu-hud-drink .mu-bar::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: rgba(40, 24, 6, 0.55); }
 .mu-hud-bar { position: relative; }
 .mu-hud-bar.gained .mu-bar { box-shadow: 0 0 0 1.5px #f4d67a, 0 0 10px rgba(255, 214, 110, 0.9); }
 .mu-hud-bar.gained .mu-bar i { transition: transform 0.9s ease-out; }

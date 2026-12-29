@@ -11,7 +11,7 @@ import { clamp, hash01, smoothstep } from '../core/math';
 import { daylight, toDate } from '../core/time';
 import type { AnimalAnim, AnimalDrawItem } from '../core/view';
 import type { Household, Person, PersonId } from '../sim/state';
-import { Biome, CHUNK_SIZE } from '../world/types';
+import { Biome, CHUNKS_PER_SIDE, CHUNK_SIZE, Ground } from '../world/types';
 import { ENTER_RADIUS, LEAVE_RADIUS } from './config';
 import { HORSE_TROT } from './pace';
 import { frontPoint } from './geometry';
@@ -88,6 +88,11 @@ export function animalSignature(hh: Household): number {
   }
   return sig;
 }
+
+/** So many of a kind are about at once, those nearest the player: without it a village's hens took every place, and nobody saw a cow. */
+const KIND_CAP: Record<AnimalKind, number> = {
+  horse: 18, ox: 14, cow: 24, sheep: 34, pig: 20, goat: 14, chicken: 30, goose: 12, dog: 12, cat: 7, deer: 14, boar: 6, hare: 8, fox: 3, wolf: 12,
+};
 
 /** Kinds a person can lead on a halter (the others cannot be, or follow anyway). */
 export const LEADABLE: ReadonlySet<AnimalKind> = new Set<AnimalKind>(['horse', 'ox', 'cow', 'sheep', 'goat', 'pig']);
@@ -1043,10 +1048,25 @@ export class AnimalSystem {
     this.wildSpecs(night, found);
     // nearest first, within the cap
     found.sort((a, b) => a.d - b.d);
-    let added = 0;
+    let added = 0, total = 0;
+    const of = new Map<AnimalKind, number>(), mine = st.persons.get(st.run.playerId)?.household ?? 0;
+    for (const a of this.items) if (!a.summoned && !a.dead) { total++; of.set(a.kind, (of.get(a.kind) ?? 0) + 1); }
     for (const f of found) {
-      if (this.items.reduce((n, q) => n + (q.summoned ? 0 : 1), 0) >= MAX_ANIMALS) break;
-      this.spawn(f.s, f.x, f.z, !!f.s.tethered);
+      const k = f.s.kind, own = mine !== 0 && f.s.household === mine;
+      if (!own && ((of.get(k) ?? 0) >= KIND_CAP[k] || total >= MAX_ANIMALS)) {
+        // the place of one of its kind that is far off and out of the way goes to the nearer one
+        let far: Animal | null = null, fd = Math.max(120, f.d + 70);
+        for (const a of this.items) {
+          if (a.kind !== k || a.dead || a.summoned || a.claimed || a.leader || a.yoke || a.callee || a.tethered || (mine !== 0 && a.owner === mine)) continue;
+          const d = this.distFocus(a);
+          if (d > fd) { far = a; fd = d; }
+        }
+        if (!far) continue;
+        far.dead = true; this.byId.delete(far.id); this.items.splice(this.items.indexOf(far), 1);
+        total--; of.set(k, (of.get(k) ?? 1) - 1);
+      } else if (total >= MAX_ANIMALS) break;
+      if (!this.spawn(f.s, f.x, f.z, !!f.s.tethered)) continue;
+      total++; of.set(k, (of.get(k) ?? 0) + 1);
       if (!full && ++added >= 24) break;
     }
   }
@@ -1129,6 +1149,12 @@ export class AnimalSystem {
     const hit = this.specCache.get(hh.id);
     if (hit && hit.day === day && hit.sig === sig) return hit.specs;
     const specs = this.buildLivestock(hh, settlement);
+    // one bought on the day another was sold is there to be seen (they go by the same number)
+    if (hit && this.gone.size) {
+      const had = new Map<AnimalKind, number>(), n = new Map<AnimalKind, number>();
+      for (const s of hit.specs) had.set(s.kind, (had.get(s.kind) ?? 0) + 1);
+      for (const s of specs) { const i = n.get(s.kind) ?? 0; n.set(s.kind, i + 1); if (i >= (had.get(s.kind) ?? 0)) this.gone.delete(s.id); }
+    }
     if (this.specCache.size > 3000) this.specCache.clear();
     this.specCache.set(hh.id, { day, sig, specs });
     return specs;
@@ -1146,7 +1172,13 @@ export class AnimalSystem {
     // counts: the economy's holding when it has one, else plausible defaults
     let counts: Partial<Record<AnimalKind, number>> | null = null;
     try { counts = z.economy.holding(hh.id)?.livestock ?? null; } catch { counts = null; }
-    if (!counts) counts = defaultLivestock(hh, head, sp.settlement.kind);
+    const usual = defaultLivestock(hh, head, sp.settlement.kind);
+    if (!counts) counts = usual;
+    else {
+      // the books keep only what is bought and sold: the dog at the door, the cat, the geese and a goat or two are the house's own
+      counts = { ...counts };
+      for (const k of ['dog', 'cat', 'goose', 'goat'] as const) counts[k] = Math.max(counts[k] ?? 0, usual[k] ?? 0);
+    }
     // where the household's animals live
     let homeX = sp.settlement.x, homeZ = sp.settlement.z;
     if (home) {
@@ -1157,7 +1189,8 @@ export class AnimalSystem {
       const behind = frontPoint(home, hash01(hh.id, 31) < 0.5 ? -4.5 : 4.5, -3.6, o, 0);
       homeX = behind.x; homeZ = behind.z;
     }
-    const par = sp.pastures.length ? sp.pastures[Math.floor(hash01(hh.id, 32) * sp.pastures.length) % sp.pastures.length] : null;
+    // (two in three on the grazing nearest the houses)
+    const par = sp.pastures.length ? sp.pastures[Math.floor(hash01(hh.id, 32) ** 2.6 * sp.pastures.length) % sp.pastures.length] : null;
     const gp = { x: 0, z: 0 };
     if (par) polyPoint(par.poly, hash01(hh.id, 33), 0.15 + 0.5 * hash01(hh.id, 34), gp);
     let shepherd = 0;
@@ -1171,13 +1204,16 @@ export class AnimalSystem {
       if (kind === 'horse' && n > 1 && st.run.hero && hh.id === st.persons.get(st.run.playerId)?.household) n = 1;
       const grazer = kind === 'sheep' || kind === 'cow' || kind === 'ox' || kind === 'goat' || (kind === 'horse' && !(head.rankTier >= 5));
       const lordHorse = kind === 'horse' && head.rankTier >= 5;
+      // geese go about the green in a flock; one house in two keeps its milch cow, and most their goats, on the grass behind the door
+      const flock = kind === 'goose' && sp.settlement.kind !== 'city', toft = (kind === 'cow' && hash01(hh.id, 35) < 0.5) || (kind === 'goat' && hash01(hh.id, 36) < 0.7);
       for (let i = 0; i < n && slot < 24; i++, slot++) {
         out.push({
           id: 1_000_000 + hh.id * ID_SPAN + (KIND_BASE[kind] ?? 0) + i, kind, household: hh.id, owner: hh.id, settlement, head: head.id,
           shepherd: kind === 'sheep' ? shepherd : 0,
-          homeX: lordHorse && sp.lordSeat ? sp.lordSeat.x + 6 : homeX, homeZ: lordHorse && sp.lordSeat ? sp.lordSeat.z + 6 : homeZ,
+          homeX: flock ? sp.green.x + (hash01(hh.id, 37) - 0.5) * 26 : lordHorse && sp.lordSeat ? sp.lordSeat.x + 6 : homeX,
+          homeZ: flock ? sp.green.z + (hash01(hh.id, 38) - 0.5) * 26 : lordHorse && sp.lordSeat ? sp.lordSeat.z + 6 : homeZ,
           yardR: kind === 'chicken' || kind === 'goose' ? 4.2 : kind === 'dog' || kind === 'cat' ? 3 : 5,
-          grazeX: gp.x, grazeZ: gp.z, grazeR: kind === 'sheep' ? 11 : 15, hasGraze: !!par && grazer,
+          grazeX: gp.x, grazeZ: gp.z, grazeR: kind === 'sheep' ? 11 : 15, hasGraze: !!par && grazer && !(toft && i === 0) && !(toft && kind === 'goat'),
           wild: false, hostile: false, pack: -1,
         });
       }
@@ -1206,8 +1242,36 @@ export class AnimalSystem {
         });
       }
     }
+    // a few head at the edge of the houses as well, where the lane goes out to the grazing
+    const at = sp && (sp.settlement.kind === 'village' || sp.settlement.kind === 'hamlet') ? this.laneEnd(sp.settlement) : null;
+    if (at) {
+      const herd: Array<[AnimalKind, number]> = sp!.settlement.kind === 'hamlet' ? [['cow', 2], ['sheep', 3]] : [['cow', 5], ['ox', 2], ['sheep', 6], ['goat', 3]];
+      let i = 20;
+      for (const [kind, n] of herd) for (let q = 0; q < n; q++, i++) {
+        const o = { x: at.x + (kind === 'sheep' ? 9 : kind === 'goat' ? -9 : 0), z: at.z + (kind === 'sheep' ? 5 : 0) };
+        out.push({
+          id: 5_000_000 + settlement * 64 + i, kind, household: 0, owner: 0, settlement, head: 0, shepherd: 0, homeX: o.x, homeZ: o.z, yardR: 9,
+          grazeX: o.x, grazeZ: o.z, grazeR: kind === 'sheep' || kind === 'goat' ? 9 : 13, hasGraze: true, wild: false, hostile: false, pack: -1,
+        });
+      }
+    }
     this.specCache.set(key, { day, sig: 0, specs: out });
     return out;
+  }
+
+  /** Open grass just outside the houses of a village: no field, no tree, no road and no wall within some metres of it. */
+  private laneEnd(s: { id: number; x: number; z: number; radius: number }): { x: number; z: number } | null {
+    const w = this.zone.world, homes = this.zone.state.buildingsAt.get(s.id) ?? [];
+    for (let r = s.radius * 0.7; r < s.radius + 120; r += 16) for (let i = 0; i < 14; i++) {
+      const a = hash01(s.id, 64) * 6.28 + i * 2.399, x = s.x + Math.sin(a) * r, z = s.z + Math.cos(a) * r;
+      let ok = true;
+      for (let k = 0; k < 9 && ok; k++) {
+        const q = k * 0.785, e = k === 8 ? 0 : 13, px = x + Math.sin(q) * e, pz = z + Math.cos(q) * e, g = w.groundAt(px, pz);
+        ok = (g === Ground.Grass || g === Ground.Meadow || g === Ground.Heath || g === Ground.Yard) && w.forestAt(px, pz) < 0.15 && w.waterSurfaceAt(px, pz) === null && w.walkCostAt(px, pz) < 6;
+      }
+      if (ok && homes.every((b) => Math.hypot(b.x - x, b.z - z) > 17)) return { x, z };
+    }
+    return null;
   }
 
   // ---- livery horses ----
@@ -1318,13 +1382,13 @@ export class AnimalSystem {
 
   /** The wildlife of a 64 m chunk, a pure function of the world (cached). */
   private chunkWildlife(cx: number, cz: number): Spec[] | null {
-    const key = cz * 250 + cx;
+    const key = cz * CHUNKS_PER_SIDE + cx;
     if (this.wildCache.has(key)) return this.wildCache.get(key) ?? null;
     const z = this.zone;
     const w = z.world;
     let result: Spec[] | null = null;
     const mx = (cx + 0.5) * CHUNK_SIZE, mz = (cz + 0.5) * CHUNK_SIZE;
-    if (cx >= 0 && cz >= 0 && cx < 250 && cz < 250) {
+    if (cx >= 0 && cz >= 0 && cx < CHUNKS_PER_SIDE && cz < CHUNKS_PER_SIDE) {
       const biome = w.biomeAt(mx, mz);
       const forest = w.forestAt(mx, mz);
       const wet = biome === Biome.Sea || biome === Biome.Lake || biome === Biome.River || w.waterSurfaceAt(mx, mz) !== null;
@@ -1338,18 +1402,18 @@ export class AnimalSystem {
         const mk = (kind: AnimalKind, n: number, idx: number, area: number, pack: number): void => {
           for (let i = 0; i < n; i++) {
             out.push({
-              id: 9_000_000 + key * 8 + idx + i, kind, household: 0, owner: 0, settlement: -1, head: 0, shepherd: 0,
+              id: 9_000_000 + key * 16 + idx + i, kind, household: 0, owner: 0, settlement: -1, head: 0, shepherd: 0,
               homeX: mx + (h(60 + idx) - 0.5) * 40, homeZ: mz + (h(61 + idx) - 0.5) * 40, yardR: area,
               grazeX: 0, grazeZ: 0, grazeR: 0, hasGraze: false, wild: true, hostile: kind === 'wolf', pack,
             });
           }
         };
-        if (forest > 0.14 && away > 110 && h(1) < 0.3 * Math.min(1, forest + 0.35)) mk('deer', 2 + Math.floor(h(2) * 4), 0, 38, -1);
-        if (forest > 0.4 && away > 170 && h(3) < 0.12) mk('boar', 1 + Math.floor(h(4) * 3), 4, 30, -1);
-        if (forest > 0.12 && away > 70 && h(5) < 0.07) mk('fox', 1, 7, 45, -1);
-        if ((rough || forest < 0.3) && away > 45 && h(6) < 0.26) mk('hare', 1 + Math.floor(h(7) * 2), 6, 30, -1);
+        if (forest > 0.14 && away > 90 && h(1) < 0.55 * Math.min(1, forest + 0.35)) mk('deer', 2 + Math.floor(h(2) * 4), 0, 38, -1);
+        if (forest > 0.35 && away > 130 && h(3) < 0.22) mk('boar', 1 + Math.floor(h(4) * 3), 6, 30, -1);
+        if (forest > 0.12 && away > 70 && h(5) < 0.07) mk('fox', 1, 11, 45, -1);
+        if ((rough || forest < 0.3) && away > 45 && h(6) < 0.26) mk('hare', 1 + Math.floor(h(7) * 2), 9, 30, -1);
         // wolves: deep in remote woods only
-        if (forest > 0.55 && away > 650 && h(8) < 0.1) mk('wolf', 2 + Math.floor(h(9) * 3), 0, 25, key);
+        if (forest > 0.55 && away > 650 && h(8) < 0.1) mk('wolf', 2 + Math.floor(h(9) * 3), 12, 25, key);
         result = out.length ? out : null;
       }
     }
@@ -1378,6 +1442,7 @@ export function defaultLivestock(hh: Household, head: Person, kind: string): Par
         out.chicken = 2 + Math.floor(h(3) * 3);
         if (h(4) < 0.45) out.cow = 1;
         if (h(5) < 0.2) out.goose = 2 + Math.floor(h(6) * 3);
+        if (h(10) < 0.16) out.goat = 2 + Math.floor(h(11) * 2);
       } else { out.chicken = 2 + Math.floor(h(3) * 4); if (h(2) < 0.3) out.pig = 1; }
       dog(0.4); cat(0.3);
       break;
@@ -1385,6 +1450,7 @@ export function defaultLivestock(hh: Household, head: Person, kind: string): Par
       if (h(1) < 0.5) out.chicken = 2 + Math.floor(h(3) * 2);
       if (h(2) < 0.3) out.pig = 1;
       if (h(4) < 0.12) out.cow = 1;
+      if (rural && h(10) < 0.24) out.goat = 1 + Math.floor(h(11) * 2);
       dog(0.25); cat(0.3);
       break;
     case 'shepherd': out.sheep = 10 + Math.floor(h(1) * 15); out.chicken = 2; dog(1); break;

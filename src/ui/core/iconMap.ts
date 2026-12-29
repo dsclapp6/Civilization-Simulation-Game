@@ -51,6 +51,12 @@ export const GOOD_ICON: Record<GoodCategory, IconName> = {
   metal: 'ingot', tool: 'hammer', weapon: 'melee', armour: 'armour', clothing: 'tunic', livestock: 'sheep', misc: 'box',
 };
 
+/** Goods with a picture of their own; the rest go by their category. */
+const OWN_ICON: Partial<Record<string, IconName>> = {
+  torch: 'torch', candle: 'flame', tallow: 'flame', bandage: 'medicine', salve: 'heart', herbs: 'medicine', arrow: 'quiver', bolt: 'quiver', lockpick: 'key', cloth: 'tailoring',
+};
+export function goodIcon(good: { id: string; category: GoodCategory }): IconName { return OWN_ICON[good.id] ?? GOOD_ICON[good.category]; }
+
 export const GOOD_CATEGORY_LABEL: Record<GoodCategory, string> = {
   grain: 'Grain', food: 'Food', drink: 'Drink', produce: 'Produce', material: 'Materials', textile: 'Cloth',
   fuel: 'Fuel', metal: 'Metal', tool: 'Tools', weapon: 'Weapons', armour: 'Armor', clothing: 'Clothing',

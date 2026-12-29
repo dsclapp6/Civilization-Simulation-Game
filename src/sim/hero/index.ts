@@ -51,6 +51,8 @@ import { FAMED_REFORGE, TOP_LEVEL, craftOfItem, madeLine, makerOf, shieldStands 
 import { fitFor, type Fit } from './fit';
 import { shieldState, shieldWord } from '../shield';
 import { stableKeptBy } from '../stables';
+import { Biome } from '../../world/types';
+import { DRAUGHT, vigour } from '../economy/needs';
 import { REMEDIES, REMEDY_WAIT, barChoices, barList, quickList, quickUse, setBar } from './quick';
 import { breaks, edgeLeft, wearBy, wearOf, wearProvider, wearWord, type Met } from './wear';
 import type { GearSlot, HeroApi, HeroClass, HeroSave, HeroSite, HeroTask, ItemInst, LootSource, Rarity, Stats } from './types';
@@ -62,6 +64,8 @@ import { heroVisual } from './visual';
 const SIDE_ARM = 0.5;
 /** How many arrows are lit at once, how long the pitch burns (s), and how long a torch does (days). */
 const LIT_ARROWS = 10, LIT_SECONDS = 150, TORCH_DAYS = 0.3, KIT_TORCHES = 3, KIT_BANDAGES = 3;
+/** Drinks in a full waterskin. */
+export const SKIN = 4;
 const ARMS_STATS = ['attack', 'crit', 'critDmg', 'accuracy', 'backstab', 'multishot', 'lifesteal', 'holy', 'dread'] as const;
 
 const d0cls = (d: HeroSave | null): HeroClass => d?.cls ?? 'knight';
@@ -462,6 +466,45 @@ export class Hero implements C.HeroCore {
   litArrows(): number { return this.lit; }
   burning(): boolean { if (this.lit < 1) return false; this.lit--; return true; }
   torchLit(): boolean { return (this.data()?.torch ?? 0) > this.day; }
+  /** The waterskin at his belt (docs/HERO.md §Food and drink): so many drinks, filled at a well, at home or at any fresh water. */
+  skin(): number { return this.data()?.skin ?? SKIN; }
+  fillSkin(): boolean {
+    const d = this.data();
+    if (!d || this.skin() >= SKIN) return false;
+    d.skin = undefined; this.touch();
+    return true;
+  }
+  /** Fresh water within reach of where he stands. */
+  atWater(): boolean {
+    const b = this.deps.player?.body();
+    if (!b) return false;
+    const w = this.sim.world;
+    for (let i = 0; i < 9; i++) {
+      const r = i === 8 ? 0 : 2.6, x = b.x + Math.sin(i * 0.785) * r, z = b.z + Math.cos(i * 0.785) * r, s = w.waterSurfaceAt(x, z);
+      if (s !== null && s !== undefined && s > w.heightAt(x, z) + 0.05 && Math.abs(s - b.y) < 2.2 && w.biomeAt(x, z) !== Biome.Sea) return true;
+    }
+    return false;
+  }
+  /** A drink out of the skin; at a stream or a lake he drinks his fill and fills it. */
+  drinkSkin(): Result {
+    const d = this.data(), me = this.me();
+    if (!d || !me) return { ok: false, reason: 'Not now' };
+    if (this.atWater()) {
+      const drank = (me.needs.thirst ?? 1) < 0.97, filled = this.fillSkin();
+      me.needs.thirst = 1; this.state.touch(me);
+      return { ok: true, message: filled ? (drank ? 'You drink your fill, and fill the skin.' : 'You fill the skin.') : 'You drink your fill.' };
+    }
+    if (this.skin() < 1) return { ok: false, reason: 'It is empty: fill it at a well or a stream' };
+    if ((me.needs.thirst ?? 1) >= 0.97) return { ok: false, reason: 'You are not thirsty' };
+    d.skin = this.skin() - 1;
+    me.needs.thirst = Math.min(1, Math.round(((me.needs.thirst ?? 1) + DRAUGHT) * 1000) / 1000);
+    this.state.touch(me); this.touch();
+    return { ok: true, message: d.skin ? undefined : 'That was the last of the water.' };
+  }
+  /** Torches he can still light: the whole ones in his pack, and the one he put out half burned. */
+  torches(): number { return Math.floor(this.countGood('torch')) + (this.data()?.torchLeft ? 1 : 0); }
+  /** How much of the one burning (or put out) is left, 0..1. */
+  torchLeft(): number { const d = this.data(); return !d ? 0 : Math.max(0, Math.min(1, (d.torch ? d.torch - this.day : d.torchLeft ?? 0) / TORCH_DAYS)); }
   /** A fire within reach: a campfire, a street torch after dark, a burning house, or the torch in his own hand. */
   flameByHim(): boolean {
     if (this.torchLit()) return true;
@@ -477,7 +520,18 @@ export class Hero implements C.HeroCore {
   lightTorch(): Result {
     const d = this.data();
     if (!d) return { ok: false, reason: 'Not now' };
-    if (this.torchLit()) { d.torch = undefined; this.touch(); return { ok: true, message: 'You put the torch out.' }; }
+    if (this.torchLit()) {
+      // what is left of it is not thrown away
+      const left = d.torch! - this.day;
+      d.torchLeft = left > TORCH_DAYS * 0.04 ? left : undefined; d.torch = undefined;
+      this.touch();
+      return { ok: true, message: 'You put the torch out.' };
+    }
+    if (d.torchLeft) {
+      d.torch = this.day + d.torchLeft; d.torchLeft = undefined;
+      this.touch();
+      return { ok: true, message: 'Your torch burns again.' };
+    }
     if (this.countGood('torch') < 1) return { ok: false, reason: 'You have no torch. Markets sell them, and you can make some at a campfire' };
     this.takeGood('torch', 1);
     d.torch = this.day + TORCH_DAYS;
@@ -501,7 +555,7 @@ export class Hero implements C.HeroCore {
     if (p && this.countGood('torch') < KIT_TORCHES) {
       p.inventory[itemKey('torch')] = KIT_TORCHES;
       this.state.touch(p);
-      this.notify('info', `There are ${KIT_TORCHES} torches in your pack: U lights one, or sets fire to a house or a tower beside you.`);
+      this.notify('info', `There are ${KIT_TORCHES} torches in your pack: U takes one in hand.`);
     }
     this.touch();
   }
@@ -509,7 +563,7 @@ export class Hero implements C.HeroCore {
   /** The house or tower he stands against that would burn, if he has fire or a torch to make it with. */
   burnable(): { id: number; name: string } | null {
     const at = this.at();
-    if (!at || (!this.torchLit() && this.countGood('torch') < 1) || this.sim.services.below?.inside?.()) return null;
+    if (!at || (!this.torchLit() && this.torches() < 1) || this.sim.services.below?.inside?.()) return null;
     let best: { id: number; name: string } | null = null, bd = 5;
     for (const s of this.sim.world.settlements) if (Math.hypot(s.x - at.x, s.z - at.z) < s.radius + 250) for (const b of this.state.buildingsAt.get(s.id) ?? []) {
       if (Math.abs(b.x - at.x) > 24 || Math.abs(b.z - at.z) > 24) continue;
@@ -670,6 +724,9 @@ export class Hero implements C.HeroCore {
     return { ok: true, message: good === 'salve' ? 'You rub the salve in. It stings, and then it does not.' : 'You wind a bandage tight over the worst of it.' };
   }
 
+  /** The strength hunger and thirst left him when his might was last reckoned. */
+  private vig = 1;
+
   recompute(): void {
     const d = this.data();
     const p = this.me();
@@ -677,6 +734,9 @@ export class Hero implements C.HeroCore {
     const m = mightOfStats(d.level, this.totalStats());
     const k = this.kit();
     m.kit = k.kit; m.kitQ = k.q;
+    // hunger and thirst go into the arm (economy/needs.ts vigour)
+    this.vig = vigour({ ...p, might: m });
+    m.dmg *= 0.4 + 0.6 * this.vig; m.stamina *= this.vig;
     p.might = m;
     this.state.touch(p);
     this.rev++;
@@ -2310,7 +2370,7 @@ export class Hero implements C.HeroCore {
     if (this.active()) { this.post.hourly(); US.noteLands(this); }
     // regeneration out of a fight
     const m = p.might;
-    if (m && m.regen > 0 && !this.sim.services.combat?.isFighting(p.id) && p.health.hp < 1) {
+    if (m && m.regen > 0 && Math.min(p.needs.hunger, p.needs.thirst ?? 1) > 0 && !this.sim.services.combat?.isFighting(p.id) && p.health.hp < 1) {
       p.health.hp = Math.round(Math.min(1, p.health.hp + m.regen * 1.25) * 1000) / 1000;
       this.state.touch(p);
     }
@@ -2417,6 +2477,8 @@ export class Hero implements C.HeroCore {
     if (d.torch && d.torch <= this.day) { d.torch = undefined; any = true; this.notify('info', 'Your torch has burned down.'); }
     if (d.remedyIn) { d.remedyIn = d.remedyIn > dt ? d.remedyIn - dt : undefined; any = true; }
     if (any) this.rev++;
+    const me = this.me();
+    if (me && Math.abs(vigour(me) - this.vig) > 0.02) this.recompute();
     if (this.active()) { this.below.step(dt); if (!d.bond) this.post.step(dt); }
     this.tickT -= dt;
     if (this.tickT > 0 || this.sim.clock.skip) return;
@@ -2573,7 +2635,7 @@ function provider(H: Hero): ActionProvider {
         const site = d.sites.find((s) => s.kind === 'armoury' && !s.done && s.settlement === b.settlement);
         if (site && ARMOURY_KINDS.has(b.kind)) out.push(opt({ id: 'hero.armoury', label: `Search the armory`, category: 'use', target, seconds: 8, anim: 'kneel', range: 14, priority: 85, preview: `Arms and armor, level ${site.level}`, data: { site: site.id } }));
         // a torch in his hand, or in his pack: anything of wood and thatch, and the floors and roofs of a tower
-        if (H.torchLit() || H.countGood('torch') >= 1) {
+        if (H.torchLit() || H.torches() >= 1) {
           const why = H.burnWhy(b.id);
           if (why !== 'Stone and earth do not burn') out.push(opt({ id: 'hero.burn', label: H.torchLit() ? 'Put fire to it' : 'Light a torch and set fire to it', category: 'use', target, seconds: 3, anim: 'kneel', range: 10, priority: H.torchLit() ? 40 : 2, enabled: !why, reason: why ?? undefined,
             preview: 'It burns for hours, and the next roof may catch. Seen at it, you are an enemy here; in a storm it takes the heart out of them.' }));
@@ -2817,6 +2879,7 @@ export function installHero(sim: Simulation, deps: Wave3Deps, opts: HeroOptions 
     make: (index) => H.make(index),
     quick: () => (H.active() ? quickList(H) : []),
     useQuick: (id) => quickUse(H, id),
+    skinShort: () => H.active() && H.skin() < SKIN, fillSkin: () => H.active() && H.fillSkin(), kept: () => !!H.data()?.bond || !!H.data()?.below?.bound,
     bar: () => (H.active() ? barList(H) : []), barChoices: () => barChoices(H), setBar: (slot, id) => setBar(H, slot, id),
     burning: () => H.burning(), torchLit: () => H.torchLit(), lightArrows: () => H.lightArrows(), lightTorch: () => H.lightTorch(), arson: (b, arrow) => H.arson(b, arrow), level: () => H.level(), bowed: () => H.bowed(),
     props: () => (H.active() ? ST.strawProps() : []), propsVersion: () => ST.strawVersion(),

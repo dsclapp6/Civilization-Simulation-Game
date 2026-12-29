@@ -78,6 +78,9 @@ export class SettlementPlaces {
       else if (par.use === 'woodlot') this.woodlots.push(par);
       else if (par.use === 'garden') this.gardens.push(par);
     }
+    // the grazing nearest the houses first: that is where the beasts of the place are looked for
+    const out = (p: LandParcel): number => { let x = 0, z = 0; for (const q of p.poly) { x += q.x / p.poly.length; z += q.z / p.poly.length; } return Math.hypot(x - settlement.x, z - settlement.z); };
+    this.pastures.sort((a, b) => out(a) - out(b));
   }
 
   first(kind: BuildingKind): BuildingState | null { return this.byKind.get(kind)?.[0] ?? null; }

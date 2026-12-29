@@ -591,14 +591,45 @@ function crossing(P: StoryPorts, from: { x: number; z: number }, min: number, ma
 }
 
 /** A wild place of the tale, found once from the land. */
+/** The nearest wood worth the name to a point: trees overhead there and on most sides of it, dry, and out of every place's houses. */
+function woodNear(P: StoryPorts, cx: number, cz: number, min: number, max: number): { x: number; z: number } | null {
+  const w = P.H.sim.world;
+  for (let r = min; r <= max; r += 30) {
+    let best: { x: number; z: number; v: number } | null = null;
+    const n = Math.ceil((r * Math.PI * 2) / 36);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2, x = cx + Math.sin(a) * r, z = cz + Math.cos(a) * r;
+      let v = w.forestAt(x, z);
+      if (v < 0.45) continue;
+      for (let k = 0; k < 6; k++) { const q = (k / 6) * Math.PI * 2; v += w.forestAt(x + Math.sin(q) * 30, z + Math.cos(q) * 30); }
+      v /= 7;
+      if (v < 0.42 || (best && v <= best.v) || w.walkCostAt(x, z) > 20 || !dryRound(P, x, z, 12)) continue;
+      if (w.settlements.some((s) => Math.hypot(s.x - x, s.z - z) < s.radius + 60)) continue;
+      if (P.H.data()?.sites.some((s) => !s.done && Math.hypot(s.x - x, s.z - z) < 150)) continue;
+      best = { x, z, v };
+    }
+    if (best) return best;
+  }
+  return null;
+}
+
+/** Spots of older saves already looked at again for a wood (not saved: the look is cheap and comes out the same). */
+const looked = new WeakSet<StorySave>();
+
 export function spotOf(P: StoryPorts, S: StorySave, id: SpotId): { x: number; z: number } {
-  const have = S.spots[id];
+  let have = S.spots[id];
+  if (have && id === 'chase' && !looked.has(S)) {
+    looked.add(S);
+    // a hunt laid on a bare hill or a beach goes to a wood after all
+    if (P.H.sim.world.forestAt(have.x, have.z) < 0.2) { const h = homeXZ(P, S), at = woodNear(P, h.x, h.z, 160, 1700); if (at) { have = S.spots[id] = { x: Math.round(at.x), z: Math.round(at.z) }; P.H.touch(); } }
+  }
   if (have) return have;
   const w = P.H.sim.world;
   const home = homeXZ(P, S);
   let at: { x: number; z: number } | null = null;
   const sett = (sid: number) => (sid >= 0 ? w.settlements[sid] : undefined);
-  if (id === 'green') at = { x: home.x + 14, z: home.z + 10 };
+  if (id === 'chase') at = woodNear(P, home.x, home.z, 160, 1700);
+  else if (id === 'green') at = { x: home.x + 14, z: home.z + 10 };
   else if (id === 'tourney') { const t = sett(placeOf(P, S, 'town')); at = t ? { x: t.x + t.radius * 0.5, z: t.z + 12 } : { x: home.x + 30, z: home.z }; }
   else if (id === 'road' || id === 'ambush') {
     const to = sett(placeOf(P, S, id === 'road' ? 'abbey' : 'dest'));
@@ -970,7 +1001,17 @@ export function targetOf(P: StoryPorts, S: StorySave, q: Q): { x: number; z: num
     }
     case 'work': { if (st.acts.every((a) => a.startsWith('wilds.'))) return null; const s = fieldOf(P, S); return s ? { ...s, label: 'the lord\'s strips', r: 20 } : place(S.places.seat ?? -1); }
     case 'bring': {
-      if (st.hunt) return { ...spotOf(P, S, 'chase'), label: 'the wood', r: 60 };
+      if (st.hunt) {
+        const wood = spotOf(P, S, 'chase'), b = P.at;
+        if (!b || Math.hypot(wood.x - b.x, wood.z - b.z) > 150) return { ...wood, label: 'the wood', r: 60 };
+        // in the wood: what lies dead first (a beast is soon lost to sight among the trees), else the nearest that is on its feet
+        const nearest = (l: ReadonlyArray<{ x: number; z: number }>): { x: number; z: number } | null =>
+          l.reduce<{ x: number; z: number } | null>((q, t) => (!q || Math.hypot(t.x - b.x, t.z - b.z) < Math.hypot(q.x - b.x, q.z - b.z) ? t : q), null);
+        const dead = nearest((P.H.sim.services.wilds?.carcasses?.() ?? []).filter((t) => Math.hypot(t.x - b.x, t.z - b.z) < 160));
+        if (dead) return { x: dead.x, z: dead.z, label: 'the kill', r: 2 };
+        const game = nearest((P.zone?.animals() ?? []).filter((a) => a.kind === 'deer').map((a) => ({ x: a.x ?? 0, z: a.z ?? 0 })));
+        return game ? { ...game, label: 'deer', r: 14 } : { ...wood, label: 'the wood', r: 60 };
+      }
       if (barren(P, st.goods)) return null;
       const near = bushOf(P, S);
       return near ? { ...near, label: 'a bush with berries on it', r: 4 } : null;
@@ -1309,6 +1350,11 @@ function strayStep(P: StoryPorts, S: StorySave): void {
 }
 
 /** The hunt: there is game in the wood the marker shows. */
+/** What is in the wood on the day of the hunt: kind, which way, how far. */
+const GAME: ReadonlyArray<readonly ['deer' | 'hare' | 'boar', number, number]> = [
+  ['deer', 0.4, 18], ['deer', 0.62, 23], ['deer', 0.5, 29], ['hare', 2.2, 26], ['deer', 3.5, 36], ['deer', 3.7, 41], ['hare', 4.9, 20], ['boar', 5.5, 46],
+];
+
 function gameIn(P: StoryPorts, S: StorySave, q: Q, b: { x: number; z: number } | null): void {
   const at = spotOf(P, S, 'chase');
   if (b) archer(P, S, q, b);
@@ -1316,9 +1362,12 @@ function gameIn(P: StoryPorts, S: StorySave, q: Q, b: { x: number; z: number } |
   const live = new Set(P.zone.animals().map((x) => x.id));
   const r = (S.beasts[q.key] ??= { ids: [], slain: 0 });
   r.ids = r.ids.filter((id) => live.has(id));
-  while (r.ids.length < 3) {
-    const a = r.ids.length * 2.1 + 0.4;
-    r.ids.push(P.zone.summonAnimal('deer', at.x + Math.cos(a) * 12, at.z + Math.sin(a) * 12, false));
+  // two knots of deer among the trees, hares at the edges, a boar at the back of it: more than he needs, and as many again when they are gone
+  while (r.ids.length < GAME.length) {
+    const i = r.ids.length, [kind, a, far] = GAME[i];
+    let x = at.x, z = at.z;
+    for (let d = far; d > 6; d -= 6) { x = at.x + Math.cos(a) * d; z = at.z + Math.sin(a) * d; if (dry(P, x, z) && P.H.sim.world.walkCostAt(x, z) < 20) break; }
+    r.ids.push(P.zone.summonAnimal(kind, x, z, false));
   }
 }
 

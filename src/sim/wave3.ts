@@ -447,6 +447,8 @@ export interface WildThing { /** It is a bush of the world's own scatter (`id` i
 export interface WildsApi {
   /** Things within `range` of a point (for the interact scan). */
   near(x: number, z: number, range: number): readonly WildThing[];
+  /** Additive: the beasts lying dead with their meat still on them (the hunt of the tale points at them). */
+  carcasses?(): ReadonlyArray<{ x: number; z: number }>;
   /** Travellers met on the road now (wagons and who is with them), for the HUD and the map. */
   parties(): ReadonlyArray<{ id: number; kind: string; label: string; x: number; z: number; from: number; to: number; robbed: boolean }>;
   /** Puts a party of this kind on the road near the player ('traders', 'noble', 'folk', 'highwaymen', 'ambush'); its id, or 0.
@@ -497,6 +499,8 @@ export interface WildsApi {
 export interface BelowApi {
   /** Things within `range` of a point: the ways down when above ground; the locks, chests and ladders when below. */
   near(x: number, z: number, range: number): readonly WildThing[];
+  /** Additive: the beasts lying dead with their meat still on them (the hunt of the tale points at them). */
+  carcasses?(): ReadonlyArray<{ x: number; z: number }>;
   /** The two ends of the drain under a city's wall: the grating in the bank outside, and the one in a street within. */
   ways?(settlement: number): { out: { x: number; z: number; yaw: number }; inn: { x: number; z: number; yaw: number } } | null;
   /** Down there: the way on for whoever opens the cells (stroke.ts): the drain in the roof, the keys, the next cell, the racks, the stair. */

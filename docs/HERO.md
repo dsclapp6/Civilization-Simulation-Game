@@ -76,6 +76,9 @@ you have just taken, which is yours to search.
   come within 110 m and engage at 30 m (less if you sneak or walk). Clear them for xp and loot.
 - **Highland villages**: four or five villages per world on broad, level mountain tops (`Settlement.highland`). They come
   with new games only (the world option `highland`, saved with the game), so a save made before keeps its world.
+- **A wood by every village** (`nearWoods`, `plantWoods` in `src/world/fields.ts`): where the fields left none within a walk, one is planted on unfarmed ground
+  a few hundred metres out; new games only as well. The hunt of the tale goes to the nearest real wood in any game. Deer, hares and a boar are in it, and the marker
+  points to the nearest deer, then to the one that was brought down.
 
 ## War and lands
 
@@ -152,10 +155,30 @@ If she goes down under you in a fight she lies where she fell; she mends at home
 ## Quick bar
 
 Six places at the foot of the screen, keys **1 to 6** or a click (`src/sim/hero/quick.ts`, `src/ui/hud/bar.ts`). They fill themselves with two weapons,
-bandage, salve, food and drink; **U → Gear and bag → Quick bar** puts something else in a place or empties it. Three bandages are in every pack from the start.
+a torch if he has only one, bandage, salve, food and the waterskin. **Anything in the bag can go on any key**: point at it (**U → Gear and bag**, or **Tab**) and press
+the number, or drag it on to the place; right-click empties a place, and putting a thing where another lies swaps the two. Food, drink, weapons, the torch, armour,
+cloaks and rings, fire arrows and the whistle for the horse can all be there (`src/ui/core/barPick.ts`). Three bandages are in every pack from the start.
 
 You see it done: the hand goes to the pouch, and there is bread in it, or a cup, or linen to wind on the arm (clips `pouch_eat`, `pouch_drink`, `pouch_bind`; `PlayerApi.gesture`). It can be done walking, running and from the saddle, not with
 the hands full. Your plate has a bar for food under the one for breath, and the row that gains by it shows by how much. Plain food mends 3% of your health as well, out of a fight.
+
+## Food and drink
+
+Two meters under the breath, one for food and one for drink (`src/sim/economy/needs.ts`, hero runs only; other lives keep the household table). They go by the clock:
+
+| Without | The meter | What it does |
+|---|---|---|
+| 8 hours | 50 | hungry, or thirsty: a line on the screen |
+| 12 hours | 38 | weak: slower, less breath, blows a fifth lighter |
+| 16 hours | 25 | weaker still |
+| 24 hours | 0 | nothing mends, and it eats into his health |
+| 36 hours without drink, 96 without food | 0 | dead |
+
+A meal (a loaf) or a drink (a quart) fills 50. So one of each does for eight hours, and after sixteen it takes one and a half, not two. The table at home gives a meal and
+a drink with it; nobody eats or drinks for him any more, except on a fast journey (streams, and what is in his pack) and as a prisoner, who is fed.
+
+**The waterskin** holds four drinks and is on key 6 to begin with. Any well, the water butt at home, and any stream or lake (press its key at the water's edge) slakes him and fills it.
+The sea does not.
 
 ## Talking
 
@@ -440,8 +463,9 @@ its other gifts, and your class's skills add nothing to it. Every bazaar has one
 
 - **Torches** (`src/sim/torches.ts`) stand on posts along the streets, in brackets on the inner face of walls, in iron baskets at the
   gates, and on the walls of castle rooms. After dark they are what a place is lit by.
-- **A torch in your hand**: Tab, *Light a torch*. You need a torch in the bag (markets and stalls sell
-  them, and you can make some at a campfire). It burns for about a third of a day.
+- **A torch in your hand**: its key (2 to begin with), or **Tab**, *Take in hand*. It lights some twenty metres about you. With a one-handed weapon drawn it goes over to
+  the left hand and the shield on to the back; a bow or a two-handed weapon needs both hands. The same key puts it out, and what is left of it burns another time. Markets
+  and stalls sell torches, and you can make some at a campfire. One burns for about a third of a day.
 - **Three torches are in your pack** when a hero's game begins. A hero from an older save finds them there once.
 - **Set fire to a house or a tower**: stand within five metres of one and press **U**. *Set fire to the …* lights a torch if none is burning
   and puts it to the building. Thatch and timber catch; so do watchtowers and the inside of a tower, a gatehouse or a stone keep, which are gutted

@@ -160,6 +160,9 @@ strip · stubble", "Common pasture", "Oak".
   animals on a halter are kept (`AnimalSystem.clear` keeps those with a leader as it keeps summoned and claimed ones, and the leave radius
   does not drop them) and `bringLed()` puts each behind its leader in its place in the line (the player's body as drawn, a nearby
   walkable spot), so Go-to needs no hook of its own; tested in `tests/agents/lead.test.ts` (a few kilometres off, still led, follows on).
+* **Some of every kind**: at most 170 beasts are about, and so many of each kind (`KIND_CAP`: 30 hens, 24 cows, 34 sheep …), the nearest first; one that is far off gives
+  its place to a nearer one of its kind. Dogs, cats, geese and a few goats belong to a house without being in its books (`defaultLivestock`); a few cattle, sheep and goats
+  stand at the edge of the houses (`laneEnd`), and most of the rest are on the pasture nearest to them.
 * **The herd follows the household's stock**: `livestockOf` keeps the day's list of a household's beasts unless its stock of animals
   changes (`animalSignature`, a cheap look at the stores), and `reconcile()` — every 1.5 s — compares each household's drawn beasts of a
   kind with what it keeps and lets the surplus go (the led one first, then the farthest from the player); those that left are not put
