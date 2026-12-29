@@ -239,6 +239,9 @@ export interface AnimalDrawItem {
   barding?: number;
   plate?: boolean;
   mail?: boolean;
+  /** The arms on the trapper and the high war saddle, as when he rides her (characters/layer.ts). */
+  trap?: { charge: number; pattern: number };
+  war?: boolean;
 }
 
 export interface ProjectileDrawItem {
@@ -507,7 +510,7 @@ export type SwimmerKind = 'trout' | 'perch' | 'carp' | 'herring' | 'pike' | 'wel
 export interface SwimmerView { id: number; kind: SwimmerKind; x: number; y: number; z: number; yaw: number; pitch: number; size: number; beat: number; dead?: boolean; badge?: { level: number; foe?: boolean; hp?: number } }
 
 /** A bird in the air (sim/hero/post.ts), drawn by the renderer: how hard it beats its wings (0 glides), the roll of a turn (rad), a letter at its leg. */
-export interface FlyerView { id: number; x: number; y: number; z: number; yaw: number; bank: number; beat: number; letter?: boolean }
+export interface FlyerView { id: number; x: number; y: number; z: number; yaw: number; bank: number; beat: number; letter?: boolean; /** Down, with folded wings (on a shoulder). */ sit?: boolean }
 
 /** Read-only per-frame view of the simulation. Returned arrays may be reused; don't keep them. */
 /** Marks along the way to go: x, z and the way each points (yaw), `n` of them; `version` moves when they are laid anew. */

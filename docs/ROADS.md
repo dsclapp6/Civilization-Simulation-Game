@@ -9,9 +9,9 @@ for hero runs only (docs/HERO.md).
 |---|---|
 | Walk (the last steps up to somebody) | 1.6 m/s |
 | Run, the default | 4.2 m/s |
-| Run hard (hold **Shift**) | 7.8 m/s |
+| Run hard (hold **R** or Shift) | 7.8 m/s |
 | Horse: walk / trot (the default) | 2.2 / 7 m/s |
-| Horse: canter / gallop (hold **Shift**; the gallop comes after 0.8 s) | 11.5 / 17 m/s |
+| Horse: canter / gallop (hold **R** or Shift; the gallop comes after 0.8 s) | 11.5 / 17 m/s |
 
 On foot you move the way the keys point, at once: **W** goes forward, **W** then **D** bends round to the right, and **D** alone
 turns you to the right where you stand. With the weapon drawn **A** and **D** step aside, to circle a foe. The body turns after the
@@ -54,7 +54,7 @@ You do not have to answer robbers, nor fight them.
 - **In the saddle at a trot or faster** your weapon stays where it is when they come at you, and the reins stay yours. **G** draws it if you
   would rather fight.
 - **Once the nearest of them is 45 m behind you** for a second and a half, the fight is over. Nobody has won it. They stand and look after you.
-- **On foot** you can get clear as well, with **Shift**. Your weapon stays put away while you make ground, until you strike, guard or stop. A robber who
+- **On foot** you can get clear as well, with **R**. Your weapon stays put away while you make ground, until you strike, guard or stop. A robber who
   has a horse will catch you up.
 - **On the map** a rider gets away from outlaws and wolves about nine times in ten.
 

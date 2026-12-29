@@ -64,7 +64,7 @@ const k = keyLabel;
 export const HINTS: readonly HintDef[] = [
   {
     id: 'move', icon: 'boot', title: 'Walk and look', keys: [k(KEYMAP.input.forward), k(KEYMAP.input.left), k(KEYMAP.input.back), k(KEYMAP.input.right), 'Alt'],
-    text: 'Walk about with W A S D (Shift sprints) and look with the mouse; click the view once to take it. Alt (Option) frees the cursor for the buttons. A click is a blow; E does everything else. The wheel steps out to a view over your shoulder. M is the map.',
+    text: 'Walk about with W A S D (with R held you run) and look with the mouse; click the view once to take it. Alt (Option) frees the cursor for the buttons. A click is a blow; E does everything else. The wheel steps out to a view over your shoulder. M is the map.',
     when: (f) => f.seconds > 2 && f.moved < 8, done: (f) => f.moved >= 8,
   },
   {
@@ -74,7 +74,7 @@ export const HINTS: readonly HintDef[] = [
   },
   {
     id: 'run', icon: 'boot', title: 'Run and gallop', keys: [k(KEYMAP.input.sprint), k(KEYMAP.input.mount)], hero: 'only',
-    text: 'Hold Shift to run. In the saddle the same key gallops. F mounts and leaves your horse.',
+    text: 'Hold R while you walk to run. In the saddle the same key gallops. F mounts and leaves your horse.',
     when: (f) => f.moved >= 30, done: () => false, maxSeconds: 14,
   },
   {

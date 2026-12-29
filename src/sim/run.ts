@@ -84,7 +84,7 @@ export function newRun(opts: NewRunOptions): NewRun {
   state.clock.absDay = START_DAY;
   state.clock.firedHour = Math.floor(START_DAY * 24);
   generatePopulation(state, world);
-  if (hero) rollHero(state, opts.heroClass ?? 'knight', opts.story !== false);
+  if (hero) rollHero(state, world, opts.heroClass ?? 'knight', opts.story !== false);
   else rollStart(state, upgrades, lord);
   state.markAllDirty();
   return { world, state };
@@ -258,13 +258,45 @@ function rollStart(state: GameState, upgrades: StatUpgrades, lord: boolean): voi
  * Hero pass (docs/HERO.md): a grown soldier sworn to a lord: a man of the retinue of a manor, a town or a barony, or a young
  * man of the place taken into it. The hero module (sim/hero) gives him his class's kit, his liege and the map on first sight.
  */
-function rollHero(state: GameState, heroClass: 'knight' | 'archer' | 'thief', story = true): void {
+/**
+ * How well a place serves the first act of the tale, 0 the best: a village that has all of it within its own street (a forge and its
+ * smith, an ale bench and its keeper, a church and its priest, a lord's house, beasts and somebody to mind them), its houses in one
+ * lump, and no other lord's place so near that the two are taken for one. What is missing would send him to the next village for it.
+ */
+export function startFaults(state: GameState, world: WorldModel, sid: number): number {
+  const s = world.settlements[sid], bs = (state.buildingsAt.get(sid) ?? []).filter((b) => b.construction >= 1), folk = state.residentsOf(sid);
+  if (!s) return 99;
+  const has = (kinds: readonly string[]): boolean => bs.some((b) => kinds.includes(b.kind) && Math.hypot(b.x - s.x, b.z - s.z) < START_REACH);
+  const lives = (...careers: string[]): boolean => folk.some((p) => !p.death && careers.includes(p.career));
+  let faults = 0;
+  if (s.kind !== 'village' && s.kind !== 'town') faults += 3;
+  if (!has(['smithy'])) faults += 4;
+  if (!lives('smith')) faults += 4;
+  if (!has(['alehouse', 'tavern'])) faults += 3;
+  if (!lives('tavern_keeper', 'alewife')) faults += 3;
+  if (!has(['manor_house', 'keep_wood', 'keep_stone'])) faults += 2;
+  if (!has(['church']) || !lives('priest')) faults += 1;
+  if (!lives('shepherd', 'swineherd')) faults += 1;
+  let near = Infinity;
+  for (const q of world.settlements) if (q.id !== sid) near = Math.min(near, Math.hypot(q.x - s.x, q.z - s.z) - q.radius - s.radius);
+  // (500 m of open country between the last house of the one and the first of the other)
+  if (near < START_APART) faults += 2.5 * (1 - Math.max(0, near) / START_APART);
+  return faults;
+}
+const START_REACH = 130, START_APART = 500;
+
+function rollHero(state: GameState, world: WorldModel, heroClass: 'knight' | 'archer' | 'thief', story = true): void {
   const rng = state.rng('birth');
   const day = state.clock.absDay;
   const lords = lordCandidates(state);
   const arms: ReadonlySet<string> = new Set(['soldier', 'man_at_arms', 'sergeant', 'archer', 'crossbowman', 'squire']);
   let player: Person | null = null;
   const order = lords.people.length ? rng.shuffle(lords.people.slice()) : [];
+  // the tale begins where all of its first act can be had in the one place
+  if (story) {
+    const worth = new Map(order.map((l) => [l.id, startFaults(state, world, l.settlement)]));
+    order.sort((a, b) => Math.round(worth.get(a.id)! * 2) - Math.round(worth.get(b.id)! * 2));
+  }
   for (const lord of order) {
     const men = state.residentsOf(lord.settlement).filter((p) => !p.death && p.sex === 'm' && !p.flags.captive && p.id !== lord.id
       && ageYears(p, day) >= 17 && ageYears(p, day) <= 34 && state.titlesHeldBy(p.id).size === 0 && p.rankTier <= 4);

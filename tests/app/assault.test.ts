@@ -15,7 +15,7 @@ import { SideSaveStore } from '../../src/sim/save-side';
 import { fakeCombat, milSim } from '../sim/military/helpers';
 
 function rig(seed: string, cls: AssaultClass) {
-  const ctx = milSim({ seed, body: true, start: 'hero', heroClass: cls } as Parameters<typeof milSim>[0]);
+  const ctx = milSim({ seed, body: true, start: 'hero', heroClass: cls, story: false } as Parameters<typeof milSim>[0]);
   const { sim } = ctx;
   const zone = { nav: { walkable: () => true, nearestWalkable: () => false }, agent: () => null, agents: () => [], command: () => undefined, summon: () => undefined, dismiss: () => undefined, say: () => undefined, animals: () => [] } as never;
   const player = { body: () => ({ x: ctx.body.x, y: 0, z: ctx.body.z, yaw: 0 }), placeAt: (x: number, z: number) => { ctx.body.x = x; ctx.body.z = z; } } as never;

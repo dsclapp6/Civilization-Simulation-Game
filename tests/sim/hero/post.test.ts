@@ -39,8 +39,7 @@ describe('the morning letter', () => {
   const N = (o: Partial<Neighbour> = {}): Neighbour => ({ name: 'Erikson', seat: 'Dromore', off: 2400, wind: 'north', stance: 'neutral', rel: 2, built: 2, recruited: 18, techs: 0, ...o });
   it('says who they are, what they did, whether it is a trouble and why', () => {
     const c = compose([{ house: 1, text: 'Erikson has raised a wall at Dromore', threat: 0.6, settlement: 3 }], () => N())!;
-    expect(c.text).toBe('House Erikson of Dromore, 2.4 km north: a problem. They have raised a wall at Dromore. There is no quarrel between us, but they are far the stronger, and they are arming. Nobody arms for nothing. This year: 18 men under arms and 2 new buildings.');
-    expect(c.brief).toContain('House Erikson is a problem');
+    expect(c).toBe('House Erikson of Dromore, 2.4 km north: a problem. They have raised a wall at Dromore. There is no quarrel between us, but they are far the stronger, and they are arming. Nobody arms for nothing. This year: 18 men under arms and 2 new buildings.');
     expect(verdict(N({ stance: 'war' })).word).toBe('a danger');
     expect(verdict(N({ stance: 'war', rel: 0.3 })).word).toBe('worth watching');
     expect(verdict(N({ stance: 'alliance' })).word).toBe('good news');
@@ -83,7 +82,12 @@ describe('the birds', () => {
     r.run(6);
     expect(postOf(r.H)!.letters.map((l) => l.text)).toEqual(['Come home.']);
     expect(postOf(r.H)!.wing).toHaveLength(0);
-    expect(r.told.some((t) => t.includes('Come home.'))).toBe(true);
+    // nothing is read out to him: it lies unread under U, and the bird sits on his shoulder with folded wings
+    expect(r.told).toEqual([]);
+    const sat = r.post.flyers().find((f) => f.sit)!;
+    expect(Math.hypot(sat.x - r.at.x, sat.z - r.at.z)).toBeLessThan(0.5);
+    r.at.x += 9;
+    expect(r.post.flyers().find((f) => f.sit)!.x - sat.x).toBeCloseTo(9);
     expect(r.post.view().unread).toBe(1);
     r.post.read();
     expect(r.post.view().unread).toBe(0);

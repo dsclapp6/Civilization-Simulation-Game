@@ -87,6 +87,8 @@ export type Step = StepBase & (
   | { k: 'found' }
   /** Something better than training gear worn in the slot; `made`: and made in that place. */
   | { k: 'wear'; slot: GearSlot; made?: PlaceId }
+  /** The birds (post.ts): a letter sent to his lord with one, or the answer in his hand and read. */
+  | { k: 'post'; how: 'send' | 'read' }
   /** Up on a horse. */
   | { k: 'mount' }
   /** A horse of at least this kind of his own (mounts.ts). */
@@ -205,6 +207,7 @@ const SCENE_LIST: Scene[] = [
   ] },
   { id: 'tavernFed', title: 'A Cook of Sorts', lines: [
     { who: 'tavern', text: 'Black on one side, red on the other. I have been paid for worse.' },
+    { who: 'tavern', text: 'Now those two birds in your cage. Tell your lord you are alive: it saves him asking me.' },
     { who: 'tavern', text: 'Hot food mends you. Honest folk by the road will share their fire. The other kind ask what is in your purse first.' },
   ] },
   { id: 'acresGive', title: 'The Lord\'s Acres', lines: [
@@ -1274,6 +1277,12 @@ export const CHAPTERS: readonly Chapter[] = [
       { k: 'talk', who: 'tavern', label: 'Show what you have made of it', text: 'Go back to {tavern}', scene: 'tavernFed' },
     ],
     reward: { xp: 60, pence: 8 } },
+  { id: 'birds', act: 1, title: 'Word by Wing', blurb: 'There are pigeons under the eaves of the tavern, and two in a cage on your belt.',
+    steps: [
+      { k: 'post', how: 'send', text: 'Send a bird to {lord}', hint: 'U, then Letters: press Ask for news. The bird goes from wherever you stand. Taverns and dovecotes have more.' },
+      { k: 'post', how: 'read', text: 'Wait for the answer, and read it', hint: 'Stay in the open: the bird comes down on your shoulder. When "+ letter" shows, press U, then Letters.' },
+    ],
+    reward: { xp: 40 } },
   { id: 'acres', act: 1, title: 'The Lord\'s Acres', blurb: 'A spearman in training works the land like everybody else.',
     steps: [
       { k: 'talk', who: 'lord', label: 'Ask what he wants of you', text: 'Present yourself to {lord}', scene: 'acresGive' },

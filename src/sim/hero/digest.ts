@@ -46,8 +46,8 @@ export function growth(n: Neighbour): string {
   return p.length ? `This year: ${p.length > 1 ? `${p.slice(0, -1).join(', ')} and ${p[p.length - 1]}` : p[0]}.` : '';
 }
 
-/** The letter: a paragraph for each House, the worst first; and the line that is told when the bird lands. */
-export function compose(list: readonly Tiding[], who: (house: number) => Neighbour | null): { text: string; brief: string } | null {
+/** The letter: a paragraph for each House, the worst first. */
+export function compose(list: readonly Tiding[], who: (house: number) => Neighbour | null): string | null {
   const seen: Array<{ n: Neighbour; deeds: string[] }> = [];
   for (const t of list) {
     const n = who(t.house);
@@ -61,10 +61,8 @@ export function compose(list: readonly Tiding[], who: (house: number) => Neighbo
   const rank = ['a danger', 'a problem', 'worth watching', 'good news', 'no trouble'];
   seen.sort((a, b) => rank.indexOf(verdict(a.n).word) - rank.indexOf(verdict(b.n).word));
   const km = (m: number): string => (m >= 950 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 50) * 50} m`);
-  const text = seen.map(({ n, deeds }) => {
+  return seen.map(({ n, deeds }) => {
     const v = verdict(n);
     return [`House ${n.name}${n.seat ? ` of ${n.seat}, ${km(n.off)} ${n.wind}` : ''}: ${v.word}.`, `${deeds.join('. ')}.`, v.why, growth(n)].filter(Boolean).join(' ');
   }).join('\n\n');
-  const first = seen[0].n;
-  return { text, brief: `The morning bird: House ${first.name} is ${verdict(first).word}${seen.length > 1 ? `, and word of ${seen.length - 1 === 1 ? 'one more' : 'two more'}` : ''}. The letter says why.` };
 }

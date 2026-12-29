@@ -21,7 +21,7 @@ export interface PostSave {
   cage: number;
   prices: Price[];
   /** On the wing to him, and when they are here. */
-  wing: Array<{ at: number; from: string; text: string; kind: Letter['kind']; sid?: number; brief?: string }>;
+  wing: Array<{ at: number; from: string; text: string; kind: Letter['kind']; sid?: number }>;
   /** What the Houses have done since the last morning letter, and the day of that one (digest.ts). */
   tidings?: DG.Tiding[]; told?: number;
   raid?: TownRaid; raidNext?: number; raids: number;
@@ -40,6 +40,10 @@ export interface PostPorts {
   /** The two sides meet before the gate; `done` when it is over. */
   assault(home: Settlement, foe: Settlement, gate: { x: number; z: number; yaw: number }, done: (held: boolean, there: boolean) => void): boolean;
   lord(): string;
+  /** His shoulder, where a bird comes down. */
+  shoulder?(): { x: number; y: number; z: number; yaw: number } | null;
+  /** The tale is teaching him the birds: what his lord writes back this once. */
+  lesson?(): string | null;
 }
 
 type Note = HeroCore;
@@ -50,8 +54,8 @@ const PRICE_DAYS = 24, HUNTERS = [0.7, 1.9] as const;
 const FIRST = [0.8, 3.2] as const, AGAIN = [13, 26] as const;
 /** From here he is at home for it (m past the edge), and how long they wait before the gate for whoever comes out (days). */
 const HOME = 260, WAIT = 0.09;
-/** A bird is this long about its visit (s): down to him, on his hand, and off. */
-const DOWN = 4.2, SIT = 2.4, OFF = 4;
+/** A bird is this long about its visit (s): down to him, on his shoulder, and off. */
+const DOWN = 4.2, SIT = 5, OFF = 4;
 /** Blows that are a man's own doing, and are told of. */
 const DEEDS: ReadonlySet<string> = new Set(['assault', 'patrol', 'rob', 'robbery']);
 
@@ -79,10 +83,10 @@ export class Post {
   // ---- letters ----
 
   /** Word for him: a bird is let go with it, and is here in so many days. */
-  send(from: string, text: string, kind: Letter['kind'], inDays = 0.02, sid?: number, brief?: string): void {
+  send(from: string, text: string, kind: Letter['kind'], inDays = 0.02, sid?: number): void {
     const s = postOf(this.H);
     if (!s) return;
-    s.wing.push({ at: this.H.day + inDays, from, text, kind, ...(sid !== undefined ? { sid } : {}), ...(brief ? { brief } : {}) });
+    s.wing.push({ at: this.H.day + inDays, from, text, kind, ...(sid !== undefined ? { sid } : {}) });
     this.H.touch();
   }
   private put(l: PostSave['wing'][number]): void {
@@ -90,7 +94,7 @@ export class Post {
     s.wing = s.wing.filter((q) => q !== l);
     s.letters.unshift({ id: s.next++, day: this.H.day, from: l.from, text: l.text, kind: l.kind, ...(l.sid !== undefined ? { sid: l.sid } : {}) });
     s.letters.length = Math.min(s.letters.length, 14);
-    this.H.notify(l.kind === 'danger' || l.kind === 'price' ? 'danger' : l.kind === 'thanks' ? 'gain' : 'quest', l.brief ?? `A bird with a letter from ${l.from}: "${l.text}"`);
+    // (nothing is read out to him: the HUD shows "+ letter" by the U key, and the letter is there)
     this.H.touch();
   }
   read(): void { const s = postOf(this.H); if (s?.letters.some((l) => !l.read)) { for (const l of s.letters) l.read = true; this.H.touch(); } }
@@ -147,7 +151,8 @@ export class Post {
       return { ok: true, message: `${formatMoney(p.pence)} goes to ${name}, with your name to it.` };
     }
     this.release();
-    this.send(this.P.lord(), this.news(), 'news', 0.04 + 0.03 * hash01(Math.floor(this.H.day * 24), 5));
+    const lesson = this.P.lesson?.();
+    this.send(this.P.lord(), lesson ?? this.news(), 'news', lesson ? 0.008 : 0.04 + 0.03 * hash01(Math.floor(this.H.day * 24), 5));
     return { ok: true, message: 'The bird is up. It will be back with an answer before long.' };
   }
   private name(sid: number): string { return this.H.sim.world.settlements[sid]?.name ?? 'the place'; }
@@ -303,7 +308,7 @@ export class Post {
     });
     s.told = day; s.tidings = [];
     this.H.touch();
-    if (c) this.send(this.P.lord(), c.text, 'news', 0.005, undefined, c.brief);
+    if (c) this.send(this.P.lord(), c, 'news', 0.005);
   }
 
   step(dt: number): void {
@@ -339,11 +344,11 @@ export class Post {
         out.push({ id: f.id, x: f.x + Math.sin(f.a + k * 0.9) * r, y: f.y + 1.5 + 26 * k, z: f.z + Math.cos(f.a + k * 0.9) * r, yaw: f.a + k * 1.5, bank: 0.2, beat: 1, letter: true });
         continue;
       }
-      // down out of the sky on a curve to the height of his hand, a moment there, and off over his shoulder
-      const hx = at.x + Math.sin(at.yaw) * 1.5, hz = at.z + Math.cos(at.yaw) * 1.5, hy = at.y + 1.55;
+      // down out of the sky on a curve to his shoulder, a while there (it goes where he goes), and off again
+      const sh = this.P.shoulder?.() ?? { x: at.x, y: at.y + 1.5, z: at.z, yaw: at.yaw }, hx = sh.x, hz = sh.z, hy = sh.y;
       const inn = f.t < DOWN, k = inn ? 1 - f.t / DOWN : clamp((f.t - DOWN - SIT) / OFF, 0, 1), e = k * k * (inn ? 1 : 1.2), a = inn ? f.a + k * 1.1 : f.a + Math.PI * 0.7 + k * 0.6, r = 55 * e;
-      const still = k === 0, yaw = still ? at.yaw + Math.PI : inn ? a + Math.PI + 0.5 : a + 0.3;
-      out.push({ id: f.id, x: hx + Math.sin(a) * r, y: hy + 24 * e + (still ? Math.sin(this.clock * 6) * 0.04 : 0), z: hz + Math.cos(a) * r, yaw, bank: still ? 0 : 0.25, beat: inn && k > 0.45 ? 0.35 : 1, letter: inn || still });
+      const still = k === 0, yaw = still ? sh.yaw : inn ? a + Math.PI + 0.5 : a + 0.3;
+      out.push({ id: f.id, x: hx + Math.sin(a) * r, y: hy + 24 * e, z: hz + Math.cos(a) * r, yaw, bank: still ? 0 : 0.25, beat: inn && k > 0.45 ? 0.35 : 1, letter: inn || (still && f.t < DOWN + 1.2), ...(still ? { sit: true } : {}) });
     }
     this.lofts.forEach((b, j) => {
       for (let i = 0; i < 5; i++) {

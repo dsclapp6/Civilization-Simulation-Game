@@ -1,6 +1,9 @@
 // Stylised water: faceted low-poly waves (vertex sines + derivative normals), depth tint from
-// per-vertex water depth, fresnel sky reflection, sun/moon glint, shoreline foam bands and river
-// flow streaks. Fog comes from the patched three.js fog chunks so water sits in the same haze.
+// per-vertex water depth, fresnel sky reflection, sun/moon glint and shoreline foam bands. A river's surface is carried by its
+// current: two copies of the ripples slide downstream in turn, each let go before the difference in speed between the middle and the
+// banks can stretch it (one copy moved by time × speed tore, after some minutes of play, into white specks from bank to bank). Shallow
+// water is clear to its bed, with light playing on the stones; foam only where it is a hand deep and quick, and thin along the bank.
+// Fog comes from the patched three.js fog chunks so water sits in the same haze.
 import * as THREE from 'three';
 import { atmoUniforms } from '../sky/atmospherePatch';
 
@@ -51,6 +54,8 @@ attribute float aDepth;
 attribute vec2 aFlow;
 attribute float aSpeed;
 attribute float aWidth;
+attribute vec2 aDir;
+varying vec2 vDir;
 uniform float uTime;
 uniform float uPixelAngle;
 varying float vWidth;
@@ -89,6 +94,7 @@ void main() {
   vFlow = aFlow;
   vSpeed = aSpeed;
   vWidth = aWidth;
+  vDir = aDir;
   // streams thinner than ~2 px alias into bright dashes: fade them out with distance
   float px = aWidth / max(1.0, distance(wp.xyz, cameraPosition) * uPixelAngle);
   vFade = smoothstep(0.9, 2.6, px);
@@ -97,6 +103,7 @@ void main() {
   vFlow = vec2(0.0);
   vSpeed = 0.0;
   vWidth = 0.0;
+  vDir = vec2(1.0, 0.0);
 #endif
   vec4 mvPosition = viewMatrix * wp;
   gl_Position = projectionMatrix * mvPosition;
@@ -127,7 +134,7 @@ varying float vDepth;
 varying vec2 vFlow;
 varying float vSpeed;
 varying float vWidth;
-uniform float uPixel;
+varying vec2 vDir;
 uniform float uWaveAmp;
 #include <common>
 #include <fog_pars_fragment>
@@ -139,6 +146,10 @@ float wNoise(vec2 p) {
   vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
   return mix(mix(wHash(i), wHash(i + vec2(1.0, 0.0)), u.x), mix(wHash(i + vec2(0.0, 1.0)), wHash(i + vec2(1.0, 1.0)), u.x), u.y);
 }
+#ifdef RIVER
+// the skin of running water: long ripples lying across the current and short ones among them (q: metres along and across)
+float wRun(vec2 q) { return wNoise(q * vec2(1.5, 0.7)) * 0.55 + wNoise(q * vec2(3.7, 1.9) + 11.0) * 0.3 + wNoise(q * vec2(8.3, 5.1) + 5.0) * 0.15; }
+#endif
 void main() {
   #include <logdepthbuf_fragment>
 #ifdef FAR_WATER
@@ -150,8 +161,8 @@ void main() {
   float depth = max(vDepth, 0.0);
   vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
   if (n.y < 0.0) n = -n;
-  if (uPixel < 0.5) {
-    // the photo look: the slope of the very waves the vertices ride (above), not the flat facets between them, which lay as big squares
+  {
+    // the slope of the very waves the vertices ride (above), not the flat facets between them, which lay as big squares
     float amp = uWaveAmp * smoothstep(0.0, 2.0, vDepth) * (1.0 - smoothstep(120.0, 700.0, distance(vWorld, cameraPosition)));
     float a = cos(vWorld.x * 0.13 + uTime * 1.15) * 0.065, b = cos(vWorld.z * 0.097 - uTime * 0.93 + vWorld.x * 0.031) * 0.35, c = cos((vWorld.x - vWorld.z) * 0.27 + uTime * 1.9) * 0.0405;
     n = normalize(vec3(-(a + b * 0.031 + c) * amp, 1.0, -(b * 0.097 - c) * amp));
@@ -160,7 +171,31 @@ void main() {
   float camDist = distance(cameraPosition, vWorld);
   // fine ripples (rain makes them busier), faded out before they alias into sparkle
   float near = 1.0 - smoothstep(25.0, 220.0, camDist);
+#ifdef RIVER
+  // (metres along the stream and across it; the middle runs faster than the banks)
+  float side = clamp(abs(vFlow.y - 0.5) * 2.0, 0.0, 1.0);
+  vec2 fq = vec2(vFlow.x, (vFlow.y - 0.5) * vWidth * 1.44);
+  float run = vSpeed * mix(1.15, 0.35, side * side) + 0.25;
+  const float CYCLE = 2.4;
+  float ph = uTime / CYCLE, pa = fract(ph), pb = fract(ph + 0.5);
+  vec2 qa = fq - vec2(run * CYCLE * (pa - 0.5), 0.0) + vec2(17.3, 9.1) * mod(floor(ph), 37.0);
+  vec2 qb = fq - vec2(run * CYCLE * (pb - 0.5), 0.0) + vec2(23.9, 5.7) * mod(floor(ph + 0.5), 41.0) + 53.0;
+  float wb = abs(1.0 - 2.0 * pa);
+  float skin = 0.5;
   if (near > 0.001) {
+    const float E = 0.09;
+    float ha = wRun(qa), hb = wRun(qb);
+    skin = mix(ha, hb, wb);
+    vec2 gr = mix(vec2(wRun(qa + vec2(E, 0.0)), wRun(qa + vec2(0.0, E))) - ha, vec2(wRun(qb + vec2(E, 0.0)), wRun(qb + vec2(0.0, E))) - hb, wb) / E;
+    // quicker and shallower water is the more broken
+    float rough = (0.12 + 0.08 * clamp(vSpeed - 0.6, 0.0, 2.0)) * mix(1.3, 0.8, smoothstep(0.1, 0.9, depth)) * near * (1.0 - 0.6 * smoothstep(12.0, 90.0, camDist));
+    vec2 g2 = gr.x * vDir + gr.y * vec2(-vDir.y, vDir.x);
+    n = normalize(n - vec3(g2.x, 0.0, g2.y) * rough);
+  }
+  if (near > 0.001 && uRain > 0.01) {
+#else
+  if (near > 0.001) {
+#endif
   vec2 rp = vWorld.xz * (0.35 + uRain * 0.6) + vec2(uTime * 0.21, -uTime * 0.17);
   vec2 rg = vec2(wNoise(rp) - wNoise(rp + vec2(0.37, 0.0)), wNoise(rp) - wNoise(rp + vec2(0.0, 0.37)));
   n = normalize(n + vec3(rg.x, 0.0, rg.y) * (0.3 + uRain * 0.8) * near);
@@ -183,49 +218,51 @@ void main() {
   col += uSunColor * spec * 2.6 * uGlint;
   float foam = 0.0;
 #ifndef FAR_WATER
+#ifndef RIVER
   // shoreline foam: bands that roll towards the shore and break into noisy edges
   if (depth < max(0.75 * uFoamScale, 0.3)) {
   float fn = wNoise(vWorld.xz * 0.45 + uTime * 0.15) * 0.6 + wNoise(vWorld.xz * 1.7 - uTime * 0.2) * 0.4;
   float shore = 1.0 - smoothstep(0.0, 0.75 * uFoamScale, depth + fn * 0.2);
   // thin bands rolling in towards the beach, breaking up with noise
   float bands = sin(depth * 9.0 / uFoamScale - uTime * 1.8 + fn * 4.0);
-  foam = shore * smoothstep(0.55, 0.95, bands * 0.5 + 0.5) * smoothstep(0.25, 0.6, fn + shore * 0.3) * 0.9;
-  foam = max(foam, (1.0 - smoothstep(0.0, 0.18, depth + (fn - 0.5) * 0.12)) * 0.85);
+  foam = shore * smoothstep(0.55, 0.95, bands * 0.5 + 0.5) * smoothstep(0.25, 0.6, fn + shore * 0.3) * 0.75;
+  foam = max(foam, (1.0 - smoothstep(0.0, 0.12, depth + (fn - 0.5) * 0.12)) * 0.5 * min(1.0, uFoamScale));
+  }
+#else
+  // light and dark threads drawn out along the current
+  if (near > 0.001) {
+    float thread = mix(wNoise(qa * vec2(0.55, 3.4)), wNoise(qb * vec2(0.55, 3.4)), wb);
+    col *= 1.0 + (thread - 0.5) * 0.22 * near;
+    // riffles: over stones and in quick water the crests break white, a few at a time; a thread of it wanders along the bank
+    float quick = clamp((vSpeed - 0.75) * 0.55, 0.0, 1.0), shoal = 1.0 - smoothstep(0.08, 0.34, depth);
+    foam = smoothstep(0.74, 0.9, skin + 0.12 * thread) * (0.12 + 0.55 * quick + 0.18 * shoal) * near;
+    foam = max(foam, (1.0 - smoothstep(0.015, 0.07, abs(vDepth - 0.045))) * smoothstep(0.5, 0.8, thread) * 0.3 * near);
   }
 #endif
-#ifdef RIVER
-  // flowing streaks along the current and foam at the banks
-  vec2 fp = vec2(vFlow.y * 7.0, vFlow.x * 0.6 - uTime * vSpeed * 1.2);
-  float streak = wNoise(fp) * 0.6 + wNoise(fp * vec2(2.0, 3.1) + 7.0) * 0.4;
-  col += uFoam * smoothstep(0.68, 0.92, streak) * 0.05 * (uAmbient + uSunColor * 0.5);
-  float bank = smoothstep(0.38, 0.5, abs(vFlow.y - 0.5));
-  foam = max(foam, bank * smoothstep(0.35, 0.8, streak) * 0.6 * (1.0 - smoothstep(150.0, 320.0, camDist)));
-#endif
-#ifndef FAR_WATER
-  if (uPixel > 0.5 && camDist < 260.0) {
-    // Pixel look: the shore is a crisp, ragged line in whole texels (16 a metre), never a straight seam. The
-    // shallowest water breaks up so the bank shows through, a rim of foam wanders along it with the noise, and
-    // the rolling foam is stepped into flat tones like the ground textures.
-    vec2 tc = floor(vWorld.xz * 16.0);
-    float th = wHash(tc * 0.0731 + 0.17);
-    float wn = wNoise(vWorld.xz * 0.9 + uTime * 0.05) * 0.6 + wNoise(vWorld.xz * 3.1 + 5.0) * 0.4;
-    float sd = depth;
-#ifdef RIVER
-    sd = min(sd, (0.5 - abs(vFlow.y - 0.5)) * vWidth * 0.6);
-#endif
-    float rim = 0.1 + wn * 0.32 + (th - 0.5) * 0.12;
-    if (sd < rim * 0.4 && th < 0.65) discard;
-    foam = max(floor(foam * 3.0 + th * 0.9) / 3.0, step(sd, rim) * step(0.4, th * 0.6 + wn * 0.6) * 0.9);
+  // the net of light that the ripples throw on a bed one can see
+  if (depth < 1.1 && near > 0.2) {
+    vec2 cq = vWorld.xz * 1.7 + n.xz * 1.5;
+    float c1 = abs(wNoise(cq + vec2(uTime * 0.31, uTime * 0.22)) - 0.5), c2 = abs(wNoise(cq * 1.3 - vec2(uTime * 0.27, uTime * 0.35) + 31.0) - 0.5);
+    float net = (2.0 - smoothstep(0.0, 0.1, c1) - smoothstep(0.0, 0.1, c2)) * 0.6;
+    col += uSunColor * net * 0.09 * uGlint * smoothstep(0.03, 0.2, depth) * (1.0 - smoothstep(0.5, 1.1, depth)) * near;
   }
 #endif
   col = mix(col, uFoam * (uAmbient * 0.85 + uSunColor * (0.2 + ndl * 0.5)), clamp(foam, 0.0, 1.0));
+#ifdef RIVER
+  float alpha = mix(0.3, 0.94, smoothstep(0.0, 1.3, depth));
+#else
   float alpha = mix(0.5, 0.93, smoothstep(0.0, 2.5, depth));
+#endif
   alpha = mix(alpha, 1.0, smoothstep(4.0, 9.0, depth));
 #ifdef FAR_WATER
   alpha = 1.0;
 #endif
   alpha = max(alpha, foam);
   alpha = mix(alpha, 1.0, clamp(fres * 0.5, 0.0, 0.5));
+#ifndef FAR_WATER
+  // no seam where it meets the bank: the last finger's breadth thins out to nothing
+  alpha *= smoothstep(-0.03, 0.05, vDepth);
+#endif
   alpha *= vFade;
   if (alpha < 0.01) discard;
   gl_FragColor = vec4(col, alpha);

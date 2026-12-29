@@ -436,7 +436,7 @@ export const PLANTS: Record<ScatterKind, PlantSpec> = {
         b.tri([x - ca, -0.1, z - sa], [x + ca, -0.1, z + sa], [x + lx, h, z + lz], 0xe0e0e0);
         b.leafValue = -1;
         if (lod === 0 && i % 2 === 0) {
-          b.cyl(x + lx * 0.95, z + lz * 0.95, h - 0.32, h + 0.05, 0.05, 0.012, 3, 0x6a4a2e, { top: false, bottom: false });
+          b.cyl(x + lx * 0.95, z + lz * 0.95, h - 0.24, h - 0.02, 0.03, 0.026, 4, 0x6a4a2e, { top: true, bottom: true });
         }
       }
       b.center = [0, 0, 0];
@@ -652,10 +652,10 @@ export const COVER: Record<CoverKind, PlantSpec & { like: ScatterKind }> = {
   },
   reeds: {
     like: 'reeds', phen: 'reeds', doubleSided: true, soft: true,
-    // a shore clump: seven curved reeds (21 triangles), two bulrush heads standing above them
+    // a shore clump: six curved reeds (18 triangles), two bulrushes standing above them
     build: (b) => {
       setSway(b, 1.6, 0.25, 1.4);
-      for (let i = 0; i < 7; i++) {
+      for (let i = 0; i < 6; i++) {
         const a = posHash(i, 1, 91) * Math.PI * 2, d = posHash(i, 2, 91) * 0.22;
         const x = Math.cos(a) * d, z = Math.sin(a) * d, h = 0.9 + posHash(i, 3, 91) * 0.7;
         b.center = [x, 0, z];
@@ -664,8 +664,13 @@ export const COVER: Record<CoverKind, PlantSpec & { like: ScatterKind }> = {
       }
       for (let i = 0; i < 2; i++) {
         const x = (i - 0.5) * 0.12, z = 0.04 * i, y = 1.25 + i * 0.2, br = Math.pow(0.36, 2.2);
-        b.triCols([x - 0.025, y, z], [x + 0.025, y, z], [x, y + 0.2, z], [br, br * 0.8, br * 0.6], [br, br * 0.8, br * 0.6], [br, br * 0.8, br * 0.6]);
-        b.triCols([x, y, z - 0.025], [x, y, z + 0.025], [x, y + 0.2, z], [br, br * 0.8, br * 0.6], [br, br * 0.8, br * 0.6], [br, br * 0.8, br * 0.6]);
+        // (the stem first: without it the heads hung in the air over the water like splinters)
+        const c: [number, number, number] = [br, br * 0.8, br * 0.6], st: [number, number, number] = [0.2, 0.24, 0.09], w = 0.017;
+        b.triCols([x - 0.011, 0, z], [x + 0.011, 0, z], [x, y + 0.24, z], st, st, st);
+        for (const [dx, dz] of [[w, 0], [0, w]]) {
+          b.triCols([x - dx, y, z - dz], [x + dx, y, z + dz], [x + dx * 0.8, y + 0.15, z + dz * 0.8], c, c, c);
+          b.triCols([x - dx, y, z - dz], [x + dx * 0.8, y + 0.15, z + dz * 0.8], [x - dx * 0.8, y + 0.15, z - dz * 0.8], c, c, c);
+        }
       }
     },
   },

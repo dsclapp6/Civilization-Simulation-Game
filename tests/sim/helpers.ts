@@ -20,6 +20,8 @@ export interface TestSimOptions {
   autosave?: Parameters<typeof Simulation.newGame>[0]['autosave'];
   /** 'lord': a manor of one's own from the first morning (default 'birth'). */
   start?: 'birth' | 'lord' | 'hero';
+  /** A hero's run: false for one without the tale. */
+  story?: boolean;
 }
 
 export function newSim(opts: TestSimOptions = {}): Simulation {
@@ -31,6 +33,7 @@ export function newSim(opts: TestSimOptions = {}): Simulation {
     profile: opts.store ? newProfile() : undefined,
     statUpgrades: opts.statUpgrades,
     start: opts.start,
+    story: opts.story,
     autosave: opts.autosave,
   });
 }

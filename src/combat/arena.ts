@@ -1582,12 +1582,17 @@ export class Arena {
     const dx = x1 - x0, dz = z1 - z0, dy = y1 - y0;
     const len2 = dx * dx + dz * dz;
     const list = this.fighters;
+    const from = this.byKey.get(s.shooter);
     const scene = this.fights.get(s.fight)?.scene;
     const wallT = scene ? scene.blocksShot(this.byKey.get(s.shooter) ?? null, x0, y0, z0, x1, y1, z1) : -1;
     for (let i = 0; i < list.length; i++) {
       const f = list[i];
       if (f.gone || f.st === S.Dead || f.key === s.shooter && s.age < 0.25) continue;
       if (f.st === S.Yield) continue;
+      // an arrow loosed at game is for game: whoever is out hunting looks where she shoots (Maud killed the hero twice over one deer)
+      if (s.hunt && !f.isAnimal) continue;
+      // and nobody on his own side shoots the player in the back
+      if (f.isPlayer && from && !from.isPlayer && f.fight !== 0 && from.fight === f.fight && from.side === f.side) continue;
       // closest approach in the ground plane
       let t = len2 > 1e-9 ? ((f.x - x0) * dx + (f.z - z0) * dz) / len2 : 0;
       t = clamp(t, 0, 1);

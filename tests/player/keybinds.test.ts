@@ -15,14 +15,14 @@ describe('the keys of a hero run', () => {
   });
 
   it('moves an action, and swaps when the key is taken', () => {
-    let t = rebind({}, 'KeyE', 'KeyR');
+    let t = rebind({}, 'KeyE', 'KeyT');
     setKeybinds(t);
-    expect(canon('KeyR')).toBe('KeyE');
+    expect(canon('KeyT')).toBe('KeyE');
     expect(canon('KeyE')).toBe('');
-    expect(boundTo('KeyE')).toBe('KeyR');
-    t = rebind(t, 'KeyG', 'KeyR'); // R was "do": the two change places
+    expect(boundTo('KeyE')).toBe('KeyT');
+    t = rebind(t, 'KeyG', 'KeyT'); // (T has G's work now: the two change places)
     setKeybinds(t);
-    expect(canon('KeyR')).toBe('KeyG');
+    expect(canon('KeyT')).toBe('KeyG');
     expect(canon('KeyG')).toBe('KeyE');
     // every action keeps a key of its own
     const at = BINDS.map((b) => boundTo(b.code));

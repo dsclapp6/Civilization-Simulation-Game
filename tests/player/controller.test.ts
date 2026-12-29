@@ -394,6 +394,22 @@ describe('riding', () => {
     return { r, id: 500 };
   }
 
+  it('E leaves his own horse alone, without a word: only F mounts and dismounts, and the prompt shows that key', () => {
+    const { r } = withHorse();
+    const said: string[] = [];
+    r.sim.events.on('notify', (n) => { said.push(n.text); });
+    const h = r.zone.animals()[0];
+    r.player.placeAt!(h.x - 1.4, h.z, Math.PI / 2);
+    run(r, 0.6, {});
+    tap(r, 'interact');
+    run(r, 0.5, {});
+    expect(r.player.mounted!()).toBe(false);
+    expect(said).toEqual([]);
+    expect(mountUp(r)).toBe(true);
+    run(r, 1, {});
+    expect(r.player.mounted!()).toBe(true);
+  });
+
   it('F mounts the household\'s horse (not strangers\') and F again dismounts, leaving the horse where it stood', () => {
     const { r } = withHorse();
     const b0 = { ...r.player.body()! };

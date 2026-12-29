@@ -1218,6 +1218,7 @@ function tickStep(P: StoryPorts, S: StorySave, q: Q, st: Step, d: HeroSave): boo
     case 'work': return (S.count?.[q.key] ?? 0) >= st.n;
     case 'wear': return wears(P, S, st);
     case 'mount': return P.mounted?.() ?? true;
+    case 'post': return st.how === 'send' ? (S.count?.[q.key] ?? 0) > 0 : !d.post || (!d.post.wing.length && d.post.letters.every((l) => l.read));
     case 'horse': return (d.mount ?? -1) >= st.tier;
     case 'treaty': return (d.treaties?.length ?? 0) >= st.n || treatyPlace(P, S) < 0;
     case 'bring': {
@@ -1371,6 +1372,13 @@ function gameIn(P: StoryPorts, S: StorySave, q: Q, b: { x: number; z: number } |
   }
 }
 
+/** Does he stand in the way of an arrow from one point to another, or within an arm's length of where it goes? */
+function inWay(a: { x: number; z: number }, to: { x: number; z: number }, he: { x: number; z: number }): boolean {
+  const dx = to.x - a.x, dz = to.z - a.z, l2 = dx * dx + dz * dz || 1;
+  const t = Math.max(0, Math.min(1.1, ((he.x - a.x) * dx + (he.z - a.z) * dz) / l2));
+  return Math.hypot(a.x + dx * t - he.x, a.z + dz * t - he.z) < (t < 0.05 ? 0.3 : 2.2);
+}
+
 /** Maud shoots when there is game in reach of her bow: the hero has only to find it, and to carry it home. */
 let nextShot = 0;
 function archer(P: StoryPorts, S: StorySave, q: Q, b: { x: number; z: number }): void {
@@ -1382,7 +1390,7 @@ function archer(P: StoryPorts, S: StorySave, q: Q, b: { x: number; z: number }):
   for (const n of P.zone?.animals() ?? []) {
     if (n.kind !== 'deer' && n.kind !== 'boar' && n.kind !== 'hare') continue;
     const d = Math.hypot((n.x ?? 0) - a.x, (n.z ?? 0) - a.z);
-    if (d < bd && Math.hypot((n.x ?? 0) - b.x, (n.z ?? 0) - b.z) > 3) { bd = d; best = n.id; }
+    if (d < bd && !inWay(a, { x: n.x ?? 0, z: n.z ?? 0 }, b)) { bd = d; best = n.id; }
   }
   if (!best || !P.combat?.shootBeast?.(id, best)) return;
   nextShot = now + 4.5;
@@ -1403,13 +1411,20 @@ function carriageTick(P: StoryPorts, S: StorySave, q: Q, st: Extract<Step, { k: 
   return false;
 }
 
+/** What his lord writes back while the tale teaches him the birds; null at any other time. */
+export function birdLesson(P: StoryPorts): string | null {
+  const S = storyOf(P.H.data());
+  if (!S || !openQuests(S).some((q) => { const st = stepOf(q); return st?.k === 'post' && st.how === 'send'; })) return null;
+  return 'So you can write. Good. Come and see me: there is work on my land.\n\nIf men ever come against this town while you are away, a bird is how you will hear of it. And how you warn us.';
+}
+
 /** Something the hero did: a job counts towards a 'work' step, meat taken towards a hunt. */
 export function storyAction(P: StoryPorts, id: string): void {
   const S = storyOf(P.H.data());
   if (!S) return;
   for (const q of openQuests(S)) {
     const st = stepOf(q);
-    const counts = st?.k === 'work' ? id === 'story.work' || st.acts.some((a) => id.startsWith(a)) : st?.k === 'bring' && st.hunt ? id === 'wilds.meat' : false;
+    const counts = st?.k === 'post' ? st.how === 'send' && id === 'post.news' : st?.k === 'work' ? id === 'story.work' || st.acts.some((a) => id.startsWith(a)) : st?.k === 'bring' && st.hunt ? id === 'wilds.meat' : false;
     if (!counts) continue;
     const c = (S.count ??= {});
     c[q.key] = (c[q.key] ?? 0) + 1;

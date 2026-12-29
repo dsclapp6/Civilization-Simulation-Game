@@ -35,7 +35,7 @@ import {
   buildChoices, encounterRate, escapeChoice, makeEncounter, participantCount, payMoney, pickEncounterKind, pickParticipants, pressOnChoice, sampleDanger, takeGoods, type ChoiceDef, type DangerSample,
   type EncounterData, type EncounterEnv,
 } from './encounters';
-import { Interaction, SCAN_INTERVAL, grave } from './interaction';
+import { Interaction, OWN_KEY, SCAN_INTERVAL, grave } from './interaction';
 import { MOUNT_MISS_STAMINA, judgeMount, mountMissText, mountProgress, newMountTry, stepMountTry, type MountJudgement, type MountTry } from './mountTry';
 import { CLICK_WALK_RANGE, PointerController } from './pointer';
 import { footAnim, rideAnim, maxStamina, tiredFactor, BATTLE_BREATH, BATTLE_FADES, workEffort, turnToward } from './movement';
@@ -1134,7 +1134,8 @@ export class PlayerController implements PlayerApi {
       const r = this.perform(def);
       if (!r.ok && r.message) this.notify('warn', r.message);
     } else {
-      const o = this.interaction.options.find((q) => !grave(q));
+      // (his own horse is mounted with its own key: E says nothing to it)
+      const o = this.interaction.options.find((q) => !grave(q) && !OWN_KEY[q.id]);
       if (!o) return;
       this.notify('warn', o.reason ?? 'You cannot do that now.');
     }
@@ -1148,8 +1149,6 @@ export class PlayerController implements PlayerApi {
     }
     if (this.restraintNow || this.sim.state.persons.get(this.personId)?.flags.chained) { this.notify('warn', 'Not in irons.'); return; }
     const best = this.nearestOwnedHorse();
-    // hero pass: with no horse at hand, F draws or sheathes the hero's weapon (as G does)
-    if (best === null && this.sim.services.hero?.active()) { this.setDrawn(!this.drawnWeapon); return; }
     if (best === null) { this.notify('info', 'None of your horses is close by. Press X to whistle for one.'); return; }
     const r = this.mountAnimal(best);
     if (r.message) this.notify(r.ok ? 'info' : 'warn', r.message);
@@ -1490,7 +1489,7 @@ export class PlayerController implements PlayerApi {
     // the task he follows; with none, the mark he set on the map himself, or the person or place he asked to find
     return all.find((m) => m.primary) ?? all.find((m) => m.id === PLAYER_MARKER_ID) ?? all.find((m) => m.kind === 'person' || m.kind === 'place') ?? null;
   }
-  /** The auto-run (R): makes for the task followed, or the mark on the map, by the roads; pressed again, or any step of one's own, stops it. */
+  /** "Run there" on the map: makes for the task followed, or the mark on the map, by the roads; pressed again, or any step of one's own, stops it. */
   runToMark(): Result {
     if (this.go?.order.far) { this.go = null; return { ok: true }; }
     const all = this.sim.view.worldMarkers?.() ?? [];
@@ -1752,7 +1751,7 @@ export class PlayerController implements PlayerApi {
       const quick = this.avatar.speed > (this.avatar.mounted ? 3 : 4), strikes = this.input.attack || this.input.block;
       this.off = strikes ? 0 : this.off > 0 && quick ? Math.max(this.off, 1.5) : Math.max(0, this.off - dt);
       const riding = (this.off > 0 || (this.avatar.mounted !== null && quick)) && !this.input.attack;
-      if (riding && !this.drawnWeapon && !this.rideTold) { this.rideTold = true; this.notify('danger', `They are after you! Shift to ${this.avatar.mounted ? 'gallop' : 'run'} clear of them; G to draw and fight.`); }
+      if (riding && !this.drawnWeapon && !this.rideTold) { this.rideTold = true; this.notify('danger', `They are after you! Hold R to ${this.avatar.mounted ? 'gallop' : 'run'} clear of them; G to draw and fight.`); }
       if (!this.drawnWeapon && !this.sheathedInFight && !riding) {
         this.drawnWeapon = true;
         this.autoDrawn = true;
@@ -2400,12 +2399,13 @@ export class PlayerController implements PlayerApi {
       else if (handsFree && (off === 'none' || off === 'torch') && this.heldShield !== 'none') d.back = 'shield';
       d.backShield = d.back === 'shield' ? this.heldShield : undefined;
     } else { d.sheathed = undefined; d.backShield = undefined; d.gearTier = undefined; }
+    // what his horse wears when she stands by herself is what she wears under him (wilds/packs.ts)
+    const arms = this.sim.services.wilds?.packs;
+    if (arms) { const h = d.look.heraldry; arms.colour = h?.field ?? 0x7a2a22; arms.trap = h ? { charge: h.charge, pattern: h.pattern } : undefined; arms.war = d.look.armour !== 'none' || main === 'lance'; }
     if (mounted && b.mounted) {
       const ml = d.mount;
       if (ml) { ml.coat = b.mounted.coat; ml.anim = horse; ml.animTime = this.animT; ml.barding = b.mounted.barding; ml.plate = b.mounted.plate; ml.mail = b.mounted.mail; }
       else d.mount = { coat: b.mounted.coat, anim: horse, animTime: this.animT };
-      const arms = this.sim.services.wilds?.packs;
-      if (arms) arms.colour = this.draw?.look.heraldry?.field ?? arms.colour;
       const load = this.sim.services.hero?.active() ? (this.sim.services.wilds?.packs?.mask() ?? 1) & ~1 : 0;
       if (d.mount) d.mount.load = load || undefined;
     } else if (d.mount) d.mount = undefined;

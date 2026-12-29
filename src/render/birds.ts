@@ -59,7 +59,7 @@ export class BirdLayer {
     this.mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     this.mat.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aWing;\nattribute float aFlap;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat lift = aFlap * aWing;\ntransformed.y += lift * 0.26;\ntransformed.x *= 1.0 - 0.22 * abs(lift);');
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat lift = aFlap * aWing;\ntransformed.y += lift * 0.26;\ntransformed.x *= 1.0 - 0.22 * abs(lift);\n// at rest: each wing laid back along its own flank, its tip over the root of the tail\nif (aFlap < -4.0 && abs(position.x) > 0.04 && position.y > 0.02 && position.z > -0.1) transformed = vec3(sign(position.x) * (0.068 - 0.035 * aWing), 0.052 - 0.5 * max(position.z + 0.06, 0.0), 0.03 + position.z * 0.3 - 0.2 * aWing);');
     };
     return [false, true].map((letter) => {
       const g = pigeonGeometry(letter), n = letter ? 6 : MAX, flap = new THREE.InstancedBufferAttribute(new Float32Array(n), 1);
@@ -82,10 +82,11 @@ export class BirdLayer {
       if (i >= s.flap.count) continue;
       const ph = (this.phase.get(f.id) ?? (f.id * 1.7) % 6.28) + dt * (4 + 34 * f.beat);
       this.phase.set(f.id, ph);
-      this.e.set(0, f.yaw, f.bank);
-      this.m.compose(this.p.set(f.x, f.y, f.z), this.q.setFromEuler(this.e), this.s);
+      // (sitting, he holds his head up, and turns it this way and that)
+      this.e.set(f.sit ? -0.32 : 0, f.yaw + (f.sit ? Math.sin(Math.floor(ph / 3) * 2.4) * 0.3 : 0), f.bank);
+      this.m.compose(this.p.set(f.x, f.y, f.z), this.q.setFromEuler(this.e), this.s.setScalar(f.sit ? 0.85 : 1.15)); // (drawn a little large in the air, where it is far off)
       s.mesh.setMatrixAt(i, this.m);
-      s.flap.setX(i, f.beat < 0.2 ? 0.25 : Math.sin(ph) * (0.35 + 0.65 * f.beat));
+      s.flap.setX(i, f.sit ? -9 : f.beat < 0.2 ? 0.25 : Math.sin(ph) * (0.35 + 0.65 * f.beat));
       s.mesh.count = i + 1;
     }
     for (const s of sets) if (s.mesh.count) { s.mesh.instanceMatrix.needsUpdate = true; s.flap.needsUpdate = true; }

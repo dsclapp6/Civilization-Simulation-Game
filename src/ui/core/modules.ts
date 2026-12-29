@@ -35,6 +35,11 @@ export function dockBadges(sim: Simulation, player: PersonId): Map<string, DockB
     }
   } catch { /* a module in the middle of a change: no badge */ }
   try {
+    // letters the birds brought him, not yet read (on the story's button: U)
+    const unread = sim.services.hero?.post?.view().unread ?? 0;
+    if (unread > 0) out.set('hero', { count: unread, tone: 'gold' });
+  } catch { /* ignore */ }
+  try {
     const pol = svc(sim, 'politics');
     const me = sim.state.persons.get(player);
     if (pol && me) {

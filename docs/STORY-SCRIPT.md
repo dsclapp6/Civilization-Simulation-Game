@@ -85,9 +85,21 @@ There is a bench in every tavern where men with blades sit.
 > **A Cook of Sorts**
 >
 > **the tavern keeper:** Black on one side, red on the other. I have been paid for worse.
+> **the tavern keeper:** Now those two birds in your cage. Tell your lord you are alive: it saves him asking me.
 > **the tavern keeper:** Hot food mends you. Honest folk by the road will share their fire. The other kind ask what is in your purse first.
 
 **Reward:** 8d · 60 experience
+
+### Word by Wing
+
+There are pigeons under the eaves of the tavern, and two in a cage on your belt.
+
+1. Send a bird to {lord} `post`
+   - Hint: U, then Letters: press Ask for news. The bird goes from wherever you stand. Taverns and dovecotes have more.
+2. Wait for the answer, and read it `post`
+   - Hint: Stay in the open: the bird comes down on your shoulder. When "+ letter" shows, press U, then Letters.
+
+**Reward:** 40 experience
 
 ### The Lord's Acres
 

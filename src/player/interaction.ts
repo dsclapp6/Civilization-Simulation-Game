@@ -5,7 +5,7 @@
 import type { InteractCandidate, ZoneApi } from '../agents/types';
 import { sameTarget, targetKey, type ActionOption, type ActionRegistry, type TargetRef } from '../sim/actions';
 import type { PersonId } from '../sim/state';
-import type { PlayerHud } from './types';
+import { KEYMAP, type PlayerHud } from './types';
 
 /** How far in front of the body things can be targeted (m). */
 export const TARGET_RANGE = 2.6;
@@ -14,6 +14,9 @@ const CACHE_SECONDS = 1;
 const CANDIDATES_TRIED = 4;
 
 type Prompt = NonNullable<PlayerHud['prompt']>;
+
+/** What has a key of its own, which the interact key then leaves alone: one key, one thing. */
+export const OWN_KEY: Record<string, string> = { mount: KEYMAP.input.mount, dismount: KEYMAP.input.mount };
 
 /** Deeds never offered as the plain key: setting fire with no torch lit, or breaking a door in. They are picked from the wheel. */
 export function grave(o: ActionOption): boolean { return (o.id === 'hero.burn' && o.priority < 10) || o.id === 'door.force'; }
@@ -102,13 +105,14 @@ export class Interaction {
     this.target = t;
     this.options = list;
     const def = list.find((o) => o.enabled && !grave(o)) ?? null;
-    this.defaultOption = def;
+    this.defaultOption = def && OWN_KEY[def.id] ? null : def;
     // (when nothing but a grave deed is left, the key does nothing here: the deed waits on the wheel)
     const shown = def ?? list.find((o) => !grave(o)) ?? null;
     if (shown) {
       this.prompt.label = shown.label;
       this.prompt.targetLabel = chosen.label;
       this.prompt.enabled = shown.enabled;
+      this.prompt.key = OWN_KEY[shown.id];
       this.prompt.reason = shown.enabled ? undefined : shown.reason;
       this.hasPrompt = true;
     } else {

@@ -40,8 +40,6 @@ export interface InputHost {
   pace?(): number;
   /** X, the whistle: send for the player's horse (`PlayerApi.callHorse`). */
   callHorse?(): void;
-  /** R: run to the mark (`PlayerApi.runToMark`). */
-  autorun?(): void;
   /** G: draw or put away the weapon. */
   toggleWeapon(): void;
   /** The free cursor is over the world at this client position, or has left it. */
@@ -222,7 +220,6 @@ export class InputLayer {
     if (intent.togglePause) this.host.togglePause();
     if (intent.openWheel) this.host.openWheel();
     if (intent.callHorse) this.host.callHorse?.();
-    if (intent.autorun) this.host.autorun?.();
     this.clicked = false;
 
     // the free cursor: what is under it, and what the pointer looks like

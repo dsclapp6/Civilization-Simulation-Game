@@ -229,6 +229,9 @@ export class Packs {
 
   /** The colour of his trappers (the player's arms, set by the controller). */
   colour = 0x7a2a22;
+  trap: { charge: number; pattern: number } | undefined;
+  /** He goes armoured: the high war saddle, and the horse that much taller (as the renderer draws her under him). */
+  war = false;
   /** His own horses in the zone wear their saddle and what is tied to it. */
   dress(): void {
     const me = this.me();
@@ -237,8 +240,15 @@ export class Packs {
     // (one horse carries it: the one that comes to his whistle, else the first of his)
     let first = 0;
     for (const a of this.deps.zone?.animals?.() ?? []) {
-      const d = (a as unknown as { draw?: { tack?: number; barding?: number; plate?: boolean; mail?: boolean } }).draw;
-      if (d && a.kind === 'horse' && a.owner === me.household) { { d.tack = first ? undefined : mask; const w = !first && horse?.barded; d.barding = w ? this.colour : undefined; d.plate = w ? horse.armor === 'plate' : undefined; d.mail = w ? horse.armor === 'mail' : undefined; first ||= a.id; } }
+      const d = (a as unknown as { draw?: { tack?: number; barding?: number; plate?: boolean; mail?: boolean; trap?: { charge: number; pattern: number }; war?: boolean; coat: number; scale: number; male?: boolean } }).draw;
+      if (!d || a.kind !== 'horse' || a.owner !== me.household) continue;
+      const his = !first, w = his && horse?.barded;
+      d.tack = his ? mask : undefined;
+      d.barding = w ? this.colour : undefined; d.trap = w ? this.trap : undefined;
+      d.plate = w ? horse.armor === 'plate' : undefined; d.mail = w ? horse.armor === 'mail' : undefined;
+      // on the ground she is the horse he rode: the same coat, the same height, the same saddle
+      if (his) { d.war = this.war || undefined; d.scale = this.war ? 1.05 : 1; d.male = true; if (horse) d.coat = horse.coat; }
+      first ||= a.id;
     }
   }
 }

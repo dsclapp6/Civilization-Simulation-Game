@@ -115,6 +115,26 @@ describe('melee fights', () => {
     expect(results[0].fled.includes(lone.id) || results[0].dead.includes(lone.id) || results[0].wounded.includes(lone.id) || lone.flags.captive === true).toBe(true);
   });
 
+  it('an arrow at game goes past the hunter\'s friends, and nobody shoots the player from his own side', () => {
+    const r = combatRig({ seed: 'maud', player: true });
+    const pid = r.sim.state.run.playerId, [maud, foe] = adultMen(r.sim, 2), proj = r.combat.arena.env.proj;
+    r.combat.engage([{ faction: 'player', people: [pid, maud.id] }, { faction: 'foe', people: [foe.id] }], { at: { x: 500, z: 500 } });
+    const me = r.combat.arena.fighterOf(pid)!, m = r.combat.arena.fighterOf(maud.id)!, f = r.combat.arena.fighterOf(foe.id)!;
+    // from five metres at his chest: whose arrow, and what it is meant for
+    const shoot = (shooter: typeof m, over: { hunt?: boolean }): number => {
+      m.x = me.x + 20; m.z = me.z; f.x = me.x - 20; f.z = me.z;
+      const before = r.combat.wounds(pid).length;
+      proj.launch({ kind: 'arrow', x: me.x, y: me.y + 1.2, z: me.z - 5, vx: 0, vy: 0, vz: 50, shooter: shooter.key, side: shooter.side, fight: over.hunt ? 0 : shooter.fight, dmg: 34, ap: 0, weapon: 'longbow', range: 120, ...over });
+      r.sim.step(0.05); r.sim.step(0.05); r.sim.step(0.05);
+      return r.combat.wounds(pid).length - before;
+    };
+    expect(shoot(m, { hunt: true })).toBe(0);
+    expect(shoot(m, {})).toBe(0);
+    let hit = 0;
+    for (let i = 0; i < 6 && !hit; i++) hit = shoot(f, {});
+    expect(hit).toBeGreaterThan(0); // (an enemy's still finds him)
+  });
+
   it('archers loose from a distance and one arrow can end it', () => {
     const r = combatRig({ seed: 'archers' });
     const [a, b] = adultMen(r.sim, 2);

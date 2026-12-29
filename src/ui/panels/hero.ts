@@ -780,7 +780,7 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
     { id: 'skills', label: 'Skills', icon: 'sparkle', tip: 'The class tree, and what money can teach you' },
     { id: 'tasks', label: 'Tasks', icon: 'scroll', tip: 'Missions, jobs, abbey tasks' },
     ...(showMen ? [{ id: 'men', label: 'Men', icon: 'users' as const, tip: 'Who follows you, who stays where, and a pigeon to call them' }] : []),
-    { id: 'letters', label: 'Letters', icon: 'scroll' as const, tip: 'What the birds brought, and what you can send with one' },
+    { id: 'letters', label: hero?.post.view().unread ? `Letters (${hero.post.view().unread})` : 'Letters', icon: 'scroll' as const, tip: 'What the birds brought, and what you can send with one' },
     ...(showWar ? [{ id: 'war', label: 'War', icon: 'castle' as const, tip: 'Conquests, your places, your treaties' }] : []),
     ...(first?.bazaar || tab === 'bazaar' ? [{ id: 'bazaar', label: first?.bazaar?.rack ? 'The smith' : 'Bazaar', icon: 'coin' as const, tip: 'What is for sale over this counter' }] : []),
   ], tab, (id) => { tab = id as HeroTab; note.textContent = ''; if (id !== 'tasks') giver = 0; render(); });

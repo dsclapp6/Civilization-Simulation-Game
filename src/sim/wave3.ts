@@ -490,7 +490,7 @@ export interface WildsApi {
     shut?(): string | null; view?(): import('./wilds/packs').PackView; move?(id: string, to: 'horse' | 'man', n?: number): { ok: boolean; reason?: string }; shift?(to: 'horse' | 'man'): { ok: boolean; reason?: string };
     /** Is a piece of harness on her; is she by him; the spare harness he carries himself (kg). */
     has?(uid: number): boolean; atHand?(range?: number): boolean; onHim?(): number;
-    mask(): number; pace(): number; stride(): number; weight(): number; /** The colour of the trappers his horses wear. */ colour?: number };
+    mask(): number; pace(): number; stride(): number; weight(): number; /** The colour of the trappers his horses wear, the arms on them, and whether he goes armoured (a war saddle). */ colour?: number; trap?: { charge: number; pattern: number }; war?: boolean };
   /** Additive (docs/ROADS.md §Tents): the tents about a walker, whose canvas stops him. */
   tents?: { about(x: number, z: number): ReadonlyArray<{ x: number; z: number; rot: number; level: number }> };
 }

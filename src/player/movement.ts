@@ -5,18 +5,18 @@ import { angleDiff, clamp } from '../core/math';
 import type { AnimState } from '../core/view';
 
 // ---- gaits (m/s) ----
-// (Owner's pass, Dec 2026: much quicker than life. A jog is the default, the run — Shift, or R to keep it on — nearly twice that.)
+// (Owner's pass, Dec 2026: much quicker than life. A jog is the default, the run — R, or Shift — nearly twice that.)
 export const WALK_SPEED = 1.6;
 export const RUN_SPEED = 4.2;
 export const SPRINT_SPEED = 7.8;
 // A horse is the fast way to go: its easiest pace is nearly a man's run, its gallop more than twice it. The zone's own riders
-// (agents/pace.ts) are a little slower, so a good horse gets away. Shift (or R) canters, and held for GALLOP_AFTER seconds the horse
+// (agents/pace.ts) are a little slower, so a good horse gets away. R (or Shift) canters, and held for GALLOP_AFTER seconds the horse
 // breaks into a gallop; X walks it. The couched lance of the combat module wants 4.5 m/s or more: any pace but the walk couches it.
 export const RIDE_WALK = 2.2;
 export const RIDE_TROT = 7;
 export const RIDE_CANTER = 11.5;
 export const RIDE_GALLOP = 17;
-/** Seconds Shift is held at a canter before the horse gallops. */
+/** Seconds the run key is held at a canter before the horse gallops. */
 export const GALLOP_AFTER = 0.8;
 
 export type FootGait = 'walk' | 'run' | 'sprint';

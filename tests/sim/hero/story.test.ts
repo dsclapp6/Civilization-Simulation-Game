@@ -18,8 +18,8 @@ const sceneRefs = (s: Step): string[] => {
 const PLACES: ReadonlySet<string> = new Set(['dest', 'town', 'abbey', 'court', 'rivalSeat', 'city', 'held', 'seat', 'shields', 'drain', 'prize']);
 
 describe('the script', () => {
-  it('seven acts and forty-seven chapters, from a trainee in the yard to the crown', () => {
-    expect(CHAPTERS.length).toBe(48);
+  it('seven acts and forty-nine chapters, from a trainee in the yard to the crown', () => {
+    expect(CHAPTERS.length).toBe(49);
     expect(CHAPTERS[0].id).toBe('muster');
     expect(CHAPTERS[CHAPTERS.length - 1].id).toBe('yard');
     expect(CHAPTERS[CHAPTERS.length - 1].end).toBe('finale');
@@ -264,6 +264,7 @@ function doStep(R: Rig, q: { key: string; st: Step }, pick: (scene: string, ids:
       d.bag.push(it); d.equip[st.slot] = it.uid;
       break;
     }
+    case 'post': if (st.how === 'send') { expect(ST.birdLesson(P)).toContain('there is work'); ST.storyAction(P, 'post.news'); } break;
     case 'mount': R.ridden = true; ST.storyTick(P); R.ridden = false; return;
     case 'horse': d.mount = st.tier; break;
     case 'treaty': d.treaties = Array.from({ length: st.n }, (_x, i) => ({ sid: 1000 + i, kind: 'passage' as const, since: 0, paid: 0 })); break;

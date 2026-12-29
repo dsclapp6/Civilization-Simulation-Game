@@ -16,8 +16,8 @@ import type { PersonId } from '../sim/state';
  */
 export const KEYMAP = {
   input: {
-    forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', sprint: 'ShiftLeft',
-    interact: 'KeyE', mount: 'KeyF', /** Whistle for your horse: one press. */ whistle: 'KeyX', /** Run to the mark by yourself; again to stop. */ autorun: 'KeyR', dodge: 'Space', speed1: 'Digit1', speed2: 'Digit2', speed3: 'Digit3', pause: 'KeyP',
+    forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', /** Held with a direction (either Shift does the same: inputLogic.ts). */ sprint: 'KeyR',
+    interact: 'KeyE', mount: 'KeyF', /** Whistle for your horse: one press. */ whistle: 'KeyX', dodge: 'Space', speed1: 'Digit1', speed2: 'Digit2', speed3: 'Digit3', pause: 'KeyP',
     /** Stop the timed action in progress (added by the player module; moving also cancels). */
     cancel: 'KeyQ',
     /** Clarity pass: draw / sheathe your weapon (combat mouse-look while drawn). */
@@ -143,7 +143,7 @@ export interface PlayerHud {
   capacity: number;
   mounted: boolean;
   /** Interact prompt for what the player faces ("E  Reap · strip of barley"). */
-  prompt: { label: string; targetLabel: string; enabled: boolean; reason?: string } | null;
+  prompt: { label: string; targetLabel: string; enabled: boolean; reason?: string; /** The key that does it, when it is not the interact key (F for the horse). */ key?: string } | null;
   /**
    * The timed action in progress. Civilization pass: a bout with visible steps (`ActionOption.steps`) says which one it is in — the
    * action bar shows its label and the sound model plays its `sfx` cue once when `index` changes.
@@ -276,7 +276,7 @@ export interface PlayerApi {
   restraint?(): Restraint | null;
   /** Whistle for your horse (X): it comes to you at a trot from where it is stabled or was left. */
   callHorse?(): Result;
-  /** The auto-run (R): run by the roads to your own mark, else to the task you follow; again to stop. */
+  /** "Run there" on the map: run by the roads to your own mark, else to the task you follow; again to stop. */
   runToMark?(): Result;
   /** Test and dev hooks (the dev overlay, screenshots, unit tests). */
   debug?: PlayerDebug;

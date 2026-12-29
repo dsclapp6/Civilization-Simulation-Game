@@ -320,7 +320,7 @@ export function mapPanel(ctx: PanelCtx): UiPanel {
       h('span.mu-atlas-card-icon', null, icon('flag', 20)),
       h('div.mu-atlas-card-text', null, h('b', null, m.label),
         h('span', null, `${distanceText(d)} ${compassWord(m.x - nav.x, m.z - nav.z)}${place && place.name !== m.label ? ` · ${place.name}` : ''}`)),
-      button('Run there', { variant: 'primary', icon: 'boot', tip: 'You run there by the roads (Enter; R out in the world). Any step of your own stops it.', onClick: walkThere }),
+      button('Run there', { variant: 'primary', icon: 'boot', tip: 'You run there by the roads (Enter). Any step of your own stops it.', onClick: walkThere }),
       place && !there ? button('Travel by road', { icon: 'signpost', tip: `The journey to ${place.name}, made quickly; what happens on the way may stop you`, onClick: () => drawer.travel(place.id) }) : null,
       place ? button('About', { icon: 'book', tip: `${place.name}: its lord, its people, its fortunes`, onClick: () => drawer.toggle(true) }) : null,
       button('Remove', { icon: 'cross', onClick: clearMarker }));

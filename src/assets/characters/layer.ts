@@ -372,7 +372,8 @@ export function createCharacterLayer(palette: Palette): CharacterLayer {
       setZero(HW, QB.ring * 12);
       setZero(HW, QB.cloth * 12);
       writeQuadBones(horse.dims, HW, crowd.bones, crowd.boneOffset(horse.slot, 0));
-      crowd.setParams(horse.slot, item.highlight, 0);
+      // (the pale edge that marks the player is not for his horse: on a dark coat it read as another horse once he was up)
+      crowd.setParams(horse.slot, item.highlight === 3 ? 0 : item.highlight, 0);
     }
     // picking info
     st.px = item.x; st.py = item.y; st.pz = item.z; st.yaw = item.yaw;

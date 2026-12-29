@@ -2,7 +2,8 @@
 // travel and action summaries. The HUD itself only paints what these return.
 import { daylight, type Season } from '../../core/time';
 import { dayOfWeek, HOLY_DAY_OF_WEEK, isHolyDay, isMarketDay } from '../../sim/calendar';
-import type { PlayerHud, TravelState } from '../../player/types';
+import { KEYMAP, type PlayerHud, type TravelState } from '../../player/types';
+import { keyLabel } from './controls';
 import type { JobView } from '../../sim/actions';
 import { clamp01, plural, trim } from './format';
 
@@ -158,11 +159,11 @@ export function secondsText(s: number): string {
   return plural(Math.round(s / 60), 'minute');
 }
 
-export interface PromptView { label: string; target: string; enabled: boolean; reason: string }
+export interface PromptView { /** The key's name. */ key: string; label: string; target: string; enabled: boolean; reason: string }
 
 export function promptView(p: PlayerHud['prompt']): PromptView | null {
   if (!p) return null;
-  return { label: p.label, target: p.targetLabel, enabled: p.enabled, reason: p.enabled ? '' : p.reason ?? '' };
+  return { key: keyLabel(p.key ?? KEYMAP.input.interact), label: p.label, target: p.targetLabel, enabled: p.enabled, reason: p.enabled ? '' : p.reason ?? '' };
 }
 
 /** Health fraction; the hit points are the only bar that needs a "danger" flash. */

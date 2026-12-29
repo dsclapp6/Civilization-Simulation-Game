@@ -6,7 +6,7 @@ import { keycap } from '../components/widgets';
 import { OnceHint } from '../core/hints';
 import type { GameServices, UiHost } from '../types';
 
-interface Prompt { label: string; targetLabel: string; enabled: boolean; reason?: string }
+interface Prompt { key?: string; label: string; targetLabel: string; enabled: boolean; reason?: string }
 
 export class Crosshair {
   readonly el = h('div.mu-look');
@@ -36,11 +36,11 @@ export class Crosshair {
       if (hud && hud.combat?.state !== 'down') p = hud.prompt;
     }
     if (p) {
-      const key = `${p.label}|${p.targetLabel}|${p.enabled ? 1 : 0}|${p.reason ?? ''}`;
+      const key = `${p.key ?? ''}${p.label}|${p.targetLabel}|${p.enabled ? 1 : 0}|${p.reason ?? ''}`;
       if (key !== this.labelKey) {
         this.labelKey = key;
         this.label.replaceChildren(
-          h('span.mu-xhair-do', null, keycap('E', true), p.label), h('span.mu-xhair-name', null, p.targetLabel),
+          h('span.mu-xhair-do', null, keycap(p.key?.replace(/^Key/, '') ?? 'E', true), p.label), h('span.mu-xhair-name', null, p.targetLabel),
           ...(p.reason && !p.enabled ? [h('div.mu-xhair-why', null, p.reason)] : []));
         this.label.classList.toggle('off', !p.enabled);
       }

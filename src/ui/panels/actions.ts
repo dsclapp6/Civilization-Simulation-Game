@@ -13,7 +13,8 @@ import { whoIs } from './who';
 
 export function actionsPanel(ctx: PanelCtx): UiPanel {
   const target = ctx.player.target();
-  const options = ctx.player.options();
+  // (F is for the horse, and nothing else is)
+  const options = ctx.player.options().filter((o) => o.id !== 'mount' && o.id !== 'dismount');
   const win = createWindow({ title: target?.label ?? 'Actions', subtitle: options.length ? 'What will you do?' : '', icon: 'hand', size: 'sm', onClose: () => ctx.close() });
 
   // with a person, what suits him first and the rest under "More" (core/relevance.ts); display order: by category, enabled first within it

@@ -186,6 +186,8 @@ export class Hud {
   private readonly sleepTitle = h('div.mu-hud-sleep-title');
   private readonly sleepTime = h('div.mu-hud-sleep-time');
   private readonly savedEl = h('div.mu-hud-saved', null, icon('quill', 15), 'Saved');
+  /** "+ letter": a bird has brought one (it is under U). */
+  private readonly letterEl = h('div.mu-hud-saved.mu-hud-letter', null, icon('scroll', 17), '+ letter', h('kbd', null, 'U'));
 
   // fighting: reticle, hit flash, the "you are down" state, the blood bar
   private readonly reticle = h('div.mu-reticle.mu-hide', { 'aria-hidden': 'true' }, h('i.ring'), h('i.dot'), h('i.tick.t'), h('i.tick.b'), h('i.tick.l'), h('i.tick.r'));
@@ -210,6 +212,7 @@ export class Hud {
   private readonly setPart = textBinder(this.partEl);
   private readonly setActionLabel = textBinder(this.actionLabel);
   private readonly setActionSecs = textBinder(this.actionSecs);
+  private readonly setPromptKey = textBinder(this.promptKey);
   private readonly setPromptLabel = textBinder(this.promptLabel);
   private readonly setPromptTarget = textBinder(this.promptTarget);
   private readonly setPromptReason = textBinder(this.promptReason);
@@ -239,6 +242,9 @@ export class Hud {
   private lastPerkCount = -1;
   private lastTravelPhase = '';
   private lastNeedSig = '';
+  /** The newest letter seen (-1: not looked yet), and until when its mark shows. */
+  private lastLetter = -1;
+  private letterUntil = 0;
   private savedUntil = 0;
   /** The work mini-game over the action bar (its strokes go to the action runner). */
   readonly mini = new MiniGameView((score) => { const g = this.deps.game(); if (g) g.sim.actions.perform(g.sim.state.run.playerId, score); });
@@ -289,7 +295,7 @@ export class Hud {
     this.rightCol.append(this.clockPlate, this.minimap.el);
     this.el.append(
       this.leftCol, this.rightCol, this.compass.el, this.breathEl, this.banner.el, this.dangerEl, this.deps.toasts.el, this.travelEl, this.edge.el, this.dest.el,
-      this.gainsEl, this.mini.el, this.actionEl, this.promptEl, this.feedEl, this.dockEl, this.savedEl, this.reticle, this.hitFlash, this.downEl,
+      this.gainsEl, this.mini.el, this.actionEl, this.promptEl, this.feedEl, this.dockEl, this.savedEl, this.letterEl, this.reticle, this.hitFlash, this.downEl,
       this.hoverCard.el, this.sleepEl, this.mountEl,
     );
     this.downEl.append(h('div.mu-hud-down-card', null, icon('skull', 30), h('div.mu-hud-down-title', null, 'You are down'), this.downText));
@@ -765,6 +771,7 @@ export class Hud {
       return;
     }
     if (!this.promptShown) { this.promptShown = true; this.promptEl.classList.remove('mu-hide'); }
+    this.setPromptKey(p.key);
     this.setPromptLabel(p.label);
     this.setPromptTarget(p.target);
     this.setPromptReason(p.reason);
@@ -988,6 +995,20 @@ export class Hud {
       this.perkBadge.setAttribute('data-tip', perks > 1 ? `${perks} perks waiting` : 'A perk is waiting: choose one of two');
     }
     this.updateDock(game);
+    this.updateLetter(game);
+  }
+
+  /** A bird has brought a letter: "+ letter" in the corner by the U key for a while; read, it goes at once. */
+  private updateLetter(game: GameServices): void {
+    const p = isHeroRun(game.sim) ? game.sim.services.hero?.post?.view() : undefined;
+    const top = p?.letters.reduce((m, l) => Math.max(m, l.id), 0) ?? 0, now = performance.now() / 1000;
+    if (p && this.lastLetter >= 0 && top > this.lastLetter) {
+      this.letterUntil = now + 9;
+      const kind = p.letters.find((l) => l.id === top)?.kind;
+      this.letterEl.classList.toggle('bad', kind === 'danger' || kind === 'price');
+    }
+    this.lastLetter = p ? top : -1;
+    this.letterEl.classList.toggle('on', now < this.letterUntil && !!p?.unread);
   }
 
 }

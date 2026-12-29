@@ -110,7 +110,7 @@ describe('travel, action and prompt summaries', () => {
 
   it('shows the reason only when the prompt is disabled', () => {
     const ok: PlayerHud['prompt'] = { label: 'Reap', targetLabel: 'strip of barley', enabled: true, reason: 'ignored' };
-    expect(promptView(ok)).toEqual({ label: 'Reap', target: 'strip of barley', enabled: true, reason: '' });
+    expect(promptView(ok)).toEqual({ key: 'E', label: 'Reap', target: 'strip of barley', enabled: true, reason: '' });
     const no: PlayerHud['prompt'] = { label: 'Reap', targetLabel: 'strip of barley', enabled: false, reason: 'Needs a sickle' };
     expect(promptView(no)?.reason).toBe('Needs a sickle');
     expect(promptView(null)).toBeNull();

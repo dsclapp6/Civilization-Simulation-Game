@@ -4,7 +4,7 @@ A new kind of run: you are one fighting man in a lord's service and you advance 
 household or live as anyone else. New run now goes straight to the class choice (Records and Scenario are gone from the
 menu): pick a class and a difficulty, and whether to play it with the story.
 
-**The story.** "From Spear to Crown" runs through the hero run unless you choose "Open world only": forty-four chapters in
+**The story.** "From Spear to Crown" runs through the hero run unless you choose "Open world only": forty-nine chapters in
 seven acts, from a trainee in your lord's yard to the leader of a host who takes the realm, with thirty-two side quests from
 myth and history. It is the first tab of the Hero page. See docs/STORY.md, and docs/STORY-SCRIPT.md for the full script.
 
@@ -434,6 +434,8 @@ come down on whoever goes through their woods. A hearth that you break stays col
 
 There are clergy in the churches. In your own lord's towns they will bless you for a small offering (2d): one small gift for a day, a different one by the day and the church.
 
+**Where the tale begins** (`startFaults` in `src/sim/run.ts`): of all the lords who could take the hero on, the one whose village has the forge, the alehouse, the hall and the church within 130 m of its middle, with their people, and no other place within 500 m of open country.
+
 ## Letters
 
 Every place keeps pigeons: in a dovecote, or under the eaves of its tavern (`src/sim/hero/post.ts`). Press **E** there, or open **U, Letters**.
@@ -443,7 +445,8 @@ Every place keeps pigeons: in a dovecote, or under the eaves of its tavern (`src
 - **Swords on the map**: red crossed swords over a place that is against you, blue over one on your side (`sideOf`).
 - **You send**: word to men you left elsewhere, a question to your lord, the price on your head to the reeve who set it, a warning to your town. You can carry three birds in a cage and let one go
   from anywhere. Without a bird, and away from a bird house, you call nobody.
-- **You receive**: a pigeon comes down to you. An enemy gathering against your town, a price on your head, how it went without you.
+- **The lesson**: in the first act the tavern keeper has you send a bird to your lord and read his answer (chapter *Word by Wing*, step kind `post`).
+- **You receive**: a pigeon flies down and sits on your shoulder, on foot or in the saddle. **+ letter** shows at the bottom right, and the letter waits under **U, Letters**; it is not read out on the screen. An enemy gathering against your town, a price on your head, how it went without you.
 - **A price on your head** comes when you fall on people, or on a patrol, and somebody gets away or looks on. Until it is paid or forgotten (24 days) men ride out for it. If nobody got away, nobody tells.
 - **Your town attacked.** Once the first work of the tale is behind you (level 3 in the open world) it happens at random, days apart. A letter warns you some hours ahead; the horn sounds; the gold
   trail leads to the place. The two lines wait for you a while, and the enemy keeps a second line back. Warned, your men hold it more often without you. Lost, three roofs burn.
@@ -508,8 +511,7 @@ One key, one thing. **Settings → Controls** binds any of them to another key; 
 |---|---|
 | **W S A D** | Forward, back, left, right. With **W** held, A and D bend round; alone they turn you where you stand; with the weapon drawn they step aside |
 | Mouse, or **← →** | Turn the view |
-| **Shift** | Run (gallop on a horse) |
-| **R** | Run by yourself to the place marked on the map; any step of your own stops it |
+| **R** (or Shift) | Run, held with a direction (gallop on a horse) |
 | **F** | Horse: mount, dismount |
 | **X** | Whistle for your horse: one press |
 | **B** | Saddlebags, on foot beside your horse |

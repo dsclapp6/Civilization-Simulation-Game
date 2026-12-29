@@ -11,7 +11,7 @@ export const BINDS: readonly BindDef[] = [
   { code: 'KeyS', label: 'Back', group: 'Moving' },
   { code: 'KeyA', label: 'Left', group: 'Moving' },
   { code: 'KeyD', label: 'Right', group: 'Moving' },
-  { code: 'ShiftLeft', label: 'Run', group: 'Moving' },
+  { code: 'KeyR', label: 'Run (held with a direction)', group: 'Moving' },
   { code: 'KeyF', label: 'Horse: mount and dismount', group: 'Moving' },
   { code: 'KeyX', label: 'Whistle for your horse', group: 'Moving' },
   { code: 'KeyE', label: 'Do, talk, take (hold for every choice)', group: 'Doing' },

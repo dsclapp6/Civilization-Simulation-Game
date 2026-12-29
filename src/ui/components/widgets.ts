@@ -39,7 +39,7 @@ export function chip(text: Child, tone: '' | 'gold' | 'lapis' | 'vermilion' | 'g
 
 export function keycap(text: string, dark = false): HTMLElement {
   // (a letter names what it does by default: the key it sits on now is what is written)
-  return h('span.mu-key', { class: dark ? 'dark' : '' }, /^[A-Z]$/.test(text) ? keyLabel(`Key${text}`) : text === 'Shift' ? keyLabel('ShiftLeft') : text === 'Space' || text === 'Tab' ? keyLabel(text) : text);
+  return h('span.mu-key', { class: dark ? 'dark' : '' }, /^[A-Z]$/.test(text) ? keyLabel(`Key${text}`) : text === 'Shift' ? keyLabel('KeyR') : text === 'Space' || text === 'Tab' ? keyLabel(text) : text);
 }
 
 export interface BarHandle { el: HTMLElement; set(value: number, max?: number): void }

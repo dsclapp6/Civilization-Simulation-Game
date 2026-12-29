@@ -22,8 +22,6 @@ export interface FrameIntent {
   togglePause: boolean;
   /** The whistle (X) was pressed: call your horse. F only mounts and dismounts. */
   callHorse: boolean;
-  /** The auto-run (R) was pressed. */
-  autorun: boolean;
   /** Turn the view by keys this frame: −1 left … +1 right (← / →, and A / D while they turn rather than step aside). */
   turn: number;
   /** The sideways keys as they are held (A / D and ← / →, −1..1), whatever they do in the street: the map pans with them. */
@@ -37,7 +35,8 @@ const MOVE_LEFT = [KEYMAP.input.left];
 const MOVE_RIGHT = [KEYMAP.input.right];
 const TURN_LEFT = 'ArrowLeft';
 const TURN_RIGHT = 'ArrowRight';
-const SPRINT = [KEYMAP.input.sprint, 'ShiftRight'];
+// (the shifts run as well, for hands that have always done it so)
+const SPRINT = [KEYMAP.input.sprint, 'ShiftLeft', 'ShiftRight'];
 
 function any(set: ReadonlySet<string>, codes: readonly string[]): boolean {
   for (const c of codes) if (set.has(c)) return true;
@@ -72,7 +71,7 @@ export class InteractTracker {
 export class InputMapper {
   private readonly tracker = new InteractTracker();
   private readonly tap = { tap: false, openWheel: false, held: 0 };
-  private readonly intent: FrameIntent = { input: { ...EMPTY_INPUT }, openWheel: false, speed: null, togglePause: false, callHorse: false, autorun: false, turn: 0, side: 0 };
+  private readonly intent: FrameIntent = { input: { ...EMPTY_INPUT }, openWheel: false, speed: null, togglePause: false, callHorse: false, turn: 0, side: 0 };
 
   /**
    * `keysTurn`: A and D steer (they turn the view, and the body with it: on the spot standing still, in a curve on the move)
@@ -95,7 +94,6 @@ export class InputMapper {
     i.interactHeld = this.tap.held;
     i.mount = pressed.has(KEYMAP.input.mount);
     this.intent.callHorse = pressed.has(KEYMAP.input.whistle);
-    this.intent.autorun = pressed.has(KEYMAP.input.autorun);
     i.dodge = pressed.has(KEYMAP.input.dodge);
     i.cancel = !ctx.simple && pressed.has(KEYMAP.input.cancel);
     i.skill = pressed.has(KEYMAP.hero.skill1) ? 1 : pressed.has(KEYMAP.hero.skill2) ? 2 : undefined;
@@ -120,7 +118,6 @@ export class InputMapper {
     this.intent.speed = null;
     this.intent.togglePause = false;
     this.intent.callHorse = false;
-    this.intent.autorun = false;
     this.intent.turn = 0;
     this.intent.side = 0;
   }

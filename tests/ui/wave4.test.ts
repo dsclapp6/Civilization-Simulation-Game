@@ -218,7 +218,6 @@ describe('the help page text', () => {
   it('names every key of the keymap', () => {
     const shown = new Set(CONTROL_GROUPS.flatMap((g) => g.rows.flatMap((r) => r.keys.map((k) => k.replace('Hold ', '')))));
     for (const code of [...Object.values(KEYMAP.ui), ...Object.values(KEYMAP.input)]) {
-      if (code === 'ShiftLeft') { expect(shown.has('Shift')).toBe(true); continue; }
       expect(shown.has(keyLabel(code)) || [...shown].some((s) => s.includes(keyLabel(code))), code).toBe(true);
     }
     for (const mouse of ['LMB', 'RMB']) expect(shown.has(mouse)).toBe(true);

@@ -8,12 +8,15 @@ export interface RibbonData {
   depth: Float32Array;
   flow: Float32Array;
   speed: Float32Array;
+  /** Which way the current goes (unit vector). */
+  dir: Float32Array;
   /** Channel width (m) per vertex: narrow streams fade out once they are thinner than a pixel or two. */
   width: Float32Array;
   index: Uint32Array;
 }
 
-const ACROSS = 3;
+/** Points across the channel: enough that the bed's own shape is in the depths (a ford's shelf, a steep outer bank), not one ramp from edge to middle. */
+const ACROSS = 9;
 
 /** Catmull-Rom resampling of a polyline with attached per-point values. */
 function resampleRiver(r: River, spacing: number): { p: P2[]; w: number[]; s: number[] } {
@@ -88,6 +91,7 @@ function buildPiece(world: WorldModel, p: P2[], w: number[], s: number[], a: num
   const flow = new Float32Array(n * ACROSS * 2);
   const speed = new Float32Array(n * ACROSS);
   const width = new Float32Array(n * ACROSS);
+  const dir = new Float32Array(n * ACROSS * 2);
   let along = 0;
   for (let k = 0; k < n; k++) {
     const i = a + k;
@@ -111,6 +115,7 @@ function buildPiece(world: WorldModel, p: P2[], w: number[], s: number[], a: num
       flow[v * 2] = along; flow[v * 2 + 1] = u;
       speed[v] = sp;
       width[v] = w[i];
+      dir[v * 2] = tx; dir[v * 2 + 1] = tz;
     }
   }
   const index = new Uint32Array((n - 1) * (ACROSS - 1) * 6);
@@ -131,7 +136,7 @@ function buildPiece(world: WorldModel, p: P2[], w: number[], s: number[], a: num
     const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
     if (ny < 0) for (let q = 0; q < index.length; q += 3) { const tmp = index[q + 1]; index[q + 1] = index[q + 2]; index[q + 2] = tmp; }
   }
-  return { position, depth, flow, speed, width, index };
+  return { position, depth, flow, speed, width, dir, index };
 }
 
 export function ribbonGeometry(d: RibbonData): THREE.BufferGeometry {
@@ -141,6 +146,7 @@ export function ribbonGeometry(d: RibbonData): THREE.BufferGeometry {
   g.setAttribute('aFlow', new THREE.BufferAttribute(d.flow, 2));
   g.setAttribute('aSpeed', new THREE.BufferAttribute(d.speed, 1));
   g.setAttribute('aWidth', new THREE.BufferAttribute(d.width, 1));
+  g.setAttribute('aDir', new THREE.BufferAttribute(d.dir, 2));
   g.setIndex(new THREE.BufferAttribute(d.index, 1));
   g.computeBoundingSphere();
   return g;

@@ -106,11 +106,6 @@ export async function start(root: AppRoot, host: AppHost, request?: 'continue' |
       const r = g?.player.callHorse?.();
       if (g && r && !r.ok) g.sim.events.emit('notify', { kind: 'warn', text: r.reason ?? 'There is no horse to call.' });
     },
-    autorun: () => {
-      const g = host.game();
-      const r = g?.player.runToMark?.();
-      if (g && r && !r.ok) g.sim.events.emit('notify', { kind: 'info', text: r.reason ?? 'You cannot run there now.' });
-    },
     toggleWeapon: () => { const p = host.session?.services.player; p?.setDrawn?.(!p.drawn?.()); },
     pointerMove: (x, y) => { host.session?.services.player.pointerMove?.(x, y); },
     pointerLeave: () => host.session?.services.player.pointerLeave?.(),

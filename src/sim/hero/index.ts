@@ -621,6 +621,14 @@ export class Hero implements C.HeroCore {
 
   readonly post = new PO.Post(this, {
     at: () => { const b = this.deps.player?.body(); return b && !this.data()?.below?.at ? { x: b.x, y: b.y ?? this.sim.world.heightAt(b.x, b.z), z: b.z, yaw: b.yaw } : null; },
+    // (from the body as it is drawn, so that the bird does not shake on him at a run; the right one: the shield is on the left)
+    shoulder: () => {
+      const v = this.sim.view?.player?.(), p = this.me();
+      if (!v || !p) return null;
+      const up = (v.mounted ? 0.93 : 0) + 1.5, s = Math.sin(v.yaw), c = Math.cos(v.yaw);
+      return { x: v.x - c * 0.2 - s * 0.03, y: v.y + up, z: v.z + s * 0.2 - c * 0.03, yaw: v.yaw };
+    },
+    lesson: () => { const sp = this.storyPorts(); return sp ? ST.birdLesson(sp) : null; },
     shut: () => {
       const b = this.deps.player?.body(), p = this.me(), nav = (this.deps.zone as { nav?: { interiorAt?(x: number, z: number, y: number): number } } | undefined)?.nav;
       return !b || !p || !!p.flags.captive || !!this.data()?.below?.at || !!this.sim.clock.skip || !!underArms(this.sim) || !!this.sim.services.wilds?.meeting?.() || (nav?.interiorAt?.(b.x, b.z, b.y ?? 0) ?? -1) >= 0;
@@ -2945,7 +2953,11 @@ export function installHero(sim: Simulation, deps: Wave3Deps, opts: HeroOptions 
       if (r.ok) H.post.release();
       return r;
     },
-    post: { view: () => H.post.view(), write: (what, sid) => H.post.write(what, sid), buy: () => H.post.buy(), read: () => H.post.read() },
+    post: { view: () => H.post.view(), write: (what, sid) => {
+        const r = H.post.write(what, sid), sp = r.ok ? H.storyPorts() : null;
+        if (sp) ST.storyAction(sp, `post.${what}`);
+        return r;
+      }, buy: () => H.post.buy(), read: () => H.post.read() },
     hireMan: (kind, good) => { const t = CM.menView(H, H.at(), H.zoneOf(), 0).tavern; return t ? CM.hireMan(H, t.sid, kind, good) : { ok: false, reason: 'Hire men at a tavern or an alehouse.' }; },
     companies: () => {
       const t = CM.menView(H, H.at(), H.zoneOf(), 0).tavern;
