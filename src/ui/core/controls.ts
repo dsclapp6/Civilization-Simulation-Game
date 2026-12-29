@@ -57,6 +57,7 @@ export const CONTROL_GROUPS: readonly ControlGroup[] = [
       { keys: ['Wheel'], what: 'First person, over the shoulder, farther out: scroll out or in to step between them. Your choice is remembered. Settings has a head-bob switch.' },
       { keys: [k(K.input.mount)], what: 'Mount or dismount your household’s horse.' },
       { keys: [k(K.input.autorun)], what: 'Auto-run: you run by the roads to your mark on the map, or to the task you follow. R again, or any step of your own, stops it.' },
+      { keys: [k(K.hero.saddle)], what: 'Saddlebags: beside your horse, off her back, put things on her and take them back.' },
       { keys: [k(K.input.whistle)], what: 'Whistle: your horse comes to you from wherever it was left.' },
     ],
   },

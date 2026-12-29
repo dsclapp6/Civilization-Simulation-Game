@@ -37,6 +37,8 @@ export interface GuideFacts {
   /** A horse of their own to whistle for, and whether they are in the saddle. */
   ownsHorse?: boolean;
   riding?: boolean;
+  /** What he carries is felt (sim/load.ts). */
+  laden?: boolean;
 }
 
 export interface HintDef {
@@ -79,6 +81,11 @@ export const HINTS: readonly HintDef[] = [
     id: 'whistle', icon: 'horse', title: 'Your horse comes when you whistle', keys: [k(KEYMAP.input.whistle), k(KEYMAP.input.mount)], hero: 'only',
     text: 'You have a horse of your own. Press X to whistle: wherever you left her, she comes to you. Press F beside her to get up, and F again to get down.',
     when: (f) => !!f.ownsHorse && !f.riding && !f.engaged, done: (f) => !!f.riding, maxSeconds: 26,
+  },
+  {
+    id: 'saddle', icon: 'bag', title: 'Your pack drags at you', keys: [k(KEYMAP.hero.saddle)], hero: 'only',
+    text: 'You walk slower and tire sooner for what you carry. Press B beside your horse to put some of it in her saddlebags.',
+    when: (f) => !!f.ownsHorse && !!f.laden && !f.riding && !f.engaged, done: (f) => !f.laden, maxSeconds: 18,
   },
   {
     id: 'heroPages', icon: 'flag', title: 'Two pages and a quick menu', keys: [k(KEYMAP.ui.ruler), k(KEYMAP.ui.map), k(KEYMAP.hero.quick)], hero: 'only',

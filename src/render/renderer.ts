@@ -724,6 +724,7 @@ export function createRenderer(container: HTMLElement, world: WorldModel, assets
     setOrderMarks(m: readonly OrderMark[] | null): void { orders.set(m); },
     setInteriors(view): void { interiorView = view; },
     yardThings: () => vegetation.clutter.laid,
+    cutHedge: (x, z) => vegetation.clutter.cutHedge(x, z),
     setQuality,
     getQuality(): QualityLevel { return quality.level; },
     setLook(l: SurfaceLook): void {

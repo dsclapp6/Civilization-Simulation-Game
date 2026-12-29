@@ -291,6 +291,13 @@ export function createFxLayer(u: SharedUniforms, envRef: () => AssetEnvironment)
           write(alpha, sp);
         }
         break;
+      case 'leaves':
+        for (let i = 0; i < N(26); i++) {
+          at(e, 0.6); burst(1.5, 2.2); col(rnd() < 0.5 ? 0x4a6a2a : rnd() < 0.5 ? 0x33491d : 0x6f8a3c); sp.a = 1;
+          sp.life = 1 + rnd() * 1.1; sp.s0 = 0.1; sp.s1 = 0.08; sp.grav = 3.4; sp.drag = 2; sp.wind = 0.6; sp.shape = SHAPE.chip;
+          write(alpha, sp);
+        }
+        break;
       case 'chaff':
         for (let i = 0; i < N(14); i++) {
           at(e, 0.4); burst(0.8, 1.2); col(rnd() < 0.5 ? 0xd8bf6e : 0xc8a858); sp.a = 0.95;

@@ -185,7 +185,7 @@ function carryPose(out: Float32Array, carry: CharacterDrawItem['carry']): void {
 }
 
 /** The clips of a fighter that a rider plays from the waist up. */
-const SADDLE_ARMS = /^(attack_|block|hit|stagger|draw_bow|aim_bow|shoot_bow|aim_crossbow|shoot_crossbow|reload_crossbow|guard_|draw_|sheathe_)/;
+const SADDLE_ARMS = /^(attack_|block|hit|stagger|draw_bow|aim_bow|shoot_bow|aim_crossbow|shoot_crossbow|reload_crossbow|guard_|draw_|sheathe_|pouch_)/;
 
 /** Sets a fighting pose in the saddle: the legs, the seat and the hips of the riding clip, the turn of the hips moved up into the back. */
 function seatRider(out: Float32Array, st: HumanAnimState, item: CharacterDrawItem): void {
@@ -237,7 +237,12 @@ export interface AnimContext {
 export function evaluatePose(st: HumanAnimState, item: CharacterDrawItem, ctx: AnimContext): void {
   const d = st.dims;
   const dt = ctx.dt;
-  const clipName = resolveClip(item, st.seed);
+  let clipName = resolveClip(item, st.seed);
+  // a man with a horse under him sits on her, whatever he was told to do: a standing or a running clip left him wading in her to the waist
+  if (item.mount && !(CLIPS[clipName]?.def.riding ?? false) && !SADDLE_ARMS.test(clipName) && !/^(dead|die|down|fall|spill|get_up)/.test(clipName)) {
+    const g = item.mount.anim;
+    clipName = g === 'gallop' ? 'ride_gallop' : g === 'trot' ? 'ride_trot' : g === 'walk' ? 'ride_walk' : 'ride_idle';
+  }
   if (clipName !== st.clipName) {
     const first = st.clipName === '';
     st.from.set(st.pose);
@@ -282,7 +287,8 @@ export function evaluatePose(st: HumanAnimState, item: CharacterDrawItem, ctx: A
     if (def.walkable && item.moveSpeed > 0.25) {
       // legs from the walk cycle, upper body from the clip
       const w = st.tmp2;
-      locomotionPose(w, st.loco, d, 'walk', item.moveSpeed, dt, tempo, 0.8, item.moveYaw ?? 0);
+      // (eating or drinking at a run he runs on)
+      locomotionPose(w, st.loco, d, item.moveSpeed > 3 && clipName.startsWith('pouch_') ? 'run' : 'walk', item.moveSpeed, dt, tempo, 0.8, item.moveYaw ?? 0);
       const side = def.special === 'bow' || def.special === 'xbowAim' ? out[1] : 0;
       for (const b of LEG_BONES) {
         out[b * 3] = w[b * 3]; out[b * 3 + 1] = w[b * 3 + 1]; out[b * 3 + 2] = w[b * 3 + 2];
@@ -331,6 +337,18 @@ export function evaluatePose(st: HumanAnimState, item: CharacterDrawItem, ctx: A
   }
   // carry while walking without a free arm pose
   if (item.anim === 'carry_walk' && item.carry === 'none' && !mainDef) carryPose(out, 'barrel');
+
+  // ---- a shield on the back: the elbows do not swing back through it. The backswing is short and goes out to the side, the swing before him stays ----
+  if (item.back === 'shield' && armsFree && !riding && moving) {
+    const kite = item.backShield === 'shield_kite', most = (kite ? 27 : 15) * D;
+    for (const [b, side] of [[HB.uaL, 1], [HB.uaR, -1]] as const) {
+      const x = out[b * 3];
+      if (x <= 0) continue;
+      const short = most * (1 - Math.exp(-x / most));
+      out[b * 3] = short;
+      out[b * 3 + 2] += side * Math.min(kite ? 7 * D : 11 * D, (x - short) * 0.45 + (kite ? 0 : 5 * D) * Math.min(1, x / (10 * D)));
+    }
+  }
 
   // ---- a fighter on the move holds his guard: the legs walk, the body and arms keep the weapon up before him ----
   const guardWalk = !!gait && gait !== 'sprint' && gait !== 'carry' && !!item.fightStance && guardOf(item) !== null && !riding;

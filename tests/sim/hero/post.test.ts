@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HeroCore } from '../../../src/sim/hero/campaign';
 import { Post, birdHouse, postOf, type PostPorts } from '../../../src/sim/hero/post';
+import { compose, verdict, type Neighbour } from '../../../src/sim/hero/digest';
 import * as US from '../../../src/sim/hero/usurp';
 import type { HeroSave } from '../../../src/sim/hero/types';
 import { militaryContext } from '../../../src/sim/military';
@@ -33,6 +34,42 @@ function rig(seed = 'post-a') {
   const run = (sec: number): void => { for (let i = 0; i < sec * 2; i++) post.step(0.5); };
   return { sim, M, me, home, lord, d, H, P, post, at, st, people, told, xp, hunted, stood, run, skip: (days: number) => { skip += days; } };
 }
+
+describe('the morning letter', () => {
+  const N = (o: Partial<Neighbour> = {}): Neighbour => ({ name: 'Erikson', seat: 'Dromore', off: 2400, wind: 'north', stance: 'neutral', rel: 2, built: 2, recruited: 18, techs: 0, ...o });
+  it('says who they are, what they did, whether it is a trouble and why', () => {
+    const c = compose([{ house: 1, text: 'Erikson has raised a wall at Dromore', threat: 0.6, settlement: 3 }], () => N())!;
+    expect(c.text).toBe('House Erikson of Dromore, 2.4 km north: a problem. They have raised a wall at Dromore. There is no quarrel between us, but they are far the stronger, and they are arming. Nobody arms for nothing. This year: 18 men under arms and 2 new buildings.');
+    expect(c.brief).toContain('House Erikson is a problem');
+    expect(verdict(N({ stance: 'war' })).word).toBe('a danger');
+    expect(verdict(N({ stance: 'war', rel: 0.3 })).word).toBe('worth watching');
+    expect(verdict(N({ stance: 'alliance' })).word).toBe('good news');
+    expect(compose([], () => N())).toBeNull();
+  });
+  it('is one bird a day, after dawn, with the whole of it', () => {
+    const r = rig('post-dawn');
+    const rows = r.sim.services.realm;
+    r.sim.services.realm = { rivals: () => [{ house: 77, name: 'Erikson', distance: 2400, strength: 50, built: 1, techs: 0, recruited: 9, stance: 'neutral', threat: 0.6, seat: r.home.id }] } as never;
+    r.st.begun = false; // (no raid on the town meanwhile)
+    for (const t of ['one', 'two', 'one']) r.post.heard({ house: 77, text: t, threat: 0.6, settlement: r.home.id });
+    r.post.heard({ house: 77, text: 'a barn', threat: 0.1, settlement: r.home.id });
+    expect(postOf(r.H)!.tidings!.map((t) => t.text)).toEqual(['one', 'two']);
+    r.post.hourly();
+    expect(postOf(r.H)!.wing).toHaveLength(0);
+    r.st.begun = true;
+    postOf(r.H)!.raidNext = r.H.day + 90;
+    const h = (r.H.day % 1) * 24;
+    r.skip((h < 8 ? 8 - h : 32 - h) / 24);
+    r.post.hourly();
+    expect(postOf(r.H)!.wing).toHaveLength(1);
+    r.post.heard({ house: 77, text: 'three', threat: 0.7, settlement: r.home.id });
+    r.post.hourly();
+    expect(postOf(r.H)!.wing).toHaveLength(1); // the next goes with tomorrow's
+    r.skip(1); r.post.hourly();
+    expect(postOf(r.H)!.wing).toHaveLength(2);
+    r.sim.services.realm = rows;
+  });
+});
 
 describe('the birds', () => {
   it('a letter flies down to him, is told, and stays to be read; none comes in under a roof', () => {

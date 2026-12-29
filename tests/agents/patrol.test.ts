@@ -50,12 +50,12 @@ beforeEach(() => {
 });
 
 describe('the gaits of a horse', () => {
-  it('are the design\'s: walk 1.9, trot 4.2, canter 8, gallop 14 m/s, with a clip for each', () => {
-    expect([HORSE_WALK, HORSE_TROT, HORSE_CANTER, HORSE_GALLOP]).toEqual([1.9, 4.2, 8, 14]);
+  it('are the design\'s: walk 1.9, trot 4.2, canter 8, gallop 12 m/s, with a clip for each', () => {
+    expect([HORSE_WALK, HORSE_TROT, HORSE_CANTER, HORSE_GALLOP]).toEqual([1.9, 4.2, 8, 12]);
     expect(horseSpeed('walk')).toBe(1.9);
     expect(horseSpeed('trot')).toBe(4.2);
     expect(horseSpeed('canter')).toBe(8);
-    expect(horseSpeed('gallop')).toBe(14);
+    expect(horseSpeed('gallop')).toBe(12);
     expect(rideClips(0)).toEqual({ rider: 'ride_idle', horse: 'idle' });
     expect(rideClips(1.7)).toEqual({ rider: 'ride_walk', horse: 'walk' });
     expect(rideClips(3.5)).toEqual({ rider: 'ride_trot', horse: 'trot' });

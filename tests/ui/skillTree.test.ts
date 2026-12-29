@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { GROUND_Y, TREE_H, TREE_W, nodeIcon, treeBackdrop, treePlan } from '../../src/ui/panels/skillTree';
+import { TREE_H, TREE_W, nodeIcon, treeBackdrop, treePlan } from '../../src/ui/panels/skillTree';
 import { pathsOf, skillNodes } from '../../src/sim/hero/skills';
 import type { HeroClass } from '../../src/sim/hero/types';
 
-describe('the class tree as a tree', () => {
+describe('the class skills as a progression chart', () => {
   for (const cls of ['knight', 'archer', 'thief'] as HeroClass[]) {
-    it(`${cls}: every skill has its own place, roots below the ground and boughs above`, () => {
+    it(`${cls}: every skill has its own place, tier after tier from left to right, each path in its own lane`, () => {
       const nodes = skillNodes(cls), plan = treePlan(nodes, pathsOf(cls));
       expect(plan.spots.map((s) => s.id).sort()).toEqual(nodes.map((n) => n.id).sort());
       for (const s of plan.spots) {
         expect(s.x - s.r).toBeGreaterThan(0); expect(s.x + s.r).toBeLessThan(TREE_W);
         expect(s.y - s.r).toBeGreaterThan(0); expect(s.y + s.r).toBeLessThan(TREE_H);
-        if (s.tier === 0) expect(s.y).toBeGreaterThan(GROUND_Y); else expect(s.y).toBeLessThan(GROUND_Y);
+        for (const o of plan.spots) if (o.tier > s.tier) expect(o.x).toBeGreaterThan(s.x + 60);
+        const lane = plan.lanes.find((l) => l.path === s.path);
+        if (s.path) { expect(s.y - s.r).toBeGreaterThan(lane!.top); expect(s.y + s.r).toBeLessThan(lane!.top + lane!.h); }
         for (const o of plan.spots) if (o !== s) expect(Math.hypot(o.x - s.x, o.y - s.y), `${s.id} over ${o.id}`).toBeGreaterThan(s.r + o.r + 6);
       }
       // each hangs on something
@@ -19,7 +21,7 @@ describe('the class tree as a tree', () => {
       for (const n of nodes) expect(nodeIcon(n)).toBeTruthy();
     });
   }
-  it('sap rises only through what is learned', () => {
+  it('a line is lit only where both its ends are learned', () => {
     const plan = treePlan(skillNodes('knight'), pathsOf('knight'));
     const sap = (lit: (id: string) => boolean): number => (treeBackdrop('knight', plan, lit, () => true).match(/mu-stree-sap/g) ?? []).length;
     expect(sap(() => false)).toBe(0);

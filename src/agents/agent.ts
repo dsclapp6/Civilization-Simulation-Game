@@ -145,6 +145,9 @@ export class Agent implements ZoneAgent {
   /** 1 = on his way to the horse his day has him ride, 2 = riding back to leave it; and until when (zone time) he is getting up or down. */
   saddle: 0 | 1 | 2 = 0;
   saddleT = 0;
+  /** A tool or a load lent to empty hands for the length of a task (behaviour.ts furnish): the task's clip, and what. */
+  lent = '';
+  lentWhat = '';
   /** The speed asked of the horse now (m/s), and the order's top gait. */
   rideTo = 0;
   gait: AgentGait = 'walk';

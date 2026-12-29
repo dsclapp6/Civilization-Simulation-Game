@@ -24,6 +24,7 @@ import { ABILITIES, abilityDef, classDef, blessingStats, levelStats, opensAtLeve
 import { abilitiesOf, cannotTake, rankToLose, skillNode, skillStats } from './skills';
 import { abbeyOffers, canGiveJob, conquerTask, isAbbeyGiver, jobKindOf, jobOffer, liegeOffers, type TaskWorld } from './tasks';
 import * as C from './campaign';
+import { armsOn, giveArms, takeArms } from './rack';
 import * as CM from './companions';
 import * as T from './tide';
 import * as PO from './post';
@@ -169,6 +170,13 @@ export interface HeroRuntime extends HeroApi {
   gatesStroke(sid: number): Result;
   /** He is up through the floor of a city with its prisoners at his back (stroke.ts): nobody there stops to ask him his business. */
   onStroke?(): boolean;
+  /** In irons at his ten tasks (bondage.ts): where, and whose; what he has on his back between one end of a task and the other. */
+  bonded?(): { castle: number; place: number; lord: PersonId; light: boolean } | null;
+  /** At a lord's door (wilds/halls.ts): what he would have to leave, by name; he leaves it; he has it back. */
+  armsOn?(): string[];
+  giveUpArms?(): import('./bound').Kept;
+  takeBackArms?(k: import('./bound').Kept): void;
+  bearing?(): import('../../core/view').CarryLook | undefined;
   /** Sound the horn: the men who wait come to him; or send them off to wait (company.ts). */
   horn(): Result;
   standDown(): Result;
@@ -176,6 +184,8 @@ export interface HeroRuntime extends HeroApi {
   men(): CM.MenView;
   order(who: PersonId | 'all', what: 'stay' | 'follow' | 'part'): Result;
   pigeon(who: PersonId | 'all', dest: number | 'here'): Result;
+  /** Is a place a foe's or a friend's, for the map? null = neither. */
+  sideOf?(sid: number): 'foe' | 'friend' | null;
   /** The birds (post.ts): what has come, what he can send, the cage. */
   post: { view(): PO.PostView; write(what: 'news' | 'ready' | 'pay', sid?: number): Result; buy(): Result; read(): void };
   hireMan(kind: C.HireKind, good: boolean): Result;
@@ -774,6 +784,11 @@ export class Hero implements C.HeroCore {
     if (!it) return { ok: false, reason: 'Not in your pack' };
     const why = this.cannotWear(it);
     if (why) return { ok: false, reason: why };
+    const packs = this.sim.services.wilds?.packs;
+    if (packs?.has?.(uid)) {
+      if (!packs.atHand?.(12)) return { ok: false, reason: 'It is on your horse' };
+      packs.move?.(`gear:${uid}`, 'man'); // (he takes it off her)
+    }
     const slot = itemDef(it.def)!.slot;
     // (in a fight there is time for a blade off the rack, or another shield, while nobody is at arm's length; none for a coat of mail)
     if (this.sim.services.combat?.isFighting(d.person)) {
@@ -1444,7 +1459,7 @@ export class Hero implements C.HeroCore {
     if (!d || !p) return;
     // fallen under a castle, or before a lord's men who keep one: he is not left lying, he is carried off (bound.ts)
     const tale = this.storyPorts();
-    const carried = this.below.fell() || (tale && ST.storyFell(tale)) || this.carriedOff(d);
+    const carried = this.below.bond.fell() || this.below.fell() || (tale && ST.storyFell(tale)) || this.carriedOff(d);
     this.stand();
     if (carried) return;
     const combat = this.sim.services.combat;
@@ -1888,6 +1903,20 @@ export class Hero implements C.HeroCore {
     return h;
   }
 
+  /** How a place stands to him: his own side's, a friend's, or one where they would draw on him (the swords on the map). */
+  sideOf(sid: number): 'foe' | 'friend' | null {
+    const d = this.data(), me = this.me();
+    if (!d || !me) return null;
+    const p = d.post, own = this.houseOfPerson(d.liege) || me.house, h = this.sim.services.territory?.ownerOf?.(sid)?.house ?? 0;
+    if (p?.raid?.foe === sid || p?.prices.some((q) => q.sid === sid)) return 'foe';
+    if (sid === d.home || (h && (h === own || h === me.house))) return 'friend';
+    if ((this.sim.services.standing?.of(sid) ?? 0) <= -50) return 'foe';
+    if (!h || !own) return null;
+    const st = this.sim.services.politics?.stance(own, h) ?? 'neutral';
+    if (st === 'war' || st === 'hostile') return 'foe';
+    return st === 'alliance' || st === 'kin' || st === 'vassal' || st === 'liege' || !this.foreignHouseOf(sid) ? 'friend' : null;
+  }
+
   /** Why the hero cannot urge a war now, or null. */
   /** An arrow has come down while the straw of a match stood (combat calls it). */
   private readonly arrowDown = (a: import('../wave3').StrawArrow): void => { const sp = this.storyPorts(); if (sp) ST.storyArrow(sp, a); };
@@ -2035,9 +2064,10 @@ export class Hero implements C.HeroCore {
   private herenow(sp: ST.StoryPorts | null): ST.StoryCard | null {
     const d = this.data(), b = this.deps.player?.body();
     if (!d || !b) return null;
+    if (d.bond) return this.below.bond.card();
     if (d.below?.bound && !d.below.bound.tale) {
       const s = this.sim.world.settlements[d.below.bound.sid];
-      return { key: `bound:${d.below.bound.bid}`, title: 'Taken', why: `You are under ${s?.name ?? 'a castle'}, and not as a guest.`, reward: 'your arms, and the sky', steps: [{ text: 'Get out of the dungeon, and not without your arms', done: false, hint: ST.escapeHint(sp?.below?.stage() ?? null) }] };
+      return { key: `bound:${d.below.bound.bid}`, title: 'Taken', why: `You are under ${s?.name ?? 'a castle'}, and not as a guest.`, reward: 'your arms, and the sky', steps: [{ text: 'Get out of the dungeon', done: false, hint: ST.escapeHint(sp?.below?.stage() ?? null) }] };
     }
     if (d.below?.bound) return null;
     // his own town with the enemy at its gate, and what he has taken on for one of a city's great houses
@@ -2387,7 +2417,7 @@ export class Hero implements C.HeroCore {
     if (d.torch && d.torch <= this.day) { d.torch = undefined; any = true; this.notify('info', 'Your torch has burned down.'); }
     if (d.remedyIn) { d.remedyIn = d.remedyIn > dt ? d.remedyIn - dt : undefined; any = true; }
     if (any) this.rev++;
-    if (this.active()) { this.below.step(dt); this.post.step(dt); }
+    if (this.active()) { this.below.step(dt); if (!d.bond) this.post.step(dt); }
     this.tickT -= dt;
     if (this.tickT > 0 || this.sim.clock.skip) return;
     this.tickT = TICK;
@@ -2401,6 +2431,7 @@ export class Hero implements C.HeroCore {
       if (sp && ST.ensureStory(sp)) ST.storyTick(sp);
       return;
     }
+    if (d.bond) return; // (in irons the country goes on without him: bondage.ts has him)
     if (d.mount === undefined) this.giveHorse(0); // (a run begun before every hero had one)
     if (d.stable === undefined && !underArms(this.sim)) this.ensureLivery(d, b.x, b.z);
     this.placeTick(b.x, b.z);
@@ -2755,6 +2786,7 @@ export function installHero(sim: Simulation, deps: Wave3Deps, opts: HeroOptions 
     if (sp) ST.storyAction(sp, e.option.id);
   }));
   offs.push(sim.events.on('heroFell', () => H.onFell()));
+  offs.push(sim.events.on('news', (n) => { if (H.active()) H.post.heard(n); }));
   offs.push(sim.events.on('fightEnded', (r) => { H.below.fightEnded(r.winner, r.dead); H.onFightEnded(r.id, r.winner, r.dead); if (H.active()) SZ.seizeEnded(H, r); }));
   offs.push(sim.events.on('siege', (e) => { if (e.phase === 'fell') H.onSiegeFell(e.settlement, e.besieger); }));
   offs.push(sim.registerSystem({ name: 'hero.step', phase: 'perStep', order: 70, run: (_c, info) => H.step(info.dt) }));
@@ -2799,6 +2831,7 @@ export function installHero(sim: Simulation, deps: Wave3Deps, opts: HeroOptions 
       if (d) { const on = new Set(Object.values(d.equip)); for (const it of d.bag) { const w = gearKg(it.def); if (on.has(it.uid)) worn += w; else spare += w; } }
       return { worn, spare };
     },
+    gear: () => { const d = H.active() ? H.data() : null; if (!d) return []; const on = new Set(Object.values(d.equip)); return d.bag.filter((i) => itemDef(i.def)).map((i) => ({ uid: i.uid, name: itemName(i), kg: gearKg(i.def), worn: on.has(i.uid), rarity: itemDef(i.def)!.rarity })); },
     noHorse: () => ((H.data()?.mends ?? 0) > H.day ? 'Your horse was hurt: she is at home, and can be ridden again tomorrow.' : null),
     hurtHorse: () => { const d = H.data(); if (d) { d.mends = H.day + 1; H.touch(); } },
     tale: () => (H.active() ? H.tale() : null),
@@ -2826,6 +2859,12 @@ export function installHero(sim: Simulation, deps: Wave3Deps, opts: HeroOptions 
     hire: (kind) => C.hire(H, kind),
     throneStroke: (sid) => H.throneStroke(sid),
     gatesStroke: (sid) => H.gatesStroke(sid),
+    bonded: () => { const r = H.data()?.bond; return r ? { castle: r.sid, place: r.place, lord: r.lord, light: !!r.light } : null; },
+    armsOn: () => armsOn(H),
+    giveUpArms: () => { const k = takeArms(H); H.recompute(); H.touch(); return k; },
+    takeBackArms: (k) => { giveArms(H, k); H.recompute(); H.touch(); },
+    bearing: () => H.below.bond.bearing(),
+    sideOf: (sid) => H.sideOf(sid),
     onStroke: () => !!H.data()?.tasks.some((t) => t.state === 'active' && !!t.ms?.under && t.ms.under.step !== 'drain'),
     men: () => CM.menView(H, H.at(), H.zoneOf(), C.retinueWage(H)),
     order: (who, what) => {

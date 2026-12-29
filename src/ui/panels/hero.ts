@@ -444,7 +444,7 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
     if (!nodes.some((n) => n.id === skillSel)) skillSel = (nodes.find((n) => !cannotTake(holder, n.id)) ?? nodes[0]).id;
     const pct = (x: number, of: number): string => `${(x / of * 100).toFixed(2)}%`;
     const art = h('div.mu-stree-art');
-    art.innerHTML = `<svg viewBox="0 0 ${TREE_W} ${TREE_H}" aria-hidden="true">${treeBackdrop(v.cls, plan, (id) => rank(id) > 0, (p) => !v.peak || v.peak === p)}</svg>`;
+    art.innerHTML = `<svg viewBox="0 0 ${TREE_W} ${TREE_H}" aria-hidden="true">${treeBackdrop(v.cls, plan, (id) => rank(id) > 0, (p) => !v.peak || v.peak === p, v.level)}</svg>`;
     const stage = h('div.mu-stree', null, art);
     for (const s of plan.spots) {
       const n = nodes.find((x) => x.id === s.id)!, r = rank(n.id), full = r >= n.ranks, why = full ? null : cannotTake(holder, n.id);
@@ -459,14 +459,14 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
       el.addEventListener('dblclick', () => { if (!cannotTake(holder, n.id)) say(hero!.learn(n.id)); });
       stage.append(el);
     }
-    for (const c of plan.crowns) stage.append(h('span.mu-stree-head', { class: v.peak && v.peak !== c.path ? 'shut' : '', style: { left: pct(c.x, TREE_W) } }, paths.find((p) => p.id === c.path)!.name));
+    for (const c of plan.lanes) stage.append(h('span.mu-stree-head', { class: v.peak && v.peak !== c.path ? 'shut' : '', style: { left: pct(c.x, TREE_W), top: pct(c.y, TREE_H) } }, paths.find((p) => p.id === c.path)!.name));
     // the words of the one looked at
     const n = nodes.find((x) => x.id === skillSel)!, r = rank(n.id), full = r >= n.ranks, why = full ? null : cannotTake(holder, n.id);
     const ab = n.ability ? abilityDef(n.ability) : undefined, path = paths.find((p) => p.id === n.path);
     const side = h('div.mu-stree-side', null,
       h('div.mu-stree-pts', null, h('b', null, String(v.points)), h('span', null, v.points === 1 ? 'point to spend' : 'points to spend')),
       h('div.mu-stree-card', null,
-        h('div.mu-small.mu-dim', null, path ? `${path.name} · ${n.tier === 6 ? 'the crown' : n.tier === 5 ? 'mastery' : n.tier >= 3 ? 'the peak' : 'the bough'}` : 'The roots'),
+        h('div.mu-small.mu-dim', null, path ? `${path.name} · ${n.tier === 6 ? 'crown' : n.tier === 5 ? 'mastery' : n.tier === 4 ? 'peak' : `tier ${n.tier}`}` : 'Basics'),
         h('h4', null, n.name), h('div.mu-stree-pips', null, ...Array.from({ length: n.ranks }, (_, i) => h('i', { class: i < r ? 'on' : '' }))),
         h('p', null, n.desc.replace(/^[A-Z]: /, '').replace(/^./, (c) => c.toUpperCase())),
         ab ? h('p.mu-small', null, h('b', null, `${ab.name}: `), ab.desc) : null,
@@ -474,7 +474,7 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
         button(full ? 'Mastered' : r ? 'Learn another rank' : 'Learn', { icon: full ? 'check' : why ? 'lock' : 'sparkle', variant: 'primary', disabled: !!why || full, onClick: () => say(hero!.learn(n.id)) }),
         why ? h('p.mu-small.mu-bad', null, why) : null),
       path ? h('p.mu-small.mu-dim.mu-ital', null, path.blurb) : null,
-      h('p.mu-small.mu-dim', null, v.peak ? `You climbed the ${paths.find((p) => p.id === v.peak)?.name} bough: the tops of the others are closed.` : 'You can climb only one bough to its top. The low branches are open to all.'),
+      h('p.mu-small.mu-dim', null, v.peak ? `You follow the ${paths.find((p) => p.id === v.peak)?.name} path: the others are closed from tier 3 on.` : 'Tiers 1 and 2 of every path are open to you. From tier 3 on you follow one path only.'),
       button('Unlearn everything', { size: 'small', icon: 'refresh', variant: 'ghost', disabled: !v.here.abbey, tip: v.here.abbey ? 'A night\'s vigil, 20d a level' : 'At a church or an abbey, 20d a level', onClick: () => say(hero!.respec()) }));
     return [h('div.mu-streewrap', null, h('div.mu-stree-main', null, stage), side)];
   };
@@ -753,7 +753,7 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
     out.push(heading('What the birds brought', 'quill'));
     if (!p.letters.length) out.push(empty('Nothing yet.', { icon: 'scroll' }));
     for (const l of p.letters) out.push(h('div.mu-card', { style: { padding: '7px 11px', margin: '4px 0' } },
-      h('div.mu-small.mu-dim', null, `From ${l.from} · ${sinceWord(sim.absDay - l.day)}`, fresh.has(l.id) ? ' ' : null, fresh.has(l.id) ? chip('new', 'gold') : null), h('div', null, l.text)));
+      h('div.mu-small.mu-dim', null, `From ${l.from} · ${sinceWord(sim.absDay - l.day)}`, fresh.has(l.id) ? ' ' : null, fresh.has(l.id) ? chip('new', 'gold') : null), ...l.text.split('\n\n').map((t) => h('p', { style: { margin: '3px 0 6px' } }, t))));
     return out;
   };
 

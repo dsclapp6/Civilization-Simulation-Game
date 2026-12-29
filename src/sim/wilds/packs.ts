@@ -7,6 +7,7 @@ import { GOODS } from '../economy/data';
 import { parseItemKey } from '../economy/types';
 import type { Simulation } from '../sim';
 import type { Wave3Deps } from '../wave3deps';
+import { loadPace } from '../load';
 
 /** Bits of what is seen on a horse: her saddle, a rolled tent, saddlebags, full sacks over them, spare arms. */
 export const LOAD = { saddle: 1, tent: 2, bags: 4, sacks: 8, arms: 16 } as const;
@@ -17,7 +18,16 @@ export const HORSE_CARRIES = 95;
 /** How near the horse must stand for what is on her to be at hand (m). */
 const AT_HAND = 45;
 
-export interface PackSave { /** Goods on the horse, by item key. */ load?: Record<string, number>; /** The spare harness is on her too. */ spare?: boolean }
+export interface PackSave {
+  /** Goods on the horse, by item key. */ load?: Record<string, number>;
+  /** (Older saves: all the spare harness is on her.) */ spare?: boolean;
+  /** The spare pieces of harness that are on her, by their uid. */ arms?: number[];
+}
+/** One line of the saddlebags' page: a kind of goods, or a piece of harness, on him or on her. */
+export interface PackRow { id: string; name: string; n: number; /** kg of one. */ kg: number; gear?: boolean; rarity?: string }
+export interface PackView { mine: PackRow[]; hers: PackRow[]; kgMine: number; capMine: number; kgHers: number; capHers: number; /** × his pace on foot, and hers, for it. */ paceMine: number; paceHers: number }
+/** How near he must stand to put a hand in the bags (m). */
+const REACH = 5;
 
 export class Packs {
   constructor(
@@ -28,11 +38,23 @@ export class Packs {
   goods(): Record<string, number> { return (this.save().load ??= {}); }
   private kg(bag: Record<string, number>): number { let w = 0; for (const k in bag) w += (GOODS[parseItemKey(k).good]?.weight ?? 0) * bag[k]; return w; }
   private worn() { return this.sim.services.hero?.burden?.() ?? { worn: 0, spare: 0 }; }
+  private gear() { return (this.sim.services.hero?.gear?.() ?? []).filter((g) => !g.worn); }
+  /** The uids of the pieces that are on her. */
+  private arms(): number[] {
+    const s = this.save();
+    if (s.spare) { s.arms = this.gear().map((g) => g.uid); delete s.spare; }
+    return (s.arms ??= []);
+  }
+  private armsKg(): number { const on = this.arms(); let w = 0; if (on.length) for (const g of this.gear()) if (on.includes(g.uid)) w += g.kg; return w; }
+  /** Is this piece on the horse? */
+  has(uid: number): boolean { return this.arms().includes(uid) && this.gear().some((g) => g.uid === uid); }
+  /** What spare harness he carries himself (kg). */
+  onHim(): number { return Math.max(0, this.worn().spare - this.armsKg()); }
   /** What she carries, without her rider (kg). */
-  weight(): number { return this.kg(this.goods()) + (this.save().spare ? Math.min(45, this.worn().spare) : 0); }
+  weight(): number { return this.kg(this.goods()) + this.armsKg(); }
 
   /** × her pace, for what is on her and the harness on her rider: a tent and mail cost her a sixth, a full load and plate a third. */
-  pace(): number { return clamp(1 - this.weight() * 0.0027 - this.worn().worn * 0.0036, 0.64, 1); }
+  pace(): number { return clamp(1 - this.weight() * 0.0027 - this.worn().worn * 0.0036 - this.onHim() * 0.0018, 0.6, 1); }
   /** × a man's own pace on foot in the harness he wears (he hardly feels a jack; plate he does). */
   stride(): number { return clamp(1 - Math.max(0, this.worn().worn - 6) * 0.0052, 0.86, 1); }
 
@@ -44,7 +66,7 @@ export class Packs {
     if (tent) m |= LOAD.tent;
     if (rest > 0.5) m |= LOAD.bags;
     if (rest > 22) m |= LOAD.sacks;
-    if (this.save().spare && this.worn().spare > 1) m |= LOAD.arms;
+    if (this.armsKg() > 1) m |= LOAD.arms;
     return m;
   }
 
@@ -95,9 +117,9 @@ export class Packs {
     const me = this.me(), a = (this.deps.zone?.animals?.() ?? []).find((q) => q.id === target.id);
     if (!me || !a || a.kind !== 'horse' || a.owner !== me.household) return;
     const opt = (o: Partial<ActionOption> & Pick<ActionOption, 'id' | 'label' | 'seconds'>): void => { out.push({ provider: 'wilds', category: 'use', target, enabled: true, range: 3.2, priority: 5, ...o }); };
-    const heavy = this.heavy(), spare = !this.save().spare && this.worn().spare > 1;
+    const heavy = this.heavy(), spare = this.onHim() > 1;
     if (heavy.length || spare) {
-      const kg = heavy.reduce((w, [k, n]) => w + (GOODS[parseItemKey(k).good]?.weight ?? 0) * n, 0) + (spare ? this.worn().spare : 0);
+      const kg = heavy.reduce((w, [k, n]) => w + (GOODS[parseItemKey(k).good]?.weight ?? 0) * n, 0) + (spare ? this.onHim() : 0);
       opt({ id: 'wilds.load', label: 'Load your horse', seconds: 1.4, anim: 'work_lift', preview: `${Math.round(kg)} kg off your back: she goes the slower for it` });
     }
     if (this.weight() > 0.1) opt({ id: 'wilds.unload', label: 'Take the load off her', seconds: 1.4, anim: 'work_lift', priority: 4, preview: `${Math.round(this.weight())} kg on her now` });
@@ -120,7 +142,8 @@ export class Packs {
         me.inventory[k] -= n;
         if (me.inventory[k] <= 1e-6) delete me.inventory[k];
       }
-      this.save().spare = true;
+      const on = this.arms();
+      for (const p of this.gear()) if (!on.includes(p.uid)) { if (p.kg > room + 1e-6) { left = true; continue; } room -= p.kg; on.push(p.uid); }
       this.sim.state.touch(me);
       this.touched();
       return { ok: true, message: left ? 'She can bear no more.' : 'You tie it all down behind the saddle.' };
@@ -136,10 +159,72 @@ export class Packs {
       g[k] -= n;
       if (g[k] <= 1e-6) delete g[k];
     }
-    this.save().spare = false;
+    this.save().arms = [];
     this.sim.state.touch(me);
     this.touched();
     return { ok: true, message: left ? 'You can carry no more: the rest stays on her.' : undefined };
+  }
+
+  // ---- the saddlebags, opened (docs/HERO.md §Saddlebags): one thing at a time, from him to her and back ----
+
+  /** Why the bags cannot be opened, or null. */
+  shut(): string | null {
+    const me = this.me();
+    if (!me || me.death) return 'Not now.';
+    if (this.deps.player?.mounted?.()) return 'Get down first: the bags are behind you.';
+    if (this.sim.services.combat?.isFighting(me.id)) return 'Not in the middle of a fight.';
+    if (this.atHand(REACH)) return null;
+    return this.atHand(9999) || this.sim.services.hero?.mount?.() ? 'Your horse is not beside you.' : 'You have no horse.';
+  }
+
+  view(): PackView {
+    const me = this.me(), inv = me ? this.deps.economy.inventory(me.id) : null, on = this.arms();
+    const eq = new Set(Object.values(inv?.equipment ?? {}).filter(Boolean) as string[]);
+    const rows = (bag: Record<string, number>): PackRow[] => Object.entries(bag)
+      .filter(([k, n]) => n >= 0.99 && !eq.has(k) && !!GOODS[parseItemKey(k).good] && GOODS[parseItemKey(k).good].category !== 'livestock')
+      .map(([k, n]) => ({ id: `good:${k}`, name: GOODS[parseItemKey(k).good].name, n: Math.floor(n + 1e-6), kg: GOODS[parseItemKey(k).good].weight ?? 0 }));
+    const gear = (hers: boolean): PackRow[] => this.gear().filter((g) => on.includes(g.uid) === hers).map((g) => ({ id: `gear:${g.uid}`, name: g.name, n: 1, kg: g.kg, gear: true, rarity: g.rarity }));
+    const heavyFirst = (a: PackRow, b: PackRow): number => Number(!!b.gear) - Number(!!a.gear) || b.kg * b.n - a.kg * a.n || a.name.localeCompare(b.name);
+    const kgMine = (inv?.weight ?? 0) + this.onHim(), capMine = inv?.capacity ?? 0;
+    return {
+      mine: [...gear(false), ...rows(me?.inventory ?? {})].sort(heavyFirst), hers: [...gear(true), ...rows(this.goods())].sort(heavyFirst),
+      kgMine, capMine, kgHers: this.weight(), capHers: HORSE_CARRIES, paceMine: loadPace(kgMine, capMine) * this.stride(), paceHers: this.pace(),
+    };
+  }
+
+  /** `n` of a thing from him to her, or back. */
+  move(id: string, to: 'horse' | 'man', n = 1): { ok: boolean; reason?: string } {
+    const why = this.shut(), me = this.me();
+    if (why || !me) return { ok: false, reason: why ?? 'Not now.' };
+    const at = id.indexOf(':'), ref = id.slice(at + 1);
+    if (id.slice(0, at) === 'gear') {
+      const uid = Number(ref), on = this.arms(), g = this.gear().find((x) => x.uid === uid);
+      if (!g) return { ok: false, reason: 'You are wearing it.' };
+      if (to === 'horse') {
+        if (on.includes(uid)) return { ok: true };
+        if (this.weight() + g.kg > HORSE_CARRIES) return { ok: false, reason: 'She can bear no more.' };
+        on.push(uid);
+      } else this.save().arms = on.filter((x) => x !== uid);
+    } else {
+      const from = to === 'horse' ? me.inventory : this.goods(), into = to === 'horse' ? this.goods() : me.inventory;
+      const kg = Math.max(0.001, GOODS[parseItemKey(ref).good]?.weight ?? 0.1), inv = this.deps.economy.inventory(me.id);
+      const room = to === 'horse' ? HORSE_CARRIES - this.weight() : inv.capacity - inv.weight;
+      const k = Math.min(n, Math.floor((from[ref] ?? 0) + 1e-6), Math.floor(room / kg + 1e-6));
+      if (k < 1) return { ok: false, reason: to === 'horse' ? 'She can bear no more.' : 'You can carry no more.' };
+      from[ref] -= k;
+      if (from[ref] <= 1e-6) delete from[ref];
+      into[ref] = (into[ref] ?? 0) + k;
+    }
+    this.sim.state.touch(me);
+    this.touched();
+    return { ok: true };
+  }
+  /** Everything heavy on her, or everything back. */
+  shift(to: 'horse' | 'man'): { ok: boolean; reason?: string } {
+    const why = this.shut();
+    if (why) return { ok: false, reason: why };
+    const r = this.complete({ id: to === 'horse' ? 'wilds.load' : 'wilds.unload' } as ActionOption, 1);
+    return { ok: !!r?.ok, reason: r?.message };
   }
 
   /** The colour of his trappers (the player's arms, set by the controller). */

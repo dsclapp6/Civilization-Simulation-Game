@@ -2072,8 +2072,8 @@ function askFor(st: Step | undefined): Role | null { return st?.k === 'talk' ? s
 
 /** How far he has got with leaving a dungeon, and what is next. */
 export function escapeHint(s: 'cell' | 'gear' | 'out' | null): string {
-  return s === 'cell' ? 'E on the door calls the gaoler: he can be talked to, and tricked. Somebody in the next cell knows him. Look at the walls, too.'
-    : s === 'gear' ? 'Your arms are in the chest in the guardroom. The others down here would come with you, if somebody opened their doors.'
+  return s === 'cell' ? 'E on the door calls the gaoler: he can be talked to, and tricked. The one in the next cell knows when the watch is thin. Look at the wall behind the straw, too.'
+    : s === 'gear' ? 'Your arms are in the chest in the guardroom. Fetch them, or go without: the drain leads out, and they will still be there another night.'
     : 'The stair goes up to the castle yard. Where there is a drain, it goes out under the wall.';
 }
 

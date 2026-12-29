@@ -18,6 +18,35 @@ function wrap(b: MeshBuilder, rows: readonly Ring[]): void {
   b.loft(rings, { seg: 8 });
 }
 
+const IRON = 0x4a4744, IRON_D = 0x35322f;
+/** Irons: a broad cuff on each wrist (and ankle), and what is left of a chain hanging from it, link by link. The chain hangs from one limb
+ *  only, so it never has to stretch between two that move. */
+export function addIrons(b: MeshBuilder, look: CharacterLook, d: HumanDims): void {
+  const on = look.irons ?? 0;
+  if (!on) return;
+  const H = d.H, g = d.girth;
+  const cuff = (x: number, y: number, z: number, r: number, h: number, bone: number): void => {
+    b.flag(MAT.steel);
+    b.loft([
+      { y: y - h, rx: r * 0.92, rz: r * 0.92, x, z, b: bone, c: IRON_D }, { y: y - h * 0.9, rx: r * 1.08, rz: r * 1.08, x, z, b: bone, c: IRON },
+      { y: y + h * 0.9, rx: r * 1.08, rz: r * 1.08, x, z, b: bone, c: IRON }, { y: y + h, rx: r * 0.92, rz: r * 0.92, x, z, b: bone, c: IRON_D },
+    ], { seg: 8 });
+  };
+  const links = (x: number, y: number, z: number, n: number, bone: number): void => {
+    b.flag(MAT.steel); b.color(IRON); b.bind(bone);
+    for (let i = 0; i < n; i++) { const wide = i % 2 === 0; b.box(x, y - (i + 0.5) * 0.017 * H, z, (wide ? 0.014 : 0.005) * H, 0.021 * H, (wide ? 0.005 : 0.014) * H); }
+  };
+  const wy = d.shoulderY - d.upperArm - d.foreArm;
+  for (const s of [1, -1]) {
+    cuff(s * d.shoulderX, wy + 0.022 * H, -0.004 * H, 0.0275 * H * g, 0.013 * H, s > 0 ? HB.faL : HB.faR);
+    links(s * d.shoulderX, wy + 0.012 * H, 0.028 * H * g, 5, s > 0 ? HB.faL : HB.faR);
+    if (on > 1) {
+      cuff(s * d.hipX, d.ankleY + 0.034 * H, 0, 0.031 * H * g, 0.014 * H, s > 0 ? HB.shL : HB.shR);
+      links(s * d.hipX - s * 0.032 * H * g, d.ankleY + 0.028 * H, 0, 3, s > 0 ? HB.shL : HB.shR);
+    }
+  }
+}
+
 /** `torsoAt(y)`: the torso cross-section at height y (its bone, half-widths and centre), grown a little by the caller. */
 export function addBandages(b: MeshBuilder, look: CharacterLook, d: HumanDims, torsoAt: (y: number) => Ring): void {
   const mask = look.bandages ?? 0;

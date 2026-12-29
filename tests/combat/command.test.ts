@@ -275,8 +275,9 @@ describe('the player\'s orders', () => {
     const pf = b.r.combat.arena.player!;
     // the player walks 30 m, the men come after
     const body = b.r.player!.body()!;
-    for (let i = 0; i < 20 * 30; i++) {
-      b.r.player!.setInput({ forward: 1, right: 0, cameraYaw: body.yaw, sprint: false, walk: false, interact: false, interactHeld: 0, mount: false, dodge: false, cancel: false, attack: false, block: false });
+    // (then he stands a few seconds: whoever had to go round something is with him again)
+    for (let i = 0; i < 20 * 38; i++) {
+      b.r.player!.setInput({ forward: i < 20 * 30 ? 1 : 0, right: 0, cameraYaw: body.yaw, sprint: false, walk: false, interact: false, interactHeld: 0, mount: false, dodge: false, cancel: false, attack: false, block: false });
       b.r.sim.step(SIM_DT);
     }
     const c = centre(b, b.a);

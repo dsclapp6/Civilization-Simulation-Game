@@ -6,6 +6,7 @@ import { CHAIN, formOf, nextMove, styleOf, type Move, type Style, type Throw } f
 import type { MoveResult, NavApi, ZoneAgent, ZoneAnimal, ZoneApi } from '../agents/types';
 import type { AnimalKind } from '../core/domain';
 import { angleDiff, clamp, dist, hash3, yawTo, type P2 } from '../core/math';
+import { RIDER_COATS } from '../agents/pace';
 import type { Rng } from '../core/rng';
 import type { AnimalDrawItem, AnimState, CharacterDrawItem, FloatText, HeldItem, SiegeWorkDrawItem } from '../core/view';
 import type { SimContext } from '../sim/context';
@@ -1920,7 +1921,7 @@ export class Arena {
     const charging = f.st === S.Charge;
     const sp = f.speed;
     const gait = charging || sp > 6.5 ? 'gallop' : sp > 2.6 ? 'trot' : sp > 0.15 ? 'walk' : 'idle';
-    const m = d.mount ?? (d.mount = { coat: hash3(f.key, 41) % 6, anim: gait, animTime: 0 });
+    const m = d.mount ?? (d.mount = { coat: RIDER_COATS[hash3(f.key, 41) % RIDER_COATS.length], anim: gait, animTime: 0 });
     f.coat = m.coat;
     m.anim = f.rearT > 0 ? 'rear' : gait;
     m.animTime = f.animT;

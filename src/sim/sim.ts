@@ -47,7 +47,8 @@ export interface CommandMap {
   pause: unknown;
   resume: unknown;
   togglePause: unknown;
-  sleep: unknown;
+  /** Until dawn, or for so many hours, or until a day (absDay). */
+  sleep: { hours?: number; until?: number };
   waitUntil: { until: WaitUntil };
   cancelSkip: unknown;
   setActionTime: { on: boolean };
@@ -107,6 +108,10 @@ export class Simulation implements SimContext {
   readonly store: SaveStore | null;
   /** Wave 2 sets this: fast speeds and skips are refused while a hostile is near the player. */
   hostileNear: () => boolean = () => false;
+
+  /** Asked hour by hour while he sleeps: is there something that would wake him (sim/hero/below.ts)? */
+  stir: () => boolean = () => false;
+  private sleptFrom = 0;
 
   private readonly handlers = new Map<string, CommandHandler>();
   private readonly hooks: ClockHooks;
@@ -335,7 +340,9 @@ export class Simulation implements SimContext {
 
   private restPlayer(): void {
     const p = this.state.persons.get(this.state.run.playerId);
-    if (p && !p.death) { p.needs.rest = 1; this.state.touch(p); }
+    // (seven hours make a night; a nap gives its share of one)
+    const share = Math.min(1, (this.clock.absDay - this.sleptFrom) * 24 / 7);
+    if (p && !p.death) { p.needs.rest = Math.min(1, share > 0.7 ? 1 : p.needs.rest + share); this.state.touch(p); }
   }
 
   // ---- commands ----
@@ -379,14 +386,17 @@ export class Simulation implements SimContext {
     });
     this.registerCommand('togglePause', () => this.dispatch(this.clock.paused ? { type: 'resume' } : { type: 'pause' }));
     this.registerCommand('setActionTime', (c) => { this.clock.setActionTime(c.on); if (c.on && this.clock.speed > 1) this.clock.setSpeed(1); return ok(); });
-    this.registerCommand('sleep', () => {
+    this.registerCommand('sleep', (c) => {
       if (!alive()) return no('not alive');
       if (this.hostileNear()) return no('cannot sleep with enemies near');
       if (this.state.clock.actionTime) return no('not during action');
-      const target = nextTimeOfDay(this.clock.absDay, 'dawn');
+      const now = this.clock.absDay, target = c.until !== undefined ? c.until : c.hours ? now + c.hours / 24 : nextTimeOfDay(now, 'dawn');
+      if (target <= now) return no('that time has passed');
+      const label = c.hours ? `Sleep ${c.hours === 1 ? 'an hour' : `${c.hours} hours`}` : c.until !== undefined ? 'Sleep' : 'Sleep until dawn';
+      this.sleptFrom = now;
       this.clock.resume();
-      this.clock.startSkip('sleep', 'Sleep until dawn', target);
-      this.events.emit('skip', { phase: 'start', kind: 'sleep', label: 'Sleep until dawn' });
+      this.clock.startSkip('sleep', label, target, () => this.stir());
+      this.events.emit('skip', { phase: 'start', kind: 'sleep', label });
       return ok();
     });
     this.registerCommand('waitUntil', (c) => {

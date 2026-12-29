@@ -1,55 +1,56 @@
-// The class tree drawn as a tree (docs/HERO.md §Skills): the trunk's skills are its roots, the three paths its boughs, the first two
-// tiers low on the bough, the peak where it narrows, Mastery and the Crown among the leaves. What is learned is lit with sap from the
-// root up; what may be learned now glows; the rest is bare wood with a lock on it. The layout is pure (tests/ui/skillTree.test.ts).
+// The class skills as a progression chart (docs/HERO.md §Skills): it reads from left to right. First the basics, one under another; then a
+// lane for each of the three paths, a column for each tier with the level it opens at over it. What is learned is lit, and so is the line
+// that leads to it; what can be learned now glows; the rest waits. The layout is pure (tests/ui/skillTree.test.ts).
+import { tierLevel } from '../../sim/hero/progress';
 import type { HeroClass, SkillNode, Stats } from '../../sim/hero/types';
 import type { IconName } from '../core/icons';
 
-export const TREE_W = 1240;
-export const TREE_H = 690;
-/** Where the ground lies (y): roots under it, boughs above. */
-export const GROUND_Y = 556;
-const FORK: P = { x: TREE_W / 2, y: 470 };
+export const TREE_W = 1480;
+export const TREE_H = 640;
+/** The band with the levels, over the chart. */
+const HEAD = 56;
+/** Where the basics' lines come together before the three lanes part. */
+const BUS = 172;
+/** From this tier on only one path can be followed. */
+const ONE_PATH = 3;
 
 interface P { x: number; y: number }
 export interface TreeSpot extends P { id: string; tier: number; path: string; r: number }
 export interface TreeLimb { d: string; path: string; tier: number; w: number; from: string; to: string }
-export interface TreePlan { spots: TreeSpot[]; limbs: TreeLimb[]; crowns: Array<P & { path: string }> }
+export interface TreeLane extends P { path: string; top: number; h: number }
+export interface TreePlan { spots: TreeSpot[]; limbs: TreeLimb[]; lanes: TreeLane[]; /** The middle of each tier's column. */ cols: number[] }
 
-/** The height of each tier's row on a bough. */
-const TIER_Y = [0, 440, 362, 284, 212, 140, 68];
-/** How far a bough has leaned out by each tier. */
-const LEAN = [0, 0.5, 0.78, 0.94, 1, 1, 0.97];
+const colX = (t: number): number => (t === 0 ? 80 : 275 + (t - 1) * 221);
 
 export function treePlan(nodes: readonly SkillNode[], paths: readonly { id: string }[]): TreePlan {
-  const spots: TreeSpot[] = [], limbs: TreeLimb[] = [], crowns: TreePlan['crowns'] = [];
-  const roots = nodes.filter((n) => !n.path);
-  const gap = Math.min(176, (TREE_W - 180) / Math.max(1, roots.length - 1));
-  roots.forEach((n, i) => {
-    const off = i - (roots.length - 1) / 2;
-    const s: TreeSpot = { id: n.id, tier: 0, path: '', r: 25, x: TREE_W / 2 + off * gap, y: 626 - Math.abs(off) * 7 };
+  const spots: TreeSpot[] = [], limbs: TreeLimb[] = [], lanes: TreeLane[] = [];
+  const mid = HEAD + (TREE_H - HEAD) / 2;
+  const basics = nodes.filter((n) => !n.path), gap = (TREE_H - HEAD) / Math.max(1, basics.length);
+  basics.forEach((n, i) => {
+    const s: TreeSpot = { id: n.id, tier: 0, path: '', r: 23, x: colX(0), y: HEAD + gap * (i + 0.5) - 6 };
     spots.push(s);
-    limbs.push({ d: `M${s.x},${s.y} C${s.x},${s.y - 42} ${FORK.x + off * 14},${GROUND_Y + 22} ${FORK.x + off * 5},${GROUND_Y - 22}`, path: '', tier: 0, w: 11 - Math.abs(off) * 1.4, from: n.id, to: '' });
+    limbs.push({ d: `M${s.x},${s.y} H${BUS} V${mid}`, path: '', tier: 0, w: 5, from: n.id, to: '' });
   });
+  const h = (TREE_H - HEAD) / Math.max(1, paths.length);
   paths.forEach((p, i) => {
-    const side = i - (paths.length - 1) / 2, reach = side * 415;
+    const top = HEAD + i * h, c = top + h / 2 + 4;
+    lanes.push({ path: p.id, x: BUS + 22, y: top + 20, top, h });
     let last: TreeSpot[] = [];
     for (let t = 1; t <= 6; t++) {
       const row = nodes.filter((n) => n.path === p.id && n.tier === t);
-      const cx = TREE_W / 2 + reach * LEAN[t];
-      const here = row.map((n, k): TreeSpot => ({ id: n.id, tier: t, path: p.id, r: t === 6 ? 30 : t === 4 ? 27 : 23, x: cx + (k - (row.length - 1) / 2) * 172, y: TIER_Y[t] + (k % 2) * 6 }));
+      if (!row.length) continue;
+      const here = row.map((n, k): TreeSpot => ({ id: n.id, tier: t, path: p.id, r: t === 6 ? 30 : t === 4 ? 27 : 23, x: colX(t), y: c + (k - (row.length - 1) / 2) * 90 }));
       for (const s of here) {
-        const from: P[] = last.length ? last : [FORK];
-        for (const f of from) {
-          const my = (f.y + s.y) / 2;
-          limbs.push({ d: `M${f.x},${f.y} C${f.x},${my} ${s.x},${my} ${s.x},${s.y}`, path: p.id, tier: t, w: Math.max(3, 15 - t * 2 - (row.length > 1 ? 2 : 0)), from: (f as TreeSpot).id ?? '', to: s.id });
+        for (const f of last.length ? last : [{ x: BUS, y: mid, id: '' }]) {
+          const bend = last.length ? (f.x + s.x) / 2 : BUS;
+          limbs.push({ d: `M${f.x},${f.y} H${bend} V${s.y} H${s.x}`, path: p.id, tier: t, w: 5, from: f.id, to: s.id });
         }
       }
       spots.push(...here);
-      if (here.length) last = here;
+      last = here;
     }
-    crowns.push({ path: p.id, x: TREE_W / 2 + reach, y: 120 });
   });
-  return { spots, limbs, crowns };
+  return { spots, limbs, lanes, cols: [0, 1, 2, 3, 4, 5, 6].map(colX) };
 }
 
 const STAT_ICON: Partial<Record<keyof Stats, IconName>> = {
@@ -63,22 +64,24 @@ export function nodeIcon(n: SkillNode): IconName {
   return (first && STAT_ICON[first]) || 'star';
 }
 
-/** The leaves and the ground behind the skills: one still picture for a class, as SVG markup. */
-export function treeBackdrop(cls: HeroClass, plan: TreePlan, lit: (id: string) => boolean, open: (path: string) => boolean): string {
-  let seed = cls.charCodeAt(0) * 7919 + cls.length * 131;
-  const rnd = (): number => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
-  const c = TREE_W / 2;
-  const out: string[] = [];
-  for (const k of plan.crowns) {
-    const alive = open(k.path);
-    for (let i = 0; i < 34; i++) {
-      const a = rnd() * 6.283, r = Math.sqrt(rnd());
-      out.push(`<ellipse class="mu-stree-leaf${alive ? '' : ' bare'}" cx="${(k.x + Math.cos(a) * r * 188).toFixed(0)}" cy="${(k.y + 40 + Math.sin(a) * r * 130).toFixed(0)}" rx="${(30 + rnd() * 34).toFixed(0)}" ry="${(18 + rnd() * 20).toFixed(0)}" style="opacity:${(0.1 + rnd() * 0.16).toFixed(2)}"/>`);
-    }
-  }
-  out.push(`<path class="mu-stree-soil" d="M-700,${GROUND_Y + 6} L0,${GROUND_Y} C${c * 0.5},${GROUND_Y - 16} ${c * 0.8},${GROUND_Y + 8} ${c},${GROUND_Y - 4} S${c * 1.6},${GROUND_Y + 12} ${TREE_W},${GROUND_Y - 6} L${TREE_W + 700},${GROUND_Y} V${TREE_H + 40} H-700 Z"/>`);
-  out.push(`<path class="mu-stree-trunk" d="M${c - 44},${GROUND_Y + 14} C${c - 22},${GROUND_Y - 24} ${c - 20},${FORK.y + 40} ${c - 17},${FORK.y - 6} L${c + 17},${FORK.y - 6} C${c + 20},${FORK.y + 40} ${c + 22},${GROUND_Y - 24} ${c + 44},${GROUND_Y + 14} Z"/>`);
-  for (const l of plan.limbs) out.push(`<path class="mu-stree-limb" d="${l.d}" stroke-width="${l.w.toFixed(1)}"/>`);
-  for (const l of plan.limbs) if (l.to ? lit(l.to) && (!l.from || lit(l.from)) : lit(l.from)) out.push(`<path class="mu-stree-sap" d="${l.d}" stroke-width="${Math.max(2, l.w * 0.34).toFixed(1)}"/>`);
+const TIERS = ['Basics', 'Tier 1', 'Tier 2', 'Tier 3', 'Peak', 'Mastery', 'Crown'];
+
+/** The columns, the lanes and the lines behind the skills, as SVG markup. */
+export function treeBackdrop(cls: HeroClass, plan: TreePlan, lit: (id: string) => boolean, open: (path: string) => boolean, level = 1): string {
+  const out: string[] = [`<g class="mu-stree-${cls}">`];
+  const edge = (t: number): number => (t <= 0 ? 0 : t === 1 ? BUS : t > 6 ? TREE_W : (plan.cols[t - 1] + plan.cols[t]) / 2);
+  plan.lanes.forEach((l, i) => out.push(`<rect class="mu-stree-lane l${i}${open(l.path) ? '' : ' shut'}" x="${BUS}" y="${l.top}" width="${TREE_W - BUS}" height="${l.h}"/>`));
+  plan.cols.forEach((x, t) => {
+    const here = level >= tierLevel(t), a = edge(t), w = edge(t + 1) - a;
+    if (!here) out.push(`<rect class="mu-stree-later" x="${a}" y="${HEAD}" width="${w}" height="${TREE_H - HEAD}"/>`);
+    out.push(`<rect class="mu-stree-col${here ? ' on' : ''}" x="${a + 1}" y="0" width="${w - 2}" height="${HEAD - 4}"/>`);
+    out.push(`<text class="mu-stree-tier${here ? ' on' : ''}" x="${t === 0 ? BUS / 2 : a + w / 2}" y="22">${TIERS[t]}</text>`);
+    out.push(`<text class="mu-stree-level${here ? ' on' : ''}" x="${t === 0 ? BUS / 2 : a + w / 2}" y="42">${t === 0 ? 'open to all' : `level ${tierLevel(t)}`}</text>`);
+  });
+  const g = edge(ONE_PATH);
+  out.push(`<path class="mu-stree-gate" d="M${g},${HEAD} V${TREE_H}"/>`);
+  for (const l of plan.limbs) out.push(`<path class="mu-stree-limb" d="${l.d}" stroke-width="${l.w}"/>`);
+  for (const l of plan.limbs) if (l.to ? lit(l.to) && (!l.from || lit(l.from)) : lit(l.from)) out.push(`<path class="mu-stree-sap" d="${l.d}" stroke-width="${l.w - 1}"/>`);
+  out.push('</g>');
   return out.join('');
 }

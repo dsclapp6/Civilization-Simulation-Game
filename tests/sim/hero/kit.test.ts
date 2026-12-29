@@ -30,7 +30,7 @@ function rig(seed: string) {
 
 describe('the quick menu', () => {
   it('lists what is in the bag and nothing else; a bandage stops the blood and mends, one at a time', () => {
-    const { hero, me } = rig('quick-1');
+    const { hero, me, sim, player } = rig('quick-1');
     const has = (id: string) => hero.quick!().find((q) => q.id === id);
     // three in every pack from the start; without them there is nothing to put on
     expect(has('heal:bandage')).toMatchObject({ n: 3 });
@@ -45,6 +45,10 @@ describe('the quick menu', () => {
     // not two at once
     expect(hero.useQuick!('heal:bandage').ok).toBe(false);
     expect(has('eat:roast_meat')).toBeTruthy();
+    // his hands are at the linen for a moment: the meat waits
+    expect(hero.useQuick!('eat:roast_meat')).toMatchObject({ ok: false, reason: 'Your hands are not free' });
+    for (let i = 0; i < 60; i++) { sim.step(0.05); player.frame?.(0.05); }
+    me.needs.hunger = 0.3;
     expect(hero.useQuick!('eat:roast_meat').ok).toBe(true);
     expect(me.inventory.roast_meat ?? 0).toBe(0);
     expect(me.needs.hunger).toBeGreaterThan(0.3);

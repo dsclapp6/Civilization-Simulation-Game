@@ -57,6 +57,8 @@ interface CutParams {
 
 const MAX_HOLES = 6;
 const LEAF_T = 0.07;
+/** How far an outer leaf hangs before the wall's face: before the dark painted in the doorway (parts.ts, 2 cm), or a shut door looks like a hole. */
+const PROUD = 0.07;
 
 /** A building model's own materials back, when its inside is no longer drawn. */
 function giveBack(model: THREE.Object3D): void {
@@ -88,7 +90,7 @@ function applyCut(p: CutParams | null): void {
 }
 
 /** A door's leaf, of one shape, in a frame where x runs from the hinge (0) to the free edge (1), y up, z through its thickness. */
-function leafGeometry(shape: 'flat' | 'round' | 'pointed' | 'tudor' | 'bars', aspect: number): THREE.BufferGeometry {
+function leafGeometry(shape: 'flat' | 'round' | 'pointed' | 'tudor' | 'bars' | 'plug' | 'rubble', aspect: number): THREE.BufferGeometry {
   const b = new MeshBuilder(7);
   b.layer = Layer.Detail;
   b.flags = F.NoAO | F.Burn;
@@ -99,6 +101,18 @@ function leafGeometry(shape: 'flat' | 'round' | 'pointed' | 'tudor' | 'bars', as
     for (const y of [0.02, 0.36, 0.62, 0.97]) b.box(0, y - 0.018, -0.026, 1, y + 0.018, 0.026, 0xc4c4c4);
     // the lock
     b.box(0.8, 0.44, -0.06, 0.98, 0.54, 0.06, iron);
+    const g = b.toGeometry({ mat: 0, surf: true, aoHeight: 0 })!;
+    g.computeBoundingSphere();
+    return g;
+  }
+  if (shape === 'plug' || shape === 'rubble') {
+    // the loose stones of a wall (InteriorPlan.plug): in their hole, a finger proud of it and with nothing between them but dust; or lying where he pushed them
+    const S: [number, number, number, number][] = [[-0.01, 0, 0.57, 0.48], [0.57, 0, 1.01, 0.41], [-0.01, 0.48, 0.41, 1.01], [0.41, 0.48, 0.81, 1.01], [0.57, 0.41, 1.01, 0.48], [0.81, 0.48, 1.01, 1.01]];
+    if (shape === 'plug') S.forEach(([x0, y0, x1, y1], i) => b.box(x0, y0, -0.006 - (i % 3) * 0.003, x1, y1, 0.24, shade(0xffffff, 0.8 - (i % 3) * 0.05)));
+    else S.forEach(([x0, y0, x1, y1], i) => {
+      const w = (x1 - x0) * 0.9, d = Math.min(0.28, (y1 - y0) * 0.6), x = i < 3 ? -0.62 + i * 0.16 : 1.22 + (i - 3) * 0.17, z = -0.3 - (i % 3) * 0.3, y = i % 3 === 2 ? 0.2 : 0;
+      b.box(x - w / 2, y, z - d / 2, x + w / 2, y + 0.2, z + d / 2, shade(0xffffff, 0.79 - (i % 3) * 0.05));
+    });
     const g = b.toGeometry({ mat: 0, surf: true, aoHeight: 0 })!;
     g.computeBoundingSphere();
     return g;
@@ -131,7 +145,7 @@ class LeafPool {
 
   begin(): void { for (const v of this.meshes.values()) v.n = 0; }
 
-  add(key: string, shape: 'flat' | 'round' | 'pointed' | 'tudor' | 'bars', aspect: number, m: THREE.Matrix4, color: number): void {
+  add(key: string, shape: 'flat' | 'round' | 'pointed' | 'tudor' | 'bars' | 'plug' | 'rubble', aspect: number, m: THREE.Matrix4, color: number): void {
     let v = this.meshes.get(key);
     if (!v || v.n >= v.mesh.count && v.n >= (v.mesh.instanceMatrix.count ?? 0)) {
       const cap = v ? v.mesh.instanceMatrix.count * 2 : 32;
@@ -472,7 +486,7 @@ export class InteriorLayer {
           const hg = two ? (k === 0 ? -1 : 1) : hinge;
           const lw = two ? d.w / 2 : d.w;
           const shape = two ? 'flat' : d.shape;
-          this.leafMatrix(m, x, y, z, rot, d.x, d.y, d.z, nx, nz, d.w, lw, shape === 'flat' ? d.h : lw, hg, a);
+          this.leafMatrix(m, x, y, z, rot, d.x + nx * PROUD, d.y, d.z + nz * PROUD, nx, nz, d.w, lw, shape === 'flat' ? d.h : lw, hg, a);
           pool.add(leafKey(shape, d.h / lw), shape, d.h / lw, m, d.color);
         }
       }
@@ -482,6 +496,12 @@ export class InteriorLayer {
       const at = p.at ?? this.buildings.placement(p.id);
       if (!at) continue;
       const pool = inside.has(p.id) || p.at ? this.leavesIn : this.leavesOut;
+      const pg = p.plan.plug;
+      if (pg) {
+        const out = angle(p.id, pg.x, pg.z) > 0.5, cr = Math.cos(at.rot), sr = Math.sin(at.rot), lx = pg.x - pg.w / 2, lz = pg.z;
+        m.set(cr * pg.w, 0, sr, at.x + lx * cr + lz * sr, 0, out ? 1 : pg.h, 0, at.y, -sr * pg.w, 0, cr, at.z - lx * sr + lz * cr, 0, 0, 0, 1);
+        pool.add(out ? 'rubble' : 'plug', out ? 'rubble' : 'plug', 1, m, 0xc0b8ac);
+      }
       for (const d of p.plan.doors) {
         if (d.outer || d.open || d.kind !== 'door') continue;
         const hinge = hingeOf(d.x, d.z, d.nx, d.nz);

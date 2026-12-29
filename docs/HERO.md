@@ -138,12 +138,24 @@ The last two wear your colours: the trapper is a dyed cloth to the hocks, the ar
 (quilted, mail, plate), a riding saddle (quicker), a war saddle (half as easily thrown), saddlebags and panniers (more room in the pack).
 What you own you put on and take off yourself under **U → Horse**, and it shows on her.
 
+One horse is yours, and one comes to the whistle: a gift or a better one takes the stall of the last (`giveHorse`).
+
+### Saddlebags
+
+**B** beside her, on foot, opens them (`src/ui/panels/saddle.ts`, `src/sim/wilds/packs.ts`): what is on you on the left, on her on the right. A click sends a thing across, *All* the whole lot; spare
+arms and armor go too. She bears 95 kg and goes the slower for it. A piece that is on her can be put on while she is within 12 m.
+
+A load is felt from a third of what you can bear (`src/sim/load.ts`): it takes pace and breath, gently at first; laden to the full you go at half pace. From then on your plate shows it: *38 of 47 kg*.
+
 If she goes down under you in a fight she lies where she fell; she mends at home and can be called again the next day.
 
 ## Quick bar
 
 Six places at the foot of the screen, keys **1 to 6** or a click (`src/sim/hero/quick.ts`, `src/ui/hud/bar.ts`). They fill themselves with two weapons,
 bandage, salve, food and drink; **U → Gear and bag → Quick bar** puts something else in a place or empties it. Three bandages are in every pack from the start.
+
+You see it done: the hand goes to the pouch, and there is bread in it, or a cup, or linen to wind on the arm (clips `pouch_eat`, `pouch_drink`, `pouch_bind`; `PlayerApi.gesture`). It can be done walking, running and from the saddle, not with
+the hands full. Your plate has a bar for food under the one for breath, and the row that gains by it shows by how much. Plain food mends 3% of your health as well, out of a fight.
 
 ## Talking
 
@@ -218,8 +230,8 @@ You start with 24 pence. That buys a few meals and not much else.
 
 ## Skills
 
-The class tree is drawn as a tree (`src/ui/panels/skillTree.ts`): the first skills are its roots, three paths are its boughs, the peaks are among the leaves. What you know is lit from the root up,
-what you may learn next glows, the rest is bare wood with a lock on it.
+The skills are a progression chart, read from left to right (`src/ui/panels/skillTree.ts`): the basics in the first column, then a lane for each of the three paths and a column for each tier, with the level it opens at
+over it. What you know is lit, and so is the line that leads to it; what you may learn next glows; the rest has its level on a lock. From tier 3 on you follow one path only (the dashed line).
 
 ## Shops
 
@@ -403,6 +415,9 @@ There are clergy in the churches. In your own lord's towns they will bless you f
 
 Every place keeps pigeons: in a dovecote, or under the eaves of its tavern (`src/sim/hero/post.ts`). Press **E** there, or open **U, Letters**.
 
+- **The morning bird**: once a day, from seven o'clock, one letter tells what the houses about you did since the last (`src/sim/hero/digest.ts`; three of them at most): who grows, who raises men or walls,
+  and what each means for you: a danger, a problem, worth watching, no trouble or good news, with the reason. These things no longer come as notes at the edge of the screen.
+- **Swords on the map**: red crossed swords over a place that is against you, blue over one on your side (`sideOf`).
 - **You send**: word to men you left elsewhere, a question to your lord, the price on your head to the reeve who set it, a warning to your town. You can carry three birds in a cage and let one go
   from anywhere. Without a bird, and away from a bird house, you call nobody.
 - **You receive**: a pigeon comes down to you. An enemy gathering against your town, a price on your head, how it went without you.
@@ -473,6 +488,7 @@ One key, one thing. **Settings → Controls** binds any of them to another key; 
 | **R** | Run by yourself to the place marked on the map; any step of your own stops it |
 | **F** | Horse: mount, dismount |
 | **X** | Whistle for your horse: one press |
+| **B** | Saddlebags, on foot beside your horse |
 | **E** | Do, talk, take; hold it for every choice |
 | **Tab** | Quick menu: weapons, healing, food |
 | **Z** | Sleep or wait |

@@ -31,7 +31,7 @@ within 2.6 m), walking into a door opens it, and stairs and ladders are ramps th
 |---|---|---|
 | Doors drawn with `opening()` | every house-kit building | Real: a leaf hung in its frame (lod 0), a doorway in the plan with its gap in the wall, its threshold and the room behind. |
 | Doors for beasts (under 1.2 m: the pigsty's, the coop's, the stall half-doors of a stable) | pigsty, henhouse, stable | Doors for the beasts: a leaf that opens; a person goes into the stable by its side door. |
-| Open doorways (porches, cart doors drawn open, the cloister's gate) | barns, tithe barn, slaughterhouse, church porch, great hall porch, cloister, tavern stable | Doorways with no leaf, always passable, into the room behind. |
+| Open doorways (porches, cart doors drawn open, the cloister's gate) | barns, tithe barn, slaughterhouse, church porch, cloister, tavern stable | Doorways with no leaf, always passable, into the room behind. |
 | Tower doors (drawn as decals) | wall tower (round, square, the norse timber one) | Real doors (`opening`), the tower turned by quarter turns to face its door to the middle of its place — **but never into the end of a length of wall, a palisade or a gatehouse** (`placement.ts towerTurn` with the wall pieces near: a tower in a line has its two free faces, the middle's side is taken; a corner tower, with a wall ending at each inner face, has its door on an outer face, entered from the ground outside; the renderer, the navigation's plans and `agents/nav/walls.ts` — the stair foot — all read the same turn); inside, floors every few metres and ladders round the walls up to the top, which is the wall-walk's floor (one walks on from the top along the walls). A round tower's room is the square inscribed in its wall; the masonry round it is solid. |
 | "Climb the stairs" of a tower, gatehouse or wall (`nav/walls.ts`) | wall, tower, gatehouse, palisade | The stairs are now there: one curtain segment in four (seed bucket 0) has two stone flights up its inner face, the low inner parapet open at the head; a gatehouse has a door from the gate passage into its left tower (the guardroom), with ladders inside up to its top; a fighting palisade a ladder on every other length; a tower its door and ladders. Walked up (ramps) onto the wall-walk; the verbs remain as shortcuts at the same foot and head. |
 | The keep's stair to its first-floor door | keep | Rebuilt: the door is now on the east side of the forebuilding, 5 m up, and the flight runs up beside it to a landing before it (it used to end beside the forebuilding, short of a door on its front); inside, the forebuilding's vestibule at that level, the hall beyond, the undercroft below and the chambers above by stairs in the keep, the roof on top. The masonry under the vestibule has no floor. |
@@ -147,6 +147,8 @@ guard towers and byres are not; everything else is, and in the evening nearly ev
 - **Five grades**, from a latch on a thong (a hovel) to a master's lock (a keep, a palace, a cathedral, the gaol).
 - **At a locked door** E offers what you can do: knock, pick it, or force it. Picking takes a **lockpick** (sold at markets and by pedlars; a thief starts with six, others with two). You set
   the pins by timing; a try that fails snaps the pick. A steadier hand or more **Stealth** opens it; some grades are beyond a beginner, and the prompt says so.
+- **A knock** is answered, not obeyed (`src/sim/knocking.ts`): kin and friends are let in, a stranger is mostly asked his business through the boards, nobody opens to a drawn blade, and few by night. Knocking again
+  changes no mind until half a day is gone. When nobody is home, nobody comes.
 - **The lord's men** pass the doors of their own post (the keep, the barracks). A soldier's or a knight's rank is no key to a cottage.
 - **E never does a grave thing by itself**: breaking a door in, or setting a fire with no torch lit, waits on the wheel (`grave` in `src/player/interaction.ts`).
 - **Every lock teaches**, opened or not.
@@ -197,14 +199,25 @@ No level is lost by it. There are several ways out:
 | Way | How |
 |---|---|
 | The neighbour | Ask through the wall: who the gaoler is and how he can be had. It helps everything else |
-| The nail | Work the loose stone in the corner; what is behind it opens the lock, with patience |
+| The nail | Work the loose stone in the corner: there is a nail behind it, and it opens the lock, with patience |
+| The hole | Go on working at the stone, on a night when the watch is thin. Three turns at it and it comes out: crawl through, along the low way behind the cells, and out by the old drain into the ditch |
 | Fever | Call the gaoler and be ill. If he believes it he comes in and bends over you: jump him |
 | Dice | Play him for his supper. He drinks, he sleeps, and the keys are on his belt within reach of the bars |
 | Silver | Promise him some. Your name decides what your word is worth, and it is taken from your purse |
 | Anger | Make him angry enough to come in |
 
-You do not leave without your gear. On the way you can open the other cells, and those men fight beside you. Beaten again you are put back, and a trick that
+You may leave without your gear: it stays in the chest in the guardroom (`BelowSave.stash`), and the old drain goes both ways, so you can come
+back for it. At home you are lent a plain sword and a coat. On the way you can open the other cells, and those men fight beside you. Beaten again you are put back, and a trick that
 failed is a little harder the next time. Out, by the stair or the drain, you gain renown and experience. A game saved in the cell is woken from in the cell.
+
+**The watch.** It changes every three hours (`src/sim/hero/turns.ts`, seeded by place and day): all of them there, one short, at dice, the gaoler
+dozing at his table or asleep against your own bars, or the most of them away at a feast. When it is thin there are fewer in the way and less is heard. The one in the next cell knows
+the hours: what they say changes with the watch, with how things have gone, and never twice running. You may ask who the gaoler is, how he can be had,
+when the watch is thin, for news, and why they are here.
+
+**The bed.** Lie down for one, two, four or eight hours, until dawn, or *until it is quiet*. You are woken early when a thin watch
+begins, when food is brought, or when something is heard. Heap the straw under your blanket and the round finds you asleep when you are not. Elsewhere Z
+offers one, two, four or eight hours as well.
 
 **The gaoler** wears an apron, no mail and no shield, and is a level below the place (`Below.gaoler`), so that bare hands can beat him: slip his blow and answer it.
 When he is down you take his mace. A fight that lasts more than eleven seconds brings the others. A crude bot that only dodges and hits beat him in 13 of 24
@@ -230,14 +243,28 @@ None. (People walk about the rooms that are drawn — the one the player is in a
 ## Ransom or oath
 
 A man behind bars can ask the gaoler what the lord of the place wants for him. It is silver, out of the purse they took from him: more for a
-higher level and a greater name, and an eighth more for every level by which that country is above him. Or it is his oath, which costs nothing
-on the day. Either way he leaves by the front door with his arms on.
+higher level and a greater name, and an eighth more for every level by which that country is above him. Then he leaves by the front door with
+his arms on. Or it is his oath, and then he works for it first (§Ten tasks).
 
-The oath changes his lord and his home. The tasks of the old lord are over, the land he held goes over with him, and the tale goes on at the
+Once it is worked off the oath changes his lord and his home. The tasks of the old lord are over, the land he held goes over with him, and the tale goes on at the
 new lord's seat, with the captain and the friends come after him and the old lord as its rival. That lord is his enemy from then on
 (`HeroSave.nemesis`): his lands are closed to him, and riders come after him every few days until that lord is dead or has lost his hall to him.
 The new lord may send him to do just that. A man who serves nobody pays double and has nobody to swear to; a lord he once left will not have
 him. (`src/sim/hero/turncoat.ts`, `bound.ts`; tests: `tests/sim/hero/below.test.ts`)
+
+## Ten tasks
+
+A man who swears himself out of a cell goes to work for it (`src/sim/hero/bondage.ts`): in rags, in irons on wrists and ankles (`CharacterLook.irons`), one
+of the lord's men with a spear behind him. Ten different tasks out of fourteen, in an order of its own each time: water, dung, logs, the lord's strip, steps, sacks,
+stones, the ditch, the bellows, the mason, hay, pigs, the pot, the saw. Each is done at a real place in the castle's town, shown on the tracker and
+the map. After five the irons on his ankles come off and he can run. After ten the lord gives him his arms, and he may swear again, freely this
+time, or go.
+
+- **Straying** more than some forty metres beyond the way to the work: he is told three times. Then it is the cell again, with one task lost.
+- **The guard** can be fought, bare-handed. Beat him and you are free in rags; your arms stay under the castle.
+- **A present.** In about half of all bondages, after four to seven tasks, the lord sends him by carriage to a city that is another lord's,
+  as a warrior, in token of friendship. He rides on the box beside the driver; most of the road is skipped. At the gate he may kneel to the lord of that city (irons off, a sword
+  and a coat from the armoury, a new home) or walk away with nothing. His own arms stay where they were.
 
 ## Headroom
 
@@ -246,6 +273,16 @@ No roof, beam or lintel is lower than a man where he can stand (`tests/assets/he
 ## Solid things
 
 Tables, benches, barrels, carts and the like stop everybody, on foot and on horseback (`src/agents/nav/things.ts`, `src/app/solids.ts`); walkers go round them. People and horses stop each other too (`Zone.firm`).
+
+A hedge along a field is a string of clumps with a gap at least every 12 m (`src/world/hedges.ts`), and a blow of a blade cuts a clump down to where one can step over it (`cutHedge`).
+
+## Through the wall
+
+Two people speak only when they can see one another: a wall, a screen, a shut door or a floor between them stops it (`src/agents/sight.ts`). A person of the tale who is indoors is asked for at the door, or found within.
+
+## Beds
+
+**E** beside your own bed sleeps, on whatever floor it stands; nobody digs or sows indoors. A nap that ends on the day it began brings no page for the day.
 
 ## Sitting
 

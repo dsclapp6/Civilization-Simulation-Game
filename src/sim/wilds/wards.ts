@@ -11,13 +11,13 @@ import { NONE, fullName, type PersonId } from '../state';
 import type { Settlement } from '../../world/types';
 import type { Wave3Deps } from '../wave3deps';
 import type { Guards } from './guards';
+import { called, KNOWN, received, type Halls } from './halls';
 import type { Meeting } from './parties';
 import { footing, judge, questionOf, type Asker } from './question';
 
 interface Post { settlement: number; x: number; z: number; yaw: number; men: PersonId[] }
 const SHOW = 130, HIDE = 170, ASK = 10, AHEAD = 0.55, TICK = 0.25;
-/** So well known a knight is let in at any door that is not an enemy's. */
-export const KNOWN = 35;
+export { KNOWN };
 
 export function insideCastle(s: Settlement, x: number, z: number): boolean { return s.kind === 'castle' && !!s.walls && pointInPolygon(x, z, s.walls); }
 
@@ -30,11 +30,13 @@ export class Wards {
   private last: { x: number; z: number } | null = null;
   private slow = 0;
   quiet: () => boolean = () => false;
+  /** Where the arms of those who are let in hang (halls.ts). */
+  halls: Halls | null = null;
 
   constructor(private readonly sim: Simulation, private readonly deps: Wave3Deps, private readonly guards: Guards, private readonly notify: (kind: 'info' | 'warn' | 'danger', text: string) => void) {}
 
   /** May he be inside this castle? */
-  mayEnter(sid: number): boolean { return (this.leave.get(sid) ?? 0) > this.sim.absDay || footing(this.sim, sid) === 'ours'; }
+  mayEnter(sid: number): boolean { return (this.leave.get(sid) ?? 0) > this.sim.absDay || !!this.halls?.within(sid) || footing(this.sim, sid) === 'ours'; }
   grant(sid: number, days = 1): void { this.leave.set(sid, this.sim.absDay + days); }
 
   step(dt: number): void {
@@ -57,8 +59,11 @@ export class Wards {
     this.stand(p, b);
     if (me.death || me.flags.captive || this.quiet() || combat?.isFighting(me.id)) { this.asked = null; return; }
     const inside = insideCastle(s, b.x, b.z);
-    // set down within (a game taken up again, a journey skipped): somebody let him in
-    if (inside && (!was || Math.hypot(b.x - was.x, b.z - was.z) > 40)) { this.grant(s.id); return; }
+    // set down within: a game taken up again, or up out of the ground (somebody let him in, or nobody saw him); a journey ends before the gate
+    if (inside && (!was || Math.hypot(b.x - was.x, b.z - was.z) > 40)) {
+      if (was && this.deps.player?.travel?.() && !this.mayEnter(s.id)) { const w = Math.atan2(g.x - s.x, g.z - s.z), o = { x: g.x + Math.sin(w) * 16, z: g.z + Math.cos(w) * 16 }; if (!zone.nav.walkable(o.x, o.z)) zone.nav.nearestWalkable(o.x, o.z, 12, o); this.deps.player.placeAt?.(o.x, o.z, w + Math.PI); this.last = { ...o }; return; }
+      this.grant(s.id); return;
+    }
     if (this.refused === s.id && far > 34) this.refused = -1;
     const pace = was ? Math.min(24, Math.hypot(b.x - was.x, b.z - was.z) / TICK) : 0;
     if (this.asked) { if (far > ASK + 26) this.asked = null; return; }
@@ -126,7 +131,8 @@ export class Wards {
     const men = this.up(a.post), zone = this.deps.zone!;
     if (men[0] && v.say) zone.say(men[0], v.say, 4);
     if (v.end === 'fight') { this.guards.set(a.asker.settlement, men[0] ?? 0, v.say || 'To arms!'); return { ok: v.ok, message: v.message }; }
-    if (v.end === 'pass') this.grant(a.asker.settlement);
+    // (in he may go; his arms hang at the gate until he comes out: halls.ts)
+    if (v.end === 'pass') { if (this.halls && this.sim.services.hero?.active()) { const p = a.post, s = this.sim.world.settlements[p.settlement]; this.refused = s.id; this.halls.disarm({ sid: s.id, bid: 0, x: p.x, z: p.z, name: `the gate of ${s.name}` }, men[0] ?? 0, () => undefined); } else this.grant(a.asker.settlement); }
     else { this.refused = a.asker.settlement; this.notify('info', 'They will not let you in. Inside without leave, you are fair game.'); }
     for (const id2 of men) { zone.dismiss?.(id2); }
     this.stand(a.post, { x: 1e9, z: 1e9 });

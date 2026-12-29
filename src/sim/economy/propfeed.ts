@@ -421,13 +421,15 @@ export function npcBeds(hhId: number, season: number, homeKind: string): { kind:
   return out;
 }
 
+const PAVED: Record<number, true> = { [Ground.Road]: true, [Ground.Path]: true, [Ground.Cobbles]: true };
+
 function npcGarden(out: WorldPropView[], hhId: number, home: BuildingState, season: number, world: { groundAt(x: number, z: number): number }): void {
   const beds = npcBeds(hhId, season, home.kind);
   if (beds.length === 0) return;
   const spots = bedSpots(home, beds.length);
   const paved = (q: { x: number; z: number; rot: number }): boolean => {
     const c = Math.cos(q.rot), s = Math.sin(q.rot);
-    for (const [u, v] of [[0, 0], [1.3, 0], [-1.3, 0], [0, 0.8], [0, -0.8]]) if (world.groundAt(q.x + u * c + v * s, q.z - u * s + v * c) === Ground.Road) return true;
+    for (const [u, v] of [[0, 0], [1.3, 0], [-1.3, 0], [0, 0.8], [0, -0.8]]) if (world.groundAt(q.x + u * c + v * s, q.z - u * s + v * c) in PAVED) return true;
     return false;
   };
   // (nobody digs up the street: a house that stands on it has no beds there)

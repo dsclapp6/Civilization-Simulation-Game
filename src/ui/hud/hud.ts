@@ -10,6 +10,7 @@ import type { Speed } from '../../core/time';
 import { h, replace, textBinder, classBinder, attrBinder } from '../core/dom';
 import { clockText, dayPartLabel, formatMoney, minuteOfDay, pct } from '../core/format';
 import type { Feed, FeedLine, GainChip } from '../core/feed';
+import { LOAD_FELT } from '../../sim/load';
 import { NEED_ORDER, actionView, dayFlags, jobBarView, healthLevel, needViews, promptView, secondsText, travelView, type NeedView } from '../core/hudModel';
 import { icon, type IconName } from '../core/icons';
 import { DOCK_ENTRIES, type DockEntry, type PanelRequest } from '../core/requests';
@@ -99,6 +100,13 @@ export class Hud {
   private readonly moneyEl = h('span');
   private readonly hpBar: BarHandle = bar('hp');
   private readonly stBar: BarHandle = bar('sta');
+  private readonly foodBar: BarHandle = bar('food');
+  private readonly foodNum = h('span.mu-hud-num');
+  private readonly foodRow = h('div.mu-hud-bar.mu-hud-food', { tip: 'Food. Fed, you get your breath back faster and mend sooner; hungry, neither.' });
+  private lastFood = -1;
+  private readonly packNum = h('span.mu-num');
+  private readonly packChip = h('span.mu-hud-pack.mu-hide', { tip: 'What you carry slows you and costs you breath. Beside your horse, B opens her saddlebags.' });
+  private lastPack = '';
   private readonly hpNum = h('span.mu-hud-num');
   private readonly stNum = h('span.mu-hud-num');
   private readonly needEls = new Map<NeedView['id'], HTMLElement>();
@@ -296,16 +304,19 @@ export class Hud {
     }
     this.bloodRow.append(icon('drop', 15, 'blood'), this.bloodBar.el, this.bloodNum);
     this.stRow.append(icon('bolt', 15, 'sta'), this.stBar.el, this.stNum);
+    this.foodRow.append(icon('bread', 15, 'food'), this.foodBar.el, this.foodNum);
     this.perkBadge.append(icon('star_f', 14), h('span', null, 'Perk ready'));
     this.perkBadge.addEventListener('click', () => this.openPerk());
     this.woundMark.addEventListener('click', () => this.deps.open({ panel: 'character', tab: 'wounds' }));
+    this.packChip.append(icon('bag', 13), this.packNum);
     this.plate.append(
       h('div.mu-hud-namerow', null, this.nameEl, money),
       this.metaEl,
       h('div.mu-hud-bar', { tip: 'Health' }, icon('heart', 15, 'hp'), this.hpBar.el, this.hpNum),
       this.bloodRow,
       this.stRow,
-      h('div.mu-row.mu-between.mu-hud-lower', null, needs, h('div.mu-row.mu-gap-6', null, this.woundMark, this.perkBadge)),
+      this.foodRow,
+      h('div.mu-row.mu-between.mu-hud-lower', null, needs, h('div.mu-row.mu-gap-6', null, this.packChip, this.woundMark, this.perkBadge)),
     );
   }
 
@@ -608,6 +619,7 @@ export class Hud {
     this.setName(me ? styledName(me) : hud.name);
     if (hud.money !== this.lastMoney) { this.lastMoney = hud.money; this.setMoney(formatMoney(hud.money)); }
     if (hud.hp !== this.lastHp || hud.maxHp !== this.lastHpMax) {
+      if (this.lastHp >= 0 && hud.maxHp === this.lastHpMax && hud.hp - this.lastHp >= 2) this.gained(this.hpBar.el.parentElement!, Math.round(hud.hp - this.lastHp));
       this.lastHp = hud.hp; this.lastHpMax = hud.maxHp;
       this.hpBar.set(hud.hp, hud.maxHp);
       this.setHpNum(`${Math.ceil(hud.hp)}/${Math.round(hud.maxHp)}`);
@@ -619,6 +631,22 @@ export class Hud {
       this.lastSt = hud.stamina; this.lastStMax = hud.maxStamina;
       this.stBar.set(hud.stamina, hud.maxStamina);
       this.setStNum(`${Math.ceil(hud.stamina)}`);
+    }
+    const food = Math.round(hud.hunger * 100);
+    if (food !== this.lastFood) {
+      if (this.lastFood >= 0 && food > this.lastFood) this.gained(this.foodRow, food - this.lastFood);
+      this.lastFood = food;
+      this.foodBar.set(food, 100);
+      this.foodNum.textContent = `${food}`;
+      this.foodRow.classList.toggle('low', food < 30);
+    }
+    const felt = hud.capacity > 0 && hud.carried > hud.capacity * LOAD_FELT && !hud.mounted;
+    const pack = felt ? `${Math.round(hud.carried)} of ${Math.round(hud.capacity)} kg` : '';
+    if (pack !== this.lastPack) {
+      this.lastPack = pack;
+      this.packNum.textContent = pack;
+      this.packChip.classList.toggle('mu-hide', !felt);
+      this.packChip.classList.toggle('much', hud.carried > hud.capacity * 0.7);
     }
     const views = needViews(hud, this.needScratch);
     let sig = '';
@@ -633,6 +661,17 @@ export class Hud {
         this.setNeedTip.get(v.id)?.(`${v.hint} (${pct(v.value)})`);
       }
     }
+  }
+
+  /** A bar that has gone up at once (a meal, a bandage) says by how much. */
+  private gained(row: HTMLElement, by: number): void {
+    row.querySelector('.mu-gain')?.remove();
+    const n = h('b.mu-gain', null, `+${by}`);
+    row.append(n);
+    row.classList.remove('gained');
+    void row.offsetWidth;
+    row.classList.add('gained');
+    window.setTimeout(() => { n.remove(); row.classList.remove('gained'); }, 1900);
   }
 
   /** The swing into the saddle: shown while it is played, the needle where the swing is. */

@@ -100,6 +100,8 @@ export type FlagId = 'player' | 'captive' | 'outlaw' | 'keep' | 'bastard' | 'reg
   | 'needed'
   /** Held in a dungeon (sim/hero/below.ts), with 'camp': in the rags they left him, till he is armed again or out. */
   | 'cell'
+  /** In irons at his work: he owes a lord his labour for his life (sim/hero/bondage.ts). */
+  | 'chained' | 'fettered'
   // the keeper of a dungeon (sim/hero/below.ts): in his apron, with the keys and a mace, and dressed for no fight
   | 'gaoler'
   /** Hired for a week from his lord: he keeps his lord's coat on (hero/companions.ts). */

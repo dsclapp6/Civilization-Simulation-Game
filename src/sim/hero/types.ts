@@ -281,6 +281,11 @@ export interface HeroSave {
   conquests?: number;
   /** The lord he left for another, out of a cell (turncoat.ts). */
   nemesis?: import('./turncoat').Nemesis;
+  /** Let in at a lord's door (wilds/halls.ts): his arms hang there until he comes out. */
+  racked?: import('./rack').Rack;
+  /** In irons, working off his life (bondage.ts); what he had done of it before he was put back in the cell. */
+  bond?: import('./bondage').Bond;
+  bonded?: { lord: PersonId; done: number; order: number[]; gift: number };
   /** The first city he took for his lord, from beneath (stroke.ts). */
   firstCity?: number;
   /** Places given to the hero (settlement ids). */
@@ -428,6 +433,8 @@ export interface HeroApi {
   mount?(): { tier: number; name: string; speed: number; hp: number; coat: number; barded: boolean; armor?: 'quilt' | 'mail' | 'plate' | null; /** × the chance that a blow throws him. */ hold?: number } | null;
   /** What his harness weighs (kg): on his back, and the spare pieces in his pack (sim/wilds/packs.ts). */
   burden?(): { worn: number; spare: number };
+  /** Additive (sim/wilds/packs.ts): every piece he owns: on him or spare, and what it weighs. */
+  gear?(): Array<{ uid: number; name: string; kg: number; worn: boolean; rarity: string }>;
   /** The ability in a slot (1 = class skill, 2 = peak skill), if learned. */
   abilityIn(slot: 1 | 2): string | null;
   /** Why the ability cannot be used now (cooldown), or null when it is ready. */

@@ -8,6 +8,7 @@ import type { Strip } from '../world/types';
 import { doorStand } from './geometry';
 import { buildingName, parcelName, stripName, type NameContext } from './names';
 import { scatterKindOf } from './nav/obstacles';
+import { inSight } from './sight';
 import type { InteractCandidate } from './types';
 import type { Zone } from './zone';
 
@@ -115,14 +116,21 @@ export function findInteractables(zone: Zone, x: number, z: number, yaw: number,
     scores.push(dist + pen + bias);
   };
 
-  // people
+  // people: those he could speak to, not those behind a wall, a shut door or the floor over his head (sight.ts)
   const st = zone.state;
+  const eyes = zone.player ? zone.player.draw.y : zone.nav.groundY(x, z);
+  let houses: BuildingState[] | null = null;
+  const seen = (tx: number, tz: number, ty: number): boolean => {
+    if (!houses) { const near: BuildingState[] = []; const ix = indexFor(zone); if (!zone.below) ix.buildings?.around(x, z, range + 3, (i) => near.push(ix.buildingList[i])); houses = near; }
+    return inSight(zone, x, z, eyes, tx, tz, ty, houses);
+  };
   const names: NameContext = { state: st, world: zone.world };
   for (const a of zone.agentsArr) {
     if (a.dead || !a.visible) continue;
     const dx = a.x - x, dz = a.z - z;
     const d2 = dx * dx + dz * dz;
     if (d2 > r2) continue;
+    if (!seen(a.x, a.z, a.y)) continue;
     const p = a.person;
     const pl = a.plate;
     push({ kind: 'person', id: a.personId }, a.x, a.z, Math.sqrt(d2), pl ? (pl.sub ? `${pl.name} · ${pl.sub}` : pl.name) : fullName(p), -0.4);
@@ -141,7 +149,7 @@ export function findInteractables(zone: Zone, x: number, z: number, yaw: number,
     const d2 = dx * dx + dz * dz;
     if (d2 > r2) continue;
     const p = st.persons.get(o.person);
-    if (!p) continue;
+    if (!p || !seen(w.x, w.z, w.y ?? eyes)) continue;
     push({ kind: 'person', id: o.person }, w.x, w.z, Math.sqrt(d2), fullName(p), -0.4);
   }
   // animals
@@ -158,11 +166,13 @@ export function findInteractables(zone: Zone, x: number, z: number, yaw: number,
   // building doors
   const inRoom = zone.indoors.drawn.find((r) => r.inside)?.id ?? -1;
   const ix = indexFor(zone);
+  const atBed = inRoom >= 0 ? zone.bedside?.() ?? -1 : -1;
   const door = zone.door;
   ix.buildings?.around(x, z, range + 8, (i) => {
     const b = ix.buildingList[i];
     const def = BUILDINGS[b.kind];
-    if (def.segment) return;
+    if (def.segment || (inRoom >= 0 && b.id !== inRoom)) return;
+    if (atBed === b.id) { push({ kind: 'building', id: b.id }, x, z, 0, 'Your bed', -3, false); return; }
     doorStand(b, door);
     // a building whose inside is known: its nearest real doorway, outside or in (a chamber's door), is where it is used
     const l = zone.nav.interiors.loaded.get(b.id);
@@ -197,6 +207,8 @@ export function findInteractables(zone: Zone, x: number, z: number, yaw: number,
     push({ kind: 'building', id: b.id }, door.x, door.z, dd, b.construction < 1 ? `${name} (being built)` : name, 0.5);
   });
   // trees and rocks
+  // (under a roof there is no tree, no strip and no garden to put a spade in: they are the other side of the wall, or under the floor)
+  if (inRoom >= 0) return best(out);
   zone.nav.obstacles.forSolids(x - range, z - range, x + range, z + range, (ch, i) => {
     const dx = ch.x[i] - x, dz = ch.z[i] - z;
     const d = Math.max(0, Math.sqrt(dx * dx + dz * dz) - ch.r[i]);

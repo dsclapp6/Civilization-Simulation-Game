@@ -109,7 +109,10 @@ describe('his own horse', () => {
     MO.giveHorse(t.H, 1);
     expect(MO.horseOf(t.H)!.tier).toBe(3);
     const hh = t.sim.state.households.get(t.me.household)!;
-    expect(Object.entries(hh.stores).filter(([k]) => k.startsWith('horse')).reduce((n, [, v]) => n + v, 0)).toBeGreaterThanOrEqual(1);
+    expect(Object.entries(hh.stores).filter(([k]) => k.startsWith('horse')).reduce((n, [, v]) => n + v, 0)).toBe(1);
+    // two found in his stalls (an older save): one is his, and one comes to the whistle
+    hh.stores.horse = 2; MO.giveHorse(t.H, 1);
+    expect(Object.entries(hh.stores).filter(([k]) => k.startsWith('horse')).reduce((n, [, v]) => n + v, 0)).toBe(1);
     // money and level are asked for
     t.me.money = 3; expect(MO.buyHorse(t.H, city.id, 4).reason).toMatch(/costs/);
     t.me.money = 9999; t.d.level = 5; expect(MO.buyHorse(t.H, city.id, 4).reason).toMatch(/level 21/);

@@ -607,7 +607,7 @@ export function greatHall(ctx: Ctx, def: BuildingDef): void {
   }
   // Porch over the screens-passage door.
   const pr: Rect = { x0: rect.x0 + 0.4, x1: rect.x0 + 2.8, z0: rect.z1, z1: D / 2 - 0.35 };
-  house(ctx, { rect: pr, plinthH: 0.4, noFloor: true, storeys: [{ h: 3.2, wall, frame: 'none', openings: [{ side: 'pz', u: 0, w: 1.4, h: 2.5, y: 0, kind: 'door', frame: fk, shape: 'pointed', open: true }] }], roof: { type: 'gable', axis: 'z', pitch: 52, mat, ov: 0.15, gov: 0.1, ridge: 'plain' }, parapet: wall !== 'planks' ? 'coping' : undefined });
+  house(ctx, { rect: pr, plinthH: 0.4, noFloor: true, storeys: [{ h: 3.2, wall, frame: 'none', openings: [{ side: 'pz', u: 0, w: 1.4, h: 2.5, y: 0, kind: 'door', frame: fk, shape: 'pointed' }] }], roof: { type: 'gable', axis: 'z', pitch: 52, mat, ov: 0.15, gov: 0.1, ridge: 'plain' }, parapet: wall !== 'planks' ? 'coping' : undefined });
   // Louvre over the central hearth, lateral chimney at level 2, oriel at the dais end.
   cupola(ctx, rect.x0 + L * 0.45, (rect.z0 + rect.z1) / 2, res.roof.topY - 0.4, 1.3, 1.1, mat === 'thatch' ? 'thatch' : s.id === 'norse' ? 'shingle' : 'lead', { open: false });
   ctx.out.smoke.push([rect.x0 + L * 0.45, res.roof.topY + 1.6, (rect.z0 + rect.z1) / 2]);

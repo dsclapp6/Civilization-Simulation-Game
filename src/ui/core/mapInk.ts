@@ -107,6 +107,25 @@ export function sepiaBorder(c: CanvasRenderingContext2D, w: number, h: number, m
 }
 
 /** A compass rose of eight points (north red) with its N, at (x, y), radius r. */
+/** Two small crossed swords: red over a place that is against you, blue over one that would fight at your side. */
+export function crossedSwords(c: CanvasRenderingContext2D, x: number, y: number, r: number, side: 'foe' | 'friend'): void {
+  c.save();
+  c.translate(x, y);
+  c.lineCap = 'round';
+  for (const pass of [0, 1]) {
+    c.strokeStyle = pass ? (side === 'foe' ? '#b3200f' : '#1f4f8f') : 'rgba(250, 242, 220, 0.95)';
+    c.lineWidth = (pass ? 0.3 : 0.62) * r;
+    for (const k of [-1, 1]) {
+      c.beginPath();
+      c.moveTo(-0.78 * r * k, 0.8 * r); c.lineTo(0.8 * r * k, -0.85 * r);
+      // the cross-guard
+      c.moveTo(-0.78 * r * k, 0.22 * r); c.lineTo(-0.2 * r * k, 0.72 * r);
+      c.stroke();
+    }
+  }
+  c.restore();
+}
+
 export function compassRose(c: CanvasRenderingContext2D, x: number, y: number, r: number, letters = true): void {
   c.save();
   c.translate(x, y);

@@ -6,6 +6,7 @@ import { formatMoney } from '../money';
 import type { Simulation } from '../sim';
 import { HATED, DISTRUSTED, LIKED } from '../standing';
 import { fullName, type Person } from '../state';
+import { received } from './halls';
 import type { Meeting } from './parties';
 
 /**
@@ -24,6 +25,8 @@ export function footing(sim: Simulation, settlement: number): Footing {
   const d = hero?.save();
   const own = sim.services.territory?.ownerOf?.(settlement);
   const lord = own?.lord || own?.holder || 0;
+  // (in irons he is no stranger there: everybody knows whose he is)
+  if (d?.bond && (settlement === d.bond.sid || settlement === d.bond.place || settlement === d.bond.to || lord === d.bond.lord)) return 'ours';
   if (lord && lord === me.id) return 'ours';
   const st = sim.services.standing?.of(settlement) ?? 0;
   if (st <= HATED || (d && ((lord && d.foes.includes(lord)) || (d.deserter && settlement === d.home)))) return 'wanted';
@@ -90,7 +93,7 @@ export function questionOf(sim: Simulation, a: Asker): Meeting {
       { id: 'honest', label: p ? `"${fullName(p)}${liege ? `, sworn to ${fullName(liege)}` : ''}."` : 'Give your name', enabled: true, tone: 'primary',
         detail: f === 'enemy' ? `Your lord is at war with the lord of ${place}. They will not like the answer.` : f === 'wanted' ? `They know that name in ${place}.` : f === 'friend' ? 'They think well of you here.' : 'An honest answer, to men who are only doing their duty.' },
       { id: 'lie', label: '"A merchant\'s guard, on my way home."', enabled: true, detail: odds > 0.65 ? 'You have told better lies to harder men.' : odds > 0.35 ? 'They may believe it.' : 'You do not look like one.' },
-      { id: 'bribe', label: `Something for their trouble: ${formatMoney(price)}`, enabled: !!p && p.money >= price, reason: 'You have not so much.', detail: 'They have seen nobody.' },
+      ...(a.where === 'ward' ? [] : [{ id: 'bribe', label: `Something for their trouble: ${formatMoney(price)}`, enabled: !!p && p.money >= price, reason: 'You have not so much.', detail: 'They have seen nobody.' }]),
       ...(a.where === 'road' ? [] : [{ id: 'leave', label: 'Turn back', detail: 'You go no farther, and they let you go.', enabled: true }]),
       { id: 'fight', label: 'Draw your sword', detail: `${a.men} against you. It will be known in ${place}.`, enabled: true, tone: 'danger' as const },
     ],
@@ -108,7 +111,7 @@ export function judge(sim: Simulation, a: Asker, id: string, roll: number): Verd
   switch (id) {
     case 'honest': {
       if (f === 'enemy' || f === 'wanted') return { ok: true, message: 'It was the wrong name to give.', end: 'fight', say: f === 'enemy' ? 'An enemy knight! Take him!' : 'That is the one! Take him!' };
-      if (a.where === 'ward' && f !== 'friend' && f !== 'ours') return { ok: true, message: 'They will not let you by.', end: 'leave', say: 'Our lord has not sent for you. Go about your business.' };
+      if (a.where === 'ward' && !received(sim, a.settlement)) return { ok: true, message: 'They will not let you by.', end: 'leave', say: 'Our lord has never heard of you. Come back when he has, or ask again tomorrow.' };
       if (f === 'stranger' && (st?.of(a.settlement) ?? 0) <= DISTRUSTED) return { ok: true, message: 'They know of you, and like little of it.', end: 'leave', say: 'We have heard of you. Go another way.' };
       return { ok: true, message: 'They hear you out, and stand aside.', end: 'pass', say: f === 'friend' ? 'You are welcome here, sir. Pass.' : 'So be it. Keep your sword in its sheath, and pass.' };
     }

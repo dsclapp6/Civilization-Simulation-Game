@@ -26,6 +26,8 @@ export interface Beat {
   seen: number;
   /** Asked and let by (until he has gone away), or told to turn back. */
   passed: boolean;
+  /** ...and to the castle itself: a word at the bounds does not reach so far. */
+  inner?: boolean;
   told: number;
   /** The alarm is up: they have fought him here today. */
   alarm: boolean;
@@ -43,6 +45,7 @@ export class Perimeter {
   private slow = 0;
   private asked: { beat: Beat; asker: Asker } | null = null;
   quiet: () => boolean = () => false;
+  halls: { before(sid: number, by: PersonId): void } | null = null;
 
   constructor(private readonly sim: Simulation, private readonly deps: Wave3Deps, private readonly notify: (kind: 'info' | 'warn' | 'danger' | 'quest', text: string) => void) {}
 
@@ -198,7 +201,7 @@ export class Perimeter {
     const combat = this.sim.services.combat;
     if (!me || me.death || me.flags.captive || this.quiet() || combat?.isFighting(me.id)) { this.forget(p); return; }
     const d = Math.hypot(s.x - b.x, s.z - b.z);
-    if (d > s.radius + 90) { p.passed = false; p.told = 0; p.seen = Math.max(0, p.seen - 0.1); if (this.asked?.beat === p) this.asked = null; return; }
+    if (d > s.radius + 90) { p.passed = false; p.inner = false; p.told = 0; p.seen = Math.max(0, p.seen - 0.1); if (this.asked?.beat === p) this.asked = null; return; }
     const f = footing(this.sim, s.id);
     const drawn = this.deps.player?.drawn?.() ?? false;
     const hidden = 1 - Math.min(0.75, me.might?.stealth ?? 0);
@@ -208,7 +211,7 @@ export class Perimeter {
     let rate = 0;
     const walls = !!s.walls?.length;
     for (const id of this.up(nearDoor ? this.men(p) : p.walkers.map((w) => w.id))) rate = Math.max(rate, this.sees(id, b, hidden));
-    if (!wanted || (p.passed && !foe) || rate <= 0) {
+    if (!wanted || ((nearDoor ? p.inner : p.passed) && !foe) || rate <= 0) {
       p.seen = Math.max(0, p.seen - 0.05);
       if (p.told && !wanted) p.told = 0;
       return;
@@ -292,7 +295,7 @@ export class Perimeter {
     const men = this.close(q.beat, 45);
     if (men[0] && v.say) this.deps.zone?.say(men[0], v.say, 4);
     q.beat.seen = 0;
-    q.beat.passed = v.end === 'pass';
+    if (q.asker.where === 'ward') { q.beat.inner = v.end === 'pass'; q.beat.passed ||= q.beat.inner; } else q.beat.passed = v.end === 'pass';
     const s = this.sim.world.settlements[q.beat.settlement];
     if (v.end === 'fight') { this.alarm(s, q.beat, men[0] ?? 0); return { ok: v.ok, message: v.message }; }
     // back to their round
@@ -305,7 +308,9 @@ export class Perimeter {
     }
     for (const id2 of q.beat.wardens) if (men.includes(id2)) this.deps.zone?.command(id2, { kind: 'perform', anim: 'idle', mainHand: 'bill', seconds: 1e7 });
     // told to turn about: seen again inside the line, he is asked no second time
-    if (v.end === 'leave') { q.beat.told = 0; q.beat.seen = -1.5; }
+    if (v.end === 'leave') { q.beat.told = 0; q.beat.seen = q.asker.where === 'ward' ? -6 : -1.5; }
+    // (before the castle of a city he is let by, and his arms are not: halls.ts)
+    if (v.end === 'pass' && q.asker.where === 'ward') this.halls?.before(q.beat.settlement, men[0] ?? 0);
     return { ok: v.ok, message: v.message };
   }
 

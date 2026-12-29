@@ -451,7 +451,11 @@ export interface WildsApi {
   parties(): ReadonlyArray<{ id: number; kind: string; label: string; x: number; z: number; from: number; to: number; robbed: boolean }>;
   /** Puts a party of this kind on the road near the player ('traders', 'noble', 'folk', 'highwaymen', 'ambush'); its id, or 0.
    *  The tale asks for one from a certain place, under a name of its own. */
-  raise?(kind: string, tale?: { from: number; label: string; hunt?: boolean }): number;
+  raise?(kind: string, tale?: { from: number; label: string; hunt?: boolean; /** Additive: it goes the way that leads there. */ toward?: { x: number; z: number } }): number;
+  /** Additive (docs/INTERIORS.md §Ten tasks): the place beside the driver of a party's carriage. */
+  /** Additive (docs/ROADS.md §At a lord's door): he has knocked there; null when it is a door like any other. */
+  knock?(b: import('./state').BuildingState, door: number): { ok: boolean; message: string } | null;
+  seatOn?(id: number): { x: number; y: number; z: number; yaw: number; speed: number } | null;
   /** A wagon lying by the road with its wheels in the air (the tale), or none. */
   wreck?(at: { x: number; z: number } | null): void;
   /** The question put to the player on the road or at a gate, waiting for an answer (the 'meet' card), and the answer. */
@@ -479,7 +483,12 @@ export interface WildsApi {
   served?(): number;
   twoHouses?(settlement: number): boolean;
   /** Additive (docs/ROADS.md §The horse's load): what the hero's horse carries, and what it costs her and him in pace. */
-  packs?: { mask(): number; pace(): number; stride(): number; weight(): number; /** The colour of the trappers his horses wear. */ colour?: number };
+  packs?: {
+    /** The saddlebags opened (docs/HERO.md §Saddlebags): why not, what is where, and moving it. */
+    shut?(): string | null; view?(): import('./wilds/packs').PackView; move?(id: string, to: 'horse' | 'man', n?: number): { ok: boolean; reason?: string }; shift?(to: 'horse' | 'man'): { ok: boolean; reason?: string };
+    /** Is a piece of harness on her; is she by him; the spare harness he carries himself (kg). */
+    has?(uid: number): boolean; atHand?(range?: number): boolean; onHim?(): number;
+    mask(): number; pace(): number; stride(): number; weight(): number; /** The colour of the trappers his horses wear. */ colour?: number };
   /** Additive (docs/ROADS.md §Tents): the tents about a walker, whose canvas stops him. */
   tents?: { about(x: number, z: number): ReadonlyArray<{ x: number; z: number; rot: number; level: number }> };
 }
@@ -496,6 +505,8 @@ export interface BelowApi {
   inside(): { kind: 'dungeon' | 'sewer'; settlement: number; building: number; captive: boolean } | null;
   /** Why a door down there will not open to him, or '' when it does. */
   barred(door: number): string;
+  /** Additive (docs/INTERIORS.md §Taken): the loose stones are out of the first cell's wall. */
+  holed?(): boolean;
   /** The stairheads and gratings near enough to be drawn, and what counts their changes. */
   props(): readonly import('../core/view').WorldPropView[];
   version(): number;

@@ -85,16 +85,19 @@ export function gaitSpeed(wanted: number): number {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Riding (docs/CIV.md §3; quicker since the owner's pass of Dec 2026): a horse walks 1.9, trots 4.2, canters 8 and gallops 14 m/s. The
+// Riding (docs/CIV.md §3; quicker since the owner's pass of Dec 2026): a horse walks 1.9, trots 4.2, canters 8 and gallops 12 m/s. The
 // patrol, the lord's riders and the travellers of the road move at these; the player's own horse (src/player/movement.ts) is faster.
 // ---------------------------------------------------------------------------------------------
+
+/** The coats of horses that nobody named. */
+export const RIDER_COATS: readonly number[] = [0x5a3a22, 0x7a4a2a, 0x2a2220, 0x8a8078, 0x4a3426];
 
 export const HORSE_WALK = 1.9;
 export const HORSE_TROT = 4.2;
 export const HORSE_CANTER = 8;
-export const HORSE_GALLOP = 14;
+export const HORSE_GALLOP = 12;
 /** Speed changes of a horse (m/s per second): it gathers itself up more slowly than it slows. */
-export const HORSE_ACCEL = 5.5;
+export const HORSE_ACCEL = 3.4;
 export const HORSE_DECEL = 9;
 
 /** The speed of a gait on a horse. */

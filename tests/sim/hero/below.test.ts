@@ -10,6 +10,7 @@ import { installEconomy } from '../../../src/sim/economy';
 import { installHero } from '../../../src/sim/hero';
 import * as TC from '../../../src/sim/hero/turncoat';
 import { CHAPTERS } from '../../../src/sim/hero/script';
+import { lean, turnAt, type TurnKind } from '../../../src/sim/hero/turns';
 import { installSocial } from '../../../src/sim/social';
 import { installPolitics } from '../../../src/sim/politics';
 import { installTerritory } from '../../../src/sim/territory';
@@ -47,7 +48,9 @@ function rig(seed = 'below-1', lords = false) {
     player.placeAt(w.x, w.z, m.yaw + l.rot, l.y + m.y);
     sim.step(0.05);
   };
-  return { sim, zone, player, combat, hero, me, below, s, save, run, opts, act, at };
+  /** The calendar put on to the start of a turn of the watch of this kind under a building. */
+  const turn = (bid: number, kind: TurnKind): void => { let d = sim.absDay; for (let k = 0; k < 400; k++) { const t = turnAt(bid, d); if (t.kind === kind) { sim.state.clock.absDay = t.from + 0.002; return; } d = t.until + 1e-4; } throw new Error(`no ${kind}`); };
+  return { sim, zone, player, combat, hero, me, below, s, save, run, opts, act, at, turn };
 }
 
 describe('the plans under the ground', () => {
@@ -158,7 +161,7 @@ describe('taken', () => {
     r.act(29, 'below.next');
     r.below.answer('who'); r.below.answer('way'); r.below.answer('leave');
     expect(d.below!.bound!.told).toEqual({ gaoler: true, way: true });
-    for (let k = 0; k < 3; k++) r.act(26, 'below.stone');
+    for (let k = 0; k < 30 && !d.below!.bound!.nail; k++) r.act(26, 'below.stone');
     expect(d.below!.bound!.nail).toBe(true);
     for (let k = 0; k < 30 && !d.below!.bound!.loose; k++) r.act(28, 'below.nail');
     expect(d.below!.bound!.loose).toBe(true);
@@ -187,6 +190,8 @@ describe('taken', () => {
       b.told = { gaoler: true };
       r.save().renown = 160;
       const trick = (['fever', 'dice', 'gold'] as const)[k % 3];
+      r.turn(b.bid, 'full'); b.fed = Math.floor(r.sim.absDay) * 2 + ((r.sim.absDay % 1) >= 0.5 ? 1 : 0);
+      r.run(0.5);
       r.act(28, 'below.call');
       r.run(14, () => r.below.meeting() !== null);
       expect(r.below.meeting()?.title).toBe('The gaoler');
@@ -227,6 +232,149 @@ describe('taken', () => {
     expect(d.below!.bound!.kept.equip).toEqual(arms);
     expect(r.sim.state.persons.get(r.me)!.flags.cell).toBe(true);
     expect(r.below.barred(0)).not.toBe('');
+  });
+});
+
+describe('the watch and its gaps', () => {
+  it('no two days are alike, there is always a gap before long, and the gaps are of every kind', () => {
+    const seen = new Set<string>();
+    for (let place = 1; place < 6; place++) {
+      let run = 0;
+      for (let n = 0; n < 200; n++) { const t = turnAt(place, n / 8 + 0.01); expect(t.n).toBe(n); seen.add(t.kind); run = lean(t.kind) ? 0 : run + 1; expect(run).toBeLessThan(4); }
+    }
+    expect(seen.size).toBe(6);
+  });
+
+  const caged = (seed: string) => {
+    const r = rig(seed), d = r.save();
+    r.hero.debug.capture(r.s.id); r.run(0.3); r.below.answer('up');
+    const b = d.below!.bound!, g = d.below!.gaols[b.bid];
+    b.fed = 1e9;
+    return { ...r, d, b, g };
+  };
+
+  it('each turn puts them where it says: gone up, over their dice, asleep, asleep against his bars', () => {
+    const r = caged('below-t1'), here = () => r.g.men.filter((id) => r.zone.agent(id)).length;
+    r.turn(r.b.bid, 'full'); r.run(1);
+    expect(here()).toBe(r.g.men.length);
+    r.turn(r.b.bid, 'thin'); r.run(1);
+    expect(here()).toBeLessThan(r.g.men.length);
+    r.turn(r.b.bid, 'near'); r.run(1);
+    expect(r.opts(27).some((o) => o.id === 'below.belt')).toBe(true);
+    r.act(27, 'below.belt');
+    expect(r.g.keys).toBe(true);
+    // he wakes when it is over, and wants them back
+    r.turn(r.b.bid, 'full'); r.run(1);
+    expect(r.g.keys).toBe(false);
+    expect(here()).toBe(r.g.men.length);
+  });
+
+  it('asleep on his straw he wakes for a gap in the watch, and otherwise when he said', () => {
+    const r = caged('below-t2');
+    r.turn(r.b.bid, 'full'); r.run(0.5);
+    const next = turnAt(r.b.bid, turnAt(r.b.bid, r.sim.absDay).until + 0.001);
+    r.b.told = { quiet: lean(next.kind) ? next.n : undefined };
+    const from = r.sim.absDay;
+    r.act(35, 'below.bed');
+    expect(r.below.meeting()?.key).toBe('sleep');
+    r.below.answer('h8');
+    expect(r.sim.clock.skip?.kind).toBe('sleep');
+    for (let k = 0; k < 400 && r.sim.clock.skip; k++) r.sim.step(0.05);
+    const h = (r.sim.absDay - from) * 24;
+    if (lean(next.kind)) expect(h).toBeLessThan(4.2);
+    r.turn(r.b.bid, 'thin'); r.run(0.5);
+    const f2 = r.sim.absDay;
+    r.act(35, 'below.bed'); r.below.answer('h1');
+    for (let k = 0; k < 400 && r.sim.clock.skip; k++) r.sim.step(0.05);
+    expect((r.sim.absDay - f2) * 24).toBeCloseTo(1, 1);
+  });
+
+  it('what is said through the wall changes, and what is told of the watch is true', () => {
+    const r = caged('below-t3');
+    const heard = new Set<string>(), lines = new Set<string>();
+    for (let k = 0; k < 5; k++) {
+      r.act(29, 'below.next');
+      heard.add(r.below.meeting()!.line);
+      for (const q of ['who', 'way', 'why', 'news']) { r.below.answer(q); lines.add(r.below.meeting()!.line); }
+      r.below.answer('leave');
+    }
+    expect(heard.size).toBeGreaterThanOrEqual(4);
+    expect(lines.size).toBeGreaterThanOrEqual(14);
+    for (const l of [...heard, ...lines]) expect(l).not.toMatch(/[{}]/);
+    r.turn(r.b.bid, 'full'); r.run(0.5);
+    r.act(29, 'below.next'); r.below.answer('when');
+    expect(r.b.told!.quiet).toBeGreaterThan(r.sim.absDay * 8 - 1);
+    expect(lean(turnAt(r.b.bid, r.b.told!.quiet! / 8 + 0.01).kind)).toBe(true);
+  });
+});
+
+describe('through the loose stone', () => {
+  const out = (seed: string) => {
+    const r = rig(seed), d = r.save();
+    const me = r.sim.state.persons.get(r.me)!, arms = { ...d.equip }, bag = d.bag.length;
+    me.money = 150;
+    r.hero.debug.capture(r.s.id); r.run(0.3); r.below.answer('up');
+    const b = d.below!.bound!, g = d.below!.gaols[b.bid];
+    b.fed = 1e9;
+    r.turn(b.bid, 'thin'); r.run(0.5);
+    r.at('stone');
+    for (let k = 0; k < 40 && !g.hole; k++) r.act(26, 'below.stone');
+    expect(r.below.holed!()).toBe(true);
+    r.act(26, 'below.crawl');
+    r.run(0.2);
+    return { ...r, d, me2: me, b, g, arms, bag };
+  };
+
+  it('he is behind the cells, with the door still locked; along it to the ditch, in his shirt, and later back for his arms', () => {
+    const r = out('below-h1');
+    expect(r.g.open & 1).toBe(0);
+    expect(r.b.loose).toBe(true);
+    expect(r.zone.nav.walkable(r.player.body()!.x, r.player.body()!.z)).toBe(true);
+    // back through it: he never left
+    r.act(36, 'below.crawl'); r.run(0.3);
+    expect(r.b.loose).toBe(false);
+    r.act(26, 'below.crawl'); r.run(0.2);
+    r.at('ditch');
+    expect(r.below.near(r.player.body()!.x, r.player.body()!.z, 2).map((t) => t.label)).toContain('Daylight, and nettles');
+    r.act(38, 'below.leave'); r.run(0.6);
+    expect(r.below.inside()).toBeNull();
+    expect(r.d.below!.bound).toBeUndefined();
+    expect(r.d.equip).toEqual({});
+    expect(r.me2.money).toBe(0);
+    expect(r.d.below!.stash![r.b.bid].kept.bag).toHaveLength(r.bag);
+    // the way he came is there, and leads back
+    const w = r.below.near(r.player.body()!.x, r.player.body()!.z, 6).find((t) => t.label === 'The old drain you came out by')!;
+    expect(w).toBeTruthy();
+    const o = r.sim.actions.list(r.me, { kind: 'item', id: w.id }).find((x) => x.id === 'below.down')!;
+    r.sim.actions.start(r.me, o); r.run(o.seconds + 0.3);
+    expect(r.below.inside()?.kind).toBe('dungeon');
+    r.act(21, 'below.mine');
+    expect(r.d.equip).toEqual(r.arms);
+    expect(r.d.bag).toHaveLength(r.bag);
+    expect(r.me2.money).toBe(150);
+    expect(r.d.below!.stash).toBeUndefined();
+  });
+
+  it('or by the grating into the gallery', () => {
+    const r = out('below-h2');
+    r.at('gap');
+    expect(r.below.barred(r.zone.below!.plan.doors.length - 2)).not.toBe('');
+    r.act(37, 'below.gap');
+    expect(r.below.barred(r.zone.below!.plan.doors.length - 2)).toBe('');
+    r.run(1);
+    const m = r.zone.below!.plan.marks!.gapIn, w = r.zone.nav.interiors.toWorld(r.zone.below!, m.x, m.z, { x: 0, z: 0 }), b = r.player.body()!;
+    const q = r.zone.nav.move(b.x, b.z, w.x - b.x, w.z - b.z, 0.3, { x: 0, z: 0, blocked: false, wading: false } as never);
+    expect(Math.hypot(q.x - w.x, q.z - w.z)).toBeLessThan(0.4);
+  });
+
+  it('at home they find him something to stand up in', () => {
+    const r = out('below-h3');
+    r.at('ditch'); r.act(38, 'below.leave'); r.run(0.6);
+    const h = r.sim.world.settlements[r.d.home];
+    r.player.placeAt(h.x + 6, h.z + 6, 0);
+    r.run(2.5);
+    expect(r.d.equip.main).toBeDefined();
+    expect(r.me2.flags.cell).toBeUndefined();
   });
 });
 
@@ -323,18 +471,47 @@ describe('kept with the game', () => {
   });
 });
 
-describe('ransom or oath', () => {
-  const held = (seed: string) => {
-    const r = rig(seed, true), d = r.save(), me = r.sim.state.persons.get(r.me)!;
-    // a castle, and he sworn to another lord than the one who holds it
-    const s = r.s, holder = r.sim.services.territory!.ownerOf!(s.id)!.lord;
-    const other = [...r.sim.state.titles.values()].map((t) => r.sim.state.persons.get(t.holder)).find((p) => p && !p.death && p.id !== holder && p.id !== r.me && p.settlement !== s.id)!;
-    expect(other, 'another lord').toBeTruthy();
-    d.liege = other.id; d.home = other.settlement; d.story!.places.seat = other.settlement;
-    const take = (money: number) => { me.money = money; expect(r.hero.debug.capture(s.id)).toBe(true); r.run(0.6); r.below.answer('up'); };
-    const call = () => { r.act(28, 'below.call'); r.run(14, () => r.below.meeting()?.title === 'The gaoler'); r.below.answer('terms'); return r.below.meeting()!; };
-    return { ...r, d, m: me, castle: s, take, call };
+const held = (seed: string) => {
+  const r = rig(seed, true), d = r.save(), me = r.sim.state.persons.get(r.me)!;
+  // a castle, and he sworn to another lord than the one who holds it
+  const s = r.s, holder = r.sim.services.territory!.ownerOf!(s.id)!.lord;
+  const other = [...r.sim.state.titles.values()].map((t) => r.sim.state.persons.get(t.holder)).find((p) => p && !p.death && p.id !== holder && p.id !== r.me && p.settlement !== s.id)!;
+  expect(other, 'another lord').toBeTruthy();
+  d.liege = other.id; d.home = other.settlement; d.story!.places.seat = other.settlement;
+  const take = (money: number) => { me.money = money; expect(r.hero.debug.capture(s.id)).toBe(true); r.run(0.6); r.below.answer('up'); };
+  const call = () => { r.act(28, 'below.call'); r.run(14, () => r.below.meeting()?.title === 'The gaoler'); r.below.answer('terms'); return r.below.meeting()!; };
+  return { ...r, d, m: me, castle: s, take, call };
+};
+/** Sworn out of the cell, and into irons. */
+const bonded = (gift: number) => {
+  const r = held('below-r1');
+  r.take(3); const arms = { ...r.d.below!.bound!.kept.equip };
+  r.call();
+  r.below.answer('oath');
+  expect(r.below.meeting()!.title).toBe('An oath');
+  r.below.answer('swear'); r.run(0.5);
+  expect(r.below.inside()).toBeNull();
+  const bond = r.d.bond!; bond.gift = gift;
+  const BOND = 900_000_000;
+  /** One whole task, walked to and worked. */
+  const task = (): void => {
+    const n = bond.done;
+    r.run(0.4);
+    const title = `task ${n + 1}`;
+    for (let k = 0; k < 8 && bond.done === n; k++) {
+      const s = bond.job!.spots[bond.job!.step];
+      r.player.placeAt(s.x, s.z, s.yaw); r.run(0.2);
+      const id = 30_000_000_000 + BOND + bond.job!.step, o = r.sim.actions.list(r.me, { kind: 'item', id }).find((q) => q.id === 'bond.work');
+      expect(o, `${title}: step ${bond.job!.step}`).toBeTruthy();
+      expect(r.below.near(s.x, s.z, 3).some((q) => q.id === id)).toBe(true);
+      r.sim.actions.start(r.me, o!); r.run(o!.seconds + 0.2);
+    }
+    expect(bond.done).toBe(n + 1);
   };
+  return { ...r, arms, bond, task };
+};
+
+describe('ransom or oath', () => {
   it('a purse that is long enough buys him out by the front door; a short one does not', () => {
     const r = held('below-r1');
     r.take(5000);
@@ -352,13 +529,21 @@ describe('ransom or oath', () => {
     const p = held('below-r1'); p.take(3);
     expect(p.call().options[0].enabled).toBe(false);
   });
-  it('his oath costs nothing on the day: another lord, another home, and the old lord is after him', () => {
-    const r = held('below-r1'), S = r.d.story!, old = r.d.liege, oldHome = r.d.home, lord = r.sim.services.territory!.ownerOf!(r.castle.id)!.lord;
-    r.take(3); r.call();
-    r.below.answer('oath');
-    expect(r.below.meeting()!.title).toBe('An oath');
-    r.below.answer('swear'); r.run(0.5);
-    expect(r.below.inside()).toBeNull();
+  it('his oath is worked for first: in rags and irons, ten different tasks, a man at his back; then his arms, another lord, another home', () => {
+    const r = bonded(0), S = r.d.story!, old = r.d.liege, oldHome = r.d.home, lord = r.sim.services.territory!.ownerOf!(r.castle.id)!.lord;
+    expect(r.d.liege).not.toBe(lord);
+    expect(r.m.flags.chained).toBe(true); expect(r.m.flags.cell).toBe(true);
+    expect(Object.keys(r.d.equip)).toHaveLength(0);
+    r.run(0.5);
+    expect(r.zone.agent(r.bond.guard), 'the man at his back').toBeTruthy();
+    expect(new Set(r.bond.order).size).toBe(10);
+    for (let i = 0; i < 10; i++) r.task();
+    r.run(3);
+    expect(r.below.meeting()!.title).toBe('Ten');
+    r.below.answer('rise'); r.run(0.5);
+    expect(r.d.bond).toBeUndefined();
+    expect(r.m.flags.chained).toBeUndefined(); expect(r.m.flags.cell).toBeUndefined();
+    expect(r.d.equip).toEqual(r.arms);
     expect(r.d.liege).toBe(lord);
     expect(r.d.home).toBe(r.sim.state.persons.get(lord)!.settlement);
     expect(r.d.foes).toContain(old);
@@ -372,6 +557,64 @@ describe('ransom or oath', () => {
     TC.nemesisTick({ data: () => r.d, sim: r.sim, notify: () => undefined, touch: () => undefined } as never);
     expect(r.d.nemesis).toBeUndefined();
     expect(r.d.tide!.foes.some((f) => f.lord === old)).toBe(false);
+  });
+});
+
+describe('in irons', () => {
+  it('who strays is told three times, and then it is the cell again, with what he had done remembered', () => {
+    const r = bonded(0);
+    for (let i = 0; i < 3; i++) r.task();
+    r.run(0.5);
+    const s = r.bond.job!.spots[0], n = r.bond.done;
+    r.player.placeAt(s.x, s.z, 0); r.run(0.3);
+    r.player.placeAt(s.x + 160, s.z, 0);
+    r.run(60, () => !!r.d.below?.bound);
+    expect(r.d.bond).toBeUndefined();
+    expect(r.d.below!.bound!.why).toBe('ran');
+    expect(r.d.below!.bound!.kept.equip).toEqual(r.arms);
+    expect(r.d.bonded!.done).toBe(n - 1);
+    expect(r.m.flags.chained).toBeUndefined();
+    // and sworn once more he goes on from there
+    r.run(0.6); r.below.answer('up'); r.call(); r.below.answer('oath'); r.below.answer('swear'); r.run(0.5);
+    expect(r.d.bond!.done).toBe(n - 1);
+    expect(r.d.bond!.order).toEqual(r.bond.order);
+  });
+  it('the man at his back can be got the better of: free, in rags, and his arms still under the castle', () => {
+    const r = bonded(0), lord = r.bond.lord, bid = r.bond.bid;
+    r.run(0.5);
+    const g = r.bond.guard, b = r.zone.agent(g)!;
+    r.player.placeAt(b.x + 1, b.z, 0);
+    const o = r.sim.actions.list(r.me, { kind: 'person', id: g }).find((q) => q.id === 'bond.fight')!;
+    expect(o).toBeTruthy();
+    r.sim.actions.start(r.me, o); r.run(0.3);
+    expect(r.combat.isFighting(g)).toBe(true);
+    r.combat.disperse?.(r.combat.fightOf!(r.me));
+    r.sim.state.persons.get(g)!.health.hp = 0.05;
+    r.run(1.5);
+    expect(r.d.bond).toBeUndefined();
+    expect(r.d.foes).toContain(lord);
+    expect(r.d.below!.stash![bid].kept.equip).toEqual(r.arms);
+  });
+  it('now and then he is made a present of: a carriage, a city, a sword, another lord', () => {
+    const r = bonded(2);
+    expect(r.bond.to, 'a city to send him to').toBeGreaterThanOrEqual(0);
+    const to = r.sim.world.settlements[r.bond.to!], lord = r.sim.services.territory!.ownerOf!(to.id)!.lord;
+    r.task(); r.task();
+    r.run(4);
+    expect(r.below.meeting()!.title).toBe('A present');
+    r.below.answer('go');
+    r.run(90, () => r.d.bond?.stage === 'given');
+    expect(r.d.bond!.stage).toBe('given');
+    const b = r.player.body()!;
+    expect(Math.hypot(b.x - to.x, b.z - to.z)).toBeLessThan(to.radius + 220);
+    r.run(2);
+    expect(r.below.meeting()!.title).toContain(to.name);
+    r.below.answer('kneel'); r.run(0.5);
+    expect(r.d.bond).toBeUndefined();
+    expect(r.d.liege).toBe(lord);
+    expect(r.d.equip.main).toBeDefined();
+    expect(r.m.flags.chained).toBeUndefined(); expect(r.m.flags.cell).toBeUndefined();
+    expect(Object.keys(r.d.below!.stash!)).toHaveLength(1);
   });
 });
 

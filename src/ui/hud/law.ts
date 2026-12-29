@@ -71,6 +71,7 @@ export function plaque(i: PlaqueInput): Plaque | null {
       action: 'Your options',
     };
   }
+  if (i.restraint?.kind === 'carried') return null;
   if (i.restraint) return { kind: 'bound', tone: 'vermilion', icon: 'lock', title: i.restraint.reason, sub: 'You are bound.', action: null };
   const p = i.patrol;
   if (p && p.phase === 'coming') return { kind: 'coming', tone: 'vermilion', icon: 'horse', title: 'Riders are coming', sub: p.level === 'hostile' ? 'Armed men of a hostile House ride at you.' : 'The lord\'s men are after you.', action: null };

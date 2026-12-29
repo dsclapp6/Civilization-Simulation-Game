@@ -22,6 +22,8 @@ export type MiniKind = 'rhythm' | 'sow' | 'steady' | 'aim' | 'lock';
 /** Which game a bout plays, from its option id and animation (null: nothing to play — rest, talk, waiting). */
 export function miniKindOf(id: string, anim: string): MiniKind | null {
   if (!id || /^(recuperate|sleep|rest|wait|pray|talk|eat|read|wounds)/.test(id) || /\.(wait|hire_on)$/.test(id)) return null;
+  // (a prisoner at his wall, and a man in irons at his tasks: what they do comes of doing it. A stone scraped at and nothing come of it is no way out)
+  if (/^(below|bond)\./.test(id)) return null;
   if (/\.pick\.\d$/.test(id)) return 'lock';
   if (/bow|crossbow/.test(anim) || id === 'arms.practise') return 'aim';
   if (id === 'tend' || id === 'bind' || anim === 'kneel' || anim === 'work_stir' || anim === 'work_spin') return 'steady';

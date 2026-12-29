@@ -15,6 +15,7 @@ import type { WildsApi, WildThing } from '../wave3';
 import type { Wave3Deps } from '../wave3deps';
 import { Camps, CAMP_ID, type CampKind, type CampSave } from './camps';
 import { Gates } from './gates';
+import { Halls } from './halls';
 import { Wards } from './wards';
 import { Perimeter } from './perimeter';
 import { Roads, type Meeting, type PartyKind, type PartySave } from './parties';
@@ -107,12 +108,16 @@ export function installWilds(sim: Simulation, deps: Wave3Deps, standing: Standin
   const fronts = new Fronts(sim, deps, () => (data().fronts ??= { wars: [], next: 0, fought: {}, told: [] }), touched, notify);
   gates.fronts = fronts;
   const wards = new Wards(sim, deps, guards, notify);
+  const halls = new Halls(sim, deps, guards, notify);
+  wards.halls = halls;
+  perimeter.halls = halls;
+  if (deps.zone?.doorBook) deps.zone.doorBook.bars = (p, b) => halls.bars(p, b);
   guards.mayEnter = (sid) => wards.mayEnter(sid);
   guards.gateMen = (sid) => wards.menAt(sid);
   const nobles = new Nobles(sim, deps, standing, () => (data().nobles ??= { by: {}, served: 0 }), touched, notify);
   nobles.seen = (what) => guards.wrong(what);
   const hushes: Array<() => boolean> = [];
-  roads.quiet = wards.quiet = gates.quiet = camping.quiet = perimeter.quiet = nights.quiet = guards.quiet = tribes.quiet = fronts.quiet = nobles.quiet = () => hushes.some((f) => f()) || !!sim.services.hero?.onStroke?.();
+  roads.quiet = halls.quiet = wards.quiet = gates.quiet = camping.quiet = perimeter.quiet = nights.quiet = guards.quiet = tribes.quiet = fronts.quiet = nobles.quiet = () => hushes.some((f) => f()) || !!sim.services.hero?.onStroke?.() || !!sim.services.hero?.bonded?.();
 
   const out: WildThing[] = [];
   const near = (x: number, z: number, range: number): readonly WildThing[] => {
@@ -127,7 +132,7 @@ export function installWilds(sim: Simulation, deps: Wave3Deps, standing: Standin
     yards.near(x, z, range, out);
     for (const p of roads.parties) {
       const w = p.wagon;
-      if (!w) continue;
+      if (!w || (p.kind === 'gift' && sim.services.hero?.bonded?.())) continue; // (he is what it carries)
       // the nearest point of its side, so it can be reached from anywhere along it
       const sin = Math.sin(w.yaw), cos = Math.cos(w.yaw);
       const along = Math.max(-1.7, Math.min(1.7, (x - w.x) * sin + (z - w.z) * cos));
@@ -342,7 +347,7 @@ export function installWilds(sim: Simulation, deps: Wave3Deps, standing: Standin
   }
 
   const offs: Array<() => void> = [
-    sim.registerSystem({ name: 'wilds.step', phase: 'perStep', order: 61, run: (_c, info) => { clock += info.dt; if ((dressT -= info.dt) <= 0) { dressT = 0.7; packs.dress(); } if (sim.services.below?.inside()) return; stalls.step(info.dt); roads.step(info.dt); waters.step(info.dt); raiders.step(info.dt); guards.step(info.dt); folk.step(info.dt); tribes.step(info.dt); fronts.step(info.dt); nobles.step(info.dt); gates.step(info.dt); wards.step(info.dt); watch.step(info.dt); camping.step(info.dt); perimeter.step(info.dt); } }),
+    sim.registerSystem({ name: 'wilds.step', phase: 'perStep', order: 61, run: (_c, info) => { clock += info.dt; if ((dressT -= info.dt) <= 0) { dressT = 0.7; packs.dress(); } if (sim.services.below?.inside()) return; stalls.step(info.dt); roads.step(info.dt); waters.step(info.dt); raiders.step(info.dt); guards.step(info.dt); halls.step(info.dt); folk.step(info.dt); tribes.step(info.dt); fronts.step(info.dt); nobles.step(info.dt); gates.step(info.dt); wards.step(info.dt); watch.step(info.dt); camping.step(info.dt); perimeter.step(info.dt); } }),
     sim.registerSystem({
       name: 'wilds.hour', phase: 'hourly', order: 70,
       run: () => {
@@ -369,7 +374,7 @@ export function installWilds(sim: Simulation, deps: Wave3Deps, standing: Standin
       things.lay(e.kind, e.id, e.x, e.z, e.owner ?? 0);
       if (e.owner && (e.killer === pid || !!sim.services.hero?.save()?.retinue?.includes(e.killer))) theirs(e.kind, e.owner, pid);
     }),
-    sim.events.on('gameOver', () => { roads.clear(); gates.clear(); wards.clear(); watch.clear(); camping.clear(); perimeter.clear(); waters.clear(); raiders.clear(); guards.clear(); folk.clear(); tribes.clear(); fronts.clear(); nobles.clear(); }),
+    sim.events.on('gameOver', () => { roads.clear(); gates.clear(); wards.clear(); halls.clear(); watch.clear(); camping.clear(); perimeter.clear(); waters.clear(); raiders.clear(); guards.clear(); folk.clear(); tribes.clear(); fronts.clear(); nobles.clear(); }),
     sim.events.on('fightEnded', (r) => nobles.ended(r.winner)),
   ];
 
@@ -398,10 +403,12 @@ export function installWilds(sim: Simulation, deps: Wave3Deps, standing: Standin
   const api: WildsRuntime = {
     near,
     parties: () => roads.parties.filter((p) => p.state !== 'lurk').map((p) => ({ id: p.id, kind: p.kind, label: p.label, x: p.spot.x, z: p.spot.z, from: p.way.from, to: p.way.to, robbed: p.robbed })),
-    raise: (kind, tale) => roads.raise(kind as PartyKind, undefined, tale)?.id ?? 0,
+    raise: (kind, tale) => roads.raise(kind as PartyKind, kind === 'gift' ? 0 : undefined, tale)?.id ?? 0,
+    knock: (b, door) => halls.knock(b, door),
+    seatOn: (id) => roads.seatOn(id),
     wreck: (at) => roads.wreck(at),
-    meeting: () => sim.services.below?.meeting() ?? roads.meeting() ?? camping.meeting() ?? perimeter.meeting() ?? wards.meeting() ?? gates.meeting() ?? nobles.meeting(),
-    answer: (id) => (sim.services.below?.meeting() ? sim.services.below.answer(id) : roads.meeting() ? roads.answer(id) : camping.meeting() ? camping.answer(id) : perimeter.meeting() ? perimeter.answer(id) : wards.meeting() ? wards.answer(id) : gates.meeting() ? gates.answer(id) : nobles.meeting() ? nobles.answer(id) : gates.answer(id)),
+    meeting: () => sim.services.below?.meeting() ?? roads.meeting() ?? camping.meeting() ?? perimeter.meeting() ?? halls.meeting() ?? wards.meeting() ?? gates.meeting() ?? nobles.meeting(),
+    answer: (id) => (sim.services.below?.meeting() ? sim.services.below.answer(id) : roads.meeting() ? roads.answer(id) : camping.meeting() ? camping.answer(id) : perimeter.meeting() ? perimeter.answer(id) : halls.meeting() ? halls.answer(id) : wards.meeting() ? wards.answer(id) : gates.meeting() ? gates.answer(id) : nobles.meeting() ? nobles.answer(id) : gates.answer(id)),
     gathered: () => data().gathered,
     cooked: () => camping.cooked(),
     fires: () => camping.own(),

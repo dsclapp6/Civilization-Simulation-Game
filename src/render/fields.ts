@@ -38,8 +38,8 @@ const CI = 7;
 
 /** Task codes in the aWork attribute (0 = no task under way). */
 export const TASK_CODE: Record<StripTask, number> = { plough: 1, harrow: 2, sow: 3, weed: 4, reap: 5, mow: 6, bind: 7, carry: 8, glean: 9 };
-/** Surface patterns (aWork.w): 0 plain, 1 swathes of cut corn, 2 mown windrows, 3 weedy, 4 fine tilth. */
-const PAT_SWATHES = 1, PAT_WEEDY = 3, PAT_TILTH = 4;
+/** Surface patterns (aWork.w): 0 plain, 1 swathes of cut corn, 2 mown windrows, 3 weedy, 4 fine tilth, 5 fallow (old ridges, weeds in patches). */
+const PAT_SWATHES = 1, PAT_WEEDY = 3, PAT_TILTH = 4, PAT_FALLOW = 5;
 /** Tasks that cut standing plants down behind the boundary. */
 const CUTTING = new Set<StripTask>(['reap', 'mow']);
 
@@ -221,9 +221,14 @@ vec3 fieldLook(vec3 col, float fur, float rows, float pat, float aa) {
       float n = fNoise(q * 2.7), n2 = fNoise(q * 6.1 + 3.7);
       float fleck = smoothstep(0.7, 0.8, n) * smoothstep(0.35, 0.5, n2);
       col = mix(col, n2 > 0.82 ? vec3(0.55, 0.06, 0.04) : n2 > 0.66 ? vec3(0.62, 0.55, 0.08) : vec3(0.14, 0.3, 0.06), fleck * 0.85 * aa);
-    } else {
+    } else if (pat < 4.5) {
       // harrowed: an even, fine crumb
       col *= 0.94 + 0.12 * fNoise(q * 7.0);
+    } else {
+      // resting ground: last year's ridges still in it, and what sows itself come up in patches, thickest in the hollows
+      float n = fNoise(q * 0.55) * 0.6 + fNoise(q * 1.9 + 7.1) * 0.4, n2 = fNoise(q * 5.3 + 2.9);
+      float weed = smoothstep(0.5, 0.72, n + 0.06 * sin(vField.x * 6.2831853 / 0.9)) * (0.55 + 0.45 * n2);
+      col = mix(col * (0.92 + 0.16 * n2), vec3(0.13, 0.2, 0.05), weed * 0.7);
     }
   }
   return col;
@@ -359,7 +364,7 @@ totalEmissiveRadiance += mlBuildGlow(mlBuildM);`)
   normal = normalize(abs(det) * normal - grad);
 }`);
     };
-    this.material.customProgramCacheKey = () => 'millennia-strips-4';
+    this.material.customProgramCacheKey = () => 'millennia-strips-5';
   }
 
   configure(s: FieldSettings): void { this.settings = s; this.cropsDirty = true; }
@@ -503,7 +508,8 @@ totalEmissiveRadiance += mlBuildGlow(mlBuildM);`)
       case 'ripe': c.setHex(CROP_RIPE[g.crop]); rows = 0.5; furrow = 0; break;
       case 'harvested': c.setHex(HARVESTED); furrow = 0.25; rows = 0.4; pattern = PAT_SWATHES; break;
       case 'stubble': c.setHex(STUBBLE); furrow = 0.2; rows = 0.5; break;
-      case 'fallow': c.copy(grass).lerp(field, 0.35).multiplyScalar(0.95); furrow = 0.05; break;
+      // (earth, not a lawn: it was ploughed last autumn and will be again)
+      case 'fallow': c.copy(field).lerp(grass, 0.12); furrow = 0.34; pattern = PAT_FALLOW; break;
     }
     c.multiplyScalar(g.vary);
     return { furrow, rows, pattern };
@@ -610,7 +616,7 @@ totalEmissiveRadiance += mlBuildGlow(mlBuildM);`)
       const taskChanged = g.task !== task;
       if (g.front !== null && sv.state === 'ploughed' && g.state !== 'ploughed' && g.front < g.furrows) { g.closing = true; continue; }
       if (!stateChanged && !taskChanged && Math.abs(g.work - work) < 1e-4) continue;
-      const stageBefore = this.cropKey(g);
+      const stageBefore = this.cropKey(g) + Math.floor(g.growth * 14);
       if (stateChanged && g.state !== sv.state) g.harrowed = false;
       // a finished harrowing leaves the strip 'ploughed' in the sim: keep its fine tilth on screen
       if (taskChanged && g.task === 'harrow' && g.work > 0.95 && sv.state === 'ploughed') g.harrowed = true;
@@ -631,7 +637,7 @@ totalEmissiveRadiance += mlBuildGlow(mlBuildM);`)
         g.glide = 0;
         this.gliding.add(g);
       }
-      if (stateChanged && stageBefore !== this.cropKey(g)) this.cropsDirty = true;
+      if (stateChanged && stageBefore !== this.cropKey(g) + Math.floor(g.growth * 14)) this.cropsDirty = true;
       const t = this.tiles.get(g.tile);
       if (t?.geo) this.writeStrip(t, g, true);
     }
@@ -744,6 +750,13 @@ totalEmissiveRadiance += mlBuildGlow(mlBuildM);`)
     return g.growth < 0.3 ? 0 : g.growth < 0.6 ? 1 : 2;
   }
 
+  /** How big the plants of a stage stand: a stage comes up small and fills out, so that a field grows from day to day and not by leaps. */
+  private stature(g: StripGeom, stage: 0 | 1 | 2 | 3): number {
+    if (stage === 3) return 1;
+    const lo = [0, 0.3, 0.6][stage], hi = [0.3, 0.6, 1][stage];
+    return (stage === 0 ? 0.85 : 0.72) + (stage === 0 ? 1.05 : 0.33) * clamp((g.growth - lo) / (hi - lo), 0, 1);
+  }
+
   private stepCrops(deadline: number): void {
     const job = this.cropJob!;
     const R = this.settings.cropRadius, max = this.settings.cropMax;
@@ -754,7 +767,8 @@ totalEmissiveRadiance += mlBuildGlow(mlBuildM);`)
       let arr = job.buf.get(key);
       if (!arr) { arr = []; job.buf.set(key, arr); }
       const rowSp = g.crop === 'cabbage' || g.crop === 'turnips' ? 0.9 : 0.7;
-      const plantSp = g.crop === 'cabbage' || g.crop === 'turnips' ? 0.8 : 0.55;
+      const plantSp = g.crop === 'cabbage' || g.crop === 'turnips' ? 0.8 : stage < 2 ? 0.4 : 0.55;
+      const grown = this.stature(g, stage);
       const rowsN = Math.max(1, Math.floor(g.width / rowSp));
       const plantsN = Math.max(1, Math.floor(g.length / plantSp));
       const a = g.p[0], b = g.longIsV ? g.p[1] : g.p[3], c = g.p[2], d = g.longIsV ? g.p[3] : g.p[1];
@@ -774,7 +788,7 @@ totalEmissiveRadiance += mlBuildGlow(mlBuildM);`)
           // thin out with distance
           if (dist > R * 0.45 && h > 1.25 - dist / R) continue;
           const y = this.world.heightAt(x, z) + 0.02;
-          arr.push(x, y, z, h * 6.283, 0.85 + hash01(h * 1e6, 3) * 0.3, g.id, w * g.length);
+          arr.push(x, y, z, h * 6.283, (0.85 + hash01(h * 1e6, 3) * 0.3) * grown, g.id, w * g.length);
           job.total++;
         }
       }

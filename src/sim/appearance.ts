@@ -71,7 +71,7 @@ function signature(state: GameState, p: Person, age: number): number {
   const widow = p.sex === 'f' && p.spouse === 0 && p.children.length > 0 ? 1 : 0;
   const a = hash3(Math.floor(age), p.rankTier, p.career.length * 31 + p.careerStage);
   const b = hash3(p.spouse ? 1 : 0, widow, wealthBand(state, p) * 7 + greyStage(p, age));
-  const c = hash3(ruler === 'king' ? 2 : ruler === 'queen' ? 3 : 0, p.estate.length, p.offices.length + Math.floor((p.lvl ?? 1) / 2) * 256 + (p.flags.cell ? 64 : p.flags.gaoler ? 128 : 0));
+  const c = hash3(ruler === 'king' ? 2 : ruler === 'queen' ? 3 : 0, p.estate.length, p.offices.length + Math.floor((p.lvl ?? 1) / 2) * 256 + ((p.flags.chained ? 1 : 0) + (p.flags.fettered ? 2 : 0)) * 0x100000 + (p.flags.cell ? 64 : p.flags.gaoler ? 128 : 0));
   return hash3(a, b, p.mask ? c ^ (p.mask.charCodeAt(0) * 977) : c);
 }
 
@@ -254,6 +254,7 @@ export function buildLook(state: GameState, p: Person, absDay: number, palette: 
   };
   if (heraldry) look.heraldry = heraldry;
   else if (livery) { look.heraldry = livery; look.livery = true; }
+  if (p.flags.chained) look.irons = p.flags.fettered ? 2 : 1;
   return look;
 }
 

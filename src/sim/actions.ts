@@ -221,6 +221,9 @@ export const WIN_HAND = 0.4;
 export const GAME_SECONDS = 2.5;
 
 /** Provider registry + runner for timed actions. One instance per Simulation (`sim.actions`). */
+/** Work that wants the open sky: the garden beds, the beasts and their muck, the woodpile, a torch to the thatch. */
+const YARD = /^(garden\.|stock\.|wood\.|hero\.burn)/;
+
 export class ActionRegistry {
   private readonly providers: ActionProvider[] = [];
   private readonly running = new Map<PersonId, ActiveAction & { sinceCheck: number }>();
@@ -250,8 +253,11 @@ export class ActionRegistry {
   }
 
   /** All options for `actor` on `target`: enabled first, then by priority (stable). */
+  /** Is he under the roof of this building (app/interior.ts)? What is done in the yard is not offered at his bedside. */
+  roofed: ((actor: PersonId, building: number) => boolean) | null = null;
+
   list(actor: PersonId, target: TargetRef): ActionOption[] {
-    const out: ActionOption[] = [];
+    let out: ActionOption[] = [];
     for (const p of this.providers) {
       const from = out.length;
       try {
@@ -263,6 +269,7 @@ export class ActionRegistry {
       }
       for (let i = from; i < out.length; i++) out[i].provider = p.id;
     }
+    if (target.kind === 'building' && this.roofed?.(actor, target.id)) out = out.filter((o) => !YARD.test(o.id));
     // a prisoner does not work, trade, manage or travel until he is ransomed
     if (this.ctx.state.persons.get(actor)?.flags.captive) {
       for (const o of out) {

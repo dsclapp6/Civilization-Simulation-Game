@@ -11,6 +11,8 @@ import type { WorldModel } from '../world/types';
 
 export type AnimState =
   | 'idle' | 'walk' | 'run' | 'sprint' | 'carry_walk' | 'sit' | 'sleep' | 'talk' | 'eat' | 'drink'
+  // out of the pouch at the belt and into the mouth, or round an arm: the quick bar's motions, once through (docs/HERO.md §Quick bar)
+  | 'pouch_eat' | 'pouch_drink' | 'pouch_bind'
   | 'pray' | 'wave' | 'kneel'
   | 'work_hoe' | 'work_scythe' | 'work_sickle' | 'work_sow' | 'work_hammer' | 'work_axe' | 'work_pick'
   | 'work_saw' | 'work_dig' | 'work_stir' | 'work_lift' | 'work_spin' | 'work_knead' | 'work_milk'
@@ -97,6 +99,8 @@ export interface CharacterLook {
   livery?: boolean;
   /** Bound wounds show as linen: a bit per hit location (head 1, torso 2, left arm 4, right arm 8, left leg 16, right leg 32). */
   bandages?: number;
+  /** In irons (docs/INTERIORS.md §Ten tasks): 1 = on the wrists, 2 = on the ankles too, with a length of chain hanging from each. */
+  irons?: number;
 }
 
 export interface MountLook {
@@ -280,7 +284,7 @@ export interface FallView {
 }
 
 export interface FxEvent {
-  kind: 'dust' | 'blood' | 'sparks' | 'smoke' | 'fire' | 'splash' | 'chips' | 'chaff' | 'impact' | 'hearth_smoke'
+  kind: 'dust' | 'blood' | 'sparks' | 'smoke' | 'fire' | 'splash' | 'chips' | 'chaff' | 'leaves' | 'impact' | 'hearth_smoke'
     /** Civilization pass: quenching hot iron, brine boiling at the salt pans. */
     | 'steam'
     /** Damp earth thrown up by a plough: lumps of it, hardly any dust. */

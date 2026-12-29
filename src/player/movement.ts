@@ -1,5 +1,6 @@
 // Pure movement rules of the player's body (SPEC §5 stats, §22 controls): gaits, speed modifiers,
 // stamina and turning. No sim state, no DOM — the body (body.ts) applies them every sub-step.
+import { LOAD_FELT, loadBreath, loadPace } from '../sim/load';
 import { angleDiff, clamp } from '../core/math';
 import type { AnimState } from '../core/view';
 
@@ -41,13 +42,8 @@ export function ageFactor(age: number): number {
   return clamp(1 - 0.008 * (age - 45), 0.6, 1);
 }
 
-/** Carrying more than ~60 % of capacity slows you; a full load halves the pace. */
-export function loadFactor(weight: number, capacity: number): number {
-  if (capacity <= 0) return 1;
-  const load = weight / capacity;
-  if (load <= 0.6) return 1;
-  return clamp(1 - (load - 0.6) * 1.25, 0.5, 1);
-}
+/** What he carries slows him from a third of what he can bear; a full load halves the pace (sim/load.ts). */
+export const loadFactor = loadPace;
 
 /** `rise` = metres climbed per metre walked (negative downhill). */
 export function slopeFactor(rise: number): number {
@@ -125,7 +121,7 @@ export function breathRate(i: StaminaInput): number {
   let r = i.sitting ? REGEN_SIT : !moving ? REGEN_STAND : walking ? REGEN_WALK : REGEN_JOG;
   if (i.endurance !== undefined) r *= clamp(0.6 + 0.04 * i.endurance, 0.7, 1.4);
   if (i.age !== undefined && i.age > 45) r *= clamp(1 - 0.012 * (i.age - 45), 0.55, 1);
-  if (i.load !== undefined && i.load > 0.6) r *= clamp(1 - (i.load - 0.6) * 1.25, 0.5, 1);
+  if (i.load !== undefined && i.load > LOAD_FELT) r *= clamp(1 - (i.load - LOAD_FELT) * 0.8, 0.5, 1);
   if (i.hp !== undefined && i.hp < 1) r *= clamp(0.5 + 0.5 * i.hp, 0.5, 1);
   if (i.hunger < 0.2) r *= 0.5; else if (i.hunger < 0.5) r *= 0.8;
   if (i.rest < 0.2) r *= 0.7;
@@ -134,7 +130,7 @@ export function breathRate(i: StaminaInput): number {
 
 export function stepStamina(s: StaminaState, i: StaminaInput): void {
   let delta = 0;
-  if (i.sprinting) delta -= SPRINT_DRAIN;
+  if (i.sprinting) delta -= SPRINT_DRAIN * loadBreath(i.load ?? 0);
   else if (i.galloping) delta -= GALLOP_DRAIN;
   else if (i.cantering) delta -= CANTER_DRAIN;
   if (i.effort > 0) delta -= i.effort;

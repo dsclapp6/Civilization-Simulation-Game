@@ -7,6 +7,8 @@ import type { Simulation } from '../sim/sim';
 import { fullName, type BuildingState, type Household, type Person, type PersonId } from '../sim/state';
 import { burglarSkill, emptyChest, feel, learnLock, LOCK_NAME, lockGrade, noticeRange, PICK, pickSeconds, skillNeeded, yields } from '../sim/burglary';
 import { itemKey } from '../sim/economy/types';
+import { answerKnock } from '../sim/knocking';
+import { hash01 } from '../core/math';
 import { formatMoney } from '../sim/money';
 import { interiorPlan } from '../assets/interiors/plan';
 import { placedRot, placedY, WALL_PIECES, type WallPiece } from '../assets/buildings/placement';
@@ -40,9 +42,17 @@ export class InteriorMode {
     const rooms: Array<{ id: number; plan: Loaded['plan']; inside: boolean; level: number }> = [];
     this.view = {
       rooms,
-      doorAngle: (b, lx, lz) => zone.doors.angleAt(b, lx, lz),
+      doorAngle: (b, lx, lz) => {
+        // (the loose stones in a cell's wall: in their place, or out of it)
+        const g = zone.below?.id === b ? zone.below.plan.plug : undefined;
+        return g && Math.abs(g.x - lx) < 0.01 && Math.abs(g.z - lz) < 0.01 ? (sim.services.below?.holed?.() ? 1 : 0) : zone.doors.angleAt(b, lx, lz);
+      },
     };
     renderer.setInteriors?.(() => this.frameView());
+    sim.actions.roofed = (who, id) => who === sim.state.run.playerId && this.where?.id === id;
+    // (he lies down in it when the sleep begins, however he came to choose it)
+    sim.events.on('skip', (e) => { if (e.phase === 'start' && e.kind === 'sleep') this.lieDown(sim.state.run.playerId); });
+    zone.bedside = () => (this.myBed(sim.state.run.playerId) ? this.where?.id ?? -1 : -1);
     zone.doors.expected = (_p, b) => !!sim.services.hero?.marks?.().some((m) => m.now && zone.whereabouts(m.person).building === b.id);
   }
 
@@ -63,8 +73,8 @@ export class InteriorMode {
     return this.view;
   }
 
-  /** Per frame (nothing: the player's body opens the doors it walks into, src/player/controller.ts bumpDoor). */
-  update(): void { /* kept for the game loop */ }
+  /** Per frame: a knock that is being answered (the player's body opens the doors it walks into, src/player/controller.ts bumpDoor). */
+  update(): void { const q = this.asked; if (q && this.sim.absDay >= q.at) { this.asked = null; this.answered(q); } }
 
   /** The nearest usable door of a loaded building to the player (index), within `r` metres. */
   private nearestDoor(bid: number, r: number): { l: Loaded; i: number; dist: number } | null {
@@ -95,13 +105,15 @@ export class InteriorMode {
           if (inside) {
             out.push({ id: 'leave', provider: 'interior', label: 'Leave', category: 'travel', target, priority: 2, enabled: true, seconds: 0, range: 999, preview: `Out of the ${BUILDINGS[inside.kind].name.toLowerCase()}` });
             const bed = this.myBed(actor);
-            if (bed) out.push({ id: 'bed', provider: 'interior', label: 'Sleep in your bed', category: 'rest', target, priority: 9, enabled: true, seconds: 0, range: 999, preview: 'Lie down and sleep until dawn' });
+            if (bed) out.push({ id: 'bed', provider: 'interior', label: 'Sleep in your bed', category: 'rest', target, priority: 9, enabled: true, seconds: 0, range: 999, preview: 'As many hours as you like' });
           }
           return;
         }
         if (target.kind !== 'building') return;
         const b = this.sim.state.buildings.get(target.id);
         if (!b) return;
+        // at his own bedside E is for the bed
+        if (inside?.id === b.id && this.myBed(actor)) out.push({ id: 'bed', provider: 'interior', label: 'Sleep in your bed', category: 'rest', target, priority: 70, enabled: true, seconds: 0, range: 999, preview: 'As many hours as you like' });
         const nd = this.nearestDoor(b.id, 2.6);
         if (nd) {
           const d = nd.l.plan.doors[nd.i];
@@ -135,7 +147,7 @@ export class InteriorMode {
         const me = this.sim.state.persons.get(actor);
         if (!me) return { ok: false };
         if (option.id === 'leave') return this.leave() ? { ok: true } : { ok: false, message: 'There is no way out from here.' };
-        if (option.id === 'bed') return this.sleepInBed(actor);
+        if (option.id === 'bed') return this.myBed(actor) ? { ok: true, ui: { panel: 'rest' } } : { ok: false, message: 'There is no bed of yours here.' };
         if (option.target.kind !== 'building') return { ok: false };
         const b = this.sim.state.buildings.get(option.target.id);
         if (!b) return { ok: false };
@@ -271,24 +283,51 @@ export class InteriorMode {
     return { ok: true, message: `${seen ? 'You are seen! ' : ''}${what.length ? `You take ${what.join(', ')}.` : 'Old linen, and nothing under it.'}` };
   }
 
-  /** Knocking: someone at home and awake who is not ill-disposed lets you in for the evening. */
+  /** Knocking: whoever is at home comes to the door, and opens it or does not (sim/knocking.ts). */
   private knock(me: PersonId, b: BuildingState, door: number): { ok: boolean; message: string } {
     const st = this.sim.state;
-    let answer: PersonId = 0;
+    const lordly = this.sim.services.wilds?.knock?.(b, door);
+    if (lordly) return lordly;
+    let answer: PersonId = 0, abed: PersonId = 0;
     for (const hh of st.households.values()) {
       if (hh.home !== b.id) continue;
       for (const m of hh.members) {
-        const w = this.zone.whereabouts(m);
-        if (w.building === b.id && w.indoors && w.activity !== 'sleep') { answer = m; break; }
+        const w = this.zone.whereabouts(m), q = st.persons.get(m);
+        if (w.building !== b.id || !w.indoors || !q || q.death) continue;
+        if (this.sim.absDay - q.birthDay < 16 * 8) continue; // (a small child does not come to the door)
+        if (w.activity === 'sleep') abed ||= m; else { answer = m; break; }
       }
     }
-    if (!answer) return { ok: true, message: 'You knock. Nobody comes.' };
-    const p = st.persons.get(answer)!;
-    const opinion = p.opinions[me] ?? 0;
-    if (opinion < -10) return { ok: true, message: `${fullName(p)} calls through the door: "Go away!"` };
-    this.zone.doors.invite(me, b.id, this.sim.absDay + 0.2);
-    this.zone.doors.set(b.id, door, true);
-    return { ok: true, message: `${fullName(p)} draws the bar and lets you in.` };
+    // (a door is not answered the moment it is struck: the step on the floor inside, then the voice)
+    const wait = 1.6 + 1.6 * hash01(b.id, Math.floor(this.sim.absDay * 48));
+    this.asked = { at: this.sim.absDay + wait / 1800, me, b, door, who: answer || abed };
+    return { ok: true, message: '' };
+  }
+
+  /** A knock on its way to an answer; and how often he has knocked at a door in this half of the day. */
+  private asked: { at: number; me: PersonId; b: BuildingState; door: number; who: PersonId } | null = null;
+  private readonly knocks = new Map<string, number>();
+
+  private answered(q: NonNullable<InteriorMode['asked']>): void {
+    const st = this.sim.state, me = st.persons.get(q.me), p = st.persons.get(q.who);
+    const body = this.player.body?.();
+    if (!me || !body || Math.hypot(body.x - q.b.x, body.z - q.b.z) > 22) return;
+    if (!p) { this.sim.events.emit('notify', { text: 'Nobody comes to the door.', kind: 'info', person: me.id }); return; }
+    const half = Math.floor(this.sim.absDay * 2), key = `${q.b.id}:${half}`, again = this.knocks.get(key) ?? 0;
+    if (this.knocks.size > 60) this.knocks.clear();
+    this.knocks.set(key, again + 1);
+    const w = this.sim.view.weather();
+    const r = answerKnock({
+      opinion: p.opinions[me.id] ?? 0, kin: p.household === me.household || p.spouse === me.id || p.father === me.id || p.mother === me.id || me.father === p.id || me.mother === p.id,
+      neighbour: p.settlement === me.settlement, house: me.house !== 0 && me.house === p.house, above: me.rankTier - p.rankTier,
+      hour: (this.sim.absDay % 1) * 24, armed: this.player.drawn?.() ?? false, foul: w.rain > 0.2 || w.snow > 0.2, hurt: me.health.hp < 0.5,
+      roll: hash01(q.b.id, half, 77), again,
+    });
+    if (r.open) {
+      this.zone.doors.invite(me.id, q.b.id, this.sim.absDay + 0.12);
+      this.zone.doors.set(q.b.id, q.door, true);
+    } else if (again >= 2) { p.opinions[me.id] = Math.max(-100, (p.opinions[me.id] ?? 0) - 3); st.touch(p); }
+    this.sim.events.emit('notify', { text: `${fullName(p)}${r.open ? '' : ', through the door'}: \u201c${r.line}\u201d`, kind: 'info', person: me.id });
   }
 
   /** Into the building by its main door: the door opens, and he is a step inside it. */
@@ -348,12 +387,9 @@ export class InteriorMode {
     return { x: w.x, y: l.y + best.y, z: w.z, yaw: best.yaw + l.rot };
   }
 
-  private sleepInBed(me: PersonId): { ok: boolean; message?: string } {
+  private lieDown(me: PersonId): void {
     const bed = this.myBed(me);
-    if (!bed) return { ok: false, message: 'There is no bed of yours here.' };
-    this.player.placeAt(bed.x, bed.z, bed.yaw, bed.y);
-    const r = this.sim.dispatch({ type: 'sleep' });
-    return r.ok ? { ok: true, message: 'You lie down in your bed and sleep.' } : { ok: false, message: r.reason ?? 'You cannot sleep now.' };
+    if (bed) this.player.placeAt(bed.x, bed.z, bed.yaw, bed.y);
   }
 
   /** Leaves the building before another body is taken over (nothing to do: he is in the world). */

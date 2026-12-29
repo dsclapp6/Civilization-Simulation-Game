@@ -3,6 +3,7 @@ import { MiniLogic, miniKindOf } from '../../src/ui/hud/minigame';
 
 describe('work mini-games', () => {
   it('pick a game for every kind of work, and none for rest or talk', () => {
+    expect(miniKindOf('below.stone', 'kneel')).toBeNull(); expect(miniKindOf('bond.work', 'work_axe')).toBeNull();
     expect(miniKindOf('craft.sword', 'work_hammer')).toBe('rhythm');
     expect(miniKindOf('wood.fell', 'work_axe')).toBe('rhythm');
     expect(miniKindOf('farm.plough', 'work_hoe')).toBe('rhythm');

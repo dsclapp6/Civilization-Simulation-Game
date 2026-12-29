@@ -3,7 +3,7 @@
 // errands), and react to the player (look, greet, kneel, wave). Everything here is visual: the
 // macro tier stays the truth, so none of it touches simulation state or random streams.
 import { angleDiff, clamp, distToSegment, hash01, smoothstep, yawTo } from '../core/math';
-import type { AnimState } from '../core/view';
+import type { AnimState, CarryLook, HeldItem } from '../core/view';
 import { ageYears, hasFlag } from '../sim/state';
 import { Agent, Ph, St } from './agent';
 import { DAY_SECONDS } from '../core/time';
@@ -29,6 +29,35 @@ function turnToward(cur: number, target: number, maxStep: number): number {
 
 /** Per-agent pseudo-random in [0, 1), advancing with a counter (visual variation only). */
 function rnd(a: Agent, salt: number): number { return hash01(a.personId, a.counter++, salt); }
+
+/** The tool a kind of work cannot be done without. */
+const TOOL_OF: Partial<Record<AnimState, HeldItem>> = {
+  work_axe: 'axe', work_dig: 'spade', work_hammer: 'hammer', work_hoe: 'hoe', work_rake: 'rake', work_saw: 'saw', work_scythe: 'scythe', work_sickle: 'sickle',
+  work_pick: 'pick', work_sledge: 'sledge', work_stir: 'ladle', work_spin: 'distaff',
+};
+
+/** What is lifted at a place, by the name of the errand: a man who stoops and rises with nothing in his hands looks to be at his prayers. */
+export function liftLoad(label: string): CarryLook {
+  if (/water|well|butt|milk|ale|brew/i.test(label)) return 'bucket';
+  if (/wood|kindling|log|fuel|plank|beam|timber|charcoal/i.test(label)) return 'bundle_wood';
+  if (/flour|grain|corn|malt|sack|meal|wool|salt|seed/i.test(label)) return 'sack';
+  if (/stone|rubble|ore|brick/i.test(label)) return 'stone';
+  if (/sheaf|sheaves|hay|straw/i.test(label)) return 'sheaf';
+  if (/barrel|cask|tun/i.test(label)) return 'barrel';
+  return 'basket';
+}
+
+/** Nobody works at nothing: hands that are empty at a task are given what the task is done with, for as long as it lasts. */
+function furnish(a: Agent): void {
+  const d = a.draw;
+  if (a.lent !== '' && a.lent !== d.anim) { if (a.lent === 'work_lift') { if (d.carry === a.lentWhat) d.carry = 'none'; } else if (d.mainHand === a.lentWhat) d.mainHand = 'none'; a.lent = ''; }
+  if (d.anim === 'work_lift') {
+    if (d.carry === 'none' && d.mainHand === 'none') { d.carry = liftLoad(a.intentLabel); a.lent = 'work_lift'; a.lentWhat = d.carry; }
+    return;
+  }
+  const t = TOOL_OF[d.anim];
+  if (t && d.mainHand === 'none') { d.mainHand = t; a.lent = d.anim; a.lentWhat = t; }
+}
 
 function setAnim(a: Agent, anim: AnimState): void {
   const d = a.draw;
@@ -342,7 +371,7 @@ export function updateAgent(z: Zone, a: Agent, dt: number): void {
   // the stride the renderer draws follows the ground speed, smoothed over a fraction of a second (no stutter from a nudge by a neighbour)
   a.msm = v < 0.02 ? 0 : a.msm + (v - a.msm) * Math.min(1, dt * 12);
   d.moveSpeed = a.msm * z.clockSpeed;
-  if (a.mounted) rideLook(z, a);
+  if (a.mounted) rideLook(z, a); else furnish(a);
   // speech bubble: a spoken line replaces the nameplate while it lasts
   if (a.speech !== null) {
     if (z.zoneT >= a.speechUntil) { a.speech = null; z.showPlate(a); } else d.label = a.speech;
@@ -352,7 +381,7 @@ export function updateAgent(z: Zone, a: Agent, dt: number): void {
 /** A rider is drawn on his horse: the clips follow the ground speed (docs/CIV.md §3), the horse under him in step. */
 function rideLook(z: Zone, a: Agent): void {
   const d = a.draw;
-  if (z.zoneT < a.saddleT) {
+  if (z.zoneT < a.saddleT && a.st !== St.Walk) {
     // getting up
     if (d.anim !== 'mount') { d.anim = 'mount'; d.animTime = 0; }
     d.mount = { coat: a.mountCoat, anim: 'idle', animTime: d.animTime };
@@ -427,7 +456,8 @@ function walk(z: Zone, a: Agent, dt: number): void {
   a.counter++;
   // how fast: the person's own walk (or run) at the pace asked for, slowed by what they carry and the ground, easing into the stride
   // and into the stop. Only far from the player (beyond SEEN_RADIUS) is a walker hurried along a little.
-  const wp = warp(a.distFocus);
+  // (a rider is seen from farther off than a man afoot, and a horse hurried along looks like a horse shot from a bow: never)
+  const wp = a.mounted ? 1 : warp(a.distFocus);
   let want: number;
   if (a.mounted) {
     // a rider goes at the horse's gait asked of him (pace.ts HORSE_*), eased in and out more quickly than a man afoot
@@ -1051,7 +1081,7 @@ function script(z: Zone, a: Agent, dt: number): void {
       if (a.mounted) {
         // a rider keeps the leader's pace (never faster than a canter) and rides on after him as he walks
         const lm = z.motionOf(o.leader);
-        a.rideTo = clamp((lm ? lm.speed : 0) * 1.05 + Math.max(0, dist - want) * 0.6, 0, HORSE_GALLOP);
+        a.rideTo = clamp((lm ? lm.speed : 0) * 1.05 + Math.max(0, dist - want) * 0.35, 0, Math.max(HORSE_CANTER, (lm ? lm.speed : 0) * 1.15 + 0.6));
         if (dist <= want + 0.4) {
           a.rideTo = 0;
           if (a.st !== St.Idle) { a.st = St.Idle; a.pathN = a.pathI = 0; }

@@ -17,6 +17,8 @@ interface RestOption {
   detail: string;
   icon: IconName;
   until: WaitUntil | 'sleep';
+  /** Hours to choose from on the same line (sleep), each its own button. */
+  hours?: readonly number[];
   disabled?: string;
   primary?: boolean;
 }
@@ -45,6 +47,7 @@ export function restPanel(ctx: PanelCtx): UiPanel {
     const refuse = hostile ? 'Enemies are near.' : ctx.sim.state.clock.actionTime ? 'Not while you are in the thick of things.' : undefined;
     return [
       { id: 'sleep', label: berth ? `Sleep until dawn on ${berth.label}`.replace('on your tent', 'in your tent').replace('on a bed', 'in a bed').replace('on your own bed', 'in your own bed').replace('on your cloak', 'in your cloak') : 'Sleep until dawn', detail: berth ? `${cap(berth.word)}. ${berth.why.slice(0, 3).join('. ')}. ${berth.rest >= 0.95 ? 'You will wake rested' : `You will wake about ${pct(berth.rest)} rested`}` : `${at(dawn)}; you wake rested`, icon: 'moon_z', until: 'sleep', disabled: refuse, primary: true },
+      { id: 'nap', label: 'Sleep for', detail: 'A full night is seven hours', icon: 'bed', until: 'sleep', disabled: refuse, hours: [1, 2, 4, 8] },
       { id: 'noon', label: 'Wait until noon', detail: at(noon), icon: 'sun', until: 'noon', disabled: refuse },
       { id: 'dusk', label: 'Wait until dusk', detail: at(dusk), icon: 'moon', until: 'dusk', disabled: refuse },
       { id: 'hour', label: 'Wait an hour', detail: `until ${clockText(toDate(now + 1 / 24).dayFraction)}`, icon: 'hourglass', until: now + 1 / 24, disabled: refuse },
@@ -53,9 +56,10 @@ export function restPanel(ctx: PanelCtx): UiPanel {
     ];
   };
 
-  const go = (o: RestOption): void => {
+  const go = (o: RestOption, hours?: number): void => {
+    if (o.hours && hours === undefined) hours = o.hours[1];
     if (o.disabled) { message.textContent = o.disabled; message.classList.remove('mu-hide'); return; }
-    const r = o.until === 'sleep' ? ctx.dispatch({ type: 'sleep' }) : ctx.dispatch({ type: 'waitUntil', until: o.until });
+    const r = o.until === 'sleep' ? ctx.dispatch({ type: 'sleep', ...(hours !== undefined ? { hours } : {}) }) : ctx.dispatch({ type: 'waitUntil', until: o.until });
     if (!r.ok) { message.textContent = r.reason ?? 'You cannot do that now.'; message.classList.remove('mu-hide'); return; }
     ctx.close();
   };
@@ -84,6 +88,10 @@ export function restPanel(ctx: PanelCtx): UiPanel {
     }
     opts = options();
     list.replaceChildren(...opts.map((o, i) => {
+      if (o.hours) return h('div.mu-rest-opt.mu-rest-hours', { class: o.disabled ? 'is-disabled' : '', tip: o.disabled },
+        h('span.mu-key', null, String(i + 1)), h('span.mu-rest-ico', null, icon(o.icon, 20)),
+        h('span.mu-rest-text', null, h('b', null, o.label), h('span.mu-dim.mu-small', null, o.disabled ?? o.detail)),
+        h('span.mu-row.mu-gap-6', null, ...o.hours.map((n) => button(`${n} h`, { onClick: () => go(o, n) }))));
       const b2 = h<HTMLButtonElement>('button.mu-rest-opt', { type: 'button', class: `${o.primary ? 'primary' : ''}${o.disabled ? ' is-disabled' : ''}`, tip: o.disabled },
         h('span.mu-key', null, String(i + 1)), h('span.mu-rest-ico', null, icon(o.icon, 20)),
         h('span.mu-rest-text', null, h('b', null, o.label), h('span.mu-dim.mu-small', null, o.disabled ?? o.detail)));

@@ -1,4 +1,5 @@
 // Deterministic per-chunk vegetation and rock scatter with an LRU cache.
+import { hedgeOpen } from './hedges';
 import { hash01 as _hash01, pointInPolygon } from '../core/math';
 import { smoothstep as _smoothstep } from '../core/noise';
 import { Biome as _Biome, CHUNKS_PER_SIDE, CHUNK_SIZE, type ScatterItem, type ScatterKind } from './types';
@@ -286,8 +287,10 @@ export class Scatter {
         if (wet(px, pz, 0.8)) continue;
         if (hasFeatures && (nearRoad(px, pz, 1.4) || nearPlot(px, pz, 0.8) || inStrip(px, pz))) continue;
         const kk = hash01(Math.floor(hx * 11), Math.floor(hz * 11), 95);
-        if (kk < 0.04) push(kk < 0.02 ? 'oak' : 'ash', px, pz, 0.8 + 0.4 * r, r * 6.283, Math.floor(r * 4));
-        else push(kk < 0.2 ? 'bramble' : 'bush', px, pz, 0.75 + 0.5 * r, r * 6.283, Math.floor(r * 3));
+        // (a gap keeps a tuft in the bush's stead: the numbers of all that is laid after it stay as they were, and with them what a save has felled)
+        if (kk >= 0.04 && hedgeOpen(px, pz)) push('grass_tuft', px, pz, 0.75 + 0.5 * r, r * 6.283, Math.floor(r * 3));
+        else if (kk < 0.04) push(kk < 0.02 ? 'oak' : 'ash', px, pz, 0.8 + 0.4 * r, r * 6.283, Math.floor(r * 4));
+        else push(kk < 0.2 ? 'bramble' : 'bush', px, pz, 0.5 + 0.35 * r, r * 6.283, Math.floor(r * 3));
       }
     };
     for (const pi of parl) {

@@ -46,6 +46,18 @@ export class Things {
 
   at(x: number, z: number): readonly Thing[] | undefined { return this.count === 0 ? undefined : this.cells.get(Math.floor(z / CELL) * 8192 + Math.floor(x / CELL)); }
 
+  /** Who takes a hacked-down hedge out of the world (the renderer that set it there; app/solids.ts). */
+  onCut: ((x: number, z: number) => void) | null = null;
+  /** A blow from (x, z) towards `yaw` into the hedge in front of one: the length it opens, or null if no hedge is within `reach`. */
+  cutHedge(x: number, z: number, yaw: number, reach: number): Thing | null {
+    for (let d = 0.3; d <= reach; d += 0.25) {
+      const px = x + Math.sin(yaw) * d, pz = z + Math.cos(yaw) * d;
+      const t = this.at(px, pz)?.find((q) => q.kind === 'hedgerow' && Things.depth(q, px, pz, 0.15) > 0);
+      if (t) { this.onCut?.(t.x, t.z); return t; }
+    }
+    return null;
+  }
+
   /** How deep a disc of radius r at (x, z) is in the thing (≤ 0 = clear of it). */
   static depth(t: Thing, x: number, z: number, r: number): number {
     const c = Math.cos(t.rot), s = Math.sin(t.rot), dx = x - t.x, dz = z - t.z;

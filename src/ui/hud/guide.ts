@@ -1,5 +1,6 @@
 // The hint card of the first-minutes guide (see core/guide.ts for what it says and when). A small parchment note
 // under the player plate: one hint at a time, gone when answered, dismissable, and switched off in the settings.
+import { LOAD_FELT } from '../../sim/load';
 import { keyed } from '../core/controls';
 import { foldButton, isCollapsed } from '../core/collapse';
 import { ageYears } from '../../sim/state';
@@ -123,7 +124,7 @@ export class Guide {
       holyDay: dayFlags(sim.absDay, null).holy,
       engaged: !!hud.combat?.engaged, ranged: !!hud.combat?.ranged, wounded: wounds.length > 0,
       speedChanged: this.speedChanged, travelling: !!hud.travel, money: hud.money, hero: !!sim.state.run.hero,
-      ownsHorse: !!sim.services.hero?.mount?.(), riding: !!game.player.mounted?.(),
+      ownsHorse: !!sim.services.hero?.mount?.(), riding: !!game.player.mounted?.(), laden: (() => { const b = game.player.hud(); return !!b && b.capacity > 0 && b.carried > b.capacity * LOAD_FELT; })(),
     };
   }
 

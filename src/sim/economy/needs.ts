@@ -86,7 +86,8 @@ export function consume(E: Econ, p: Person, key: ItemKey, qty = 1): Result {
     p.needs.warmth = r2(clamp01(p.needs.warmth + 0.04 * qty));
     // and a hero mends on it (sim/hero): a bowl is worth a bandage
     if (p.might && p.health.hp < 1 && !E.sim.services.combat?.isFighting(p.id)) p.health.hp = r2(clamp01(p.health.hp + 0.06 * Math.min(3, qty)));
-  } else if (g.category === 'drink') adjustMood(E, p, 0.03 * qty);
+  } else if (p.might && !drink && !g.raw && p.health.hp < 1 && !E.sim.services.combat?.isFighting(p.id)) p.health.hp = r2(clamp01(p.health.hp + 0.03 * Math.min(3, qty)));
+  if (drink) adjustMood(E, p, 0.03 * qty);
   else if (g.id === 'cheese' || g.id === 'honey') adjustMood(E, p, 0.02 * qty);
   E.state.touch(p);
   return { ok: true };

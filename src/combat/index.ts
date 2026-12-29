@@ -137,7 +137,13 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
   let toldWrong = '';
   env.strikeThing = (f, reach, yaw, arc) => {
     const k = dummies.strike(f.x, f.y, f.z, yaw, reach, arc, 0.7 + 0.5 * f.power);
-    if (!k) return false;
+    if (!k) {
+      // a hedge in the way: a stroke hacks a gap in it (a length of it is gone, and he can walk through)
+      if (!f.isPlayer || !zone?.nav.things?.cutHedge(f.x, f.z, yaw, reach + 0.3)) return false;
+      env.fx.add('leaves', f.x + Math.sin(yaw) * 1.2, f.y + 0.7, f.z + Math.cos(yaw) * 1.2, 1);
+      sim.events.emit('noise', { sfx: 'chop', x: f.x, z: f.z, gain: 0.4, reach: 25 });
+      return true;
+    }
     env.fx.add(k === 'pell' ? 'chips' : 'dust', f.x + Math.sin(yaw) * 1.1, f.y + 1.2, f.z + Math.cos(yaw) * 1.1, 0.5);
     sim.events.emit('noise', { sfx: 'chop', x: f.x, z: f.z, gain: 0.6, reach: 40 });
     const hand = handOf(f.gear.weapon);

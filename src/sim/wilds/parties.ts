@@ -21,7 +21,7 @@ import type { Wave3Deps } from '../wave3deps';
 import { footing, judge, questionOf, type Asker } from './question';
 import { nearestRoad, reversed, sample, turnTowards, wayThrough, type Way, type WaySample } from './roads';
 
-export type PartyKind = 'traders' | 'noble' | 'folk' | 'highwaymen' | 'ambush' | 'patrol' | 'knights';
+export type PartyKind = 'traders' | 'noble' | 'folk' | 'highwaymen' | 'ambush' | 'patrol' | 'knights' | 'gift';
 export type PartyState = 'aid' | 'travel' | 'lurk' | 'demand' | 'fight' | 'broken' | 'leaving';
 
 interface Member {
@@ -117,6 +117,7 @@ const CARGO: ReadonlyArray<{ good: string; n: [number, number]; name: string }> 
 ];
 
 const GREET: Record<PartyKind, readonly string[]> = {
+  gift: ['Clear the way, in my lord\'s name!'],
   traders: ['God speed you!', 'Good day. The road is long.', 'Mind the wagon, friend.', 'Have you seen robbers on the road?'],
   noble: ['Make way for your betters!', 'Stand aside there.', 'Hands off that sword while we pass.'],
   folk: ['Good day to you!', 'Are you for the market too?', 'God keep you on the road.', 'Fine weather for walking.'],
@@ -197,12 +198,12 @@ export class Roads {
   }
 
   /** Puts a party on the road about `ahead` metres from the player; null when there is no road near or no room on it. */
-  raise(kind: PartyKind, ahead?: number, tale?: { from: number; label: string; hunt?: boolean }): Party | null {
+  raise(kind: PartyKind, ahead?: number, tale?: { from: number; label: string; hunt?: boolean; toward?: { x: number; z: number } }): Party | null {
     const b = this.deps.player?.body();
     const zone = this.deps.zone;
     if (!b || !zone?.summon) return null;
     const world = this.sim.world;
-    const near = nearestRoad(world, b.x, b.z, 260);
+    const near = nearestRoad(world, b.x, b.z, kind === 'gift' ? 420 : 260);
     if (!near) return null;
     const rng = this.rng();
     const got = wayThrough(world, near, rng.int(0, 1_000_000));
@@ -219,7 +220,12 @@ export class Roads {
     // they come towards him, or (a third of the time) go his way, slower than he does
     const towards = s > got.at ? -1 : 1;
     const go = kind === 'highwaymen' || kind === 'ambush' || rng.chance(0.68) ? towards : -towards;
-    if (go < 0) { way = reversed(way); s = way.total - s; }
+    if (kind === 'gift') {
+      // (the end of it that lies nearer to where it is bound; with fifty paces of road at least before it)
+      const t = tale?.toward ?? way.points[0], e0 = way.points[0], e1 = way.points[way.points.length - 1];
+      s = Math.max(14, Math.min(way.total - 14, got.at));
+      if (Math.hypot(e0.x - t.x, e0.z - t.z) < Math.hypot(e1.x - t.x, e1.z - t.z)) { way = reversed(way); s = way.total - s; }
+    } else if (go < 0) { way = reversed(way); s = way.total - s; }
     if (tale) way = { ...way, from: tale.from };
     const at = sample(way, s, 0, this.tmp);
     const spot = { x: at.x, z: at.z, yaw: at.yaw };
@@ -296,6 +302,14 @@ export class Roads {
         p.coin = Math.round(rng.range(380, 760) * (1 + lvl / 10));
         p.pace = 2.3;
         p.label = `${lady ? 'Lady' : 'Sir'} ${fullName(noble)} of ${from}, on the road to ${to}`;
+        break;
+      }
+      case 'gift': {
+        // a carriage with a present in it (sim/hero/bondage.ts): the driver, two riders before, and whoever is given sits on the box
+        p.members.push(this.member(this.person(way.from, 'servant', { tier: 3 }), 0.34, 1.42, { box: true }));
+        for (let i = 0; i < 2; i++) p.members.push(this.member(this.person(way.from, 'man_at_arms', { lvl: lvl + 1, tier: 4 }), i ? 1.3 : -1.3, 8.6, { guard: true, mounted: true, coat: i ? 1 : 3, main: 'lance', off: 'shield_heater' }));
+        this.hitch(p, 'coach', 2);
+        p.pace = 3.6; p.hailed = true;
         break;
       }
       case 'patrol': {
@@ -555,7 +569,7 @@ export class Roads {
   private travel(p: Party, dt: number, b: { x: number; z: number }, d: number): void {
     const zone = this.deps.zone!;
     // somebody stands in the road before them: they pull up and ask him to move
-    const front = p.kind === 'noble' ? 11 : p.wagon ? 6.5 : 2;
+    const front = p.kind === 'noble' || p.kind === 'gift' ? 11 : p.wagon ? 6.5 : 2;
     const at = sample(p.way, p.s + front * 0.6, 0, this.tmp);
     const ax = b.x - at.x, az = b.z - at.z;
     const ahead = ax * Math.sin(at.yaw) + az * Math.cos(at.yaw);
@@ -827,7 +841,7 @@ export class Roads {
     });
     for (const m of p.members) {
       if (!m.box) continue;
-      m.x = w.x + Math.sin(w.yaw) * m.along; m.z = w.z + Math.cos(w.yaw) * m.along; m.yaw = w.yaw; m.v = p.v;
+      m.x = w.x + Math.sin(w.yaw) * m.along - Math.cos(w.yaw) * m.side; m.z = w.z + Math.cos(w.yaw) * m.along + Math.sin(w.yaw) * m.side; m.yaw = w.yaw; m.v = p.v;
       m.boxY = w.y + (w.kind === 'coach' ? COACH_BOX_Y : WAGON_BOX_Y) + Math.sin(w.pitch) * m.along;
     }
   }
@@ -862,6 +876,13 @@ export class Roads {
   partyOf(id: PersonId): Party | null { return this.parties.find((p) => p.inside === id || p.members.some((m) => m.id === id) || p.robbers.some((m) => m.id === id)) ?? null; }
   wagonOf(id: number): Party | null { return this.parties.find((p) => p.wagon && WAGON_ID + p.id === id) ?? null; }
   wagonId(p: Party): number { return WAGON_ID + p.id; }
+  /** The other half of the driver's bench. */
+  seatOn(id: number): { x: number; y: number; z: number; yaw: number; speed: number } | null {
+    const p = this.parties.find((q) => q.id === id), w = p?.wagon;
+    if (!p || !w) return null;
+    const a = 1.42, s = -0.36;
+    return { x: w.x + Math.sin(w.yaw) * a - Math.cos(w.yaw) * s, z: w.z + Math.cos(w.yaw) * a + Math.sin(w.yaw) * s, y: w.y + (w.kind === 'coach' ? COACH_BOX_Y : WAGON_BOX_Y) + Math.sin(w.pitch) * a, yaw: w.yaw, speed: p.v };
+  }
   guardsOf(p: Party): PersonId[] { return this.able(p.members.filter((m) => m.guard && !m.loose)).map((m) => m.id); }
 
   /** The player lays hands on the wagon: its guards draw on him; with none left he takes what is in it. */

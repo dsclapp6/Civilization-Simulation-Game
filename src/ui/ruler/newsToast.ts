@@ -41,7 +41,8 @@ export class NewsToasts implements HudPart {
   onNews(n: SimEvents['news']): void {
     if (!newsToastWorthy(n)) return;
     const game = this.ctx.game();
-    if (!game) return;
+    // (a hero hears it from the morning's bird, all in one letter: sim/hero/digest.ts)
+    if (!game || game.sim.services.hero?.save()) return;
     const key = newsToastKey(n);
     if (this.live.some((l) => l.key === key)) return;
     const sim = game.sim;

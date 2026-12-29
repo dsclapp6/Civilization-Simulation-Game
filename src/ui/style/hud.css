@@ -15,6 +15,14 @@
 .mu-hud-bar .mu-bar { flex: 1; height: 11px; }
 .mu-hud-bar svg.hp { color: var(--vermilion); }
 .mu-hud-bar svg.sta { color: #4f7e24; }
+.mu-hud-bar svg.food { color: #a5701a; }
+.mu-hud-bar .mu-bar.food i { background: linear-gradient(180deg, #e2b04a, #b27a1c); }
+.mu-hud-food.low .mu-bar.food i { background: linear-gradient(180deg, #e08a3a, #b8481c); }
+.mu-hud-bar { position: relative; }
+.mu-hud-bar.gained .mu-bar { box-shadow: 0 0 0 1.5px #f4d67a, 0 0 10px rgba(255, 214, 110, 0.9); }
+.mu-hud-bar.gained .mu-bar i { transition: transform 0.9s ease-out; }
+.mu-gain { position: absolute; right: -6px; top: -4px; transform: translateX(100%); padding: 1px 7px; border-radius: 9px; background: #2c5a1c; color: #f6f0d8; font-size: 13px; animation: mu-gain 1.9s ease-out forwards; pointer-events: none; white-space: nowrap; }
+@keyframes mu-gain { 0% { opacity: 0; margin-top: 8px; } 15% { opacity: 1; margin-top: 0; } 75% { opacity: 1; } 100% { opacity: 0; margin-top: -8px; } }
 .mu-hud-num { flex: none; min-width: 26px; text-align: right; font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .mu-hud-player.hurt .mu-bar.hp { animation: mu-pulse 1.6s infinite; }
 .mu-hud-player.critical { box-shadow: 0 0 0 1px #1f1309, 0 0 0 2px rgba(190, 40, 24, 0.95), 0 0 0 3px #1f1309, 0 0 22px rgba(220, 40, 20, 0.55), inset 0 0 18px rgba(120, 78, 22, 0.26); }
@@ -439,3 +447,6 @@ body.mu-looking .mu-hud-prompt { display: none; }
 
 /* folded with no task on it, the card is nothing but a strip */
 .mu-tracker.folded.mu-tracker-none { display: none; }
+
+.mu-hud-pack { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink-2); pointer-events: auto; }
+.mu-hud-pack.much { color: #a03a14; font-weight: 700; }

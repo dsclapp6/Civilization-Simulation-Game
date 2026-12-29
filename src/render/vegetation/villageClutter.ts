@@ -2,6 +2,7 @@
 // against their back and side walls and at the front corners: barrels, crates, sacks, a woodpile with its chopping
 // stump, logs, straw, a trough. Render-only and deterministic per building (its id and seed), laid out again only when
 // the buildings or the camera's 16 m cell change; drawn as one InstancedMesh per prop kit. The sim never sees it.
+import { hedgeOpen } from '../../world/hedges';
 import * as THREE from 'three';
 import type { AssetLibrary, InstancedKit, PropKind } from '../../assets/types';
 import { BUILDINGS, type BuildingKind } from '../../content/types';
@@ -50,7 +51,7 @@ function pickKind(set: readonly [PropKind, number][], r: number): PropKind {
 }
 
 /** One placed thing: kind, kit variant, world x, y, z, yaw. */
-export interface ClutterItem { kind: PropKind; v: number; x: number; y: number; z: number; rot: number; /** What is painted on it ("Ashby|1.2 km"). */ text?: string }
+export interface ClutterItem { kind: PropKind; v: number; x: number; y: number; z: number; rot: number; /** Hacked down: a low ruin of itself that is in nobody's way. */ cut?: boolean; /** What is painted on it ("Ashby|1.2 km"). */ text?: string }
 
 /**
  * The clutter of one building (deterministic). `blocked(x, z)` is true inside any building's footprint (its own
@@ -225,7 +226,7 @@ export function fieldEdgesFor(world: WorldModel, st: Strip): ClutterItem[] {
     for (let i = 0; i < n; i++) {
       const t = (i + 0.5) / n;
       const x = a.x + (b.x - a.x) * t + nx * 1.0, z = a.z + (b.z - a.z) * t + nz * 1.0;
-      if (hash(st.id * 64 + e, i, 83) < 0.08) continue; // a gap
+      if (hedgeOpen(x, z)) continue; // a gap: clumps, never a wall (world/hedges.ts)
       const y = standable(world, x, z);
       if (y === null) continue;
       out.push({ kind, v: Math.floor(hash(st.id, e * 32 + i, 85) * 4), x, y: y - 0.04, z, rot: Math.atan2(-tz, tx) });
@@ -309,6 +310,15 @@ export class VillageClutter {
     this.layOut(cp.x, cp.z);
   }
 
+  /** A length of hedge hacked down: it lies low where it stood, and one can walk over it. */
+  cutHedge(x: number, z: number): void {
+    const it = this.laid.items.find((q) => q.kind === 'hedgerow' && Math.abs(q.x - x) < 0.05 && Math.abs(q.z - z) < 0.05);
+    if (!it) return;
+    it.cut = true;
+    it.y -= 0.62;
+    this.lastCx = NaN;
+  }
+
   /** Lay out now whatever the camera's cell (loading screens, tests). */
   settle(camera: THREE.Camera): void {
     this.lastCx = NaN;
@@ -358,7 +368,7 @@ export class VillageClutter {
     this.layOutSide(px, pz, R);
     for (const g of this.groups.values()) this.fill(g);
     this.laid.version++;
-    this.laid.items = [...this.groups.values()].flatMap((g) => g.items);
+    this.laid.items = [...this.groups.values()].flatMap((g) => g.items.filter((q) => !q.cut));
     const arms: ClutterItem[] = [];
     for (let v = 0; v < 4; v++) arms.push(...this.groups.get(`sign_arm|${v}`)?.items ?? []);
     this.letters.set(arms);

@@ -21,7 +21,13 @@ export function thingOf(kind: string, x: number, z: number, rot: number, scale =
   };
 }
 
-export function solidThings(sim: Simulation, renderer: Pick<GameRenderer, 'yardThings'>, zone: Pick<Zone, 'nav'>): () => void {
+function nearest(items: ReadonlyArray<{ kind: string; x: number; z: number }>, x: number, z: number): { x: number; z: number } | null {
+  let best: { x: number; z: number } | null = null, bd = 1.5;
+  for (const q of items) { const d = q.kind === 'hedgerow' ? Math.hypot(q.x - x, q.z - z) : 9; if (d < bd) { bd = d; best = q; } }
+  return best;
+}
+
+export function solidThings(sim: Simulation, renderer: Pick<GameRenderer, 'yardThings' | 'cutHedge'>, zone: Pick<Zone, 'nav'>): () => void {
   const things = zone.nav.things;
   const cached = (version: () => number, make: () => Thing[]): (() => ThingSource) => {
     const out = { version: NaN, list: [] as Thing[] };
@@ -29,7 +35,9 @@ export function solidThings(sim: Simulation, renderer: Pick<GameRenderer, 'yardT
   };
   const all = <T>(items: Iterable<T>, f: (t: T) => Thing | null): Thing[] => { const o: Thing[] = []; for (const t of items) { const q = f(t); if (q) o.push(q); } return o; };
   things.add(cached(() => sim.view.worldPropsVersion(), () => all(sim.view.worldProps(), (p) => thingOf(p.kind, p.x, p.z, p.rot, p.scale, p.count))));
+  // (the renderer knows its hedge by where it was set, not by the middle of its box)
+  things.onCut = (x, z) => { const y = nearest(renderer.yardThings?.().items ?? [], x, z); if (y) renderer.cutHedge?.(y.x, y.z); };
   if (renderer.yardThings) things.add(cached(() => renderer.yardThings!().version, () => all(renderer.yardThings!().items, (p) => thingOf(p.kind, p.x, p.z, p.rot))));
   things.add(cached(() => sim.view.torchesVersion?.() ?? 0, () => all(sim.view.torches?.() ?? [], (t) => (t.form === 'wall' ? null : thingOf(t.form === 'basket' ? 'torch_basket' : 'torch_post', t.x, t.z, t.yaw)))));
-  return () => things.clear();
+  return () => { things.onCut = null; things.clear(); };
 }

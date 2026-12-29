@@ -124,6 +124,19 @@ class Fill {
     return need.every((c) => seen[c]);
   }
 
+  /** How many places to sleep there are in the house so far; where the lists stand, and back to there. */
+  sleeps(): number { return this.pc.plan.spots.filter((s) => s.use === 'sleep').length; }
+  mark(): [number, number, number] { const p = this.pc.plan; return [p.furniture.length, p.solids.length, p.spots.length]; }
+  back(m: readonly [number, number, number]): void { const p = this.pc.plan; p.furniture.length = m[0]; p.solids.length = m[1]; p.spots.length = m[2]; }
+  /** Takes a piece out again: its box, and the seats that belonged to it. */
+  drop(i: number): void {
+    const p = this.pc.plan, it = p.furniture[i];
+    p.furniture.splice(i, 1);
+    const k = p.solids.findIndex((q) => q.y0 < it.y + 0.6 && q.y1 > it.y && q.x1 - q.x0 < 3 && q.z1 - q.z0 < 3 && contains(q, it.x, it.z, 0.02) && Math.abs((q.x0 + q.x1) / 2 - it.x) < 0.02 && Math.abs((q.z0 + q.z1) / 2 - it.z) < 0.02);
+    if (k >= 0) p.solids.splice(k, 1);
+    if (it.kind === 'bench' || it.kind === 'table' || it.kind === 'stool' || it.kind === 'chair') p.spots = p.spots.filter((s) => s.use === 'sleep' || Math.abs(s.y - it.y) > 0.3 || Math.hypot(s.x - it.x, s.z - it.z) > 1.3);
+  }
+
   /** Against a wall: `f` 0..1 along it (left→right in x or z), its back `gap` from the wall, facing into the room. */
   wall(s: Side, f: number, kind: FurnKind, w: number, d: number, h: number, gap = 0.04, solid = true): PFurn | null {
     const r = this.r;
@@ -521,17 +534,54 @@ export function furnish(pc: PlanCtx): void {
     }
   }
   // the rooms, then their furniture
+  const fills: Array<{ f: Fill; type: string }> = [];
   for (const d of defs) {
     const b = d.b, k = d.k;
     const ceil = k + 1 < b.ys.length ? b.ys[k + 1] - 0.05 : Math.max(b.ys[k] + 2.2, Math.min(b.ys[k] + b.hs[k], b.eave + 0.6));
     const room = newRoom(pc, b, k, d.rect, d.name, b.lv[k], b.ys[k], ceil);
-    fillRoom(pc, new Fill(pc, room, b), d.type);
+    const f = new Fill(pc, room, b);
+    // a house with no chamber: the bed goes in with the hearth, before the table takes its corner
+    if (d.type === 'hall' && DWELLING.has(pc.kind) && !defs.some((q) => BEDROOM.has(q.type))) bedIn(f);
+    fillRoom(pc, f, d.type);
+    fills.push({ f, type: d.type });
   }
+  if (DWELLING.has(pc.kind) && !pc.plan.spots.some((s) => s.use === 'sleep')) someBed(pc, fills);
   settleLights(pc);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // what is in each kind of room
+
+/** Where people live: every one of these has a bed in it (docs/INTERIORS.md §Beds). */
+const DWELLING: ReadonlySet<string> = new Set(['hovel', 'cottage', 'longhouse', 'townhouse', 'manor_house', 'great_hall']);
+const BEDROOM: ReadonlySet<string> = new Set(['cot', 'chamber', 'guest', 'solar', 'dorm']);
+
+/** A bed in this room, wherever along its walls there is room for one: a proper one, or failing that a cot, or straw. */
+function bedIn(f: Fill): boolean {
+  const had = f.sleeps();
+  for (const kind of ['bed', 'cot', 'pallet'] as const) for (const s of ['nz', 'nx', 'px', 'pz'] as Side[]) for (const at of [0.95, 0.05, 0.5, 0.75, 0.25]) {
+    const m = f.mark();
+    if (f.bed(s, at, false, kind) && f.sleeps() > had) return true;
+    f.back(m);
+  }
+  return false;
+}
+
+/** No room was left for a bed anywhere: a barrel or a cradle makes way for one. */
+function someBed(pc: PlanCtx, fills: ReadonlyArray<{ f: Fill; type: string }>): void {
+  const rank = (t: string): number => (BEDROOM.has(t) ? 0 : t === 'hall' ? 1 : t === 'kitchen' ? 2 : t === 'loft' ? 3 : t === 'shop' ? 4 : 5);
+  const rooms = fills.filter((q) => q.type !== 'byre' && q.type !== 'porch' && q.type !== 'stable').sort((a, b) => rank(a.type) - rank(b.type));
+  for (const q of rooms) if (bedIn(q.f)) return;
+  for (const give of ['cradle', 'barrel', 'barrels', 'sacks', 'crates', 'tub', 'hay', 'dresser', 'shelf', 'stool', 'chest', 'bench', 'table'] as const) for (const q of rooms) {
+    let gone = false;
+    for (let i = pc.plan.furniture.length - 1; i >= 0; i--) {
+      const it = pc.plan.furniture[i];
+      if (it.kind !== give || Math.abs(it.y - q.f.y) > 0.3 || !contains(q.f.r, it.x, it.z, 0.1)) continue;
+      q.f.drop(i); gone = true;
+    }
+    if (gone && bedIn(q.f)) return;
+  }
+}
 
 function fillRoom(pc: PlanCtx, f: Fill, type: string): void {
   const longX = f.w >= f.d;

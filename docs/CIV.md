@@ -52,7 +52,7 @@ AI lords build, research, recruit and attack with the same APIs as the player's 
 - **No visible warps or speed-ups:** nothing within sight moves faster than these speeds at 1×; trips are started early
   enough from realistic speeds; only trips entirely out of sight may complete off-screen (as now).
 - The world runs at **1×** unless the player chooses 3×/8× (shown on the clock as *Fast-forward*), or sleeps/travels.
-- Horses: walk 1.7, trot 3.5, canter 6, gallop 10 m/s. Carts at a walk.
+- Horses: walk 1.7, trot 3.5, canter 6, gallop 12 m/s, and they gather speed at 3.4 m/s². Carts at a walk.
 - Acceptance: a measured day in a village (tool): ≥ 98 % of visible agent movement ≤ 2.0 m/s while walking, every faster
   movement uses the run clip, zero jumps > 1 m within sight.
 

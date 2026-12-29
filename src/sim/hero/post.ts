@@ -6,11 +6,12 @@ import { clamp, hash01 } from '../../core/math';
 import type { FlyerView } from '../../core/view';
 import { BIRD_HOUSES } from '../../content/birds';
 import { formatMoney } from '../money';
+import * as DG from './digest';
 import { type BuildingState, type PersonId } from '../state';
 import type { Settlement } from '../../world/types';
 import { soldiersAt, type HeroCore } from './campaign';
 
-export interface Letter { id: number; day: number; from: string; text: string; kind: 'news' | 'danger' | 'price' | 'thanks'; sid?: number; read?: boolean }
+export interface Letter { id: number; day: number; from: string; /** (Blank lines part it into paragraphs.) */ text: string; kind: 'news' | 'danger' | 'price' | 'thanks'; sid?: number; read?: boolean }
 export interface Price { sid: number; house: number; pence: number; since: number; until: number; next: number }
 /** A blow at his own town: who, and from which day. `ready`: they had his word to stand to. */
 export interface TownRaid { foe: number; day: number; told?: boolean; horn?: number; ready?: boolean; on?: boolean }
@@ -20,7 +21,9 @@ export interface PostSave {
   cage: number;
   prices: Price[];
   /** On the wing to him, and when they are here. */
-  wing: Array<{ at: number; from: string; text: string; kind: Letter['kind']; sid?: number }>;
+  wing: Array<{ at: number; from: string; text: string; kind: Letter['kind']; sid?: number; brief?: string }>;
+  /** What the Houses have done since the last morning letter, and the day of that one (digest.ts). */
+  tidings?: DG.Tiding[]; told?: number;
   raid?: TownRaid; raidNext?: number; raids: number;
 }
 
@@ -76,10 +79,10 @@ export class Post {
   // ---- letters ----
 
   /** Word for him: a bird is let go with it, and is here in so many days. */
-  send(from: string, text: string, kind: Letter['kind'], inDays = 0.02, sid?: number): void {
+  send(from: string, text: string, kind: Letter['kind'], inDays = 0.02, sid?: number, brief?: string): void {
     const s = postOf(this.H);
     if (!s) return;
-    s.wing.push({ at: this.H.day + inDays, from, text, kind, ...(sid !== undefined ? { sid } : {}) });
+    s.wing.push({ at: this.H.day + inDays, from, text, kind, ...(sid !== undefined ? { sid } : {}), ...(brief ? { brief } : {}) });
     this.H.touch();
   }
   private put(l: PostSave['wing'][number]): void {
@@ -87,7 +90,7 @@ export class Post {
     s.wing = s.wing.filter((q) => q !== l);
     s.letters.unshift({ id: s.next++, day: this.H.day, from: l.from, text: l.text, kind: l.kind, ...(l.sid !== undefined ? { sid: l.sid } : {}) });
     s.letters.length = Math.min(s.letters.length, 14);
-    this.H.notify(l.kind === 'danger' || l.kind === 'price' ? 'danger' : l.kind === 'thanks' ? 'gain' : 'quest', `A bird with a letter from ${l.from}: "${l.text}"`);
+    this.H.notify(l.kind === 'danger' || l.kind === 'price' ? 'danger' : l.kind === 'thanks' ? 'gain' : 'quest', l.brief ?? `A bird with a letter from ${l.from}: "${l.text}"`);
     this.H.touch();
   }
   read(): void { const s = postOf(this.H); if (s?.letters.some((l) => !l.read)) { for (const l of s.letters) l.read = true; this.H.touch(); } }
@@ -279,7 +282,29 @@ export class Post {
 
   // ---- the hour, the moment, and what is seen ----
 
-  hourly(): void { const s = postOf(this.H); if (s) this.hunters(s); }
+  hourly(): void { const s = postOf(this.H); if (s) { this.hunters(s); this.morning(s); } }
+
+  /** A House has done something (the realm's news): it goes into the next morning's letter. */
+  heard(n: { house: number; text: string; threat: number; settlement: number }): void {
+    const s = postOf(this.H);
+    if (!s) return;
+    DG.gather((s.tidings ??= []), n);
+    this.H.touch();
+  }
+  /** Once a day, in the morning, one bird with all of it; on a day with nothing to tell none comes. */
+  private morning(s: PostSave): void {
+    const day = Math.floor(this.H.day), me = this.H.me(), d = this.H.data(), R = this.H.sim.services.realm;
+    if (!me || !d || !R || !s.tidings?.length || s.told === day || (this.H.day - day) * 24 < DG.DAWN_POST || !this.P.begun()) return;
+    const W = this.H.sim.world, home = W.settlements[d.home], rows = new Map(R.rivals(me.id).map((r) => [r.house as number, r]));
+    const ours = this.H.sim.services.politics?.strength(this.H.houseOfPerson(d.liege) || me.house) ?? 0;
+    const c = DG.compose(s.tidings, (house) => {
+      const r = rows.get(house), at = r ? W.settlements[r.seat ?? -1] : undefined;
+      return r ? DG.neighbourOf(r, at?.name ?? '', at && home ? Math.hypot(at.x - home.x, at.z - home.z) : r.distance, at && home ? compass(at.x - home.x, at.z - home.z) : '', ours) : null;
+    });
+    s.told = day; s.tidings = [];
+    this.H.touch();
+    if (c) this.send(this.P.lord(), c.text, 'news', 0.005, undefined, c.brief);
+  }
 
   step(dt: number): void {
     this.clock += dt;

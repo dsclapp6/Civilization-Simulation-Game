@@ -151,12 +151,12 @@ export function cannotTake(h: SkillHolder, id: string): string | null {
   if (n.tier === 0) return null;
   const trunk = sumIn(h, n.cls, '');
   if (h.level < tierLevel(n.tier)) return `Opens at level ${tierLevel(n.tier)}.`;
-  if (n.tier >= 1 && trunk < 2) return 'Put 2 points into the roots first.';
+  if (n.tier >= 1 && trunk < 2) return 'Put 2 points into the basics first.';
   const inPath = sumIn(h, n.cls, n.path);
   const need = pointsToOpen(n.tier) - 2;
   if (inPath < need) return `Needs ${need} points in ${pathDef(n.path)?.name ?? n.path} first.`;
-  if (n.tier >= 3 && h.peak && h.peak !== n.path) return `You climbed the ${pathDef(h.peak)?.name} peak: the others are closed.`;
-  if (n.tier >= 5 && h.peak !== n.path) return `Only for the path whose peak you climbed.`;
+  if (n.tier >= 3 && h.peak && h.peak !== n.path) return `You follow the ${pathDef(h.peak)?.name} path: this one is closed.`;
+  if (n.tier >= 5 && h.peak !== n.path) return 'Learn the peak of this path first.';
   return null;
 }
 

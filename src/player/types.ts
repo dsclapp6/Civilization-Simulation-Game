@@ -31,6 +31,8 @@ export const KEYMAP = {
     skill1: 'KeyQ', skill2: 'KeyV',
     /** Weapons, healing and food at a touch (ui/hud/quick.ts); in a run without a hero it is the character sheet. */
     quick: 'Tab',
+    /** The saddlebags, beside his horse (ui/panels/saddle.ts); in a run without a hero it is builder mode. */
+    saddle: 'KeyB',
   },
   ui: {
     menu: 'Escape', character: 'Tab', inventory: 'KeyI', ledger: 'KeyJ', map: 'KeyM', command: 'KeyC',
@@ -255,6 +257,8 @@ export interface PlayerApi {
   /** Weapon drawn? (G toggles; a fight draws it by itself; sheathing returns the free cursor.) */
   drawn?(): boolean;
   setDrawn?(on: boolean): void;
+  /** Something out of the pouch: he eats, drinks or binds a wound, once through, walking or riding on meanwhile. False = his hands are not free. */
+  gesture?(kind: 'eat' | 'drink' | 'bind'): boolean;
   /** Marks on the ground towards the followed task (Settings → Interface); on unless switched off. */
   setLeading?(on: boolean): void;
   /** The mouse over the world (client pixels), ~10 Hz while the cursor is free. */
@@ -282,7 +286,9 @@ export interface PlayerApi {
 export type Restraint =
   | { kind: 'led'; by: PersonId; reason: string }
   | { kind: 'held'; x: number; z: number; building: number; reason: string }
-  | { kind: 'escorted'; by: PersonId; toX: number; toZ: number; reason: string };
+  | { kind: 'escorted'; by: PersonId; toX: number; toZ: number; reason: string }
+  /** Sitting on something that goes (the box of a carriage): where the seat is now, or null when it is gone. He may look about him. */
+  | { kind: 'carried'; at: () => { x: number; y: number; z: number; yaw: number; speed: number } | null; reason: string };
 
 // ---------------------------------------------------------------------------------------------
 // Clarity pass: the mouse (CLARITY §5). A free cursor shows what is under it and what a click does; a click walks

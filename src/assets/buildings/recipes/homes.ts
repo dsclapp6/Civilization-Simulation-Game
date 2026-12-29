@@ -267,7 +267,7 @@ export function manorHouse(ctx: Ctx, def: BuildingDef): void {
     house(ctx, {
       rect: pr, plinthH: 0.35,
       storeys: [
-        { h: 3.0, wall: tw, frame: 'none', quoins: tw === 'stone', openings: [{ side: 'pz', u: 0, w: 1.1, h: 2.3, y: 0, kind: 'door', frame: 'stone', shape: 'pointed', open: true }] },
+        { h: 3.0, wall: tw, frame: 'none', quoins: tw === 'stone', openings: [{ side: 'pz', u: 0, w: 1.1, h: 2.3, y: 0, kind: 'door', frame: 'stone', shape: 'pointed' }] },
         { h: 2.8, wall: tw, frame: 'none', openings: [{ side: 'pz', u: 0, w: 0.8, h: 1.1, y: 0.8, kind: 'window', frame: 'stone', shape: 'pointed' }] },
         { h: 2.4, wall: tw, frame: 'none', openings: [] },
       ],
@@ -283,7 +283,7 @@ export function manorHouse(ctx: Ctx, def: BuildingDef): void {
     const pr: Rect = { x0: -3.4, x1: -1.8, z0: hallZ1, z1: hallZ1 + 1.6 };
     house(ctx, {
       rect: pr, plinthH: 0.3,
-      storeys: [{ h: 2.5, wall: wall === 'stone' ? 'stone' : wall, frame: fr, openings: [{ side: 'pz', u: 0, w: 1.0, h: 2.1, y: 0, kind: 'door', frame: fk, open: true, shape: stone ? 'pointed' : 'flat' }] }],
+      storeys: [{ h: 2.5, wall: wall === 'stone' ? 'stone' : wall, frame: fr, openings: [{ side: 'pz', u: 0, w: 1.0, h: 2.1, y: 0, kind: 'door', frame: fk, shape: stone ? 'pointed' : 'flat' }] }],
       roof: { type: 'gable', axis: 'z', pitch: s.pitch + 3, mat: richRoof, ov: 0.2, gov: 0.15, ridge: 'plain' },
     });
   }

@@ -106,6 +106,8 @@ opinion of you, on top of what each has seen himself. It works the other way as 
 
 ## The levy at the gates
 
+It pays for the streets. It opens no lord's door (§At a lord's door).
+
 Walled cities and towns have two wardens at each gate. A stranger pays to come in: **4d at a city, 2d at a walled town, twice that
 with a horse**, once a day and good at every gate of that place. The question comes up as you near the gate, sooner the faster you
 come, and stands until you answer it or go away.
@@ -202,7 +204,7 @@ down again. (`src/sim/wilds/tents.ts`; tests: `tests/sim/camps.test.ts`)
 
 ## The horse's load
 
-One action beside his horse ties on what is heavy: the tent, bags, sacks, spare harness. One horse carries it, and it is seen on her
+**B** beside her opens the saddlebags, where single things go over (HERO.md, *Saddlebags*). One action beside his horse ties on what is heavy: the tent, bags, sacks, spare harness. One horse carries it, and it is seen on her
 back, with the reins knotted on her neck when nobody is up. It costs her pace, up to 95 kg; the armor on her rider's own back does so
 too, and he feels it on foot. (`src/sim/wilds/packs.ts`, `src/assets/animals/quadruped.ts` `buildLoad`)
 
@@ -213,11 +215,22 @@ Arrows that have been shot and lie or stick within reach are picked up in passin
 
 ## At a castle's gate
 
-Four of the garrison stand at a castle's gate by day and by night. The lord's own people go through with a nod, and a friend of his, or
-anybody of renown 35, is let by until tomorrow. A stranger is asked his business: he may give his name, make something up, pay, turn about,
-or draw. Whoever is seen inside without leave is told so, and five seconds later they are on him. An enemy is not told. Archers stand on the
+Four of the garrison stand at a castle's gate by day and by night. The lord's own people go through with a nod. Anybody else is
+asked his business: he may give his name, make something up, turn about, or draw. Money does not open this gate. Whoever is let in leaves his arms
+there (§At a lord's door). Whoever is seen inside without leave is told so, and five seconds later they are on him. An enemy is not told. Archers stand on the
 walls, and pairs of men walk the yard. While the errand of docs/WAR.md §From under the floor is going on nobody stops to ask.
 (`src/sim/wilds/wards.ts`, `guards.ts`)
+
+## At a lord's door
+
+A palace, a keep, a hall and a manor are shut to strangers at every hour (`src/sim/wilds/halls.ts`). All of them have a leaf in their front door. E knocks. A friend is received, and so is anybody
+of renown 35 and whoever has an errand there; for the rest it is a question of what they have heard of him, asked once a day. Where he is an enemy, knocking brings the guard.
+
+Before the palace of a city the watch asks first (`src/sim/wilds/perimeter.ts`): whoever it lets by gives up his arms there and then, and the great door is open to him.
+
+Nobody goes in armed. Weapons, shields and arrows hang at the door (`HeroSave.racked`), his men wait outside, and he has it all back when he comes out. If
+they become his enemies while he is inside, his arms stay on the nail and he has to go and take them. His own lord's doors are open to him as he is. Picking
+the lock, forcing the door, a stroke by night and a storm ask nobody, as before.
 
 ## The peace of a town
 

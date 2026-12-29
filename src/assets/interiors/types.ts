@@ -175,4 +175,6 @@ export interface InteriorPlan {
   main: number;
   /** Additive (below.ts): its named places. */
   marks?: Readonly<Record<string, PMark>>;
+  /** Additive (below.ts): stones that can be worked out of a wall, and the hole they leave (its middle on the near face, how wide and how high, the wall's thickness behind it, along +z). */
+  plug?: { x: number; z: number; w: number; h: number; t: number };
 }

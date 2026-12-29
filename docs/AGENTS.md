@@ -267,3 +267,8 @@ and out of the same windows: +0.03 to +0.05 ms per sub-step (1.50 → 1.53, 1.51
 walk of 0.6 m steps along the line against the building boxes and trunks, for at most ten candidates twice a second while someone
 trespasses. `tests/agents/agents.perf.test.ts` (run with `PERF=1`) prints these.
 Tests: `tests/agents/` (schedule, nav, zone, pace, walking, walkcheck, sites, lead, plates, patrol, alert, horse, prisoner, lawzone, perf, stairs, yard, interiors, doorTable). Live: `node tools/interiors-live.mjs` (docs/INTERIORS.md).
+
+## Weather and hands
+
+- A day has one spell of wet weather or none (`src/sim/weather.ts` `spellOf`): the sky clouds over for hours beforehand, it falls for some five to eleven hours, and it clears slowly. What falls is settled for the whole spell; snow is winter's alone.
+- Nobody works at nothing: a task done with a tool puts the tool in the hand, and lifting has something to lift (`TOOL_OF`, `liftLoad` in `src/agents/behaviour.ts`).

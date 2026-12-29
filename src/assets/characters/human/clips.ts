@@ -90,6 +90,50 @@ const SPECS: Record<string, ClipDef> = {
       { t: 2.4, p: { uaR: [-18, 16, -10], faR: [-100, 0, 0], handR: [18, 0, 0], head: [2, 0, 0], neck: [0, 0, 0] } },
     ],
   },
+  // the hand goes to the pouch on the hip, comes up with it, and he eats, drinks or winds a strip of linen round his arm
+  pouch_eat: {
+    dur: 2.5, loop: false, stance: { w: 0.01, zL: 0.02, zR: -0.02 }, special: 'eat', walkable: true,
+    base: { ...NEUTRAL, ch: { prop: 0 } },
+    keys: [
+      { t: 0, p: {} },
+      { t: 0.32, p: { uaR: [26, 6, -20], faR: [-70, 0, 0], handR: [-10, 0, 24], spine: [5, -10, -3], head: [16, -18, 0], ch: { prop: 0 } } },
+      { t: 0.52, p: { uaR: [22, 8, -18], faR: [-78, 0, 0], handR: [-14, 0, 20], spine: [5, -10, -3], head: [16, -18, 0], ch: { prop: 1 } } },
+      { t: 0.95, p: { uaR: [-34, 34, -14], faR: [-138, 0, 0], handR: [-28, 0, 0], spine: [2, 0, 0], head: [10, 0, 0], ch: { prop: 1 } } },
+      { t: 1.25, p: { uaR: [-24, 28, -12], faR: [-116, 0, 0], handR: [-10, 0, 0], head: [2, 4, 0], ch: { prop: 1 } } },
+      { t: 1.6, p: { uaR: [-36, 34, -14], faR: [-140, 0, 0], handR: [-28, 0, 0], head: [10, 0, 0], ch: { prop: 1 } } },
+      { t: 1.9, p: { uaR: [-20, 22, -10], faR: [-104, 0, 0], handR: [0, 0, 0], head: [2, 0, 0], ch: { prop: 0 } } },
+      { t: 2.5, p: { ...NEUTRAL, ch: { prop: 0 } } },
+    ],
+  },
+  pouch_drink: {
+    dur: 2.6, loop: false, stance: { w: 0.01, zL: 0.02, zR: -0.02 }, walkable: true,
+    base: { ...NEUTRAL, ch: { prop2: 0 } },
+    keys: [
+      { t: 0, p: {} },
+      { t: 0.32, p: { uaR: [26, 6, -20], faR: [-70, 0, 0], handR: [-10, 0, 24], spine: [5, -10, -3], head: [16, -18, 0], ch: { prop2: 0 } } },
+      { t: 0.52, p: { uaR: [18, 8, -18], faR: [-84, 0, 0], handR: [10, 0, 10], spine: [4, -8, -3], head: [12, -14, 0], ch: { prop2: 1 } } },
+      { t: 1.0, p: { uaR: [-52, 22, -18], faR: [-124, 0, 0], handR: [-30, 0, 0], spine: [0, 0, 0], head: [-16, 0, 0], neck: [-8, 0, 0], ch: { prop2: 1 } } },
+      { t: 1.75, p: { uaR: [-56, 22, -18], faR: [-126, 0, 0], handR: [-42, 0, 0], head: [-22, 0, 0], neck: [-8, 0, 0], ch: { prop2: 1 } } },
+      { t: 2.1, p: { uaR: [-14, 14, -10], faR: [-84, 0, 0], handR: [10, 0, 0], head: [0, 0, 0], neck: [0, 0, 0], ch: { prop2: 0 } } },
+      { t: 2.6, p: { ...NEUTRAL, ch: { prop2: 0 } } },
+    ],
+  },
+  pouch_bind: {
+    dur: 2.6, loop: false, stance: { w: 0.01, zL: 0.02, zR: -0.02 }, walkable: true,
+    keys: [
+      { t: 0, p: {} },
+      { t: 0.32, p: { uaR: [26, 6, -20], faR: [-70, 0, 0], handR: [-10, 0, 24], spine: [5, -10, -3], head: [16, -18, 0] } },
+      // the hurt arm held out before him, and the strip wound round it three times
+      { t: 0.75, p: { uaL: [-34, -26, 10], faL: [-88, 0, 0], uaR: [-30, 40, -8], faR: [-92, 0, 0], handR: [0, 0, 0], spine: [6, 4, 0], head: [22, 10, 0] } },
+      { t: 0.98, p: { uaR: [-46, 40, -8], faR: [-104, 0, 0], handR: [-24, 0, 10] } },
+      { t: 1.2, p: { uaR: [-28, 46, -4], faR: [-84, 0, 0], handR: [16, 0, -10] } },
+      { t: 1.43, p: { uaR: [-46, 40, -8], faR: [-104, 0, 0], handR: [-24, 0, 10] } },
+      { t: 1.65, p: { uaR: [-28, 46, -4], faR: [-84, 0, 0], handR: [16, 0, -10] } },
+      { t: 1.9, p: { uaR: [-44, 40, -8], faR: [-100, 0, 0], handR: [-24, 0, 10] } },
+      { t: 2.1, p: { uaL: [-34, -26, 10], faL: [-88, 0, 0], uaR: [-34, 22, -14], faR: [-74, 0, 0], handR: [0, 0, 0], head: [16, 8, 0] } },
+      { t: 2.6, p: { ...NEUTRAL } },
+    ],
+  },
   pray: {
     dur: 4, loop: true, ground: true,
     base: { ...KNEEL_BOTH, spine: [6, 0, 0], chest: [4, 0, 0], neck: [10, 0, 0], head: [20, 0, 0],

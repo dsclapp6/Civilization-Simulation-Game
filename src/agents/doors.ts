@@ -44,6 +44,9 @@ export class DoorBook {
   /** Is this person looked for in there (a task takes him in)? Set by the game; nobody bars a door to one he sent for. */
   expected: ((p: Person, b: BuildingState) => boolean) | null = null;
 
+  /** A lord's own door, as the player finds it (sim/wilds/halls.ts): open to him, shut to him and why, or like any other (null). */
+  bars: ((p: Person, b: BuildingState) => 'open' | { why: string } | null) | null = null;
+
   constructor(private readonly state: GameState, private readonly interiors: Interiors) {}
 
   private static key(building: number, door: number): number { return building * 256 + door; }
@@ -154,6 +157,9 @@ export class DoorBook {
     const r = this.recs.get(DoorBook.key(b.id, door));
     if (r && r.forced >= this.absDay) return open;
     if (NEVER_LOCKED.has(b.kind)) return open;
+    const bar = this.bars?.(p, b) ?? null;
+    if (bar === 'open') return open;
+    if (bar && !this.mayPass(p, b)) return { locked: true, why: bar.why };
     const h = this.dayFrac * 24;
     const night = h < 5.5 || h >= 21;
     const own = HOMES.has(b.kind) || STORES.has(b.kind);

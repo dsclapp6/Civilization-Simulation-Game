@@ -86,14 +86,21 @@ const PZ = 0, NZ = Math.PI, PX = Math.PI / 2, NX = -Math.PI / 2;
 
 const cache = new Map<string, InteriorPlan>();
 
+/** The low way behind the cells (m): how wide, how high. The hole in the first cell's wall: how wide, how high. */
+const CRAWL = 1.6, CRAWL_H = 2.45, HOLE_W = 0.95, HOLE_H = 0.86;
+
 /**
  * A dungeon. x along the gallery, the cells on its +z side, the rooms of the keepers on its −z side:
  *
- *      cell 0 | cell 1 | cell 2 | cell 3 | cell 4 | cell 5
+ *      ┌ the low way: an old drain, walled up and forgotten ┐ → up to the ditch
+ *     ─o────────────────────────────────────────────────────  │
+ *      cell 0 | cell 1 | cell 2 | cell 3 | cell 4 | cell 5    │
  *     ─bars────bars────bars─────bars─────bars─────bars────
- *                       the gallery
+ *                       the gallery                          # (a grating)
  *     ─────  ──────────  ───────────  ─────────────D─────
  *      guardroom        | the stair | rack room | armoury
+ *
+ * The stones low down in the back wall of the first cell come out (`plug`): whoever is thin enough goes through on his belly.
  */
 export function dungeonPlan(great: boolean): InteriorPlan {
   const key = `dungeon:${great ? 1 : 0}`;
@@ -107,8 +114,12 @@ export function dungeonPlan(great: boolean): InteriorPlan {
   const gz0 = -1.7, gz1 = 1.7, cz1 = 6.4, rz0 = -8.8;
   // ---- the gallery ----
   b.room('the gallery', g0, g1, gz0, gz1);
-  b.wallZ(g0 - WALL / 2, rz0, cz1); b.wallZ(g1 + WALL / 2, rz0, cz1);
-  b.wallX(cz1 + WALL / 2, g0 - WALL, g1 + WALL);
+  b.wallZ(g0 - WALL / 2, rz0, cz1); b.wallZ(g1 + WALL / 2, rz0, cz1, [[-0.55, 0.55]]);
+  // (the back wall is solid to a man on his feet; it is drawn with the hole in it that the loose stones fill)
+  const hx = x0 + 2.55, h0 = hx - HOLE_W / 2, h1 = hx + HOLE_W / 2, bz1 = cz1 + WALL;
+  b.solids.push({ x0: g0 - WALL, x1: g1 + WALL, z0: cz1, z1: bz1, y0: -0.6, y1: H + 0.1 });
+  b.walls.push({ x0: g0 - WALL, x1: h0, z0: cz1, z1: bz1, y0: -0.6, y1: H + 0.1 }, { x0: h1, x1: g1 + WALL, z0: cz1, z1: bz1, y0: -0.6, y1: H + 0.1 }, { x0: h0, x1: h1, z0: cz1, z1: bz1, y0: HOLE_H, y1: H + 0.1 }, { x0: h0, x1: h1, z0: cz1, z1: bz1, y0: -0.6, y1: 0 });
+  b.plan.plug = { x: hx, z: cz1, w: HOLE_W, h: HOLE_H, t: WALL };
   b.wallX(rz0 - WALL / 2, g0 - WALL, g1 + WALL);
   if (g0 < x0) b.wall(g0, x0, gz1, cz1);
   if (g1 > x1) b.wall(x1, g1, gz1, cz1);
@@ -125,14 +136,14 @@ export function dungeonPlan(great: boolean): InteriorPlan {
     b.door(door, gz1, 0, -1, 1.0, { color: 0x4a4038, bars: true });
     b.furn('pallet', c - 0.75, cz1 - 1.15, 0.95, 2.0, 0.3, 0, false, 0, i / n);
     b.furn('tub', a + 0.55, cz1 - 0.55, 0.42, 0.42, 0.4);
-    b.furn(i % 2 ? 'chains' : 'bones', m - 0.3, cz1 - 0.12, 1.1, 0.2, 1.7, NZ, false, 0, i / n);
+    b.furn(i % 2 ? 'chains' : 'bones', i ? m - 0.3 : a + 1.15, cz1 - 0.12, 1.1, 0.2, 1.7, NZ, false, 0, i / n);
     b.plan.spots.push({ x: c - 0.75, z: cz1 - 1.15, y: 0, yaw: PZ, use: 'sleep', seat: 0.3, room: 1 + i });
     b.mark(`cell${i}`, m, gz1 + 2.2, NZ);
     b.mark(`bars${i}`, m + 0.6, gz1 + 0.62, NZ);
     b.mark(`door${i}`, door, gz1 - 0.75, PZ);
     b.mark(`bed${i}`, c - 0.75, cz1 - 1.15, PZ);
   }
-  b.mark('stone', x0 + 2.9, cz1 - 0.75, PZ); b.mark('wall', x0 + cw - 0.55, gz1 + 1.3, PX);
+  b.mark('stone', hx, cz1 - 0.75, PZ); b.mark('wall', x0 + cw - 0.55, gz1 + 1.3, PX);
   // ---- the guardroom ----
   const s0 = -4.6, s1 = 0.6, k1 = 6.2;
   const guard = b.room('the guardroom', g0, s0 - WALL, rz0, gz0 - WALL);
@@ -174,6 +185,18 @@ export function dungeonPlan(great: boolean): InteriorPlan {
   b.furn('chains', 3.4, rz0 + 0.12, 1.6, 0.2, 1.8, PZ, false); b.furn('chains', 1.6, rz0 + 0.12, 1.0, 0.2, 1.8, PZ, false, 0, 0.8);
   b.furn('grate', 5.1, -7.6, 1.1, 1.1, 0.06, 0, false);
   b.mark('drain', 5.0, -6.7, NZ); b.mark('rack', 2.0, -5.6, PX);
+  // ---- the low way behind the cells: along the back of them all, round the corner to a grating at the gallery's end, and on to the ditch ----
+  const w0 = hx - 1.3, e0 = g1 + WALL, e1 = e0 + CRAWL, cz = bz1 + CRAWL, far = 12.2;
+  b.room('the low way', w0, e0, bz1, cz, CRAWL_H);
+  b.room('the old drain', e0, e1, -1.2, far, CRAWL_H);
+  b.wallX(cz + WALL / 2, w0 - WALL, e0); b.wallZ(w0 - WALL / 2, bz1, cz);
+  b.wallZ(e0 - WALL / 2, cz + WALL, far + WALL); b.wallZ(e1 + WALL / 2, -1.2 - WALL, far + WALL);
+  b.wallX(-1.2 - WALL / 2, e0, e1); b.wallX(far + WALL / 2, e0, e1);
+  b.door(g1, 0, -1, 0, 1.1, { color: 0x4c3a2c, bars: true });
+  b.furn('ladder_up', (e0 + e1) / 2, far - 0.16, 0.6, 0.2, 2.9, NZ, false);
+  b.furn('bones', w0 + 0.55, cz - 0.1, 0.9, 0.2, 0.3, NZ, false, 0, 0.4); b.furn('grate', (e0 + e1) / 2, 6.0, 0.9, 0.9, 0.05, 0, false);
+  b.mark('crawl', hx, bz1 + 0.72, PX); b.mark('gap', e0 + 0.7, 0, NX); b.mark('gapIn', g1 - 0.95, 0, PX); b.mark('ditch', (e0 + e1) / 2, far - 1.1, NZ);
+  b.light((e0 + e1) / 2, far - 0.3, 2.1, 'candle', 7); b.light(hx + 5.2, cz - 0.14, 1.7, 'candle', 5);
   // ---- the armoury vault, behind a locked door ----
   b.room('the armory', k1 + WALL, g1, rz0, gz0 - WALL);
   const vault = b.door(9.65, gz0, 0, 1, 1.1, { color: 0x4a3a2a });
@@ -193,6 +216,10 @@ export function dungeonPlan(great: boolean): InteriorPlan {
   return p;
 }
 
+/** The index of the grating between the gallery and the low way: the last but one. */
+export function gapDoor(plan: InteriorPlan): number { return plan.doors.length - 2; }
+/** Is a point of the plan in the low way behind the cells? */
+export function inLowWay(plan: InteriorPlan, x: number, z: number): boolean { const p = plan.plug; return !!p && plan.kind === 'dungeon' && (z > p.z + p.t || x > plan.doors[gapDoor(plan)].x + p.t * 0.5); }
 /** The index of the armoury's door among the doors of a dungeon's plan (the cells' come first, then the stairhead's). */
 export function vaultDoor(plan: InteriorPlan): number { return plan.doors.length - 1; }
 

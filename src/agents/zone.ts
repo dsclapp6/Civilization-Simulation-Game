@@ -21,7 +21,7 @@ import { SpatialHash } from './hash';
 import { findInteractables } from './interact';
 import { Nav } from './nav';
 import type { Loaded } from './nav/interiors';
-import { canJog, runSpeed, walkSpeed } from './pace';
+import { canJog, RIDER_COATS, runSpeed, walkSpeed } from './pace';
 import { makePlate, type PlateContext } from './plates';
 import { Places } from './places';
 import { SiteWork } from './sites';
@@ -35,7 +35,6 @@ import { chainStepFx } from '../player/steps';
 import type { AlertLevel, WildThing } from '../sim/wave3';
 
 /** The colours of the horses the men of a place ride. */
-const RIDER_COATS: readonly number[] = [0x5a3a22, 0x7a4a2a, 0x2a2220, 0x8a8078, 0x4a3426];
 const NO_THINGS: readonly WildThing[] = [];
 import type {
   Activity, AgentOrder, InteractCandidate, MarkedPerson, MoveResult, SummonOpts, WallStation, Whereabouts, ZoneAgent, ZoneAnimal,
@@ -867,6 +866,8 @@ export class Zone {
   }
   /** Where the player sits (he keeps it as what he turns to), or null. */
   sitting: { x: number; z: number } | null = null;
+  /** The house at whose bed (his own) the player stands, or −1 (app/interior.ts). */
+  bedside: (() => number) | null = null;
   private readonly bbuf = new Int32Array(GRID_CAP);
   private pressT = 0;
   private pressAt = -1;

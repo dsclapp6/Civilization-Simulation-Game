@@ -122,7 +122,7 @@ export class Nights {
     const n = this.night;
     this.night = null;
     if (!n) return;
-    const part = clamp((now - n.from) / Math.max(1e-6, Math.min(0.3, n.until - n.from)), 0, 1);
+    const part = clamp((now - n.from) / (n.until - n.from > 0.24 ? 0.24 : 0.29), 0, 1);
     me.needs.rest = Math.max(n.rest0, clamp(n.rest0 + (n.berth.rest - n.rest0) * part, 0, 1));
     this.sim.state.touch(me);
     if (e.phase !== 'cancel') this.notify('info', n.berth.rest >= 0.95 ? 'You wake rested.' : n.berth.kind === 'ground' ? 'You wake stiff and cold: the bare ground is no bed.' : 'You wake, rested enough.');

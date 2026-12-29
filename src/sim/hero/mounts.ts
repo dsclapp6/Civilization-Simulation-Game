@@ -2,7 +2,7 @@
 // nothing on her but a blanket. Better ones are bought at a stable for money, and the old one is taken in part payment: a rouncey in
 // any village, a courser or a quilted destrier in a town, an armoured destrier only in a city. A better horse is faster, and stands
 // more in a fight before she goes down.
-import { itemKey } from '../economy/types';
+import { itemKey, parseItemKey } from '../economy/types';
 import type { HeroCore } from './campaign';
 import { formatMoney } from '../money';
 
@@ -119,7 +119,10 @@ export function giveHorse(H: HeroCore, tier: number): HorseKind | null {
   const hh = p ? H.sim.state.households.get(p.household) : undefined;
   if (!d || !p || !hh) return null;
   const key = itemKey('horse', 1);
-  if (![...Object.keys(hh.stores)].some((k) => k.startsWith('horse:') && hh.stores[k] >= 1)) { hh.stores[key] = (hh.stores[key] ?? 0) + 1; H.sim.state.touchHousehold(hh); }
+  // (one horse is his, whatever she is called: a gift or a better one takes her stall, it does not fill a second)
+  const kept = Object.keys(hh.stores).filter((k) => parseItemKey(k).good === 'horse' && hh.stores[k] > 0);
+  const n = kept.reduce((s, k) => s + hh.stores[k], 0);
+  if (n !== 1) { for (const k of kept) delete hh.stores[k]; hh.stores[key] = 1; H.sim.state.touchHousehold(hh); }
   if ((d.mount ?? -1) >= tier) return HORSES[d.mount!];
   d.mount = tier;
   H.touch();

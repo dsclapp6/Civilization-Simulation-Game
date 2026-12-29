@@ -23,7 +23,7 @@ import { icon } from '../core/icons';
 import { DEPOSIT_COLOR, DEPOSIT_NAME, compassWord, cssColor, depositShown, rgba, type DepositKind } from '../core/mapModel';
 import { hex } from '../core/nav';
 import { MARK_COLOR, MARK_GLYPH } from '../core/questMarks';
-import { compassRose, contourInk, overlayParchment, placeGlyph, sepiaBorder, wayDash } from '../core/mapInk';
+import { compassRose, contourInk, crossedSwords, overlayParchment, placeGlyph, sepiaBorder, wayDash } from '../core/mapInk';
 import { button } from '../components/widgets';
 import type { PanelCtx, UiPanel } from '../app/panel';
 import { COLOR } from '../hud/navstate';
@@ -591,6 +591,11 @@ export function mapPanel(ctx: PanelCtx): UiPanel {
       const px = sx(s.x), py = sy(s.z);
       const mineHere = s.id === here;
       if (!plan) placeMark(c, s, px, py, P.r, mineHere);
+      // whose side they are on: every place that is against you, and of your friends the ones with walls or a market
+      const side = plan ? null : ctx.game.sim.services.hero?.sideOf?.(s.id) ?? null;
+      if (side === 'foe' || (side === 'friend' && (s.kind === 'city' || s.kind === 'town' || s.kind === 'castle' || mineHere))) {
+        crossedSwords(c, px + P.r + 6, py - P.r * 0.4, 6.2, side);
+      }
       const font = `${s.kind === 'city' || s.kind === 'town' ? 700 : 600} ${P.font}px ${SERIF}`;
       c.font = font;
       const tw = c.measureText(s.name).width;
@@ -738,8 +743,8 @@ export function mapPanel(ctx: PanelCtx): UiPanel {
         ? [h('span', null, h('i', { style: { background: '#e8b92c' } }), 'your home', h('i', { style: { background: '#f0b82a' } }), 'kin',
             h('i', { style: { background: '#e08a2a' } }), 'household', h('i', { style: { background: 'rgba(70,62,56,.85)' } }), 'others'),
         ]
-        : []));
-      legend.classList.toggle('mu-hide', !plan);
+        : [h('span', null, h('b', { style: { color: '#b3200f' } }, '⚔'), ' against you ', h('b', { style: { color: '#1f4f8f', marginLeft: '8px' } }, '⚔'), ' on your side')]));
+      legend.classList.toggle('mu-hide', !plan && !ctx.game.sim.services.hero?.save());
     }
   }
 

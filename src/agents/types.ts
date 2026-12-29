@@ -73,7 +73,7 @@ export interface ZoneAnimal {
 
 /**
  * How a scripted agent moves (civilization pass, wave B): on foot 'walk' (their own pace), 'jog' (a run, 2.8–3.6 m/s); on a horse
- * 'walk' 1.9, 'trot' 4.2, 'canter' 8, 'gallop' 14 m/s (pace.ts).
+ * 'walk' 1.9, 'trot' 4.2, 'canter' 8, 'gallop' 12 m/s (pace.ts).
  */
 export type AgentGait = 'walk' | 'jog' | 'trot' | 'canter' | 'gallop';
 
@@ -214,6 +214,8 @@ export interface DoorsApi {
   set(building: number, door: number, open: boolean): void;
   isOpen(building: number, door: number): boolean;
   /** Is the door locked to this person now (night, a home not theirs, a place shut up), and the words for it. */
+  /** Additive: a lord's own door as the player finds it (sim/wilds/halls.ts). */
+  bars?: ((p: Person, b: BuildingState) => 'open' | { why: string } | null) | null;
   lockFor(person: Person, building: BuildingState, door: number): { locked: boolean; why: string };
 }
 

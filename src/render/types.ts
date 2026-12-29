@@ -197,6 +197,9 @@ export interface GameRenderer {
   /** The things it has set about houses and roads of its own accord (carts, barrels, benches, fences), for whoever keeps bodies out of them. */
   yardThings?(): { version: number; items: ReadonlyArray<{ kind: string; x: number; z: number; rot: number }> };
 
+  /** One of its hedges has been hacked down at (x, z). */
+  cutHedge?(x: number, z: number): void;
+
   // ---- lifecycle ----
   setQuality(q: QualityLevel): void;
   getQuality(): QualityLevel;

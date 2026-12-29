@@ -109,11 +109,19 @@ export function quickUse(H: Hero, id: string): Result {
   }
   if (what === 'fire' && ref.startsWith('burn:')) return H.kindle(Number(ref.slice(5)));
   if (what === 'fire') return ref === 'torch' ? H.lightTorch() : H.lightArrows();
-  if (what === 'heal') return H.remedy(ref);
+  if (what === 'heal' || what === 'eat') { const why = thing(H, id)?.why; if (why) return { ok: false, reason: why }; }
+  // (what comes out of the pouch is seen to: he reaches for it, and it is in his mouth or on his arm before the next)
+  if (what === 'heal') {
+    if (H.deps.player?.gesture?.('bind') === false) return { ok: false, reason: 'Your hands are not free' };
+    return H.remedy(ref);
+  }
   if (what === 'eat') {
     const g = GOODS[parseItemKey(ref).good];
+    const drink = g?.category === 'drink';
+    if (H.deps.player?.gesture?.(drink ? 'drink' : 'eat') === false) return { ok: false, reason: 'Your hands are not free' };
     const r = H.deps.economy?.consume(d.person, ref, 1) ?? { ok: false, reason: 'Not now' };
-    return r.ok ? { ok: true, message: `You ${g?.category === 'drink' ? 'drink' : 'eat'} ${g?.unitOne ? `a ${g.unitOne}` : g?.name.toLowerCase() ?? 'it'}.` } : r;
+    if (!r.ok) return r;
+    return { ok: true, message: `You ${drink ? 'drink' : 'eat'} ${g?.unitOne ? `a ${g.unitOne}` : g?.name.toLowerCase() ?? 'it'}.` };
   }
   return { ok: false, reason: 'Nothing there' };
 }

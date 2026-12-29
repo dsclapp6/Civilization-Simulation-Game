@@ -205,6 +205,9 @@ export class Animal implements ZoneAnimal {
   cpath: Array<{ x: number; z: number }> | null = null;
   cidx = 0;
   crepath = 0;
+  /** A called horse that gets no nearer: how long, and how near she has been. */
+  cstuck = 0;
+  cbest = Infinity;
 
   constructor(id: number, kind: AnimalKind, draw: AnimalDrawItem) {
     this.id = id; this.kind = kind; this.draw = draw; this.info = KINDS[kind];
@@ -738,7 +741,7 @@ export class AnimalSystem {
 
   /** Sends a horse of the zone to a person. */
   private summonTo(a: Animal, person: PersonId): void {
-    a.callee = person; a.callT = 0; a.cpath = null; a.crepath = 0; a.leader = 0; a.draw.ledBy = undefined;
+    a.callee = person; a.callT = 0; a.cpath = null; a.crepath = 0; a.cstuck = 0; a.cbest = Infinity; a.leader = 0; a.draw.ledBy = undefined;
     a.flee = 0; a.timer = 0; a.st = A.Trot;
   }
 
@@ -769,7 +772,7 @@ export class AnimalSystem {
     const d = Math.sqrt(dx * dx + dz * dz);
     if (d < 2.4) {
       // here: stands by its owner, facing him; after a while it goes back to its ways
-      a.st = A.Idle; a.cpath = null;
+      a.st = A.Idle; a.cpath = null; a.cstuck = 0; a.cbest = Infinity;
       a.yaw = turn(a.yaw, Math.atan2(dx, dz), 3 * dt);
       a.callT += dt;
       if (a.callT > 90) a.callee = 0;
@@ -792,9 +795,22 @@ export class AnimalSystem {
       }
     } else a.cpath = null;
     const speed = d > 9 ? HORSE_TROT : Math.max(1.0, Math.min(HORSE_TROT, d * 0.45 + 0.6));
-    const ang = Math.atan2(tx - a.x, tz - a.z);
+    let ang = Math.atan2(tx - a.x, tz - a.z);
+    // she is wider than the man whose way she takes: a barrel by a house corner used to hold her there for good, a few paces off
+    const x0 = a.x, z0 = a.z;
+    if (a.cstuck > 0.8 && a.cstuck < 2.6) ang += (a.id & 1 ? 1 : -1) * (a.cstuck < 1.7 ? 1.25 : -1.25);
     a.yaw = turn(a.yaw, ang, 6 * dt);
     this.moveBy(a, Math.sin(ang) * speed * dt, Math.cos(ang) * speed * dt);
+    const got = Math.hypot(a.x - x0, a.z - z0);
+    if (a.cstuck >= 2.6) {
+      // neither side is open to her: she shoulders past it, along the way a man would go
+      const k = Math.max(0, speed * dt - got), wx = tx - a.x, wz = tz - a.z, w = Math.hypot(wx, wz) || 1;
+      const nx = a.x + (wx / w) * k, nz = a.z + (wz / w) * k;
+      if (z.nav.walkable(nx, nz) || a.cstuck > 5) { a.x = nx; a.z = nz; }
+      a.cstuck += dt;
+      if (a.cstuck > 7) { a.cstuck = 0; a.crepath = 0; a.cbest = d; }
+    } else if (got < speed * dt * 0.35 || a.cstuck > 0.8) a.cstuck += dt;
+    else a.cstuck = Math.max(0, a.cstuck - dt);
     a.st = speed > 2.6 ? A.Trot : A.Walk;
   }
 
@@ -1150,7 +1166,9 @@ export class AnimalSystem {
     // the horses first: a great household's flocks used to fill every place, and its horses were never seen
     const order: AnimalKind[] = ['horse', 'sheep', 'ox', 'cow', 'goat', 'pig', 'goose', 'chicken', 'dog', 'cat'];
     for (const kind of order) {
-      const n = Math.min(counts[kind] ?? 0, KIND_ROOM[kind] ?? 4);
+      let n = Math.min(counts[kind] ?? 0, KIND_ROOM[kind] ?? 4);
+      // a hero has one horse, and it is always the same one: hers is the only shape his household's stable ever shows
+      if (kind === 'horse' && n > 1 && st.run.hero && hh.id === st.persons.get(st.run.playerId)?.household) n = 1;
       const grazer = kind === 'sheep' || kind === 'cow' || kind === 'ox' || kind === 'goat' || (kind === 'horse' && !(head.rankTier >= 5));
       const lordHorse = kind === 'horse' && head.rankTier >= 5;
       for (let i = 0; i < n && slot < 24; i++, slot++) {

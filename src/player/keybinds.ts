@@ -16,6 +16,7 @@ export const BINDS: readonly BindDef[] = [
   { code: 'KeyX', label: 'Whistle for your horse', group: 'Moving' },
   { code: 'KeyE', label: 'Do, talk, take (hold for every choice)', group: 'Doing' },
   { code: 'Tab', label: 'Quick menu: weapons, healing, food', group: 'Doing' },
+  { code: 'KeyB', label: 'Saddlebags: beside your horse, off her back', group: 'Doing' },
   { code: 'KeyZ', label: 'Sleep or wait', group: 'Doing' },
   { code: 'KeyG', label: 'Draw or put away the weapon', group: 'Fighting' },
   { code: 'KeyJ', label: 'Strike (also the left button)', group: 'Fighting' },

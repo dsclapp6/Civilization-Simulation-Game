@@ -9,7 +9,7 @@ describe('the keys of a hero run', () => {
   it('has one action to a key, and no key left out that the run uses', () => {
     const codes = BINDS.map((b) => b.code);
     expect(new Set(codes).size).toBe(codes.length);
-    expect(codes.length).toBeLessThanOrEqual(20);
+    expect(codes.length).toBeLessThanOrEqual(21);
     const I = KEYMAP.input;
     for (const c of [I.forward, I.back, I.left, I.right, I.sprint, I.interact, I.mount, I.dodge, I.weapon, I.strike, I.guard, KEYMAP.hero.skill1, KEYMAP.hero.skill2, KEYMAP.hero.quick, KEYMAP.ui.ruler, KEYMAP.ui.map, KEYMAP.ui.rest, KEYMAP.battle.tactical]) expect(codes).toContain(c);
   });

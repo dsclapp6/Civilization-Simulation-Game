@@ -440,10 +440,11 @@ export class UiApp implements GameUIExt {
       on('playerSwitched', (e) => this.onPlayerSwitched(e)),
       on('gameOver', (e) => this.onGameOver(e)),
       on('request', (e) => this.notice(noticeForRequest(e, this.noticeCtx()))),
-      on('war', (e) => this.notice(noticeForWar(e, this.noticeCtx()))),
-      on('siege', (e) => this.notice(noticeForSiege(e, this.noticeCtx()))),
+      // (what befalls elsewhere a hero reads in the morning's letter: sim/hero/digest.ts)
+      on('war', (e) => { if (!this.tale()) this.notice(noticeForWar(e, this.noticeCtx())); }),
+      on('siege', (e) => { const c = this.noticeCtx(); if (!this.tale() || e.settlement === c.homeSettlement) this.notice(noticeForSiege(e, c)); }),
       on('raid', (e) => this.notice(noticeForRaid(e, this.noticeCtx()))),
-      on('battle', (e) => this.notice(noticeForBattle(e, this.noticeCtx()))),
+      on('battle', (e) => { if (!this.tale() || e.playerPresent) this.notice(noticeForBattle(e, this.noticeCtx())); }),
       on('happening', (e) => this.notice(noticeForHappening(e, this.noticeCtx()))),
       on('objective', (e) => this.onObjective(e)),
       on('careerChanged', (e) => { if (isKnighting(e)) this.knights.push({ person: e.person, from: e.from, at: this.clock }); }),
@@ -573,6 +574,8 @@ export class UiApp implements GameUIExt {
     if (!this.stack.has('encounter')) this.openPanel({ panel: 'encounter' });
   }
 
+  /** Is the player the hero of the tale? */
+  private tale(): boolean { return !!this.bound?.game.sim.services.hero?.save(); }
   private notice(t: ToastInput | null): void {
     if (t && this.screen === 'game') this.toasts.push(t, this.clock);
   }
@@ -668,8 +671,10 @@ export class UiApp implements GameUIExt {
   private showSummarySoon(asWoken: boolean): void {
     const day = this.summaryDay;
     if (day === null || !this.bound) return;
-    this.summaryDay = null;
     const g = this.bound.game;
+    // up again on the same day (a nap): the day is not done, and its page waits for the morning
+    if (asWoken && Math.floor(g.sim.view.clock().absDay) <= day) return;
+    this.summaryDay = null;
     if (!g.objectives?.daySummary(day)) return;
     // woken to a host at the walls, or to a fight: no page between a man and his enemy
     const inField = !!g.campaign?.phase() || !!g.sim.services.combat?.isFighting(g.sim.state.run.playerId);
@@ -869,6 +874,15 @@ export class UiApp implements GameUIExt {
       if (sim && isHeroRun(sim)) {
         const tab = intent.panel === 'ruler' ? 'hero' : null;
         if (tab) { if (this.stack.has('hero')) this.stack.close('hero'); else this.openPanel({ panel: 'ext', name: 'hero', data: { tab } }); return true; }
+        // (B: the saddlebags, standing by his horse)
+        if (intent.panel === 'builder') {
+          if (this.stack.has('saddle')) { this.stack.close('saddle'); return true; }
+          const why = sim.services.wilds?.packs?.shut?.();
+          if (why === undefined) return false;
+          if (why) this.toasts.push({ tone: 'plain', icon: 'horse', title: why, ttl: 4, key: 'saddle' }, this.clock);
+          else this.openPanel({ panel: 'ext', name: 'saddle' });
+          return true;
+        }
         // (C: his men, when he has any; in a battle C is battle mode, src/ui/hud/battle.ts)
         const men = intent.panel === 'command' ? (sim.services.hero as { view?(): { war: { retinue: number; company: unknown } } | null } | undefined)?.view?.()?.war : undefined;
         if (!HERO_KEYS.has(intent.panel) && !(men && (men.retinue > 0 || men.company))) return false;

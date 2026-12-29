@@ -13,6 +13,7 @@ import type { AssetLibrary, InstancedKit } from '../../assets/types';
 import type { BuildingView } from '../../core/view';
 import { GroundCover } from './groundCover';
 import { VillageClutter } from './villageClutter';
+import { hedgeOpen } from '../../world/hedges';
 
 /** Dense ground cover (groundCover.ts) inside most of the grass radius; off on low quality, where that radius is small. */
 export function coverRadius(s: Pick<VegetationSettings, 'grass'>): number {
@@ -368,10 +369,11 @@ export class VegetationSystem {
         const x = ax + (bx - ax) * t + nx * off, z = az + (bz - az) * t + nz * off;
         if (x < x0 || x >= x0 + CHUNK_SIZE || z < z0 || z >= z0 + CHUNK_SIZE) continue;
         const tree = (hs >>> 8) % 23 === 0;
+        if (!tree && hedgeOpen(x, z)) continue;
         out.push({
           // synthetic ids stay negative so they never collide with felled scatter ids
           id: -(si * 4096 + i + 1), kind: tree ? ((hs >>> 16) % 3 === 0 ? 'ash' : 'oak') : 'bush',
-          x, z, scale: tree ? 0.75 + ((hs >>> 20) & 15) / 40 : 1.05 + ((hs >>> 20) & 15) / 40, rot: ((hs >>> 4) % 628) / 100, variant: hs % 4,
+          x, z, scale: tree ? 0.75 + ((hs >>> 20) & 15) / 40 : 0.5 + ((hs >>> 20) & 15) / 60, rot: ((hs >>> 4) % 628) / 100, variant: hs % 4,
         });
       }
     }
