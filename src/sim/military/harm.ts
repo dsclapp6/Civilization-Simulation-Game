@@ -2,6 +2,7 @@
 // module); without it a small stand-in rolls the same kinds of result so headless runs and tests still
 // have deaths, wounds and captures. Prisoners carry a ransom of about a year of their estate's income
 // (SPEC §13); the captor holds the right.
+import { formatMoney } from '../money';
 import { DAYS_PER_YEAR } from '../../core/time';
 import { killPerson } from '../succession';
 import { adjustOpinion, NONE, type HouseId, type Person, type PersonId } from '../state';
@@ -81,12 +82,12 @@ export function takeCaptive(M: Mil, captive: Person, captor: PersonId, cause: st
   M.touch();
   M.sim.events.emit('captured', { captive: id, captor, ransom: value });
   if (captive.rankTier >= 4 || captive.id === M.playerId || captive.house === M.state.run.houseId) {
-    M.log('captured', `${M.name(id)} was taken prisoner by ${captor ? M.name(captor) : 'the enemy'}; ransom ${value}d.`, [id, captor].filter(Boolean));
+    M.log('captured', `${M.name(id)} was taken prisoner by ${captor ? M.name(captor) : 'the enemy'}; ransom ${formatMoney(value)}.`, [id, captor].filter(Boolean));
   }
   if (id === M.playerId) {
-    M.notify(`You have been taken prisoner. Your ransom is set at ${value} pence.`, 'danger', id);
+    M.notify(`You have been taken prisoner. Your ransom is set at ${formatMoney(value)}.`, 'danger', id);
   } else if (captive.house === M.state.run.houseId) {
-    M.notify(`${M.name(id)} of your House is a prisoner. Ransom: ${value} pence.`, 'warn', id);
+    M.notify(`${M.name(id)} of your House is a prisoner. Ransom: ${formatMoney(value)}.`, 'warn', id);
   }
   return rec;
 }
@@ -204,7 +205,7 @@ export function payRansom(M: Mil, personId: PersonId, payerId?: PersonId): Resul
   if (!p || p.death) { release(M, rec, 'dead'); return { ok: false, reason: 'The prisoner is dead' }; }
   const payer = payerId ? M.alive(payerId) : undefined;
   const have = resources(M, p) + (payer ? payer.money : 0);
-  if (have + 1e-6 < rec.ransom) return { ok: false, reason: `The ransom is ${rec.ransom} pence; only ${Math.floor(have)} can be raised` };
+  if (have + 1e-6 < rec.ransom) return { ok: false, reason: `The ransom is ${formatMoney(rec.ransom)}; only ${formatMoney(Math.floor(have))} can be raised` };
   const paid = drain(M, p, rec.ransom, payer);
   const captor = M.person(rec.captor);
   const share = Math.round(paid * 0.7 * 100) / 100;
@@ -214,7 +215,7 @@ export function payRansom(M: Mil, personId: PersonId, payerId?: PersonId): Resul
     M.data.stats.ransomPaid += share;
     if (captor.id === M.playerId) {
       M.data.player.earned += share;
-      M.notify(`Ransom paid for ${M.name(personId)}: ${share} pence is yours by right of capture.`, 'gain', captor.id);
+      M.notify(`Ransom paid for ${M.name(personId)}: ${formatMoney(share)} is yours by right of capture.`, 'gain', captor.id);
     }
     const army = M.armyOfPerson.get(captor.id);
     const a = army ? M.army(army) : undefined;

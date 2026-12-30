@@ -219,6 +219,8 @@ export interface HeroSave {
   stable?: number;
   /** The peoples whose rare companion has come to him already (companions.ts). */
   friends?: string[];
+  /** The day a man of his was last drilled for coin. */
+  drilled?: Record<number, number>;
   /** A saint's blessing on him (wilds/folk.ts) and the day it is over. */
   blessed?: { what: string; until: number };
   cls: HeroClass;
@@ -299,6 +301,11 @@ export interface HeroSave {
   /** The armouries broken open, by place, and the day of it (inside.ts). */
   raided?: Record<number, number>;
   waiting?: boolean;
+  /** Held in a cage in the woods (caged.ts), and what he left there in a heap. */
+  /** The hosts he has sent out over the war map (marshal.ts). */
+  marshal?: import('./marshal').MarshalSave;
+  cage?: import('./caged').Caged;
+  pile?: import('./caged').Pile;
   /** The men one by one (companions.ts): those who are his for good and take no wage; the day a hired week is out; where one was left, or is bound. */
   sworn?: PersonId[];
   terms?: Record<number, number>;
@@ -325,6 +332,8 @@ export interface HeroSave {
   harness?: string[];
   /** The bandages of his first pack have been given. */
   dressed?: number;
+  /** The food and water of his first week have been given. */
+  fed?: number;
   /** The day (absDay) his horse can be ridden again after she went down under him. */
   mends?: number;
   /** What he put in the places of the quick bar (quick.ts): place → id; '' = left empty; no entry = the game's choice. */
@@ -456,6 +465,8 @@ export interface HeroApi {
   band?(): readonly PersonId[];
   /** Why the hero may not take a horse of his household's yet (a trainee has not earned one), or null. */
   noHorse?(): string | null;
+  /** Additive: he is in a cage of the wild tribes, or on his way out of one (caged.ts). */
+  caged?(): boolean;
   spares?(person: PersonId): string | null;
   /** The hero is struck down for good and his own men are fighting on over him. */
   stoodOver?(): boolean;
@@ -479,7 +490,14 @@ export interface HeroApi {
   /** The waterskin: is there room in it; fill it (true when there was). Somebody holds him, and feeds him. */
   skinShort?(): boolean;
   fillSkin?(): boolean;
+  /** Additive: draughts left in his waterskin. */
+  skinLeft?(): number;
+  /** Additive: puts a thing on the quick bar if it is not there (an empty place, or the food's); the place it lies in, or -1. */
+  toBar?(id: string): number;
   kept?(): boolean;
+  /** Additive: the bandages in his bag; one of them used on his worst wound. */
+  bandages?(): number;
+  bandage?(): Result;
   bowed?(): boolean;
   lightTorch?(): Result;
   /** He puts fire to a building, with the torch in his hand or a burning arrow (docs/WAR.md §Fire and rebuilding). */

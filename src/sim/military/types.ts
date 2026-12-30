@@ -77,6 +77,10 @@ export interface Army {
   plan?: import('./plan').AssaultPlan;
   /** It was called in to guard this place, and does nothing else till that is over (answer.ts). */
   guards?: number;
+  /** Additive (docs/WAR.md §The war map): it was called out by this person, a hero with a command, and goes only where he sends it. */
+  by?: PersonId;
+  /** Additive: how much faster than an ordinary host it marches (1 when absent). */
+  pace?: number;
   /** A raid in progress: the settlement, hours left, and what has been done so far. */
   raid?: { sid: number; hours: number; burned: number; stolen: number; captives: number; strips: number; loot: number; herd: number };
 }

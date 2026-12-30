@@ -3,11 +3,12 @@
 // as its country is hard; and a few of them come down now and then on whoever goes through their woods. A hearth that is broken stays
 // cold for a season, and what they had taken from others is to be had there.
 import { hash01 } from '../../core/math';
+import { formatMoney } from '../money';
 import type { WorldPropView } from '../../core/view';
 import { CHUNK_SIZE as CHUNK, WORLD_SIZE } from '../../world/types';
 import type { ActionOption, ActionOutcome, TargetRef } from '../actions';
 import type { Simulation } from '../sim';
-import type { Person } from '../state';
+import type { Person, PersonId } from '../state';
 import type { WildThing } from '../wave3';
 import type { Wave3Deps } from '../wave3deps';
 import type { Raid, Raiders } from './raiders';
@@ -39,6 +40,9 @@ export class Tribes {
   private seen = -1; private drawn: WorldPropView[] = []; private key = '';
   version = 1;
   quiet: () => boolean = () => false;
+  /** He is theirs (hero/caged.ts): they sit about their fire and wait to be told. */
+  held: () => boolean = () => false;
+  private last2: { h: Hearth; day: number } | null = null;
 
   constructor(private readonly sim: Simulation, private readonly deps: Wave3Deps, private readonly save: () => TribeSave, private readonly touched: () => void,
     private readonly notify: Note, private readonly raiders: Raiders) { this.settle(); }
@@ -89,7 +93,7 @@ export class Tribes {
       if (this.here.raid.done && this.here.raid.beaten) this.broken(this.here.h);
       this.here = null;
     }
-    if (!near || !this.sim.state.run.hero || this.quiet()) return;
+    if (!near || !this.sim.state.run.hero || this.held() || this.quiet()) return;
     if (bd < NEAR && !this.cold(near)) {
       if (!this.here && !fighting) {
         const n = 4 + Math.floor(hash01(near.id, 5) * 4);
@@ -98,7 +102,7 @@ export class Tribes {
       }
       const night = this.sim.absDay % 1 < 0.23 || this.sim.absDay % 1 > 0.83, see = (night ? SEEN_NIGHT : SEEN) * (1 - Math.min(0.7, me.might?.stealth ?? 0));
       if (this.seen !== near.id && bd < 95) { this.seen = near.id; this.notify('warn', `Smoke between the trees, and masks round a fire: ${near.tribe.name}, level ${this.levelOf(near)}. They do not parley.`); }
-      if (this.here && !this.here.roused && bd < see + 3.6) this.rouse();
+      if (this.here && !this.here.roused && bd < see + 3.6 && !(this.last2?.h === near && this.last2.day > this.sim.absDay)) this.rouse();
       return;
     }
     // a band of theirs, on the move in their own woods
@@ -115,6 +119,32 @@ export class Tribes {
     if (r) { this.notify('danger', `A cry in the trees. Masked men with knives: ${h.tribe.name}!`); this.save().met++; this.touched(); }
     return r;
   }
+  // ---- a man in their cage (hero/caged.ts) ----
+  private view(h: Hearth) { return { id: h.id, x: h.x, z: h.z, tribe: h.tribe.name, level: this.levelOf(h), turn: hash01(h.id, 8) * 6.28 }; }
+  /** Whose captive he would be, beaten where he stands: the hearth of the people he was fighting. */
+  holds(): { id: number; x: number; z: number; tribe: string; level: number; turn: number } | null {
+    const b = this.deps.player?.body(), r = [...this.raiders.raids].reverse().find((q) => q.kind === 'tribe' && !q.beaten && q.fight);
+    if (!b || !r) return null;
+    if (this.here?.raid === r) return this.view(this.here.h);
+    let best: Hearth | null = null, bd = RANGE * 1.6;
+    for (const h of this.hearths) { const d = Math.hypot(h.x - b.x, h.z - b.z); if (d < bd && !this.cold(h)) { bd = d; best = h; } }
+    return best && this.view(best);
+  }
+  /** They are all at home round that fire, and not at anybody's throat. */
+  gather(id: number): void {
+    const h = this.hearths[id];
+    if (!h) return;
+    this.raiders.clear();
+    this.here = null;
+    const raid = this.raiders.fall({ ...this.order(h.tribe, 5, Math.max(1, this.levelOf(h))), at: { x: h.x, z: h.z }, dist: 3, engage: false });
+    if (raid) { this.here = { h, raid, roused: false }; this.seen = h.id; }
+    this.version++;
+  }
+  men(): readonly PersonId[] { return this.here ? this.raiders.able(this.here.raid) : []; }
+  broken2(id: number): boolean { const h = this.hearths[id]; return !!h && this.cold(h); }
+  /** They let him go: nobody lifts a hand to him here for a day. */
+  truce(id: number): void { const h = this.hearths[id]; if (h) { this.last2 = { h, day: this.sim.absDay + 0.5 }; this.wait = GAP * 2; } }
+  start(): void { if (this.here && !this.here.roused) { this.here.roused = true; this.raiders.attack(this.here.raid); } }
   private rouse(): void { const q = this.here!; q.roused = true; this.raiders.attack(q.raid); this.notify('danger', `${q.h.tribe.name[0].toUpperCase()}${q.h.tribe.name.slice(1)} have seen you!`); }
   private broken(h: Hearth): void {
     this.save().cold[h.id] = this.sim.absDay;
@@ -145,7 +175,7 @@ export class Tribes {
     me.money += pence;
     this.sim.state.touch(me);
     this.sim.services.hero?.loot?.('quest', this.levelOf(h), `From the hoard of ${h.tribe.name}`);
-    return { ok: true, message: `Under a hide: ${pence} pence, and somebody's good gear.` };
+    return { ok: true, message: `Under a hide: ${formatMoney(pence)}, and somebody's good gear.` };
   }
 
   props(): readonly WorldPropView[] {

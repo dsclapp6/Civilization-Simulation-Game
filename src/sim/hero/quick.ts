@@ -27,10 +27,10 @@ export interface QuickItem {
 
 /** What each remedy gives back (of his whole health) and the seconds before the next can be put on. */
 export const REMEDIES: Readonly<Record<string, { hp: number; label: string; note: string }>> = {
-  bandage: { hp: 0.14, label: 'Bandage', note: 'stops the bleeding' },
-  salve: { hp: 0.38, label: 'Healing salve', note: 'mends a third of you' },
+  bandage: { hp: 0.2, label: 'Bandage', note: 'closes one wound' },
+  salve: { hp: 0.4, label: 'Healing salve', note: 'closes three wounds' },
 };
-export const REMEDY_WAIT = 7;
+export const REMEDY_WAIT = 4;
 const WORN_ICON: Partial<Record<string, QuickItem['icon']>> = { head: 'helm', body: 'armour', cloak: 'tunic', hands: 'hand', feet: 'boot', ring: 'ring', amulet: 'ring' };
 const WEAPONS = 4, FOODS = 3;
 /** One number each. */
@@ -75,13 +75,13 @@ export function quickList(H: Hero): QuickItem[] {
     out.push({ id: 'fire:arrows', group: 'fire', label: 'Light your arrows', note: n ? `${n} burning` : 'at the fire beside you', icon: 'flame', on: n > 0, why: H.flameByHim() ? undefined : 'No fire within reach' });
   }
   // ---- on the wound ----
-  const hurt = me.health.hp < 0.995 || !!H.sim.services.combat?.bleeding?.(d.person);
+  const hurt = me.health.hp < 0.995 || (H.sim.services.combat?.wounds(d.person).length ?? 0) > 0;
   const wait = H.remedyWait();
   for (const [good, r] of Object.entries(REMEDIES)) {
     const n = H.countGood(good);
     out.push({
       id: `heal:${good}`, group: 'heal', label: r.label, note: r.note, icon: good === 'salve' ? 'heart' : 'drop', on: false, n,
-      why: n < 1 ? 'None left: markets sell them' : !hurt ? 'You are not hurt' : wait > 0 ? `In ${Math.ceil(wait)} s` : undefined,
+      why: n < 1 ? 'None left: village shops sell them' : !hurt ? 'You are not hurt' : wait > 0 ? `In ${Math.ceil(wait)} s` : undefined,
     });
   }
   out.push(skinItem(H));
@@ -104,7 +104,7 @@ function skinItem(H: Hero): QuickItem {
 }
 
 /** What a thing to eat or drink shows: a drink is a quart of what he carries by the gallon. */
-const servings = (g: { category: string }, n: number): number => Math.floor(g.category === 'drink' ? n * 4 + 1e-6 : n);
+const servings = (g: { category: string; sip?: number }, n: number): number => Math.floor(g.category === 'drink' ? n / (g.sip ?? 0.25) + 1e-6 : n);
 
 /** The torch: lit and in his hand, or in his pack. */
 function torchItem(H: Hero): QuickItem {
@@ -150,9 +150,9 @@ export function quickUse(H: Hero, id: string): Result {
     const g = GOODS[parseItemKey(ref).good];
     const drink = g?.category === 'drink';
     if (H.deps.player?.gesture?.(drink ? 'drink' : 'eat') === false) return { ok: false, reason: 'Your hands are not free' };
-    const r = H.deps.economy?.consume(d.person, ref, drink ? 0.25 : 1) ?? { ok: false, reason: 'Not now' };
+    const r = H.deps.economy?.consume(d.person, ref, drink ? g.sip ?? 0.25 : 1) ?? { ok: false, reason: 'Not now' };
     if (!r.ok) return r;
-    return { ok: true, message: `You ${drink ? `drink a quart of ${g?.name.toLowerCase()}` : `eat ${g?.unitOne ? `a ${g.unitOne}` : g?.name.toLowerCase() ?? 'it'}`}.` };
+    return { ok: true, message: `You ${drink ? `drink a draught of ${g?.name.toLowerCase()}` : `eat ${g?.unitOne ? `a ${g.unitOne}` : g?.name.toLowerCase() ?? 'it'}`}.` };
   }
   return { ok: false, reason: 'Nothing there' };
 }
@@ -181,8 +181,8 @@ function thing(H: Hero, id: string): QuickItem | null {
   if (what === 'heal') {
     const r = REMEDIES[ref], n = H.countGood(ref), wait = H.remedyWait();
     if (!r) return null;
-    const hurt = me.health.hp < 0.995 || !!H.sim.services.combat?.bleeding?.(d.person);
-    return { id, group: 'heal', label: r.label, note: r.note, icon: ref === 'salve' ? 'heart' : 'drop', on: false, n, why: n < 1 ? 'None left: markets sell them' : !hurt ? 'You are not hurt' : wait > 0 ? `In ${Math.ceil(wait)} s` : undefined };
+    const hurt = me.health.hp < 0.995 || (H.sim.services.combat?.wounds(d.person).length ?? 0) > 0;
+    return { id, group: 'heal', label: r.label, note: r.note, icon: ref === 'salve' ? 'heart' : 'drop', on: false, n, why: n < 1 ? 'None left: village shops sell them' : !hurt ? 'You are not hurt' : wait > 0 ? `In ${Math.ceil(wait)} s` : undefined };
   }
   if (what === 'fire' && ref === 'torch') {
     return torchItem(H);
@@ -251,6 +251,15 @@ export function barList(H: Hero): Array<QuickItem | null> {
     out.push((id ? thing(H, id) : null) ?? (auto[k] ? thing(H, auto[k]!) : null));
   }
   return out;
+}
+
+/** Something new to eat goes on the bar by itself: in an empty place, one whose food is gone, or that of the poorest food. */
+export function toBar(H: Hero, id: string): number {
+  const now = barList(H), at = now.findIndex((x) => x?.id === id);
+  if (at >= 0) return at;
+  let k = now.findIndex((x) => !x || (x.group === 'food' && x.id !== 'drink:skin' && (x.n ?? 1) < 1));
+  if (k < 0) k = now.findIndex((x) => x?.group === 'food' && x.icon === 'bread');
+  return k >= 0 && setBar(H, k, id).ok ? k : -1;
 }
 
 /** Puts a thing in a place (it leaves the place it had); '' leaves the place empty; null gives the place back to the game. */

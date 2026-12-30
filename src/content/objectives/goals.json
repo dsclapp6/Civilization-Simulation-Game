@@ -16,7 +16,7 @@
   "archer.skill": "Reach {skill} {value}",
   "archer.skill.hint": "Hold E at the butts and choose 'Practise archery'. On holy days the whole village shoots.",
   "archer.kit": "Own a bow",
-  "archer.kit.hint": "The carpenter makes bows; a shortbow is about 12d and the smith sells arrows.",
+  "archer.kit.hint": "The carpenter makes bows; a shortbow is about 80 coins and the smith sells arrows.",
   "archer.oath": "Take the archers' oath: speak to {recruiter}",
   "archer.oath.hint": "Press E to talk, then ask for work and take the archer's post.",
   "archer.reward": "Opens the archers' company: daily pay and a place in the lord's host",

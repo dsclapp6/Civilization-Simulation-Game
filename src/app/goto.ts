@@ -386,6 +386,7 @@ export class GotoMode {
     if (phase) return bad('You are with the host: ride on with it, or leave it first.', metres);
     if (sim.hostileNear()) return bad('Not with a fight or hostile men near.', metres);
     if (player.travel?.()) return bad('You are on a journey: finish or turn back from it first.', metres);
+    if (sim.services.hero?.caged?.()) return bad('Not while they have you.', metres);
     if (player.restraint?.()) return bad('You are bound; you cannot go where you please.', metres);
     const law = sim.services.law as LawApi | undefined;
     if (law?.captivity(this.pid)) return bad('You are held; you cannot go where you please.', metres);

@@ -3,7 +3,6 @@
 // and chains its corpses, arrows and sparks onto the view.
 import { fireNear } from '../sim/flames';
 import { dist, yawTo, type P2 } from '../core/math';
-import { isNight } from '../core/time';
 import type { ActionOutcome } from '../sim/actions';
 import { gainSkill, skillOf } from '../sim/skills';
 import type { Simulation } from '../sim/sim';
@@ -454,6 +453,7 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
       return true;
     },
     mend: (person) => { const p = sim.state.persons.get(person); if (p && !p.death) book.mend(p); },
+    close: (patient, n) => { const q = sim.state.persons.get(patient); return q ? book.close(q, n) : 0; },
     tend: (healer, patient) => {
       const h = sim.state.persons.get(healer);
       const q = sim.state.persons.get(patient);
@@ -546,16 +546,17 @@ export function installCombat(sim: Simulation, deps: Wave3Deps): CombatModule {
     ambushClock = 0;
     const pid = sim.state.run.playerId;
     const body = player?.body();
-    if (!body || arena.fighterOf(pid)?.fight) { circled = 0; return; }
-    const night = isNight(sim.absDay);
+    // (nor through the poles of a cage: they smell the fire, and the men about it)
+    if (!body || arena.fighterOf(pid)?.fight || sim.services.hero?.caged?.()) { circled = 0; return; }
     const wolves = zone.animals().filter((an) => an.kind === 'wolf' && an.hostile && !arena.byKey.has(1_000_000_000 + an.id) && dist(an.x, an.z, body.x, body.z) < AMBUSH_RADIUS);
     if (wolves.length === 0) { circled = Math.max(0, circled - span * 2); return; }
     const s = sim.world.nearestSettlement(body.x, body.z);
-    const remote = dist(s.x, s.z, body.x, body.z) - s.radius > 140;
-    if (!remote || (!night && sim.view.weather().snowCover < 0.3)) { circled = 0; return; }
+    if (dist(s.x, s.z, body.x, body.z) - s.radius < 45) { circled = 0; return; }
     circled += span;
-    if (circled === span) ambushAt = 22 + sim.rng('combat').next() * 25;
-    if (circled < ambushAt) return;
+    if (circled === span) ambushAt = 6 + sim.rng('combat').next() * 7;
+    // (they spring when the ring is drawn in, or at once on one who walks into them)
+    const close = wolves.some((an) => dist(an.x, an.z, body.x, body.z) < 9);
+    if (circled < ambushAt && !close) return;
     circled = 0;
     const picked = wolves.sort((x, y) => dist(x.x, x.z, body.x, body.z) - dist(y.x, y.z, body.x, body.z)).slice(0, 4).map((an) => an.id);
     const id = arena.engage([{ faction: 'player', people: [pid] }, { faction: 'wolves', people: [], animals: picked }], { at: body, reason: 'wolves' });

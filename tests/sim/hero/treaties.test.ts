@@ -145,11 +145,11 @@ describe('how a run begins', () => {
     const bar = o.hero.bar!();
     expect(bar).toHaveLength(6);
     const k = bar.findIndex((b) => b?.id === 'heal:bandage');
-    expect(bar[k]!.n).toBe(3);
+    expect(bar[k]!.n).toBe(6);
     o.me.health.hp = 0.5;
     expect(o.hero.useQuick!('heal:bandage').ok).toBe(true);
     expect(o.me.health.hp).toBeGreaterThan(0.6);
-    expect(o.hero.bar!()[k]!.n).toBe(2);
+    expect(o.hero.bar!()[k]!.n).toBe(5);
     // his own choice of place holds, a thing has one place, and null gives the place back
     o.hero.setBar!(0, 'heal:bandage');
     expect(o.hero.bar!().filter((b) => b?.id === 'heal:bandage')).toHaveLength(1);

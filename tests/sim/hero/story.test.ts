@@ -268,6 +268,7 @@ function doStep(R: Rig, q: { key: string; st: Step }, pick: (scene: string, ids:
     case 'mount': R.ridden = true; ST.storyTick(P); R.ridden = false; return;
     case 'horse': d.mount = st.tier; break;
     case 'treaty': d.treaties = Array.from({ length: st.n }, (_x, i) => ({ sid: 1000 + i, kind: 'passage' as const, since: 0, paid: 0 })); break;
+    case 'command': d.marshal = { orders: [], word: [], rest: {}, called: 9, sent: 9 }; break;
     case 'wait': R.skip += st.days + 0.01; break;
     case 'vigil': night(st.hours); expect(ST.storyVigil(P, q.key).ok).toBe(true); return;
     case 'found': S.flags.house = 1; break; // founding a house wants a title: covered by the campaign's tests

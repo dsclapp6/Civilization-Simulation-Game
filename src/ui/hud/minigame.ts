@@ -23,10 +23,14 @@ export type MiniKind = 'rhythm' | 'sow' | 'steady' | 'aim' | 'lock';
 export function miniKindOf(id: string, anim: string): MiniKind | null {
   if (!id || /^(recuperate|sleep|rest|wait|pray|talk|eat|read|wounds)/.test(id) || /\.(wait|hire_on)$/.test(id)) return null;
   // (a prisoner at his wall, and a man in irons at his tasks: what they do comes of doing it. A stone scraped at and nothing come of it is no way out)
-  if (/^(below|bond)\./.test(id)) return null;
+  if (/^(below|bond|cage)\./.test(id)) return null;
+  // (nor does anybody need a steady hand to drink from a river, or to put up his own tent)
+  if (/^wilds\.(drink|pitch|tent|strike|unbed|stoke|douse|fire|brush|arrows|cook|make)\b/.test(id)) return null;
+  // (a wound is bound, his own or a friend's: it wants cloth, not a game)
+  if (id === 'tend' || id === 'bind') return null;
   if (/\.pick\.\d$/.test(id)) return 'lock';
   if (/bow|crossbow/.test(anim) || id === 'arms.practise') return 'aim';
-  if (id === 'tend' || id === 'bind' || anim === 'kneel' || anim === 'work_stir' || anim === 'work_spin') return 'steady';
+  if (anim === 'kneel' || anim === 'work_stir' || anim === 'work_spin') return 'steady';
   if (/(^|\.)(sow|plant|seed)/.test(id) || anim === 'work_sow') return 'sow';
   if (anim.startsWith('work_') || anim.startsWith('attack_')) return 'rhythm';
   return null;

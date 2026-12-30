@@ -70,13 +70,13 @@ describe('hands at work', () => {
 });
 
 describe('the tale after the smithy', () => {
-  it('speaks briefly: no speech over 45 words, no main scene over seven lines', () => {
+  it('talks like people do, and does not lecture: no speech over 75 words, no scene over sixteen lines', () => {
     const ids = [...SCENES.keys()], from = ids.indexOf('dapple'), to = ids.indexOf('finale');
     expect(from).toBeGreaterThan(0);
     for (const id of ids.slice(from, to + 1)) {
       const s = SCENES.get(id)!;
-      expect(s.lines.length, id).toBeLessThanOrEqual(7);
-      for (const l of s.lines) expect(l.text.split(/\s+/).length, `${id}: ${l.text}`).toBeLessThanOrEqual(45);
+      expect(s.lines.length, id).toBeLessThanOrEqual(16);
+      for (const l of s.lines) expect(l.text.split(/\s+/).length, `${id}: ${l.text}`).toBeLessThanOrEqual(75);
     }
   });
 });

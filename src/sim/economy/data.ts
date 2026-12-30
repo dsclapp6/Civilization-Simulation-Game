@@ -233,9 +233,5 @@ export function validateData(): string[] {
   return bad;
 }
 
-/** Money for texts, in the game's style: fractions of a penny below a penny, then "4½d", "1s 4d", "£3 2s". */
-export function pd(n: number): string {
-  if (n >= 11.5) return formatMoney(Math.round(n));
-  if (n >= 0.95) return formatMoney(Math.round(n * 2) / 2);
-  return `${Math.round(n * 100) / 100}d`;
-}
+/** Money for texts: whole coins. */
+export function pd(n: number): string { return formatMoney(n); }

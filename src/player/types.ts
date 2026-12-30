@@ -33,6 +33,8 @@ export const KEYMAP = {
     quick: 'Tab',
     /** The saddlebags, beside his horse (ui/panels/saddle.ts); in a run without a hero it is builder mode. */
     saddle: 'KeyB',
+    /** Pitches his tent, or takes it down (sim/wilds/tents.ts); in a run without a hero it is the House's techniques. */
+    tent: 'KeyT',
   },
   ui: {
     menu: 'Escape', character: 'Tab', inventory: 'KeyI', ledger: 'KeyJ', map: 'KeyM', command: 'KeyC',

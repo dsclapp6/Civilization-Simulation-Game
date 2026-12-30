@@ -105,7 +105,7 @@ export function economyTopics(E: Econ): TopicProvider {
           const wants = d ? namesOf([...d.wants.values()].filter((l) => l.factor >= 1), 3) : '', spares = d ? namesOf(d.spares.values(), 3) : '';
           if (!d || (!wants && !spares)) return { lines: [say(bid, 'We want for nothing just now, thank God.', 'friendly')] };
           const first = d.hungry ? `The larder is all but bare. ${wants ? `${cap(wants)}: I would pay well for any of it.` : 'Anything a body can eat, I would pay for.'}` : wants ? `I could do with ${wants}, if you have any about you.` : 'I want for little.';
-          const purse = d.budget < 3 ? ' I have hardly a penny, mind; it would have to be goods for goods.' : '';
+          const purse = d.budget < 3 ? ' I have hardly a coin, mind; it would have to be goods for goods.' : '';
           return { lines: [say(bid, `${first}${spares ? ` And I have ${spares} to spare.` : ''}${purse}`, d.hungry ? 'sad' : 'friendly')], ui: { panel: 'trade', partner: { kind: 'person', id: bid } } };
         }
         case 'econ.goods': {

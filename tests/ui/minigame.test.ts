@@ -9,8 +9,8 @@ describe('work mini-games', () => {
     expect(miniKindOf('farm.plough', 'work_hoe')).toBe('rhythm');
     expect(miniKindOf('farm.sow', 'work_hoe')).toBe('sow');
     expect(miniKindOf('garden.sow', 'work_dig')).toBe('sow');
-    expect(miniKindOf('tend', 'kneel')).toBe('steady');
-    expect(miniKindOf('bind', 'kneel')).toBe('steady');
+    expect(miniKindOf('tend', 'kneel')).toBeNull(); expect(miniKindOf('bind', 'kneel')).toBeNull(); expect(miniKindOf('wilds.fire', 'kneel')).toBeNull();
+    expect(miniKindOf('set.snare', 'kneel')).toBe('steady');
     expect(miniKindOf('craft.ale', 'work_stir')).toBe('steady');
     expect(miniKindOf('arms.practise', 'shoot_bow')).toBe('aim');
     expect(miniKindOf('recuperate', '')).toBeNull();

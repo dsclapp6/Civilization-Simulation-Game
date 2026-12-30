@@ -102,7 +102,7 @@
         "{Good} is dear at market this week. Folk grumble.",
         "The price of {good} climbs. Buy early.",
         "Dear, the {good}. Dearer than last season.",
-        "Not a penny's worth of {good} but costs two now."
+        "Not a coin's worth of {good} but costs two now."
       ],
       "price_cheap": [
         "{Good} is cheap at market. A bargain for the quick.",

@@ -153,6 +153,8 @@ describe('taken', () => {
     expect(d.bag).toHaveLength(0);
     expect(me.money).toBe(0);
     expect(me.might!.kit!.weapon).toBe('fists');
+    // where they lie is marked from the first moment
+    expect(r.below.gear?.()).toMatchObject({ label: 'Your gear', here: true });
     expect(r.below.meeting()?.key).toBe('wake');
     r.below.answer('up');
     expect(r.below.meeting()).toBeNull();
@@ -169,6 +171,7 @@ describe('taken', () => {
     expect(r.opts(22).find((o) => o.id === 'below.leave')!.enabled).toBe(false);
     r.act(21, 'below.gear');
     expect(d.equip).toEqual(arms);
+    expect(r.below.gear?.()).toBeNull();
     expect(r.sim.state.persons.get(r.me)!.flags.cell).toBeUndefined();
     expect(d.bag).toHaveLength(bag);
     expect(me.money).toBe(200);
@@ -342,6 +345,8 @@ describe('through the loose stone', () => {
     expect(r.d.equip).toEqual({});
     expect(r.me2.money).toBe(0);
     expect(r.d.below!.stash![r.b.bid].kept.bag).toHaveLength(r.bag);
+    // the mark stands at the way down to them
+    expect(r.below.gear?.()).toMatchObject({ here: false, label: 'Your gear, down in the guardroom' });
     // the way he came is there, and leads back
     const w = r.below.near(r.player.body()!.x, r.player.body()!.z, 6).find((t) => t.label === 'The old drain you came out by')!;
     expect(w).toBeTruthy();

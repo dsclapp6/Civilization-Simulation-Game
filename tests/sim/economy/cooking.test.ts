@@ -16,14 +16,14 @@ function workday(sim: ReturnType<typeof econSim>['sim']): void {
 }
 
 describe('the dishes', () => {
-  it('are goods that feed better than their raw food, keep a day or two, and are sold at inns', () => {
+  it('are goods that feed better than their raw food, keep some days, and are sold at inns', () => {
     for (const m of MEALS) {
       const g = GOODS[m];
       expect(g, m).toBeTruthy();
       expect(g.meal).toBe(true);
       expect(g.food).toBeGreaterThan(0.2);
       expect(g.spoilDays).toBeGreaterThanOrEqual(1);
-      expect(g.spoilDays).toBeLessThanOrEqual(3);
+      expect(g.spoilDays).toBeLessThanOrEqual(8);
       expect(g.sold).toContain('tavern');
       expect(MEAL_RATION[m]).toBeGreaterThan(0.3);
     }
@@ -82,7 +82,7 @@ describe('cooking by hand', () => {
     const w0 = player.needs.warmth;
     const res = eco.consume(player.id, 'stew', 1);
     expect(res.ok, res.reason).toBe(true);
-    expect(player.needs.hunger).toBeGreaterThanOrEqual(0.2 + GOODS.stew.food! - 1e-6);
+    expect(player.needs.hunger).toBeGreaterThanOrEqual(Math.min(1, 0.2 + GOODS.stew.food!) - 1e-6);
     expect(player.needs.warmth).toBeGreaterThan(w0);
   });
 });

@@ -11,6 +11,7 @@ import { archShape, F, Layer, MeshBuilder, shade, type V2 } from '../assets/core
 import { OCCLUDERS } from './post/postFx';
 import { BUILDING_CUT, INDOOR_LIGHTS, holedOf, withBuildingCut } from '../assets/core/materials';
 import { buildInterior } from '../assets/interiors/model';
+import { captiveGear } from '../assets/props/civProps';
 import type { InteriorPlan, PDoor, PRect } from '../assets/interiors/types';
 import type { BuildingSystem } from './buildings';
 
@@ -90,7 +91,7 @@ function applyCut(p: CutParams | null): void {
 }
 
 /** A door's leaf, of one shape, in a frame where x runs from the hinge (0) to the free edge (1), y up, z through its thickness. */
-function leafGeometry(shape: 'flat' | 'round' | 'pointed' | 'tudor' | 'bars' | 'plug' | 'rubble', aspect: number): THREE.BufferGeometry {
+function leafGeometry(shape: 'flat' | 'round' | 'pointed' | 'tudor' | 'bars' | 'plug' | 'rubble' | 'gear', aspect: number): THREE.BufferGeometry {
   const b = new MeshBuilder(7);
   b.layer = Layer.Detail;
   b.flags = F.NoAO | F.Burn;
@@ -101,6 +102,12 @@ function leafGeometry(shape: 'flat' | 'round' | 'pointed' | 'tudor' | 'bars' | '
     for (const y of [0.02, 0.36, 0.62, 0.97]) b.box(0, y - 0.018, -0.026, 1, y + 0.018, 0.026, 0xc4c4c4);
     // the lock
     b.box(0.8, 0.44, -0.06, 0.98, 0.54, 0.06, iron);
+    const g = b.toGeometry({ mat: 0, surf: true, aoHeight: 0 })!;
+    g.computeBoundingSphere();
+    return g;
+  }
+  if (shape === 'gear') {
+    captiveGear(b, 0.5, 0);
     const g = b.toGeometry({ mat: 0, surf: true, aoHeight: 0 })!;
     g.computeBoundingSphere();
     return g;
@@ -145,7 +152,7 @@ class LeafPool {
 
   begin(): void { for (const v of this.meshes.values()) v.n = 0; }
 
-  add(key: string, shape: 'flat' | 'round' | 'pointed' | 'tudor' | 'bars' | 'plug' | 'rubble', aspect: number, m: THREE.Matrix4, color: number): void {
+  add(key: string, shape: 'flat' | 'round' | 'pointed' | 'tudor' | 'bars' | 'plug' | 'rubble' | 'gear', aspect: number, m: THREE.Matrix4, color: number): void {
     let v = this.meshes.get(key);
     if (!v || v.n >= v.mesh.count && v.n >= (v.mesh.instanceMatrix.count ?? 0)) {
       const cap = v ? v.mesh.instanceMatrix.count * 2 : 32;
@@ -501,6 +508,12 @@ export class InteriorLayer {
         const out = angle(p.id, pg.x, pg.z) > 0.5, cr = Math.cos(at.rot), sr = Math.sin(at.rot), lx = pg.x - pg.w / 2, lz = pg.z;
         m.set(cr * pg.w, 0, sr, at.x + lx * cr + lz * sr, 0, out ? 1 : pg.h, 0, at.y, -sr * pg.w, 0, cr, at.z - lx * sr + lz * cr, 0, 0, 0, 1);
         pool.add(out ? 'rubble' : 'plug', out ? 'rubble' : 'plug', 1, m, 0xc0b8ac);
+      }
+      const pen = p.plan.pen;
+      if (pen && angle(p.id, pen.x, pen.z) > 0.5) {
+        const cr = Math.cos(at.rot), sr = Math.sin(at.rot);
+        m.set(cr, 0, sr, at.x + pen.x * cr + pen.z * sr, 0, 1, 0, at.y, -sr, 0, cr, at.z - pen.x * sr + pen.z * cr, 0, 0, 0, 1);
+        pool.add('gear', 'gear', 1, m, 0xffffff);
       }
       for (const d of p.plan.doors) {
         if (d.outer || d.open || d.kind !== 'door') continue;

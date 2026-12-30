@@ -4,6 +4,7 @@
 // bound to real people of the world (the liege, the priest of his seat, the lord of a rival town, the High King of the
 // largest city); the wild places (a wolves' den, the Green Chapel, the mere) are found once from the land and saved.
 // The story only reads and writes the hero's save and asks the world through the ports the hero runtime gives it.
+import { hash01 } from '../../core/math';
 import { greatCity } from '../../world/crafts';
 import * as TR from './treaties';
 import { createPerson } from '../people';
@@ -42,6 +43,7 @@ export interface StoryZone {
   summon?(id: PersonId, x: number, z: number, yaw?: number, opts?: { mounted?: boolean; coat?: number; main?: HeldItem; off?: HeldItem }): void;
   command?(id: PersonId, order: { kind: 'follow'; leader: PersonId; distance?: number } | { kind: 'perform'; anim: 'shoot_bow' | 'draw_bow' | 'idle'; mainHand?: HeldItem; seconds: number; yaw?: number } | { kind: 'goto'; x: number; z: number; run?: boolean }): void;
   dismiss?(id: PersonId): void;
+  say?(id: PersonId, text: string, seconds?: number): void;
   summonAnimal?(kind: AnimalKind, x: number, z: number, hostile: boolean): number;
   dismissAnimal?(id: number): void;
 }
@@ -1221,6 +1223,7 @@ function tickStep(P: StoryPorts, S: StorySave, q: Q, st: Step, d: HeroSave): boo
     case 'post': return st.how === 'send' ? (S.count?.[q.key] ?? 0) > 0 : !d.post || (!d.post.wing.length && d.post.letters.every((l) => l.read));
     case 'horse': return (d.mount ?? -1) >= st.tier;
     case 'treaty': return (d.treaties?.length ?? 0) >= st.n || treatyPlace(P, S) < 0;
+    case 'command': return !P.H.sim.services.military || (st.what === 'call' ? d.marshal?.called ?? 0 : d.marshal?.sent ?? 0) >= st.n;
     case 'bring': {
       if (barren(P, st.goods)) return true;
       if (st.hunt) gameIn(P, S, q, b);
@@ -1253,6 +1256,19 @@ function bandOf(S: StorySave, q: Q): readonly Band[] {
   }
   return [];
 }
+
+/** What the helpers say when they fall in with him for a task, and when it is done: they are lent, and go back to their own work. */
+const LEND: Record<Band, readonly string[]> = {
+  perrin: ['Let me lend you a hand with this one.', 'I am coming along. Only this once, mind.', 'You look like a man who needs a spear beside him.', 'The captain says that you may borrow me.'],
+  maud: ['I will come with you for this. I have an hour.', 'You take the front. I will lend you my bow.', 'I am lending you a hand. Try not to stand in front of it.', 'Go on, I am behind you. Until it is done.'],
+  cuddy: ['I will come as far as this, lad, and then home.', 'Let me lend you an old hand.', 'Two eyes and mine make three. Come on.'],
+};
+const LEAVE: Record<Band, readonly string[]> = {
+  perrin: ['That is me done. I am wanted on the wall.', 'There. You can manage the rest without me.', 'I will see you in the yard.'],
+  maud: ['That is done, then. I have shafts to fletch.', 'I am going back. Call if you need a bow.', 'You will do. I will see you at {seat}.'],
+  cuddy: ['My bed is calling. Go well, lad.', 'That is enough for one old man.'],
+};
+const helper = (r: Role): r is Band => BAND.has(r);
 
 /** How each companion was last sent out (not saved): on a horse or not, following or at his post. */
 const out = new Map<PersonId, { mounted: boolean; follow: boolean }>();
@@ -1296,6 +1312,7 @@ function bandStep(P: StoryPorts, S: StorySave): void {
         // he comes up from behind, or gets up on his horse where he stands
         const back = (b.yaw ?? 0) + Math.PI + (i - 2.5) * 0.35;
         const x = far ? b.x + Math.sin(back) * 11 : a!.x, z = far ? b.z + Math.cos(back) * 11 : a!.z;
+        if (!was?.follow && helper(role)) zone.say?.(p.id, LEND[role][Math.floor(hash01(S.ch, i, 17) * LEND[role].length)], 5);
         zone.summon(p.id, x, z, b.yaw ?? 0, { mounted, coat: i % 4, main: look.hand, off: look.off });
         zone.command(p.id, { kind: 'follow', leader: me.id, distance: (mounted ? 4 : 2.4) + i * 0.9 });
         out.set(p.id, { mounted, follow: true });
@@ -1303,6 +1320,13 @@ function bandStep(P: StoryPorts, S: StorySave): void {
       // whoever sets upon the hero has them to reckon with (a bout between two is left to the two). Where he draws on somebody who
       // did him no harm they stand aside, unless it is the carriage they were all sent for
       if (P.combat?.fightOf?.(me.id) && !duel && (robbing || P.combat.reasonOf?.(me.id) !== 'assault')) P.combat.joinAlly?.(p.id, me.id);
+      continue;
+    }
+    // (what he was lent for is done: he says so, and goes back to his work)
+    if (was?.follow && helper(role) && a && Math.hypot(a.x - b.x, a.z - b.z) < 40 && !asked.has(role)) {
+      zone.say?.(p.id, fill(P, S, LEAVE[role][Math.floor(hash01(S.ch, i, 23) * LEAVE[role].length)]), 5);
+      zone.command(p.id, { kind: 'goto', x: b.x - Math.sin(b.yaw ?? 0) * 60, z: b.z - Math.cos(b.yaw ?? 0) * 60 });
+      out.set(p.id, { mounted: was.mounted, follow: false });
       continue;
     }
     // at his post: by day, or whenever the tale sends the hero to him
@@ -2137,7 +2161,7 @@ function askFor(st: Step | undefined): Role | null { return st?.k === 'talk' ? s
 /** How far he has got with leaving a dungeon, and what is next. */
 export function escapeHint(s: 'cell' | 'gear' | 'out' | null): string {
   return s === 'cell' ? 'E on the door calls the gaoler: he can be talked to, and tricked. The one in the next cell knows when the watch is thin. Look at the wall behind the straw, too.'
-    : s === 'gear' ? 'Your arms are in the chest in the guardroom. Fetch them, or go without: the drain leads out, and they will still be there another night.'
+    : s === 'gear' ? 'Your arms are on the bench in the guardroom, where the mark is. Fetch them, or go without: the drain leads out, and they will still be there another night.'
     : 'The stair goes up to the castle yard. Where there is a drain, it goes out under the wall.';
 }
 

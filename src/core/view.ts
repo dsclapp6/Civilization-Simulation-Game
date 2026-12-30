@@ -13,6 +13,8 @@ export type AnimState =
   | 'idle' | 'walk' | 'run' | 'sprint' | 'carry_walk' | 'sit' | 'sleep' | 'talk' | 'eat' | 'drink'
   // out of the pouch at the belt and into the mouth, or round an arm: the quick bar's motions, once through (docs/HERO.md §Quick bar)
   | 'pouch_eat' | 'pouch_drink' | 'pouch_bind'
+  /** A torch taken out of the pack and lit with flint and steel, brought up in the left hand beside a blade, or beaten out and put by. */
+  | 'torch_light' | 'torch_left' | 'torch_douse'
   | 'pray' | 'wave' | 'kneel'
   | 'work_hoe' | 'work_scythe' | 'work_sickle' | 'work_sow' | 'work_hammer' | 'work_axe' | 'work_pick'
   | 'work_saw' | 'work_dig' | 'work_stir' | 'work_lift' | 'work_spin' | 'work_knead' | 'work_milk'
@@ -32,7 +34,7 @@ export type AnimState =
   /** In deep water: stretched out and swimming, and treading water. */
   | 'swim' | 'tread'
   /** A weapon coming out of its sheath or off the back, and going home again (the hand closes on it, or lets it go, at WIELD_GRIP). */
-  | 'draw_hip' | 'draw_back' | 'sheathe_hip' | 'sheathe_back'
+  | 'draw_hip_shield' | 'sheathe_hip_shield' | 'draw_hip' | 'draw_back' | 'sheathe_hip' | 'sheathe_back'
   /** Off the ground: the knees drawn up, and down on bent legs (0–0.74 the flight, to 0.96 the landing); a hand on it and over (0–0.8). */
   | 'jump' | 'vault';
 
@@ -49,7 +51,7 @@ export type HelmetLook = 'none' | 'cap' | 'kettle' | 'nasal' | 'great_helm' | 'b
 export type HeldItem =
   | 'none' | 'sickle' | 'scythe' | 'hoe' | 'pitchfork' | 'flail' | 'spade' | 'axe' | 'pick' | 'hammer'
   | 'tongs' | 'saw' | 'chisel' | 'distaff' | 'basket' | 'bucket' | 'sack' | 'goad' | 'staff' | 'crook' | 'book'
-  | 'cup' | 'torch' | 'ladle'
+  | 'cup' | 'torch' | 'ladle' /** A torch on its way out of the pack, not lit yet. */ | 'torch_unlit'
   | 'dagger' | 'sword' | 'longsword' | 'war_axe' | 'mace' | 'spear' | 'bill' | 'lance'
   | 'longbow' | 'shortbow' | 'crossbow' | 'shield_round' | 'shield_heater' | 'shield_kite' | 'banner'
   /** Civilization pass (CIV §8): the butcher's cleaver (the forge's glowing bar is the 'tongs' item). */

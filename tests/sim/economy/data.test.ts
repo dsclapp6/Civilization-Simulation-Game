@@ -90,9 +90,8 @@ describe('economy content', () => {
   });
 
   it('money texts', () => {
-    expect(pd(0.45)).toBe('0.45d');
-    expect(pd(4.5)).toBe('4½d');
-    expect(pd(16)).toBe('1s 4d');
-    expect(pd(748)).toBe('£3 2s 4d');
+    expect(pd(0.45)).toBe('4 coins');
+    expect(pd(4.5)).toBe('36 coins');
+    expect(pd(748)).toBe('5,984 coins');
   });
 });

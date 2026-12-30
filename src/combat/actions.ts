@@ -83,7 +83,10 @@ export function createCombatProvider(sv: Services): ActionProvider {
           if (hurt) {
             out.push(opt({ id: 'wounds', label: 'Examine your wounds', category: 'rest', target, priority: 2, range: 999, preview: 'What the blows left, and what will mend them' }));
             const o = opt({ id: 'bind', label: 'Bind your wounds', category: 'rest', target, priority: sv.book.rec(actor)?.wounds.some((w) => w.rate > 0) ? 60 : 3, range: 999, seconds: 9, anim: 'kneel', preview: 'Stops the bleeding. Medicine helps', partial: true } as never);
-            if (!sv.book.wounds(actor).some((w) => w.care < 1)) { o.enabled = false; o.reason = 'Your wounds are already bound'; }
+            // (a hero with cloth in his bag closes one with it, however well it was bound before)
+            const cloth = Math.floor(sim.services.hero?.bandages?.() ?? 0);
+            if (cloth > 0) { o.label = 'Bandage a wound'; o.seconds = 3; o.preview = `Closes the worst of them, and mends you. You have ${cloth}`; }
+            else if (!sv.book.wounds(actor).some((w) => w.care < 1)) { o.enabled = false; o.reason = 'They are bound as well as they can be: a bandage would close one'; }
             out.push(o);
           }
           // rest until mended: the days pass quickly, the wounds close far faster in bed
@@ -193,6 +196,7 @@ export function createCombatProvider(sv: Services): ActionProvider {
           return { ok: r.ok, message: r.ok ? 'You take to your bed to mend.' : r.reason };
         }
         case 'bind': {
+          if ((sim.services.hero?.bandages?.() ?? 0) >= 1) { const b = sim.services.hero!.bandage!(); return { ok: b.ok, message: b.ok ? b.message : `${b.reason}.` }; }
           const r = sv.book.tend(me, handed(actor, skillOf(me, 'medicine')), sim.rng('combat'));
           if (r.tended > 0) gainSkill(sim, me, 'medicine', (3 * fraction + 1) * handXp(actor));
           return { ok: r.tended > 0, message: r.tended > 0 ? 'You bind your own wounds as best you can.' : r.message, gains: r.tended > 0 ? [{ label: 'Medicine', ref: 'medicine' }] : [] };

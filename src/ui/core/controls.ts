@@ -57,6 +57,7 @@ export const CONTROL_GROUPS: readonly ControlGroup[] = [
       { keys: ['Wheel'], what: 'First person, over the shoulder, farther out: scroll out or in to step between them. Your choice is remembered. Settings has a head-bob switch.' },
       { keys: [k(K.input.mount)], what: 'Mount or dismount your household’s horse.' },
       { keys: [k(K.hero.saddle)], what: 'Saddlebags: beside your horse, off her back, put things on her and take them back.' },
+      { keys: [k(K.hero.tent)], what: 'Tent: pitch it on open ground before you; beside it, take it down again.' },
       { keys: [k(K.input.whistle)], what: 'Whistle: your horse comes to you from wherever it was left.' },
     ],
   },
@@ -218,7 +219,7 @@ export const BASICS: readonly HelpSection[] = [
   {
     title: 'Money, land and the House',
     paragraphs: [
-      'Coin is pence, shillings (12 pence) and pounds (20 shillings). Your household’s holdings, its dues to the lord and what you own are in the Ledger (J). Your family and the House that bears your name are on H.',
+      'Everything is paid in coins. Bread is about 3, water 2, meat 10; a day\'s work earns about 16, and a plain sword costs 200. Your household’s holdings, its dues to the lord and what you own are in the Ledger (J). Your family and the House that bears your name are on H.',
       'You may live as anyone alive, at any time: press V looking at someone (or choose Live as… in the wheel, the journal’s people, the family page, or a place’s people on the map). The camera glides to them when they are near and the screen fades when they are far; a card says who you are now and what they were doing. The one you leave goes on with their life. When you die, choose anyone to go on as: your family and House first, then people near, or search everyone alive. The run ends only when you give it up, and your Legacy gold carries over.',
     ],
   },

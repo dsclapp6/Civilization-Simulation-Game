@@ -67,7 +67,7 @@ describe('family matters: a trade for a child of the house', () => {
     const purse = r.sim.state.households.get(father.household)!.purse;
     let c = pick(r, begin(r, father), 'nav.family');
     const o = c.options.find((x) => x.id === `family.apprentice.${smith.id}`)!;
-    expect(o.label).toContain('£3 4s 9d'); // 777d as the economy quoted it
+    expect(o.label).toContain('6,216 coins'); // 777d as the economy quoted it
     expect(o.enabled).toBe(true);
     const yes = forceRolls(r, 0.0);
     c = pick(r, c, o.id);

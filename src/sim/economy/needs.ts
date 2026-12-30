@@ -134,7 +134,7 @@ export function consume(E: Econ, p: Person, key: ItemKey, qty = 1): Result {
   p.needs.hunger = r2(clamp01(p.needs.hunger + fed(p, g.food) * qty * (g.raw ? RAW_WORTH : 1)));
   if (g.raw) rawFlesh(E, p, key, qty);
   // a quart of ale (0.25 gallon) slakes about a third of a day's thirst
-  if (drink) p.needs.thirst = r2(clamp01((p.needs.thirst ?? 1) + (p.might ? DRAUGHT * 4 : DRINK_SLAKE) * qty));
+  if (drink) p.needs.thirst = r2(clamp01((p.needs.thirst ?? 1) + (p.might ? DRAUGHT * 4 : DRINK_SLAKE) * qty * (0.25 / (g.sip ?? 0.25))));
   if (g.meal) {
     // a hot dish cheers and warms
     adjustMood(E, p, 0.05 * qty);
@@ -292,7 +292,7 @@ export function eatAtHome(E: Econ, p: Person): { ok: boolean; message: string } 
     if (p.needs.hunger >= 0.9) break;
     const g = GOODS[parseItemKey(k).good];
     const need = ((p.might ? 1 : 0.92) - p.needs.hunger) / fed(p, g.food ?? 0.2);
-    const unit = g.category === 'drink' ? 0.25 : 1;
+    const unit = g.category === 'drink' ? g.sip ?? 0.25 : 1;
     const qty = Math.min(have, Math.max(unit, Math.ceil(need / unit) * unit), g.category === 'drink' ? 0.5 : 3);
     bagTake(hh.stores, k, qty);
     p.needs.hunger = Math.min(1, Math.round((p.needs.hunger + fed(p, g.food ?? 0.2) * qty) * 1000) / 1000);
@@ -342,7 +342,7 @@ function autoEat(E: Econ, p: Person, below = 0.3, upTo = 0.8): void {
     if (p.needs.hunger >= upTo - 0.1) break;
     const g = GOODS[parseItemKey(k).good];
     const have = bagGet(p.inventory, k);
-    const unit = g.category === 'drink' ? 0.25 : 1;
+    const unit = g.category === 'drink' ? g.sip ?? 0.25 : 1;
     const qty = Math.min(have, Math.max(unit, Math.ceil(((upTo - p.needs.hunger) / fed(p, g.food ?? 0.2)) / unit) * unit));
     if (consume(E, p, k, qty).ok) ate++;
     if (ate >= 3) break;

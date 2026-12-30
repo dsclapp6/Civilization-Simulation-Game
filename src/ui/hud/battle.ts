@@ -381,7 +381,8 @@ export class BattleHud implements HudPart {
     }
     const active = (this.view.own.length > 0 || this.view.enemy.length > 0 || !!this.view.storm) && !battleBus.tactical;
     if (active !== this.shown) { this.shown = active; this.el.classList.toggle('mu-hide', !active); if (!active) this.closeWheel(); }
-    if (!active) { this.told = false; return; }
+    // (leaving battle mode is not the beginning of another battle: it opens by itself once in each)
+    if (!active) { if (!battleBus.tactical) this.told = false; return; }
     this.welcome();
     this.hint.classList.toggle('on', this.once.show(this.leads, performance.now() / 1000));
     this.banners.update(this.view.own, this.view.enemy, battleBus.selected, this.view.storm?.attacking ? this.view.storm.hold : undefined);

@@ -447,7 +447,7 @@ export function buildChoices(env: EncounterEnv, d: EncounterData): ChoiceDef[] {
         },
         {
           id: 'alms',
-          label: 'Give alms (2d)',
+          label: `Give alms (${formatMoney(2)})`,
           enabled: p.money >= 2,
           reason: p.money >= 2 ? undefined : 'You have nothing to give.',
           run() {

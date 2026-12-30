@@ -359,6 +359,7 @@ export class BuildingSystem {
           isStatic: false, batched: false, proxySlots: [-1, -1, -1], proxyShown: false, fade: null, solid: false,
         };
         this.entries.set(b.id, e);
+        if (b.kind === 'tent' && this.entries.size > 1 && this.now > 3) this.rising.set(b.id, this.now);
         moved = true;
       } else if (e.x !== b.x || e.z !== b.z || e.view.rot !== b.rot || (b.kind === 'tower' && this.orient(b, pieces) !== e.rot)) moved = true;
       if (moved) {
@@ -380,6 +381,20 @@ export class BuildingSystem {
     this.nearValid = false;
     this.proxyDirty = true;
     this.proxyLaidOut = false;
+  }
+
+  /** Tents that have just gone up: the canvas is hauled up the pole. */
+  private readonly rising = new Map<number, number>();
+  private raise(): void {
+    for (const [id, t0] of this.rising) {
+      const e = this.entries.get(id), k = Math.min(1, (this.now - t0) / 1.5);
+      if (!e || e.dist > 90 && k > 0.2) { this.rising.delete(id); if (e?.asset) { e.asset.object.scale.set(1, 1, 1); e.asset.object.updateMatrixWorld(true); } continue; }
+      if (!e.asset) continue;
+      const s = 1 - (1 - k) ** 3;
+      e.asset.object.scale.set(1.12 - 0.12 * s, Math.max(0.06, s * (1 + 0.05 * Math.sin(k * 9) * (1 - k))), 1.12 - 0.12 * s);
+      e.asset.object.updateMatrixWorld(true);
+      if (k >= 1) this.rising.delete(id);
+    }
   }
 
   /** Position the asset and bake its FX anchors into world space. */
@@ -544,6 +559,7 @@ export class BuildingSystem {
     budgetMs: number, generous = false): readonly FxEvent[] {
     this.frame++;
     this.now = time;
+    if (this.rising.size) this.raise();
     this.poolMat.uniforms.uTime.value = time;
     this.fadeSwaps = dt > 0 && !generous;
     this.fxOut.length = 0;

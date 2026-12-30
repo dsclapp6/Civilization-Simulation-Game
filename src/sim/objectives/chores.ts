@@ -2,6 +2,7 @@
 // the player's age and sex, the household plan, the state of the family's strips, the animals and the woodpile.
 // A chore is a single located step; it pays a little from the household's purse and the head's good opinion,
 // and a chore ignored altogether costs a little of that opinion.
+import { formatMoney } from '../money';
 import { hash01 } from '../../core/math';
 import { DAY_SECONDS } from '../../core/time';
 import { isHolyDay } from '../calendar';
@@ -42,7 +43,7 @@ function rewardText(O: Obj, head: Person | undefined, pence: number): string {
   const hh = head ? O.state.households.get(head.household) : undefined;
   const can = hh ? Math.min(pence, Math.floor(hh.purse * 0.5 * 100) / 100) : 0;
   const thanks = head ? `${head.first}'s thanks` : 'the household\'s thanks';
-  return can >= 0.5 ? `${can < 1 ? '½d' : `${Math.round(can)}d`} and ${thanks}` : thanks;
+  return can >= 0.5 ? `${formatMoney(Math.max(0.5, can))} and ${thanks}` : thanks;
 }
 
 function choreBase(O: Obj, me: Person, head: Person | undefined, key: string, title: string, why: string, pence: number): Omit<NewObjective, 'steps'> {
@@ -92,7 +93,7 @@ function errandChore(O: Obj, me: Person, head: Person | undefined, day: number):
   const vars: Vars = { ...headVars(O, me, head), nb: nb.first, nbDesc: describePerson(O, nb) };
   return {
     ...choreBase(O, me, head, `chore:${day}:errand`, T('chores', 'errand.title', vars), T('chores', 'errand.why', vars), 0),
-    reward: `A penny or two, and ${nb.first}'s thanks`,
+    reward: `A few coins, and ${nb.first}'s thanks`,
     steps: [{
       text: T('chores', 'errand.step', vars), hint: T('chores', 'errand.hint', vars), target: personTarget(O, nb, describePerson(O, nb)),
       m: { k: 'act', ids: ['errand.run'], at: { kind: 'person', id: nb.id }, need: 1 },

@@ -103,7 +103,7 @@ export type PropKind =
   | 'forge_hearth' | 'mould_bench' | 'quench_tub' | 'saw_horse' | 'hewn_beam' | 'cask_work' | 'wheel_work' | 'stone_banker' | 'hide_beam' | 'tan_vat'
   | 'dough_trough' | 'mash_tun' | 'chop_block' | 'potters_wheel' | 'work_bench' | 'candle_vat' | 'quintain' | 'rubble_heap' | 'charred_heap'
   /** A traveller's bed of bracken and boughs (sim/wilds/nights.ts). */
-  | 'brush_bed' | 'mask_pole' | 'barricade'
+  | 'brush_bed' | 'mask_pole' | 'barricade' | 'pole_cage' | 'pole_cage_open' | 'pole_cage_gap' | 'captive_gear'
   /** A bench without a back, for either side of a table. */
   | 'form';
 

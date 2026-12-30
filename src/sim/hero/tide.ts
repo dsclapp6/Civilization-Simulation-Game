@@ -9,6 +9,7 @@ import type { Zone } from './companions';
 import { fullName, NONE, TITLE_RANK, type HouseId, type TitleKind } from '../state';
 import type { HeroCore } from './campaign';
 import { titleOfPlace } from './campaign';
+import { marshalHolds } from './marshal';
 
 export interface TideWord { day: number; text: string; sid: number }
 export interface TideFoe { house: HouseId; sid: number; by: string; until: number; next: number; sent: number; /** The lord he left (turncoat.ts): not a conqueror, and no treaty stops him. */ lord?: number }
@@ -77,6 +78,9 @@ function tell(H: HeroCore, t: TideSave, kind: 'info' | 'danger' | 'quest' | 'gai
   t.word.length = Math.min(t.word.length, 12);
   H.notify(kind, text);
 }
+
+/** Metres outside a place within which he counts as standing in it. */
+const CLOSE = 150;
 
 /** Who goes for what: the power with the most to win nearest its own land, and nearest the hero, so that he sees something of it. */
 export function choose(H: HeroCore, at: P2 | null): { house: HouseId; from: HouseId; sids: number[] } | null {
@@ -178,11 +182,18 @@ export function tideHourly(H: HeroCore, P: TidePorts): void {
     const mine = new Set(d.held ?? []);
     // he stands in it, or it has become his own meanwhile: not behind his back
     if (mine.has(s.id) || s.id === d.home) { delete t.plan; H.touch(); }
-    else if (!P.at || dist(P.at.x, P.at.z, s.x, s.z) >= s.radius + AWAY * 0.6) {
+    // (half a day late he comes though the hero is within sight of it; while he stands in the place itself, not at all)
+    else if (H.day > t.plan.day + 2) {
+      tell(H, t, 'gain', `${styled(H, t.plan.house)} came within sight of ${s.name}, heard who was in it, and has gone home to think.`, s.id);
+      delete t.plan;
+      H.touch();
+    } else if (!P.at || dist(P.at.x, P.at.z, s.x, s.z) >= s.radius + (H.day > t.plan.day + 0.5 ? CLOSE : AWAY * 0.6)) {
       const plan = t.plan;
       delete t.plan;
       plan.sids = plan.sids.filter((q) => !mine.has(q) && q !== d.home);
-      fall(H, t, plan);
+      // (a host of the hero's may be standing in it: marshal.ts)
+      if (marshalHolds(H, s.id, styled(H, plan.house)) !== true) fall(H, t, plan);
+      else H.touch();
     }
   }
   hunt(H, t, P);

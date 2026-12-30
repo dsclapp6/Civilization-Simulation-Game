@@ -11,7 +11,7 @@ import { GOODS } from '../economy/data';
 import { itemKey } from '../economy/types';
 import { PICK } from '../burglary';
 import { militaryContext } from '../military';
-import { formatMoney } from '../money';
+import { formatMoney, coinsOf } from '../money';
 import { createPerson } from '../people';
 import type { Simulation } from '../sim';
 import type { Settlement } from '../../world/types';
@@ -44,6 +44,7 @@ import * as CR from './craft';
 import { bodyKind, rollSpoils, type BodyKind } from './spoils';
 import * as MO from './mounts';
 import * as TR from './treaties';
+import * as MA from './marshal';
 import { Below, newWeapon, WIELD } from './below';
 import { BUILDINGS } from '../../content/types';
 import { CRAFT_WORD, craftLine, craftOf } from '../../world/crafts';
@@ -53,7 +54,7 @@ import { shieldState, shieldWord } from '../shield';
 import { stableKeptBy } from '../stables';
 import { Biome } from '../../world/types';
 import { DRAUGHT, vigour } from '../economy/needs';
-import { REMEDIES, REMEDY_WAIT, barChoices, barList, quickList, quickUse, setBar } from './quick';
+import { REMEDIES, REMEDY_WAIT, barChoices, barList, quickList, quickUse, setBar, toBar } from './quick';
 import { breaks, edgeLeft, wearBy, wearOf, wearProvider, wearWord, type Met } from './wear';
 import type { GearSlot, HeroApi, HeroClass, HeroSave, HeroSite, HeroTask, ItemInst, LootSource, Rarity, Stats } from './types';
 import { GEAR_SLOTS, MAX_LEVEL } from './types';
@@ -63,9 +64,9 @@ import { heroVisual } from './visual';
 /** What another calling's weapon is worth in his hand, and what he learned with his own that does nothing for it (§Side arms). */
 const SIDE_ARM = 0.5;
 /** How many arrows are lit at once, how long the pitch burns (s), and how long a torch does (days). */
-const LIT_ARROWS = 10, LIT_SECONDS = 150, TORCH_DAYS = 0.3, KIT_TORCHES = 3, KIT_BANDAGES = 3;
+const LIT_ARROWS = 10, LIT_SECONDS = 150, TORCH_DAYS = 0.3, KIT_TORCHES = 3, KIT_BANDAGES = 6;
 /** Drinks in a full waterskin. */
-export const SKIN = 4;
+export const SKIN = 12;
 const ARMS_STATS = ['attack', 'crit', 'critDmg', 'accuracy', 'backstab', 'multishot', 'lifesteal', 'holy', 'dread'] as const;
 
 const d0cls = (d: HeroSave | null): HeroClass => d?.cls ?? 'knight';
@@ -190,9 +191,16 @@ export interface HeroRuntime extends HeroApi {
   pigeon(who: PersonId | 'all', dest: number | 'here'): Result;
   /** Is a place a foe's or a friend's, for the map? null = neither. */
   sideOf?(sid: number): 'foe' | 'friend' | null;
+  /** Additive (marshal.ts, docs/WAR.md §The war map): the hosts he may call out and send. */
+  command: {
+    open(): boolean; view(): MA.CommandView | null; card(sid: number, army: number): MA.TargetCard | null;
+    muster(key: string): Result; send(army: number, kind: MA.OrderKind, sid: number): Result; ride(army: number): Result;
+  };
   /** The birds (post.ts): what has come, what he can send, the cage. */
   post: { view(): PO.PostView; write(what: 'news' | 'ready' | 'pay', sid?: number): Result; buy(): Result; read(): void };
   hireMan(kind: C.HireKind, good: boolean): Result;
+  /** Additive: pays for a day's drill of one of his men (a level more). */
+  drill(id: PersonId): Result;
   /** A company of mercenaries drinking where he stands (company.ts), hired, or kept longer. */
   companies(): Array<CO.CompanyOffer & { why: string | null; about: string }>;
   engage(index: number): Result;
@@ -217,6 +225,9 @@ export interface HeroOptions {
   inField?(): boolean;
   /** Raise the liege's host against a settlement, the hero riding with it (app/campaign.ts planAttack). */
   march?(lord: PersonId, target: number): { ok: boolean; reason?: string };
+  /** Additive: he joins a host that is on the road (app/campaign.ts rideWith), and the host he rides with now (0: none). */
+  rideWith?(army: number): { ok: boolean; reason?: string };
+  riding?(): number;
   /** The hero's own host (his house, his places' garrisons and levy, made up to `size`) marches on a settlement, he leading it. */
   marchOwn?(hero: PersonId, target: number, size: number): { ok: boolean; reason?: string };
 }
@@ -547,6 +558,19 @@ export class Hero implements C.HeroCore {
     this.touch();
   }
 
+  /** Food and water for the first week (docs/HERO.md §Food and drink), once: what he eats first in his own pack, the rest on his horse. */
+  private provision(d: HeroSave): void {
+    const p = this.me(), packs = this.sim.services.wilds?.packs;
+    if (!p || !packs) return;
+    d.fed = 1; d.skin = undefined;
+    const up = (bag: Record<string, number>, good: string, n: number): void => { const k = itemKey(good); bag[k] = Math.max(bag[k] ?? 0, n); };
+    const his = p.inventory, hers = packs.goods?.() ?? his;
+    up(his, 'bread', 8); up(his, 'salt_meat', 4); up(his, 'bandage', KIT_BANDAGES);
+    up(hers, 'bread', 8); up(hers, 'salt_meat', 6); up(hers, 'water', 12);
+    this.state.touch(p); this.state.touchExt('wilds');
+    this.touch();
+  }
+
   /** A game begun before every man had torches in his pack: he finds some there now, once. */
   private packTorches(d: HeroSave): void {
     if (d.torches) return;
@@ -698,6 +722,17 @@ export class Hero implements C.HeroCore {
     this.touch();
   }
 
+  /** The host he rides with now, or 0; and why no word of his can go out to one (marshal.ts). */
+  riding(): number { return this.opts.riding?.() ?? 0; }
+  held(): string | null {
+    const p = this.me();
+    if (!p || p.death) return 'Not now';
+    if (p.flags.captive || this.data()?.cage || this.data()?.bond) return 'You are a prisoner. Nobody carries your orders.';
+    if (this.sim.services.below?.inside?.()) return 'Not from under the ground.';
+    if (this.sim.services.combat?.isFighting(p.id)) return 'Not in the middle of a fight.';
+    return null;
+  }
+
   /** The kings' wars go on round him (tide.ts). */
   private tide(): void {
     const p = this.me(), wilds = this.sim.services.wilds;
@@ -724,12 +759,12 @@ export class Hero implements C.HeroCore {
     if (this.countGood(good) < 1) return { ok: false, reason: `You have no ${r.label.toLowerCase()}` };
     if (this.remedyWait() > 0) return { ok: false, reason: `In ${Math.ceil(this.remedyWait())} seconds` };
     this.takeGood(good, 1);
-    this.sim.services.combat?.tend?.(d.person, d.person);
+    const left = this.sim.services.combat?.close?.(d.person, good === 'salve' ? 3 : 1) ?? 0;
     me.health.hp = Math.min(1, Math.round((me.health.hp + r.hp) * 100) / 100);
     d.remedyIn = REMEDY_WAIT;
     this.state.touch(me);
     this.touch();
-    return { ok: true, message: good === 'salve' ? 'You rub the salve in. It stings, and then it does not.' : 'You wind a bandage tight over the worst of it.' };
+    return { ok: true, message: `${good === 'salve' ? 'You rub the salve in. It stings, and then it does not.' : 'You bind the worst of it, and it holds.'}${left ? ` ${left === 1 ? 'One wound' : `${left} wounds`} left.` : ' No wound left on you.'}` };
   }
 
   /** The strength hunger and thirst left him when his might was last reckoned. */
@@ -856,6 +891,9 @@ export class Hero implements C.HeroCore {
     if (packs?.has?.(uid)) {
       if (!packs.atHand?.(12)) return { ok: false, reason: 'It is on your horse' };
       packs.move?.(`gear:${uid}`, 'man'); // (he takes it off her)
+    } else if (packs?.where?.(uid) === 'chest') {
+      if (!packs.chestAt?.()) return { ok: false, reason: 'It is in your chest: in your tent, or at home' };
+      packs.move?.(`gear:${uid}`, 'man', 1, 'chest');
     }
     const slot = itemDef(it.def)!.slot;
     // (in a fight there is time for a blade off the rack, or another shield, while nobody is at arm's length; none for a coat of mail)
@@ -1440,7 +1478,7 @@ export class Hero implements C.HeroCore {
     this.lying.delete(person);
     const s = rollSpoils(this.sim.rng('hero.loot'), f.kind, f.level, d.cls, d.level, this.owned(), f.luck);
     const out: ActionGain[] = [];
-    if (s.pence > 0) { p.money += s.pence; out.push({ label: 'Pence', amount: s.pence }); }
+    if (s.pence > 0) { p.money += s.pence; out.push({ label: 'Coins', amount: coinsOf(s.pence) }); }
     for (const g of s.goods) { p.inventory[g.key] = (p.inventory[g.key] ?? 0) + g.n; out.push({ label: GOODS[g.key]?.name ?? g.key, amount: g.n, ref: g.key }); }
     for (const x of s.items) if (this.addItem(x.def, x.level, `${v?.first ?? 'He'} carried`)) out.push({ label: itemName({ uid: 0, def: x.def, level: x.level }), amount: 1 });
     this.state.touch(p);
@@ -1527,7 +1565,7 @@ export class Hero implements C.HeroCore {
     if (!d || !p) return;
     // fallen under a castle, or before a lord's men who keep one: he is not left lying, he is carried off (bound.ts)
     const tale = this.storyPorts();
-    const carried = this.below.bond.fell() || this.below.fell() || (tale && ST.storyFell(tale)) || this.carriedOff(d);
+    const carried = this.below.bond.fell() || this.below.cage.fell() || this.below.fell() || (tale && ST.storyFell(tale)) || this.below.cage.take() || this.carriedOff(d);
     this.stand();
     if (carried) return;
     const combat = this.sim.services.combat;
@@ -1594,7 +1632,7 @@ export class Hero implements C.HeroCore {
       return;
     }
     const tale = this.storyPorts();
-    if (this.below.under() || (tale && ST.storyTakes(tale)) || this.takenBy(d) >= 0 || (why !== 'stun' && this.lain >= LAIN_LONG)) this.recover();
+    if (this.below.under() || !!d.cage || this.below.cage.would() || (tale && ST.storyTakes(tale)) || this.takenBy(d) >= 0 || (why !== 'stun' && this.lain >= LAIN_LONG)) this.recover();
   }
   /**
    * Struck down for good, with men of his own still on their feet: they fight on over him, and nobody carries him off while they
@@ -2133,6 +2171,7 @@ export class Hero implements C.HeroCore {
     const d = this.data(), b = this.deps.player?.body();
     if (!d || !b) return null;
     if (d.bond) return this.below.bond.card();
+    if (d.cage) return this.below.cage.card();
     if (d.below?.bound && !d.below.bound.tale) {
       const s = this.sim.world.settlements[d.below.bound.sid];
       return { key: `bound:${d.below.bound.bid}`, title: 'Taken', why: `You are under ${s?.name ?? 'a castle'}, and not as a guest.`, reward: 'your arms, and the sky', steps: [{ text: 'Get out of the dungeon', done: false, hint: ST.escapeHint(sp?.below?.stage() ?? null) }] };
@@ -2374,7 +2413,9 @@ export class Hero implements C.HeroCore {
     C.daily(this);
     CO.companyHourly(this, this.deps.zone);
     CM.termsHourly(this, this.zoneOf());
+    CM.friendsRise(this);
     this.tide();
+    MA.marshalHourly(this);
     if (this.active()) { this.post.hourly(); US.noteLands(this); }
     // regeneration out of a fight
     const m = p.might;
@@ -2401,11 +2442,12 @@ export class Hero implements C.HeroCore {
     if (!d) return;
     const sp = this.storyPorts();
     if (sp) ST.storySiegeFell(sp, sid, besieger);
+    const sent = MA.marshalFell(this, sid, besieger);
     const lh = this.houseOfPerson(d.liege);
     if (!lh || besieger !== lh) return;
     let mine = false;
     for (const t of d.tasks) if (t.state === 'active' && t.what === 'conquer' && t.ref === sid) { t.have = 1; mine = true; this.notify('quest', `${this.sim.world.settlements[sid]?.name} is taken! Go to your lord for your reward.`); }
-    if (mine) C.conquered(this, sid);
+    if (mine && !sent) C.conquered(this, sid);
     if (mine && US.ownLord(this)) for (const t of [...d.tasks]) if (t.state === 'active' && t.what === 'conquer' && t.ref === sid && t.giver === d.person) this.turnIn(t.id);
     // its armoury is the knight's to search
     if (!d.sites.some((s) => s.kind === 'armoury' && s.settlement === sid && !s.done)) {
@@ -2482,12 +2524,13 @@ export class Hero implements C.HeroCore {
     if (this.lit && (this.litFor -= dt) <= 0) { this.lit = 0; this.notify('info', 'The last of your lit arrows has gone out.'); }
     if (!d.torches) this.packTorches(d);
     if (!d.dressed) this.packBandages(d);
+    if (!d.fed) this.provision(d);
     if (d.torch && d.torch <= this.day) { d.torch = undefined; any = true; this.notify('info', 'Your torch has burned down.'); }
     if (d.remedyIn) { d.remedyIn = d.remedyIn > dt ? d.remedyIn - dt : undefined; any = true; }
     if (any) this.rev++;
     const me = this.me();
     if (me && Math.abs(vigour(me) - this.vig) > 0.02) this.recompute();
-    if (this.active()) { this.below.step(dt); if (!d.bond) this.post.step(dt); }
+    if (this.active()) { this.below.step(dt); if (!d.bond && !d.cage) this.post.step(dt); }
     this.tickT -= dt;
     if (this.tickT > 0 || this.sim.clock.skip) return;
     this.tickT = TICK;
@@ -2501,7 +2544,7 @@ export class Hero implements C.HeroCore {
       if (sp && ST.ensureStory(sp)) ST.storyTick(sp);
       return;
     }
-    if (d.bond) return; // (in irons the country goes on without him: bondage.ts has him)
+    if (d.bond || d.cage) return; // (in irons, or behind poles, the country goes on without him: bondage.ts has him)
     if (d.mount === undefined) this.giveHorse(0); // (a run begun before every hero had one)
     if (d.stable === undefined && !underArms(this.sim)) this.ensureLivery(d, b.x, b.z);
     this.placeTick(b.x, b.z);
@@ -2887,7 +2930,7 @@ export function installHero(sim: Simulation, deps: Wave3Deps, opts: HeroOptions 
     make: (index) => H.make(index),
     quick: () => (H.active() ? quickList(H) : []),
     useQuick: (id) => quickUse(H, id),
-    skinShort: () => H.active() && H.skin() < SKIN, fillSkin: () => H.active() && H.fillSkin(), kept: () => !!H.data()?.bond || !!H.data()?.below?.bound,
+    bandages: () => (H.active() ? H.countGood('bandage') : 0), bandage: () => H.remedy('bandage'), skinShort: () => H.active() && H.skin() < SKIN, fillSkin: () => H.active() && H.fillSkin(), skinLeft: () => (H.active() ? H.skin() : 99), toBar: (id) => toBar(H, id), kept: () => !!H.data()?.bond || !!H.data()?.cage || !!H.data()?.below?.bound,
     bar: () => (H.active() ? barList(H) : []), barChoices: () => barChoices(H), setBar: (slot, id) => setBar(H, slot, id),
     burning: () => H.burning(), torchLit: () => H.torchLit(), lightArrows: () => H.lightArrows(), lightTorch: () => H.lightTorch(), arson: (b, arrow) => H.arson(b, arrow), level: () => H.level(), bowed: () => H.bowed(),
     props: () => (H.active() ? ST.strawProps() : []), propsVersion: () => ST.strawVersion(),
@@ -2903,7 +2946,8 @@ export function installHero(sim: Simulation, deps: Wave3Deps, opts: HeroOptions 
       return { worn, spare };
     },
     gear: () => { const d = H.active() ? H.data() : null; if (!d) return []; const on = new Set(Object.values(d.equip)); return d.bag.filter((i) => itemDef(i.def)).map((i) => ({ uid: i.uid, name: itemName(i), kg: gearKg(i.def), worn: on.has(i.uid), rarity: itemDef(i.def)!.rarity })); },
-    noHorse: () => ((H.data()?.mends ?? 0) > H.day ? 'Your horse was hurt: she is at home, and can be ridden again tomorrow.' : null),
+    caged: () => !!H.data()?.cage,
+    noHorse: () => (H.data()?.cage && !H.data()!.cage!.loose ? 'There are poles between you and any horse.' : (H.data()?.mends ?? 0) > H.day ? 'Your horse was hurt: she is at home, and can be ridden again tomorrow.' : null),
     hurtHorse: () => { const d = H.data(); if (d) { d.mends = H.day + 1; H.touch(); } },
     tale: () => (H.active() ? H.tale() : null),
     marks: () => { const sp = H.active() ? H.storyPorts() : null; return sp ? ST.storyMarks(sp) : []; },
@@ -2936,6 +2980,10 @@ export function installHero(sim: Simulation, deps: Wave3Deps, opts: HeroOptions 
     takeBackArms: (k) => { giveArms(H, k); H.recompute(); H.touch(); },
     bearing: () => H.below.bond.bearing(),
     sideOf: (sid) => H.sideOf(sid),
+    command: {
+      open: () => MA.commands(H), view: () => MA.commandView(H), card: (sid, army) => MA.card(H, sid, army),
+      muster: (key) => MA.muster(H, key), send: (army, kind, sid) => MA.send(H, army, kind, sid, kind === 'storm'), ride: (army) => MA.rideWith(H, army, opts.rideWith),
+    },
     onStroke: () => !!H.data()?.tasks.some((t) => t.state === 'active' && !!t.ms?.under && t.ms.under.step !== 'drain'),
     men: () => CM.menView(H, H.at(), H.zoneOf(), C.retinueWage(H)),
     order: (who, what) => {
@@ -2958,6 +3006,7 @@ export function installHero(sim: Simulation, deps: Wave3Deps, opts: HeroOptions 
         if (sp) ST.storyAction(sp, `post.${what}`);
         return r;
       }, buy: () => H.post.buy(), read: () => H.post.read() },
+    drill: (id) => CM.drill(H, id),
     hireMan: (kind, good) => { const t = CM.menView(H, H.at(), H.zoneOf(), 0).tavern; return t ? CM.hireMan(H, t.sid, kind, good) : { ok: false, reason: 'Hire men at a tavern or an alehouse.' }; },
     companies: () => {
       const t = CM.menView(H, H.at(), H.zoneOf(), 0).tavern;

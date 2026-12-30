@@ -112,13 +112,12 @@ describe('calendar, money and items', () => {
     expect(dayPart(10.02)).toBe('night');
   });
 
-  it('formats pence as £ s d', () => {
-    expect(formatMoney(0)).toBe('0d');
-    expect(formatMoney(7)).toBe('7d');
-    expect(formatMoney(40)).toBe('3s 4d');
-    expect(formatMoney(240 * 2 + 12 * 3 + 4)).toBe('£2 3s 4d');
-    expect(formatMoney(1.5)).toBe('1½d');
-    expect(formatMoney(-12)).toBe('−1s');
+  it('formats pence as coins, eight to one', () => {
+    expect(formatMoney(0)).toBe('0 coins');
+    expect(formatMoney(7)).toBe('56 coins');
+    expect(formatMoney(240 * 2 + 12 * 3 + 4)).toBe('4,160 coins');
+    expect(formatMoney(1.5)).toBe('12 coins');
+    expect(formatMoney(-12)).toBe('−96 coins');
   });
 
   it('encodes item keys with quality', () => {

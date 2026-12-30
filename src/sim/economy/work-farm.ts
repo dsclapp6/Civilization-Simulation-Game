@@ -275,9 +275,9 @@ function taskBout(E: Econ, p: Person, st: StripState, task: StripTask, acc: Extr
       if (plough && (oxen >= 2 || horses >= 1)) { method = 'team'; toolQ = plough.quality; mult = 1; }
       else if (E.canAfford(p, 4)) { method = 'hire'; toolQ = 1; mult = 0.85; fee = 4; tool = null; }
       else if (spade) { method = 'spade'; toolQ = spade.quality; mult = 0.22; anim = 'work_dig'; held = 'spade'; tool = spade; }
-      else return disabled({ id: 'farm.plough', label: 'Plough', ...base }, 'Needs a plough team (hire the village team for 4d) or at least a spade');
+      else return disabled({ id: 'farm.plough', label: 'Plough', ...base }, 'Needs a plough team (hire the village team for 32 coins) or at least a spade');
       const speed = speedOf(E, p, 'farming', 'str', toolQ) * mult;
-      const how = method === 'team' ? 'your own team' : method === 'hire' ? 'the village team, 4d' : 'by hand with a spade (slow)';
+      const how = method === 'team' ? 'your own team' : method === 'hire' ? 'the village team, 32 coins' : 'by hand with a spade (slow)';
       return option({
         id: 'farm.plough', label: `Plough (${method === 'team' ? 'own team' : method === 'hire' ? 'hired team' : 'spade'})`, seconds: secondsFor(1, speed), anim, mainHand: held,
         preview: `${prog}Ploughs a ridge · ${how} · Farming`, priority: 50, ...base,
@@ -760,7 +760,7 @@ function millBout(E: Econ, p: Person, d: BarnData, f: number): ActionOutcome {
   if (quern && p.estate === 'unfree' && E.rng('quern').next() < 0.12) {
     const lord = E.lordOf(p.settlement);
     // the lord's officers break illegal querns
-    E.notify(`The reeve finds your quern: a fine of 3d.`, 'warn', p.id);
+    E.notify(`The reeve finds your quern: a fine of 24 coins.`, 'warn', p.id);
     extra = ' (caught!)';
     E.spend(p, Math.min(3, p.money), 'Fine: illegal quern', false);
     if (lord?.household) E.credit(lord.household, 3);

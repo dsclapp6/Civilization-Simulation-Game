@@ -680,6 +680,23 @@ another man's host (`src/ui/panels/battle.ts`, `src/sim/military/report.ts`). Th
 A treaty with the place, or time, calls them off. The War page lists who is after you and the letters so far. A place you hold, your home, and wherever you are standing never fall behind your back:
 those are fought for with you there.
 
+## The war map
+
+`src/sim/hero/marshal.ts`, `src/ui/panels/warmap.ts`. **C** opens it outside a battle; it is also in **M** and on the War tab. It opens at level 12 (`COMMAND_LEVEL`), or sooner in the story: at the
+ford the captain gives you the command, and calling out the men is a step of that chapter. After *Captain of the March* the friendly lords send their men too.
+
+- **The land.** The same map as **M**, washed in four colours: gold yours, blue allied, red against you, plain for everybody else, with the count of each. Pennants are hosts, with the
+  number of men; arrows show where they go. A red ring is a place somebody marches on.
+- **Who is who.** Your own places, your lord's and his kin and vassals, treaties, houses at war, what a place thinks of you, and the two camps: of the dozen lords nearest to your lord, up to four
+  stand with him and up to four against him. A war between their kings changes the colours, whatever they were; word of it comes to you the same hour.
+- **Calling out.** Your lord's men, your own places', and later the friendly lords'. You pay their bread. They gather before their gate, serve sixteen days, then go home and rest for five.
+- **Sending.** Choose a host, click a place: *storm*, *siege* (slower, fewer dead), *raid* (cattle and money), *guard*, *home*. The card says how many stand there and how it is likely to go. What the story keeps
+  for itself, and land of the Church, cannot be attacked.
+- **Being there.** *Ride with them* puts you at their head: the camp, the line and the storm are played, and a place taken so counts as yours. *Wait for word* lets the days run till a rider comes.
+- **They move too.** Every five to nine days one of the lords against you gathers a host for a place on your side. Word comes first. A host on guard there may beat them off.
+
+One host at a time, two from level 16, three from 22, and one more as Captain of the March.
+
 ## Engines
 
 Few places know how to build a throwing engine: the greatest city and some of the others, which keep a yard by the barracks with two of

@@ -5,14 +5,14 @@ import { footing, jump, launch, stepAir, type AirState } from './air';
 import type { MoveResult, NavApi } from '../agents/types';
 import { angleDiff, clamp } from '../core/math';
 import type { InputState } from './types';
-import { SWIM_IN, enterWater, stepSwim, type SwimState } from './swim';
+import { HORSE_FLOATS, SWIM_IN, enterWater, stepSwim, type SwimState } from './swim';
 import {
   FOOT_RADIUS, RIDE_RADIUS, RUN_SPEED, WADE_FACTOR, DODGE_COST, ageFactor, agilityFactor, approach, footSpeed, loadFactor, maxStamina, pickFootGait,
   pickRideGait, rideSpeed, RIDE_WALK, ridingFactor, slopeFactor, stepStamina, turnToward, type Gait, type StaminaState,
 } from './movement';
 
-export const MOUNT_SECONDS = 1.7;
-export const DISMOUNT_SECONDS = 1.6;
+export const MOUNT_SECONDS = 2.25;
+export const DISMOUNT_SECONDS = 1.95;
 const DODGE_SECONDS = 0.44;
 /** A roll: longer, lower and further than the quick step a man facing a foe takes. */
 const ROLL_SECONDS = 0.62;
@@ -177,6 +177,12 @@ export function placeBody(b: BodyState, x: number, z: number, yaw: number, nav: 
   b.blocked = false;
 }
 
+/** How much of his pace the water leaves him: a little less over the ankles, not half of it to the waist. A horse is taller. */
+function wadePace(w: { surface: number; bed: number } | null, mounted: boolean): number {
+  if (!w) return WADE_FACTOR;
+  const deep = Math.max(0, w.surface - w.bed) * (mounted ? 0.6 : 1);
+  return clamp(0.82 - 0.4 * deep, 0.45, 0.8);
+}
 const mr: MoveResult = { x: 0, z: 0, blocked: false, wading: false };
 const wm = { x: 0, z: 0, y: 0, blocked: false, fell: false };
 /** Hand over hand on a ladder inside a building: the pace along the ground under its slope, against an ordinary walk. */
@@ -334,8 +340,8 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
     b.baseSpeed = mag > 0.05 ? base : 0;
     let target = mag > 0.05 ? base * mag * (env.speedScale ?? 1) * (mounted ? 1 : t.stride ?? 1) : 0;
     if (target > 0) {
-      target *= agilityFactor(t.agility) * ageFactor(t.age) * loadFactor(t.weight, t.capacity) * clamp(nav.footing?.(b.x, b.z) ?? nav.speedFactor(b.x, b.z), 0.3, 1.6);
-      if (b.wading) target *= WADE_FACTOR;
+      target *= agilityFactor(t.agility) * ageFactor(t.age) * loadFactor(t.weight, t.capacity) * (b.wading ? 1 : clamp(nav.footing?.(b.x, b.z) ?? nav.speedFactor(b.x, b.z), 0.3, 1.6));
+      if (b.wading) target *= wadePace(nav.waterAt?.(b.x, b.z) ?? null, mounted);
       if (b.landT > 0) target *= 0.45;
       if (b.ladder !== null) target *= RUNG_PACE;
       // slope one metre ahead along the intended direction (the floor of the wall-walk is level)
@@ -423,8 +429,8 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
     else b.y += clamp(wm.y - b.y, -STAIR_SPEED * dt, STAIR_SPEED * dt);
   } else if (intended > 1e-6) {
     // with its height the body walks through the insides of buildings near it (docs/INTERIORS.md)
-    // (on foot he may go on into deep water; a horse will not)
-    if (!mounted) nav.swimmer = true;
+    // (a horse goes in as well: she wades, and out of her depth she swims)
+    nav.swimmer = true;
     nav.move(b.x, b.z, moveX * dt, moveZ * dt, mounted ? RIDE_RADIUS : FOOT_RADIUS, mr, nav.floorY ? b.y : undefined);
     nav.swimmer = false;
     const cloth = env.cloth?.(b.x, b.z, mr.x, mr.z);
@@ -469,11 +475,12 @@ export function stepBody(b: BodyState, input: Readonly<InputState>, env: BodyEnv
     } else b.y = nav.groundY(b.x, b.z);
   }
 
-  if (!mounted && !b.onWalk && nav.waterAt) {
+  if (!b.onWalk && nav.waterAt) {
     const w = nav.waterAt(b.x, b.z);
     const deep = w && b.y < w.surface - 0.25 ? w.surface - w.bed : 0;
-    if (deep > 0.35) b.wading = true;
-    if (w && deep > SWIM_IN) { enterWater(b, w.surface, deep); return; }
+    if (deep > 0.3) b.wading = true;
+    if (w && mounted) { if (deep > HORSE_FLOATS) b.y = w.surface - HORSE_FLOATS; }
+    else if (w && deep > SWIM_IN) { enterWater(b, w.surface, deep); return; }
   }
 
   b.ladder = !mounted && !b.onWalk && nav.onLadder ? nav.onLadder(b.x, b.z, b.y) : null;

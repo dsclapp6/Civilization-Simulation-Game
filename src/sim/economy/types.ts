@@ -40,6 +40,10 @@ export interface GoodDef {
   spoilDays?: number;
   /** Hunger restored per unit eaten (0..1 of a full day's need). */
   food?: number;
+  /** A drink: how much of a unit is one draught (a quarter of a gallon, when not given). */
+  sip?: number;
+  /** What it costs over a counter, in coins (sim/money.ts): the board's price for a plain one; absent = the market model's. */
+  coin?: number;
   /** A cooked dish (cooking at a hearth): it feeds better than the raw food it was made of, warms and cheers, and keeps a day or two. */
   meal?: boolean;
   /** Uncooked flesh: half the good of it, no pleasure, and it may turn the stomach (needs.ts consume); better over a fire. */
@@ -366,6 +370,8 @@ export interface EconomyApi {
   price(settlement: number, key: ItemKey, side: 'buy' | 'sell'): number;
   /** What a person or shop will trade (their stock and prices); markets via market(). */
   partnerStock(partner: TradePartnerRef, actor: PersonId): MarketLine[];
+  /** Additive: why nobody deals there at this hour (null: they do). */
+  shut?(partner: TradePartnerRef): string | null;
   /** Additive (Dec 2026): what an ordinary person has to spend, what they want and what they can spare (null: they do not deal). */
   folk?(person: PersonId): { budget: number; wants: string[]; spares: string[]; hungry: boolean } | null;
   /** Additive (Dec 2026): the goods a place has plenty of and those hard to come by there (names, the plainest first). */

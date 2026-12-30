@@ -119,7 +119,7 @@
         "Is everything dear nowadays, or is it me?",
         "How do the prices stand at market, would you say?",
         "Tell me, are things dear or cheap just now?",
-        "Does a penny buy anything these days?",
+        "Does a coin buy anything these days?",
         "What does a loaf cost now, would you say?",
         "Are prices fair, or are the sellers robbing us?",
         "I'm told wheat is dear. Is it true?",
@@ -142,7 +142,7 @@
         {"t": "Much as ever. {Good} is neither here nor there.", "tone": "neutral"},
         {"t": "Steady, steady. No one's rich and no one's ruined.", "tone": "neutral"},
         {"t": "The market's quiet. {Good} holds its price.", "tone": "neutral"},
-        {"t": "Nothing to remark. A penny buys what a penny bought.", "tone": "neutral"}
+        {"t": "Nothing to remark. A coin buys what a coin bought.", "tone": "neutral"}
       ],
       "lean": [
         {"t": "Everything's dear after the thin harvest, {addr}. Bread most of all.", "tone": "sad"},
@@ -154,14 +154,14 @@
         {"t": "Plenty about, and cheap with it. A fat year makes everyone kind.", "tone": "pleased"},
         {"t": "Grain's cheap, ale's cheaper. I'm not complaining.", "tone": "pleased"},
         {"t": "Prices are low and spirits high. Long may it last.", "tone": "pleased"},
-        {"t": "Never has a penny stretched so far.", "tone": "pleased"}
+        {"t": "Never has a coin stretched so far.", "tone": "pleased"}
       ],
       "ordinary": [
-        {"t": "About what you'd expect. A penny buys two chickens, if you haggle.", "tone": "neutral"},
-        {"t": "The usual. Ale's a penny and a half the gallon, if it's good ale.", "tone": "neutral"},
+        {"t": "About what you'd expect. Five coins buy a chicken, if you haggle.", "tone": "neutral"},
+        {"t": "The usual. Ale's twelve coins the gallon, if it's good ale.", "tone": "neutral"},
         {"t": "Fair, fair. A labourer earns his keep and a little over.", "tone": "neutral"},
         {"t": "No one complains aloud, so I'd say prices are fair enough.", "tone": "neutral"},
-        {"t": "A linen shirt is twelve pence, as always, if you don't mind rough weave.", "tone": "friendly", "if": {"role": ["craft", "trade"]}}
+        {"t": "A linen shirt is ninety coins, as always, if you don't mind rough weave.", "tone": "friendly", "if": {"role": ["craft", "trade"]}}
       ]
     },
     "family": {
@@ -267,7 +267,7 @@
         {"t": "Fair? He is neither fair nor foul. He is a lord.", "tone": "neutral", "if": {"tag": "lord_fair", "trait": "content"}},
         {"t": "His reeve takes too much, and he never asks how. That tells you a lot.", "tone": "cold", "if": {"tag": "lord_resented"}},
         {"t": "The dues weigh heavier each year. Ask me no more.", "tone": "cold", "if": {"tag": "lord_resented"}},
-        {"t": "He remembers every shilling he is owed and forgets every promise.", "tone": "angry", "if": {"tag": "lord_resented", "trait": "hot_tempered"}},
+        {"t": "He remembers every coin he is owed and forgets every promise.", "tone": "angry", "if": {"tag": "lord_resented", "trait": "hot_tempered"}},
         {"t": "I'd see him fall from his horse, God forgive me.", "tone": "angry", "if": {"tag": "lord_hated"}},
         {"t": "Some men are born to command, and some are born to be commanded. I wish he'd been born to the latter.", "tone": "cold", "if": {"tag": "lord_hated"}},
         {"t": "They say he had a man hanged for a hare. Be careful what you say about him.", "tone": "wary", "if": {"tag": "lord_cruel"}},

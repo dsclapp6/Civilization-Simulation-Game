@@ -9,6 +9,7 @@
 //                                   (src/sim/advancement, src/sim/happenings)
 import type { P2 } from '../core/math';
 import type { AnimState, FortView, HeldItem } from '../core/view';
+import type { ActionOption } from './actions';
 import type { HouseId, PersonId, TitleId } from './state';
 import type { ConstructionApi } from './construction/types';
 import type { RealmApi } from './realm/types';
@@ -109,6 +110,8 @@ export interface CombatApi {
   bleeding?(person: PersonId): boolean;
   /** Binds the patient's wounds (`healer` may be the patient): the Medicine skill decides how well. */
   tend?(healer: PersonId, patient: PersonId): { ok: boolean; message: string };
+  /** Additive (a hero's bandage, hero/quick.ts): the worst `n` wounds closed, the rest bound. Returns how many are left. */
+  close?(patient: PersonId, n: number): number;
   /** Someone out hunting looses an arrow at a beast: false when it is out of reach. */
   shootBeast?(person: PersonId, animal: number): boolean;
   /** Straw targets are set up to be shot at (in the place of those that stood before; none: they are taken away). `heard` is told of every
@@ -487,16 +490,25 @@ export interface WildsApi {
   /** Additive (docs/ROADS.md §The horse's load): what the hero's horse carries, and what it costs her and him in pace. */
   packs?: {
     /** The saddlebags opened (docs/HERO.md §Saddlebags): why not, what is where, and moving it. */
-    shut?(): string | null; view?(): import('./wilds/packs').PackView; move?(id: string, to: 'horse' | 'man', n?: number): { ok: boolean; reason?: string }; shift?(to: 'horse' | 'man'): { ok: boolean; reason?: string };
+    shut?(): string | null; view?(): import('./wilds/packs').PackView; move?(id: string, to: import('./wilds/packs').PackPlace, n?: number, from?: import('./wilds/packs').PackPlace): { ok: boolean; reason?: string }; shift?(to: import('./wilds/packs').PackPlace, from?: import('./wilds/packs').PackPlace): { ok: boolean; reason?: string };
+    /** Additive: his chest within reach, and where a piece of harness is. */
+    goods?(): Record<string, number>; chestAt?(): string | null; where?(uid: number): import('./wilds/packs').PackPlace;
     /** Is a piece of harness on her; is she by him; the spare harness he carries himself (kg). */
     has?(uid: number): boolean; atHand?(range?: number): boolean; onHim?(): number;
     mask(): number; pace(): number; stride(): number; weight(): number; /** The colour of the trappers his horses wear, the arms on them, and whether he goes armoured (a war saddle). */ colour?: number; trap?: { charge: number; pattern: number }; war?: boolean };
   /** Additive (docs/ROADS.md §Tents): the tents about a walker, whose canvas stops him. */
-  tents?: { about(x: number, z: number): ReadonlyArray<{ x: number; z: number; rot: number; level: number }> };
+  tents?: { about(x: number, z: number): ReadonlyArray<{ x: number; z: number; rot: number; level: number }>; /** What the tent key would do where he stands, or why it cannot. */ toggle?(): ActionOption | string };
+  /** Additive (docs/HERO.md §The cage): the hearths of the wild tribes, for whoever is kept at one. */
+  hearths?: {
+    holds(): { id: number; x: number; z: number; tribe: string; level: number; turn: number } | null;
+    gather(id: number): void; men(): readonly PersonId[]; broken(id: number): boolean; truce(id: number): void; rouse(): void;
+  };
 }
 
 /** What lies under the castles and the cities (docs/INTERIORS.md §Below; src/sim/hero/below.ts): the dungeons, the sewers and their ways in. */
 export interface BelowApi {
+  /** Additive: the poles of a cage in the woods stop a body going from one point to the next: where it stays, or null. */
+  poles?(x0: number, z0: number, x1: number, z1: number, r: number): { x: number; z: number } | null;
   /** Things within `range` of a point: the ways down when above ground; the locks, chests and ladders when below. */
   near(x: number, z: number, range: number): readonly WildThing[];
   /** Additive: the beasts lying dead with their meat still on them (the hunt of the tale points at them). */
@@ -509,6 +521,9 @@ export interface BelowApi {
   inside(): { kind: 'dungeon' | 'sewer'; settlement: number; building: number; captive: boolean } | null;
   /** Why a door down there will not open to him, or '' when it does. */
   barred(door: number): string;
+  /** Additive (docs/HERO.md §Your gear): where the things taken off him lie, from the moment he is taken until he has them again: the bench of
+   *  the guardroom, the heap by the tribe's fire, or (from above) the way down to them. `here`: they lie in the place he is in. */
+  gear?(): { x: number; y: number; z: number; label: string; here: boolean } | null;
   /** Additive (docs/INTERIORS.md §Taken): the loose stones are out of the first cell's wall. */
   holed?(): boolean;
   /** The stairheads and gratings near enough to be drawn, and what counts their changes. */

@@ -9,20 +9,20 @@ describe('the keys of a hero run', () => {
   it('has one action to a key, and no key left out that the run uses', () => {
     const codes = BINDS.map((b) => b.code);
     expect(new Set(codes).size).toBe(codes.length);
-    expect(codes.length).toBeLessThanOrEqual(21);
+    expect(codes.length).toBeLessThanOrEqual(22);
     const I = KEYMAP.input;
     for (const c of [I.forward, I.back, I.left, I.right, I.sprint, I.interact, I.mount, I.dodge, I.weapon, I.strike, I.guard, KEYMAP.hero.skill1, KEYMAP.hero.skill2, KEYMAP.hero.quick, KEYMAP.ui.ruler, KEYMAP.ui.map, KEYMAP.ui.rest, KEYMAP.battle.tactical]) expect(codes).toContain(c);
   });
 
   it('moves an action, and swaps when the key is taken', () => {
-    let t = rebind({}, 'KeyE', 'KeyT');
+    let t = rebind({}, 'KeyE', 'KeyN');
     setKeybinds(t);
-    expect(canon('KeyT')).toBe('KeyE');
+    expect(canon('KeyN')).toBe('KeyE');
     expect(canon('KeyE')).toBe('');
-    expect(boundTo('KeyE')).toBe('KeyT');
-    t = rebind(t, 'KeyG', 'KeyT'); // (T has G's work now: the two change places)
+    expect(boundTo('KeyE')).toBe('KeyN');
+    t = rebind(t, 'KeyG', 'KeyN'); // (N has G's work now: the two change places)
     setKeybinds(t);
-    expect(canon('KeyT')).toBe('KeyG');
+    expect(canon('KeyN')).toBe('KeyG');
     expect(canon('KeyG')).toBe('KeyE');
     // every action keeps a key of its own
     const at = BINDS.map((b) => boundTo(b.code));

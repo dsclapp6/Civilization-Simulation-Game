@@ -40,6 +40,7 @@ import { Tracker } from './tracker';
 import { WhatNow } from './whatnow';
 import { GAME_SECONDS } from '../../sim/actions';
 import { MiniGameView } from './minigame';
+import { keyLabel } from '../core/controls';
 
 export interface HudDeps {
   game(): GameServices | null;
@@ -171,6 +172,8 @@ export class Hud {
   private readonly feedBar = h('div.mu-feed-bar.mu-hide');
   private readonly feedLines = new Map<number, { el: HTMLElement; count: HTMLElement; shown: number }>();
   private readonly dockEl = h('div.mu-dock.mu-plate');
+  /** A hero with hosts to send has the war map in his bar too (sim/hero/marshal.ts). */
+  private readonly warBtn = h<HTMLButtonElement>('button.mu-dockbtn.mu-dock-primary.mu-dock-war.mu-hide', { type: 'button', tip: 'The war map', 'aria-label': 'The war map' }, icon('flag', 19), h('i.mu-dock-key', null, keyLabel('KeyC')));
   private readonly dockBtns = new Map<string, HTMLButtonElement>();
   private readonly dockEntries = new Map<string, DockEntry>();
   private readonly dockSeps: HTMLElement[] = [];
@@ -394,7 +397,8 @@ export class Hud {
     }
     const menu = h<HTMLButtonElement>('button.mu-dockbtn.mu-dock-menu', { type: 'button', tip: 'Menu  (Esc)', 'aria-label': 'Menu' }, icon('cog', 19), h('i.mu-dock-key', null, 'Esc'));
     menu.addEventListener('click', () => this.deps.open({ panel: 'pause' }));
-    this.dockEl.append(menu);
+    this.dockEl.append(this.warBtn, menu);
+    this.warBtn.addEventListener('click', () => this.deps.open({ panel: 'ext', name: 'warmap' }));
     let saved = false;
     try { saved = localStorage.getItem('mu.dock.expanded') === '1'; } catch { /* private mode */ }
     setExpanded(saved);
@@ -409,6 +413,8 @@ export class Hud {
       this.el.classList.toggle('mu-hero-run', hero);
       this.dockBtns.get('journal')?.setAttribute('data-tip', hero ? 'The story: chapters, side quests and the chronicle  (U)' : 'Journal: tasks, the day, people, places  (O)');
     }
+    const war = hero && !!(sim.services.hero as { command?: { open(): boolean } } | undefined)?.command?.open();
+    this.warBtn.classList.toggle('mu-hide', !war);
     const badges = dockBadges(sim, sim.state.run.playerId);
     // dangers on the lands are marked on the ruler's button
     const dangers = this.tracker.dangers();

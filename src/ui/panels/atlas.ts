@@ -14,6 +14,7 @@ import { planWay } from '../../player/route';
 import { doorPoint } from '../../sim/view-impl';
 import type { SettlementKind } from '../../core/domain';
 import { familyOf } from '../../sim/kin';
+import type { HeroRuntime } from '../../sim/hero';
 import type { PersonId } from '../../sim/state';
 import { Biome, type Settlement, type WorldModel } from '../../world/types';
 import { h, replace } from '../core/dom';
@@ -51,7 +52,7 @@ const NAMED: ReadonlySet<string> = new Set<BuildingKind>([
 ] as BuildingKind[]);
 
 /** How a place is drawn far out: its mark's size, the size of its name and from how far out it shows (m per pixel). */
-const PLACE: Record<SettlementKind, { r: number; font: number; upTo: number; rank: number }> = {
+export const PLACE: Record<SettlementKind, { r: number; font: number; upTo: number; rank: number }> = {
   city: { r: 6.5, font: 15, upTo: Infinity, rank: 0 },
   town: { r: 5, font: 13.5, upTo: 140, rank: 1 },
   castle: { r: 4.5, font: 12.5, upTo: 80, rank: 2 },
@@ -62,7 +63,7 @@ const PLACE: Record<SettlementKind, { r: number; font: number; upTo: number; ran
   hamlet: { r: 2.6, font: 10.5, upTo: 12, rank: 6 },
 };
 
-const SERIF = '"Iowan Old Style", Palatino, Georgia, serif';
+export const SERIF = '"Iowan Old Style", Palatino, Georgia, serif';
 
 // ---------------------------------------------------------------------------------------------
 // the sketch of the land (drawn once per world)
@@ -167,9 +168,94 @@ function sketchOf(world: WorldModel): Sketch {
   return sk;
 }
 
+/** The land under a map of the whole world, with its waters and ways and the stains of the sheet: this map's, and the war map's (panels/warmap.ts). */
+export function drawLand(c: CanvasRenderingContext2D, world: WorldModel, v: { cx: number; cz: number; mpp: number; w: number; h: number }): void {
+  const sk = sketchOf(world), { mpp, w: cw, h: ch } = v;
+  const sx = (x: number): number => cw / 2 + (x - v.cx) / mpp;
+  const sy = (z: number): number => ch / 2 + (z - v.cz) / mpp;
+  const x0 = v.cx - (cw / 2) * mpp, x1 = v.cx + (cw / 2) * mpp, z0 = v.cz - (ch / 2) * mpp, z1 = v.cz + (ch / 2) * mpp;
+  const inView = (bx0: number, bz0: number, bx1: number, bz1: number, pad = 0): boolean => !(bx1 < x0 - pad || bx0 > x1 + pad || bz1 < z0 - pad || bz0 > z1 + pad);
+  // the edge of the world, then the sketch of the land
+  c.fillStyle = '#8da7ad';
+  c.fillRect(0, 0, cw, ch);
+  c.imageSmoothingEnabled = true;
+  c.imageSmoothingQuality = 'high';
+  const cellPx = world.macro.cell / mpp;
+  c.drawImage(sk.canvas, sx(0), sy(0), world.macro.res * cellPx, world.macro.res * cellPx);
+
+  // close in the coarse grid behind is only a blur: a wash of parchment over it, so the plan reads
+  if (mpp < PLAN_MPP) { c.fillStyle = `rgba(232, 221, 182, ${(0.62 * Math.min(1, (PLAN_MPP - mpp) / 1.6)).toFixed(3)})`; c.fillRect(0, 0, cw, ch); }
+
+  // the kingdoms' borders (far out)
+  if (mpp > 5) {
+    c.strokeStyle = 'rgba(120, 30, 20, 0.55)';
+    c.lineWidth = mpp > 40 ? 1.4 : 2;
+    c.setLineDash([5, 4]);
+    c.beginPath();
+    const b = sk.borders;
+    for (let i = 0; i < b.length; i += 4) {
+      if (!inView(Math.min(b[i], b[i + 2]), Math.min(b[i + 1], b[i + 3]), Math.max(b[i], b[i + 2]), Math.max(b[i + 1], b[i + 3]), 50)) continue;
+      c.moveTo(sx(b[i]), sy(b[i + 1])); c.lineTo(sx(b[i + 2]), sy(b[i + 3]));
+    }
+    c.stroke();
+    c.setLineDash([]);
+  }
+
+  // water: lakes and rivers
+  const wb = sk.waterBoxes;
+  let wi = 0;
+  c.fillStyle = '#96b4c4';
+  for (const lake of world.lakes) {
+    const o = wi++ * 4;
+    if (!inView(wb[o], wb[o + 1], wb[o + 2], wb[o + 3])) continue;
+    c.beginPath();
+    lake.outline.forEach((p, i) => { if (i) c.lineTo(sx(p.x), sy(p.z)); else c.moveTo(sx(p.x), sy(p.z)); });
+    c.closePath();
+    c.fill();
+  }
+  c.strokeStyle = '#7fa3b8';
+  c.lineJoin = 'round'; c.lineCap = 'round';
+  for (const river of world.rivers) {
+    const o = wi++ * 4;
+    if (!inView(wb[o], wb[o + 1], wb[o + 2], wb[o + 3])) continue;
+    c.lineWidth = Math.max(mpp > 30 ? 0.8 : 1.2, (river.widths[Math.floor(river.widths.length / 2)] ?? 6) / mpp);
+    c.beginPath();
+    river.points.forEach((p, i) => { if (i) c.lineTo(sx(p.x), sy(p.z)); else c.moveTo(sx(p.x), sy(p.z)); });
+    c.stroke();
+  }
+
+  // roads (far out only the great ones)
+  const rb = sk.roadBoxes;
+  world.roads.forEach((r, i) => {
+    const o = i * 4;
+    if (!inView(rb[o], rb[o + 1], rb[o + 2], rb[o + 3])) return;
+    if (mpp > 40 && r.kind !== 'highway') return;
+    if (mpp > 14 && (r.kind === 'path' || r.kind === 'track')) return;
+    const w = Math.max(r.kind === 'highway' ? 1.6 : 1, Math.min(7, (r.kind === 'path' ? 2 : r.width) / mpp));
+    c.beginPath();
+    r.points.forEach((p, k) => { if (k) c.lineTo(sx(p.x), sy(p.z)); else c.moveTo(sx(p.x), sy(p.z)); });
+    // roads cased in ink; tracks and paths an inked dash, as an old map letters a way that is no road
+    const dash = wayDash(r.kind, mpp < 3 ? 1.6 : 1);
+    if (dash) {
+      c.setLineDash(dash);
+      c.strokeStyle = 'rgba(92, 64, 34, 0.85)'; c.lineWidth = Math.max(1.1, w * 0.55); c.stroke();
+      c.setLineDash([]);
+      return;
+    }
+    if (mpp < 14) { c.strokeStyle = 'rgba(92, 64, 34, 0.85)'; c.lineWidth = w + 1.6; c.stroke(); }
+    c.strokeStyle = mpp < 14 ? '#ead49c' : '#8a6438';
+    c.lineWidth = w;
+    c.stroke();
+  });
+  // the sheet: parchment stains and a sepia vignette over the land and its ways (the marks and names stay crisp)
+  overlayParchment(c, cw, ch, 0.9);
+}
+
 // ---------------------------------------------------------------------------------------------
 // the panel
 // ---------------------------------------------------------------------------------------------
+
+const heroOf = (ctx: PanelCtx): HeroRuntime | undefined => ctx.sim.services.hero as HeroRuntime | undefined;
 
 export function mapPanel(ctx: PanelCtx): UiPanel {
   const sim = ctx.sim;
@@ -238,6 +324,7 @@ export function mapPanel(ctx: PanelCtx): UiPanel {
     button('Where I am', { size: 'small', icon: 'pin', tip: 'Close in on where you stand (the live plan)', onClick: myTown }),
     button('The kingdom', { size: 'small', icon: 'crown', tip: 'The whole of the kingdom you are in', onClick: theKingdom }),
     button('All the lands', { size: 'small', icon: 'map', tip: 'The whole continent', onClick: () => fit(0, 0, world.size, world.size) }),
+    ...(sim.services.hero?.save() && heroOf(ctx)?.command.open() ? [button('The war map', { size: 'small', icon: 'swords', tip: 'Your hosts, and where to send them', onClick: () => { ctx.close(); ctx.open({ panel: 'ext', name: 'warmap' }); } })] : []),
     button('Close', { size: 'small', icon: 'cross', tip: 'Close the map (M or Esc)', onClick: () => ctx.close() }),
   );
   const el = h('div.mu-atlas', { role: 'dialog', 'aria-label': 'The map' }, bar, stage);
@@ -445,80 +532,7 @@ export function mapPanel(ctx: PanelCtx): UiPanel {
     const x0 = view.cx - (cw / 2) * mpp, x1 = view.cx + (cw / 2) * mpp, z0 = view.cz - (ch / 2) * mpp, z1 = view.cz + (ch / 2) * mpp;
     const inView = (bx0: number, bz0: number, bx1: number, bz1: number, pad = 0): boolean => !(bx1 < x0 - pad || bx0 > x1 + pad || bz1 < z0 - pad || bz0 > z1 + pad);
 
-    // the edge of the world, then the sketch of the land
-    c.fillStyle = '#8da7ad';
-    c.fillRect(0, 0, cw, ch);
-    c.imageSmoothingEnabled = true;
-    c.imageSmoothingQuality = 'high';
-    const cellPx = world.macro.cell / mpp;
-    c.drawImage(sk.canvas, sx(0), sy(0), world.macro.res * cellPx, world.macro.res * cellPx);
-
-    // close in the coarse grid behind is only a blur: a wash of parchment over it, so the plan reads
-    if (mpp < PLAN_MPP) { c.fillStyle = `rgba(232, 221, 182, ${(0.62 * Math.min(1, (PLAN_MPP - mpp) / 1.6)).toFixed(3)})`; c.fillRect(0, 0, cw, ch); }
-
-    // the kingdoms' borders (far out)
-    if (mpp > 5) {
-      c.strokeStyle = 'rgba(120, 30, 20, 0.55)';
-      c.lineWidth = mpp > 40 ? 1.4 : 2;
-      c.setLineDash([5, 4]);
-      c.beginPath();
-      const b = sk.borders;
-      for (let i = 0; i < b.length; i += 4) {
-        if (!inView(Math.min(b[i], b[i + 2]), Math.min(b[i + 1], b[i + 3]), Math.max(b[i], b[i + 2]), Math.max(b[i + 1], b[i + 3]), 50)) continue;
-        c.moveTo(sx(b[i]), sy(b[i + 1])); c.lineTo(sx(b[i + 2]), sy(b[i + 3]));
-      }
-      c.stroke();
-      c.setLineDash([]);
-    }
-
-    // water: lakes and rivers
-    const wb = sk.waterBoxes;
-    let wi = 0;
-    c.fillStyle = '#96b4c4';
-    for (const lake of world.lakes) {
-      const o = wi++ * 4;
-      if (!inView(wb[o], wb[o + 1], wb[o + 2], wb[o + 3])) continue;
-      c.beginPath();
-      lake.outline.forEach((p, i) => { if (i) c.lineTo(sx(p.x), sy(p.z)); else c.moveTo(sx(p.x), sy(p.z)); });
-      c.closePath();
-      c.fill();
-    }
-    c.strokeStyle = '#7fa3b8';
-    c.lineJoin = 'round'; c.lineCap = 'round';
-    for (const river of world.rivers) {
-      const o = wi++ * 4;
-      if (!inView(wb[o], wb[o + 1], wb[o + 2], wb[o + 3])) continue;
-      c.lineWidth = Math.max(mpp > 30 ? 0.8 : 1.2, (river.widths[Math.floor(river.widths.length / 2)] ?? 6) / mpp);
-      c.beginPath();
-      river.points.forEach((p, i) => { if (i) c.lineTo(sx(p.x), sy(p.z)); else c.moveTo(sx(p.x), sy(p.z)); });
-      c.stroke();
-    }
-
-    // roads (far out only the great ones)
-    const rb = sk.roadBoxes;
-    world.roads.forEach((r, i) => {
-      const o = i * 4;
-      if (!inView(rb[o], rb[o + 1], rb[o + 2], rb[o + 3])) return;
-      if (mpp > 40 && r.kind !== 'highway') return;
-      if (mpp > 14 && (r.kind === 'path' || r.kind === 'track')) return;
-      const w = Math.max(r.kind === 'highway' ? 1.6 : 1, Math.min(7, (r.kind === 'path' ? 2 : r.width) / mpp));
-      c.beginPath();
-      r.points.forEach((p, k) => { if (k) c.lineTo(sx(p.x), sy(p.z)); else c.moveTo(sx(p.x), sy(p.z)); });
-      // roads cased in ink; tracks and paths an inked dash, as an old map letters a way that is no road
-      const dash = wayDash(r.kind, mpp < 3 ? 1.6 : 1);
-      if (dash) {
-        c.setLineDash(dash);
-        c.strokeStyle = 'rgba(92, 64, 34, 0.85)'; c.lineWidth = Math.max(1.1, w * 0.55); c.stroke();
-        c.setLineDash([]);
-        return;
-      }
-      if (mpp < 14) { c.strokeStyle = 'rgba(92, 64, 34, 0.85)'; c.lineWidth = w + 1.6; c.stroke(); }
-      c.strokeStyle = mpp < 14 ? '#ead49c' : '#8a6438';
-      c.lineWidth = w;
-      c.stroke();
-    });
-    // the sheet: parchment stains and a sepia vignette over the land and its ways (the marks and names stay crisp)
-    overlayParchment(c, cw, ch, 0.9);
+    drawLand(c, world, { cx: view.cx, cz: view.cz, mpp, w: cw, h: ch });
 
     drawLayers(c, sx, sy, inView);
 
@@ -580,7 +594,7 @@ export function mapPanel(ctx: PanelCtx): UiPanel {
     };
     // nothing is lettered over you or over the marks
     taken.push([sx(nav.x) - 10, sy(nav.z) - 10, 20, 20]);
-    const shown = (m: (typeof nav.markers)[number]): boolean => m.kind !== 'quest' && m.kind !== 'turnin' && (plan || m.primary || m.kind === 'pin') && inView(m.x, m.z, m.x, m.z);
+    const shown = (m: (typeof nav.markers)[number]): boolean => m.kind !== 'quest' && m.kind !== 'turnin' && (plan || m.primary || m.kind === 'pin' || m.kind === 'gear') && inView(m.x, m.z, m.x, m.z);
     for (const m of nav.markers) if (shown(m)) taken.push([sx(m.x) - 8, sy(m.z) - 8, 16, 16]);
     const places = world.settlements.filter((s) => (mpp <= PLACE[s.kind].upTo || s.id === here) && inView(s.x, s.z, s.x, s.z, 60 * mpp))
       .sort((a, b) => Number(b.id === here) - Number(a.id === here) || PLACE[a.kind].rank - PLACE[b.kind].rank || b.population - a.population);
@@ -796,7 +810,7 @@ export function mapPanel(ctx: PanelCtx): UiPanel {
 }
 
 /** The place nearest a point within `reach` metres, the greater kinds first. */
-function nearestPlace(world: WorldModel, x: number, z: number, reach: number): Settlement | null {
+export function nearestPlace(world: WorldModel, x: number, z: number, reach: number): Settlement | null {
   let best: Settlement | null = null, bd = Infinity;
   for (const s of world.settlements) {
     const d = Math.hypot(s.x - x, s.z - z) - Math.min(s.radius, reach);

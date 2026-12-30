@@ -58,6 +58,7 @@ export const ITEMS: Record<Exclude<HeldItem, 'none'>, ItemDef> = {
   book: { grip: 'book', hand: 'R', len: 0.3 },
   cup: { grip: 'light', hand: 'R', len: 0.15 },
   torch: { grip: 'torch', hand: 'R', len: 0.6 },
+  torch_unlit: { grip: 'torch', hand: 'R', len: 0.5 },
   ladle: { grip: 'light', hand: 'R', len: 0.5 },
   dagger: { grip: 'light', hand: 'R', len: 0.35 },
   sword: { grip: 'light', hand: 'R', len: 0.95 },
@@ -405,6 +406,10 @@ function buildItem(kind: Exclude<HeldItem, 'none'>, look: CharacterLook | null):
       b.loft([{ y: -0.05, rx: 0.033, rz: 0.033 }, { y: 0.05, rx: 0.04, rz: 0.04 }], { seg: 7, capStart: true });
       b.color(0x6a3a1a).flag(MAT.glossy).loft([{ y: 0.04, rx: 0.036, rz: 0.036 }], { seg: 7, capStart: true });
       b.pop();
+      break;
+    case 'torch_unlit':
+      shaft(b, -0.12, 0.42, 0.018, 0.022, 6, WOOD_DARK);
+      b.color(0x3a2a1a).flag(MAT.cloth).tube(0, 0, 0.36, 0, 0, 0.5, 0.036, 0.03, 6);
       break;
     case 'torch':
       shaft(b, -0.12, 0.42, 0.018, 0.022, 6, WOOD_DARK);

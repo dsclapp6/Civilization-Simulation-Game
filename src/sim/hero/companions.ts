@@ -102,6 +102,55 @@ export function hireMan(H: HeroCore, sid: number, kind: HireKind, good: boolean)
     : `${fullName(p)} is yours for ${WEEK} days (${formatMoney(o.week)}). Then he goes home.` };
 }
 
+/** How many true companions a man finds in a whole life, and the level he must have come to before each of them. */
+export const FRIENDS_MAX = 4;
+export const FRIEND_LEVELS: readonly number[] = [4, 9, 15, 22];
+/** How much better than the hero a true companion stays, all the way up. */
+const FRIEND_OVER = 1;
+
+/** What a day's drill costs a man of his (pence): dearer the better he is already; and how far above his captain he can be taught. */
+export const drillPrice = (level: number): number => 6 + level * 3;
+const DRILL_OVER = 3;
+export function whyNoDrill(H: HeroCore, p: Person): string | null {
+  const d = H.data(), me = H.me(), l = p.lvl ?? 1;
+  if (!d || !me) return 'No hero';
+  if (d.friends?.length && isFriend(H, p.id)) return 'He learns as you learn.';
+  if (l >= Math.min(MAX_LEVEL, d.level + DRILL_OVER)) return 'He is as good as you can have him made, for now: rise a level yourself.';
+  if ((d.drilled?.[p.id] ?? -9) > H.day - 1) return 'He has had his drill today: tomorrow.';
+  return me.money < drillPrice(l) ? `${formatMoney(drillPrice(l))}; you have ${formatMoney(me.money)}.` : null;
+}
+/** Pays for a day's drill: a hired man goes up a level. */
+export function drill(H: HeroCore, id: PersonId): Result {
+  const d = H.data(), me = H.me(), p = aliveRetinue(H).find((q) => q.id === id);
+  if (!d || !me || !p) return { ok: false, reason: 'He is not one of yours.' };
+  if (H.sim.services.combat?.isFighting(p.id)) return { ok: false, reason: 'Not in the middle of a fight.' };
+  const why = whyNoDrill(H, p);
+  if (why) return { ok: false, reason: why };
+  const price = drillPrice(p.lvl ?? 1);
+  me.money -= price;
+  p.lvl = (p.lvl ?? 1) + 1;
+  p.skills.melee += 250;
+  if (kindOf(p) === 'archer') p.skills.archery += 250;
+  (d.drilled ??= {})[p.id] = H.day;
+  H.sim.state.touch(me); H.sim.state.touch(p); H.touch();
+  return { ok: true, message: `${p.first} drills with an old sergeant until he cannot lift his arm (${formatMoney(price)}). Level ${p.lvl}.` };
+}
+/** Is he one of the few who came of themselves? */
+export function isFriend(H: HeroCore, id: PersonId): boolean { return H.sim.state.persons.get(id)?.flags.friend === true; }
+/** The true companions learn as he learns. Hourly, and when he rises. */
+export function friendsRise(H: HeroCore): void {
+  const d = H.data();
+  if (!d) return;
+  for (const p of aliveRetinue(H)) {
+    if (!p.flags.friend) { if (d.friends?.length && Object.values(RARE_FRIENDS).some((f) => f.name.endsWith(p.byname ?? '-') && f.name.includes(p.first)) && d.sworn?.includes(p.id)) p.flags.friend = true; else continue; }
+    const to = Math.min(MAX_LEVEL, d.level + FRIEND_OVER);
+    if ((p.lvl ?? 1) >= to) continue;
+    p.lvl = to; p.skills.melee += 120; if (kindOf(p) === 'archer') p.skills.archery += 120;
+    H.sim.state.touch(p);
+    H.notify('gain', `${p.first} has learned with you: level ${to}.`);
+  }
+}
+
 /** The ones who come of themselves, once in a great while and one to a people: what he is, what he carries, and how much better he is than you. */
 export interface RareFriend { name: string; what: string; career: 'knight' | 'man_at_arms' | 'archer'; arms: readonly string[]; over: number; line: string }
 export const RARE_FRIENDS: Readonly<Record<CultureId, RareFriend>> = {
@@ -116,14 +165,16 @@ export const RARE_FRIENDS: Readonly<Record<CultureId, RareFriend>> = {
 /** After a deed for the people of a place, very rarely, one of theirs throws in his lot with the hero for good. Each of them comes once. */
 export function rareFriend(H: HeroCore, sid: number, chance: number): Person | null {
   const d = H.data(), s = H.sim.world.settlements[sid], rng = H.sim.rng('hero.friend');
-  if (!d || !s || !rng.chance(chance)) return null;
+  const have = d?.friends?.length ?? 0;
+  if (!d || !s || have >= FRIENDS_MAX || d.level < FRIEND_LEVELS[have] || !rng.chance(chance * 2)) return null;
   const f = RARE_FRIENDS[s.culture as CultureId];
   if (!f || d.friends?.includes(s.culture) || aliveRetinue(H).length >= retinueCap(H) + 1) return null;
   const p = createPerson(H.sim.state, rng, { culture: s.culture, sex: 'm', age: rng.range(27, 44), day: H.day, settlement: s.id, settlementName: s.name, house: NONE, career: f.career, stage: 2, tier: f.career === 'knight' ? 4 : 3, estate: 'free' });
   const [first, ...rest] = f.name.split(' ');
   p.first = first === 'Sir' ? rest[0] : first; p.byname = (first === 'Sir' ? rest.slice(1) : rest).join(' ');
   p.flags.camp = true;
-  p.lvl = Math.min(MAX_LEVEL, d.level + f.over);
+  p.flags.friend = true;
+  p.lvl = Math.min(MAX_LEVEL, d.level + FRIEND_OVER);
   p.skills.melee = Math.max(p.skills.melee, 3600);
   if (f.career === 'archer') p.skills.archery = Math.max(p.skills.archery, 4200);
   if (f.career === 'knight') p.skills.riding = Math.max(p.skills.riding, 3000);
@@ -133,7 +184,7 @@ export function rareFriend(H: HeroCore, sid: number, chance: number): Person | n
   d.sworn = [...(d.sworn ?? []), p.id];
   (d.friends ??= []).push(s.culture);
   H.touch();
-  H.notify('quest', `${f.name}, ${f.what}, throws in his lot with you. "${f.line}"`);
+  H.notify('quest', `${f.name}, ${f.what}, throws in his lot with you, for good. "${f.line}" (${d.friends!.length} of the ${FRIENDS_MAX} true companions of your life: he will learn as you learn.)`);
   return p;
 }
 
@@ -317,11 +368,15 @@ export function postStep(H: HeroCore, at: At, zone: Zone | undefined): void {
 
 export interface ManView {
   id: PersonId; name: string; kind: string; level: number; hurt: number;
-  /** 'for good', '3 days more', '6d a week'. */
+  /** 'for good', '3 days more', '48 coins a week'. */
   terms: string;
   /** 'with you', 'stays in Padham', 'on the road to Padham, 3 hours more'. */
   where: string;
   state: 'with' | 'stay' | 'road' | 'waiting';
+  /** One of the few who came of themselves, and learns as he learns. */
+  friend: boolean;
+  /** What a day's drill costs (a level more), and why not. */
+  drill: number; whyDrill: string | null;
   /** Within the sound of his voice. */
   near: boolean;
   /** What a pigeon to bring him here would cost (0 = nothing to call). */
@@ -344,7 +399,8 @@ export function menView(H: HeroCore, at: At, zone: Zone | undefined, wage: numbe
     const name = post ? placeName(H, post.sid, post.x, post.z) : '';
     return {
       id: p.id, name: fullName(p), kind: WORD[kind], level: p.lvl ?? 1, hurt: Math.round((1 - p.health.hp) * 100),
-      terms: until !== undefined ? `${Math.max(1, Math.ceil(until - H.day))} day${Math.ceil(until - H.day) > 1 ? 's' : ''} more` : d.sworn?.includes(p.id) ? 'for good' : `${formatMoney(HIRE[kind].weekly)} a week`,
+      friend: isFriend(H, p.id), drill: drillPrice(p.lvl ?? 1), whyDrill: whyNoDrill(H, p),
+      terms: isFriend(H, p.id) ? 'your companion: he learns as you learn' : until !== undefined ? `${Math.max(1, Math.ceil(until - H.day))} day${Math.ceil(until - H.day) > 1 ? 's' : ''} more` : d.sworn?.includes(p.id) ? 'for good' : `${formatMoney(HIRE[kind].weekly)} a week`,
       where: post ? (post.state === 'road' ? `on the road to ${name}, ${hours((post.eta ?? H.day) - H.day)} more` : `stays in ${name}`) : d.waiting ? 'waits for your horn' : 'with you',
       state: post ? post.state : d.waiting ? 'waiting' : 'with',
       near: !!at && Math.hypot(w.x - at.x, w.z - at.z) < VOICE,

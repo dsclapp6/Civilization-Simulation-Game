@@ -14,7 +14,7 @@ type WorkPropKind = 'garden_bed' | 'bed_cabbage' | 'bed_onions' | 'bed_leeks' | 
   | 'cloth_bolts' | 'anvil_work' | 'dish_pot' | 'pot_rows' | 'leather_rail' | 'target_arrows' | 'berry_bush' | 'forage'
   | 'dungeon_head' | 'sewer_mouth' | 'sewer_grate' | 'torch_post' | 'torch_wall' | 'torch_basket';
 type CivPropKind = 'carcass_hook' | 'carcass_hanging' | 'carcass_block' | 'hide_frame' | 'meat_joints' | 'tallow_pot'
-  | 'brick_stack' | 'clay_heap' | 'salt_heap' | 'log_pile' | 'timber_stack' | 'straw_bundles' | 'brush_bed' | 'mask_pole' | 'barricade';
+  | 'brick_stack' | 'clay_heap' | 'salt_heap' | 'log_pile' | 'timber_stack' | 'straw_bundles' | 'brush_bed' | 'mask_pole' | 'barricade' | 'pole_cage' | 'pole_cage_open' | 'pole_cage_gap' | 'captive_gear';
 
 export const PROP_KINDS: PropKind[] = [
   'cart', 'wagon', 'barrel', 'crate', 'sack_pile', 'haystack', 'woodpile', 'stone_pile', 'plank_pile',
@@ -24,7 +24,7 @@ export const PROP_KINDS: PropKind[] = [
   'well_bucket', 'lantern_post', 'milestone', 'shrine', 'fence_broken', 'hedgerow', 'field_wall',
   'stook', 'sheaf', 'hay_cock', 'stump', 'logs',
   'carcass_hook', 'carcass_hanging', 'carcass_block', 'hide_frame', 'meat_joints', 'tallow_pot',
-  'brick_stack', 'clay_heap', 'salt_heap', 'log_pile', 'timber_stack', 'straw_bundles', 'brush_bed', 'mask_pole', 'barricade',
+  'brick_stack', 'clay_heap', 'salt_heap', 'log_pile', 'timber_stack', 'straw_bundles', 'brush_bed', 'mask_pole', 'barricade', 'pole_cage', 'pole_cage_open', 'pole_cage_gap', 'captive_gear',
   // work pass (docs/WORK.md): garden beds and the fresh results of crafts (assets/props/workProps.ts)
   ...(Object.keys(WORK_PROPS) as PropKind[]),
   // working world pass (docs/WORKSHOPS.md): the workshops' yards (assets/props/yardProps.ts)

@@ -100,7 +100,7 @@
     { "id": "trade.master_merchant", "skill": "trade", "level": 20, "name": "Master Merchant", "description": "A name known in three kingdoms. Buy 10% cheaper and sell 10% dearer.", "effects": { "buy": 0.1, "sell": 0.1 } },
     { "id": "trade.merchant_prince", "skill": "trade", "level": 20, "name": "Merchant Prince", "description": "Lords grant you passage free of toll. No market fees and 6% better prices.", "effects": { "fee": 1.0, "sell": 0.06 } },
 
-    { "id": "stewardship.careful_accounts", "skill": "stewardship", "level": 5, "name": "Careful Accounts", "description": "Every farthing written down. Fees and dues cost you 10% less.", "effects": { "fee": 0.1 } },
+    { "id": "stewardship.careful_accounts", "skill": "stewardship", "level": 5, "name": "Careful Accounts", "description": "Every coin written down. Fees and dues cost you 10% less.", "effects": { "fee": 0.1 } },
     { "id": "stewardship.reeves_ear", "skill": "stewardship", "level": 5, "name": "The Reeve's Ear", "description": "You know how to argue with the manor court. Fines are 30% lighter.", "effects": { "fine": 0.3 } },
     { "id": "stewardship.estate_planner", "skill": "stewardship", "level": 10, "name": "Estate Planner", "description": "You time every task on your holdings well. Harvests are 6% larger.", "effects": { "yield": 0.06 } },
     { "id": "stewardship.rent_collector", "skill": "stewardship", "level": 10, "name": "Rent Collector", "description": "Tenants pay on the day. Rents you collect are 10% higher.", "effects": { "rentIncome": 0.1 } },

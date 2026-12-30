@@ -22,6 +22,7 @@ import type { PlayerApi } from '../../player/types';
 import type { Meeting } from '../wilds/parties';
 import * as B from './bound';
 import { Bondage } from './bondage';
+import { Cage } from './caged';
 import { aliveRetinue, fieldArms, type HeroCore } from './campaign';
 import { followers } from './company';
 import { itemDef } from './catalog';
@@ -114,7 +115,7 @@ export interface BelowZone {
 
 const DUNGEON_ID = 2_000_000, SEWER_ID = 3_000_000;
 /** The things down there, and the ways to them. */
-const BASE = 30_000_000_000, HEAD = BASE, WAY = BASE + 500_000_000, BOND = BASE + 900_000_000, GRATE = BASE + 1_000_000_000, INSIDE = BASE + 2_000_000_000;
+const BASE = 30_000_000_000, HEAD = BASE, WAY = BASE + 500_000_000, CAGE = BASE + 800_000_000, BOND = BASE + 900_000_000, GRATE = BASE + 1_000_000_000, INSIDE = BASE + 2_000_000_000;
 export const T = { cell: 0, keys: 20, chest: 21, up: 22, drain: 23, arms: 24, vault: 25, stone: 26, belt: 27, call: 28, wall: 29, mouth: 30, street: 31, cross: 32, hoard: 33, grating: 34, bed: 35, crawl: 36, gap: 37, ditch: 38 } as const;
 /** Days before the cells fill again. */
 const REFILL = 9;
@@ -133,7 +134,7 @@ const PARTY = 5;
 /** What those in the cells are there for. */
 export const CRIMES: ReadonlyArray<{ what: string; line: string }> = [
   { what: 'a hare', line: 'A hare. One hare. The forester counts them.' },
-  { what: 'debt', line: 'I owe a man four shillings. He owes me six, but he is the one with the friends.' },
+  { what: 'debt', line: 'I owe a man forty coins. He owes me sixty, but he is the one with the friends.' },
   { what: 'a song', line: 'I made a song about the steward. It was a good song. They can still sing it upstairs.' },
   { what: 'deserting', line: 'They wanted me to burn a barn. I went home instead.' },
   { what: 'the wrong side', line: 'I held a bridge for the wrong lord. Nobody told me he had sold it.' },
@@ -171,6 +172,7 @@ export class Below {
   private met = false;
   readonly bound: B.BoundScene;
   readonly bond = new Bondage(this);
+  readonly cage = new Cage(this);
 
   constructor(readonly H: BelowHost, readonly sim: Simulation) { this.bound = new B.BoundScene(this); sim.stir = () => this.stir(); }
 
@@ -796,17 +798,18 @@ export class Below {
   private bare(dt: number): void {
     const d = this.H.data(), S = d?.below, me = this.H.me();
     this.bareT -= dt;
-    if (!d || !S?.stash || !me || this.bareT > 0) return;
+    const pile = d?.pile;
+    if (!d || (!S?.stash && !pile) || !me || this.bareT > 0) return;
     this.bareT = 1;
     const b = this.body(), s = this.sim.world.settlements[d.home];
     if (me.flags.cell && !me.flags.chained && (d.equip.body !== undefined || d.equip.main !== undefined)) { delete me.flags.cell; this.sim.state.touch(me); }
-    if (!b || !s || Math.hypot(s.x - b.x, s.z - b.z) > s.radius || !Object.keys(S.stash).length || d.equip.main !== undefined || d.bag.some((i) => itemDef(i.def)?.slot === 'main')) return;
+    if (!b || !s || Math.hypot(s.x - b.x, s.z - b.z) > s.radius || (!pile && !Object.keys(S?.stash ?? {}).length) || d.equip.main !== undefined || d.bag.some((i) => itemDef(i.def)?.slot === 'main')) return;
     for (const id of d.cls === 'archer' ? ['archer_hunting_bow.1', 'archer_jack.1'] : d.cls === 'thief' ? ['thief_dagger.1'] : ['knight_arming_sword.1', 'knight_gambeson.1']) {
       if (!itemDef(id)) continue;
       const uid = this.H.addItem(id, Math.max(1, d.level - 1), 'Lent you at home');
       if (uid) this.H.equip(uid);
     }
-    this.H.notify('gain', `They look at you at the gate of ${s.name}, and somebody runs for a sword and a coat. Plain ones. Your own are still under ${this.sim.world.settlements[Object.values(S.stash)[0].sid]?.name ?? 'that castle'}.`);
+    this.H.notify('gain', `They look at you at the gate of ${s.name}, and somebody runs for a sword and a coat. Plain ones. Your own are still ${pile ? `by the fire of ${pile.tribe}` : `under ${this.sim.world.settlements[Object.values(S!.stash!)[0].sid]?.name ?? 'that castle'}`}.`);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -815,7 +818,7 @@ export class Below {
 
   step(dt: number): void {
     const S = this.H.data()?.below;
-    if (!S?.at) { if (this.l) { this.go(null, null); this.zone?.comeUp(); } this.bare(dt); if (this.H.data()?.bond) this.bond.step(dt); return; }
+    if (!S?.at) { if (this.l) { this.go(null, null); this.zone?.comeUp(); } this.bare(dt); if (this.H.data()?.bond) this.bond.step(dt); if (this.H.data()?.cage) this.cage.step(dt); return; }
     if (!this.zone) return;
     if (!this.l || !this.zone.below) { this.resume(); return; }
     this.clock += dt;
@@ -853,7 +856,7 @@ export class Below {
   private toll(): number { return 18 + 4 * Math.round(this.H.data()?.level ?? 1); }
 
   meeting(): Meeting | null {
-    if (!this.l) return this.bond.meeting();
+    if (!this.l) return this.bond.meeting() ?? this.cage.meeting();
     const own = this.bound.meeting();
     if (own) return own;
     if (this.asked !== 'rats') return null;
@@ -874,7 +877,7 @@ export class Below {
   }
 
   answer(id: string): { ok: boolean; message: string } {
-    const own = (this.l ? this.bound.answer(id) : this.bond.answer(id));
+    const own = (this.l ? this.bound.answer(id) : this.bond.answer(id) ?? this.cage.answer(id));
     if (own) return own;
     const q = this.sewer(), me = this.H.me(), d = this.H.data(), chief = q?.men[0] ?? 0;
     this.asked = null;
@@ -975,6 +978,7 @@ export class Below {
     const add = (id: number, px: number, pz: number, label: string, first = false): void => { if (Math.hypot(px - x, pz - z) <= range + 0.5) out.push({ id, x: px, z: pz, label, kind: 'below', ...(first ? { first } : {}) }); };
     if (!this.l) {
       if (d.bond) { this.bond.near(x, z, range, BOND, out); return out; }
+      if (d.cage || d.pile) { this.cage.near(x, z, range, CAGE, out); if (d.cage) return out; }
       const s = this.sim.world.nearestSettlement(x, z);
       if (Math.hypot(s.x - x, s.z - z) > s.radius + 90) return out;
       const b = this.dungeonOf(s.id), h = b ? this.head(b) : null;
@@ -1013,7 +1017,7 @@ export class Below {
       if (!g.gap) at(T.gap, 'gapIn', 'A grating in the wall');
       if (!g.keys) at(T.keys, 'keys', 'A ring of keys on a hook');
       const mine = (!!d.below?.bound && !d.below.bound.got) || !!this.stash();
-      at(T.chest, 'chest', mine ? 'The chest your arms are in' : 'The guardroom chest', mine);
+      if (mine) at(T.chest, 'gear', 'Your own gear', true); else at(T.chest, 'chest', 'The guardroom chest');
       at(T.up, 'up', 'The stairhead'); at(T.drain, 'drain', 'The drain in the floor');
       if (!g.arms) at(T.arms, 'arms', 'The racks of the armory');
       if (!g.vault && !g.keys) at(T.vault, 'vault', 'The armory door');
@@ -1022,14 +1026,39 @@ export class Below {
     return out;
   }
 
+  /** Where the things they took off him lie (docs/HERO.md §Your gear). */
+  gear(): { x: number; y: number; z: number; label: string; here: boolean } | null {
+    const d = this.H.data(), S = d?.below, w = this.sim.world;
+    if (!d) return null;
+    const heap = this.cage.gear();
+    if (heap) return this.l ? null : { ...heap, y: w.heightAt(heap.x, heap.z) + 1.1, label: 'Your gear', here: true };
+    const at = this.where;
+    if (at?.kind === 'dungeon' && ((S?.bound && !S.bound.got) || S?.stash?.[at.bid])) {
+      const m = this.mark('gear');
+      return m ? { x: m.wx, y: m.wy + 1.2, z: m.wz, label: 'Your gear', here: true } : null;
+    }
+    if (this.l) return null;
+    // above ground: the way down to the nearest of what he had to leave
+    const b = this.body(), left = [...(d.bond ? [{ bid: d.bond.bid }] : []), ...Object.keys(S?.stash ?? {}).map((k) => ({ bid: Number(k) }))];
+    let best: { x: number; y: number; z: number; label: string; here: boolean } | null = null, bd = Infinity;
+    for (const q of left) {
+      const k = this.sim.state.buildings.get(q.bid);
+      if (!k) continue;
+      const h = this.head(k) ?? { x: k.x, z: k.z }, far = b ? Math.hypot(h.x - b.x, h.z - b.z) : 0;
+      if (far < bd) { bd = far; best = { x: h.x, y: w.heightAt(h.x, h.z) + 1.6, z: h.z, label: 'Your gear, down in the guardroom', here: false }; }
+    }
+    return best;
+  }
+
   /** The hatches and gratings near him, for the eye. */
   props(): readonly WorldPropView[] {
     const b = this.body();
     if (!b || this.l || !this.zone) return NONE_DRAWN;
-    const s = this.sim.world.nearestSettlement(b.x, b.z), way = !!this.H.data()?.below?.ways?.includes(s.id), key = `${this.bond.version()}${way ? 'w' : ''}:${s.id}:${Math.hypot(s.x - b.x, s.z - b.z) < s.radius + 260 ? 1 : 0}`;
+    const s = this.sim.world.nearestSettlement(b.x, b.z), way = !!this.H.data()?.below?.ways?.includes(s.id), key = `${this.bond.version()}/${this.cage.version()}${way ? 'w' : ''}:${s.id}:${Math.hypot(s.x - b.x, s.z - b.z) < s.radius + 260 ? 1 : 0}`;
     if (key === this.drawnKey) return this.drawn;
     const list: WorldPropView[] = [];
     this.bond.props(BOND + 100, list);
+    this.cage.props(CAGE + 100, list);
     if (key.endsWith(':1')) {
       const k = this.dungeonOf(s.id), h = k ? this.head(k) : null;
       if (k && h) list.push({ id: HEAD + k.id, kind: 'dungeon_head', x: h.x, z: h.z, rot: h.yaw, scale: 1 });
@@ -1078,6 +1107,7 @@ export class Below {
 
   private onThing(id: number, opt: (o: Give) => void): void {
     const d = this.H.data()!, g = this.gaol(), S = d.below;
+    if (id >= CAGE && id < BOND) { this.cage.onThing(id - CAGE, opt); return; }
     if (id >= BOND && id < GRATE) { this.bond.onThing(opt); return; }
     if (id >= WAY && id < GRATE) {
       const s = this.sim.world.settlements[id - WAY];
@@ -1128,7 +1158,7 @@ export class Below {
     if (c === T.crawl) { opt({ id: 'below.crawl', label: 'Crawl through the hole', seconds: 1.8, anim: 'kneel', priority: 96 }); return; }
     if (c === T.ditch) {
       const f = this.fighting(), r = d.below?.bound, bare = !!r && !r.got;
-      opt({ id: 'below.leave', label: bare ? 'Climb out, without your arms' : 'Climb out into the ditch', seconds: 1.6, anim: 'climb', priority: 98, data: { by: 'ditch', bare }, enabled: !f, reason: 'Not with a blade at your back.', ...(bare ? { preview: 'They stay in the chest until you come back for them. You will know the way' } : {}) });
+      opt({ id: 'below.leave', label: bare ? 'Climb out, without your arms' : 'Climb out into the ditch', seconds: 1.6, anim: 'climb', priority: 98, data: { by: 'ditch', bare }, enabled: !f, reason: 'Not with a blade at your back.', ...(bare ? { preview: 'They stay on the guardroom bench until you come back for them. You will know the way' } : {}) });
       return;
     }
     if (c === T.chest && this.stash()) { opt({ id: 'below.mine', label: 'Take back what is yours', seconds: 2, anim: 'kneel', priority: 99, preview: 'Your arms, your armor, your purse and your pack' }); return; }
@@ -1147,7 +1177,7 @@ export class Below {
   private busy(): Partial<ActionOption> {
     if (this.fighting()) return { enabled: false, reason: 'Not with a blade at your back.' };
     const b = this.H.data()?.below?.bound;
-    if (b && !b.got) return { enabled: false, reason: 'Your arms and your purse are in the chest in the guardroom. You will not go without them.' };
+    if (b && !b.got) return { enabled: false, reason: 'Your arms and your purse are on the bench in the guardroom. You will not go without them.' };
     return {};
   }
   fine(p: Person): number { return Math.round((p.career === 'knight' ? 160 : p.career === 'man_at_arms' ? 70 : 36) * (1 + (p.lvl ?? 1) / 20)); }
@@ -1171,7 +1201,7 @@ export class Below {
     const x = (o.data ?? {}) as { kind?: 'dungeon' | 'sewer'; sid?: number; at?: string; by?: 'up' | 'drain' | 'mouth' | 'street' | 'ditch'; bare?: boolean; cell?: number; id?: PersonId };
     const g = this.gaol(), q = this.sewer(), me = this.H.me(), Z = this.zone, d = this.H.data();
     if (!me || !Z || !d) return { ok: false };
-    const own = this.bond.complete(o) ?? this.bound.complete(o);
+    const own = this.bond.complete(o) ?? this.cage.complete(o) ?? this.bound.complete(o);
     if (own) return own;
     const lvl = g?.level ?? 1;
     switch (o.id) {
@@ -1264,9 +1294,11 @@ export class Below {
       near: (x, z, r) => this.near(x, z, r),
       ways: (sid) => this.gratings(sid),
       onward: (what) => this.onward(what),
+      poles: (x0, z0, x1, z1, r) => (this.l ? null : this.cage.stop(x0, z0, x1, z1, r)),
       inside: () => { const at = this.where; return at ? { kind: at.kind, settlement: at.sid, building: at.bid, captive: !!this.H.data()?.below?.bound } : null; },
       barred: (door) => this.barred(door),
       holed: () => !!this.gaol()?.hole,
+      gear: () => this.gear(),
       props: () => this.props(),
       version: () => this.version(),
       enter: (kind, sid, at) => this.enter(kind, sid, at),

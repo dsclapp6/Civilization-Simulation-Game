@@ -2076,7 +2076,8 @@ export class Arena {
     for (const f of this.fights.values()) if (f.playerIn) return true;
     const b = this.env.playerBody();
     if (!b) return this.fights.size > 0;
-    for (const f of this.fights.values()) if (dist(b.x, b.z, f.at.x, f.at.z) < 150) return true;
+    // (another man's quarrel: only when it is close by, and still going on)
+    for (const f of this.fights.values()) if (!f.ended && f.quiet < 15 && dist(b.x, b.z, f.at.x, f.at.z) < 55) return true;
     return false;
   }
 

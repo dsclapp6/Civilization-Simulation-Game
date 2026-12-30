@@ -33,7 +33,7 @@ export function tradePanel(ctx: PanelCtx, partner: TradePartnerRef): UiPanel {
     if (partner.kind === 'person') {
       const p = sim.state.persons.get(partner.id);
       const f = eco.folk?.(partner.id);
-      const purse = f ? (f.budget < 1 ? 'has hardly a penny: it must be goods for goods' : `has about ${formatMoney(Math.floor(f.budget))} to spend`) : '';
+      const purse = f ? (f.budget < 1 ? 'has hardly a coin: it must be goods for goods' : `has about ${formatMoney(Math.floor(f.budget))} to spend`) : '';
       return { name: p ? fullName(p) : 'A trader', sub: [ctx.social.relationLabel(actor, partner.id), purse].filter(Boolean).join(' · ') };
     }
     const b = sim.state.buildings.get(partner.id);
@@ -78,7 +78,8 @@ export function tradePanel(ctx: PanelCtx, partner: TradePartnerRef): UiPanel {
     const their = new Map(lines.map((l) => [l.key, l]));
     const inv = eco.inventory(actor);
     basket.prune((k) => bounds(their, k));
-    const open = view ? view.open : true;
+    const shut = view ? null : eco.shut?.(partner) ?? null;
+    const open = view ? view.open : !shut;
     const quote: TradeQuote | null = basket.isEmpty() ? null : eco.quote(actor, partner, basket.toLines());
     const sig = JSON.stringify([lines.map((l) => [l.key, l.stock, l.buy, l.sell]), inv.items.map((i) => [i.key, i.qty]), inv.money, basket.toLines(), message, open]);
     if (sig === signature) return;
@@ -125,7 +126,7 @@ export function tradePanel(ctx: PanelCtx, partner: TradePartnerRef): UiPanel {
       h('span.mu-grow.mu-trunc', null, ctx.describe(q.key, Math.abs(q.qty))),
       h('span.mu-num', null, formatMoney(Math.abs(q.total))),
       button('', { icon: 'cross', size: 'small', class: 'icon', tip: 'Remove', onClick: () => { basket.remove(q.key); rerender(); } })));
-    const afterPurse = quote ? Math.round((inv.money - quote.money) * 2) / 2 : inv.money;
+    const afterPurse = quote ? Math.round((inv.money - quote.money) * 8) / 8 : inv.money;
     const net = quote ? settlementWords(quote.money, formatMoney) : '';
     const ok = !!quote && quote.ok && open;
     const confirm = button(basket.isBarter() ? 'Strike the barter' : 'Confirm trade', { variant: 'primary', size: 'big', icon: 'check', disabled: !ok });
@@ -145,7 +146,7 @@ export function tradePanel(ctx: PanelCtx, partner: TradePartnerRef): UiPanel {
         !quote.ok || message ? h('div.mu-bad.mu-small.mu-bold', null, message || quote.reason) : null) : null,
       h('div.mu-row.mu-gap-6', null, confirm, button('Clear', { disabled: basket.isEmpty(), onClick: () => { basket.clear(); message = ''; rerender(); } })));
 
-    const status = !open ? h('div.mu-trade-closed', null, icon('moon', 16), ' The market is closed. Stalls open by day.') : null;
+    const status = !open ? h('div.mu-trade-closed', null, icon('moon', 16), shut ? ` ${shut}.` : ' The market is closed. Stalls open by day.') : null;
     root.replaceChildren(
       h('div.mu-trade-col.mu-trade-buy', null, heading('Their wares', 'bag'), status, h('div.mu-trade-list.mu-scroll', null, wareRows.length ? wareRows : empty('They have nothing to sell.'))),
       basketCol,

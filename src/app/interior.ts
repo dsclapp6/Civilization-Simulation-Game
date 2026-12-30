@@ -44,7 +44,9 @@ export class InteriorMode {
       rooms,
       doorAngle: (b, lx, lz) => {
         // (the loose stones in a cell's wall: in their place, or out of it)
-        const g = zone.below?.id === b ? zone.below.plan.plug : undefined;
+        const pl = zone.below?.id === b ? zone.below.plan : undefined, g = pl?.plug, pen = pl?.pen;
+        // (his things on the prisoners' bench: there, or not)
+        if (pen && Math.abs(pen.x - lx) < 0.01 && Math.abs(pen.z - lz) < 0.01) return sim.services.below?.gear?.()?.here ? 1 : 0;
         return g && Math.abs(g.x - lx) < 0.01 && Math.abs(g.z - lz) < 0.01 ? (sim.services.below?.holed?.() ? 1 : 0) : zone.doors.angleAt(b, lx, lz);
       },
     };

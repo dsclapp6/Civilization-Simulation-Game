@@ -9,6 +9,7 @@
 //            kind he did not have, and whatever else is on the racks.
 //
 // Sim only, and through the same ports as the other errands (missions.ts).
+import { formatMoney } from '../money';
 import { pointInPolygon } from '../../core/math';
 import { isNight } from '../../core/time';
 import type { Settlement } from '../../world/types';
@@ -277,7 +278,7 @@ const pct = (p: number): string => `${Math.round(p * 100)} in 100`;
 const BEFOREHAND: ReadonlyArray<{ id: 'bell' | 'horses' | 'ale'; at: readonly string[]; label: string; preview: string; seconds: number; pence: number; done: string }> = [
   { id: 'bell', at: ['church', 'cathedral'], label: 'Cut the rope of the alarm bell', preview: 'Fewer will come when it matters', seconds: 4, pence: 0, done: 'The rope comes down on your head, all sixty feet of it. Nobody will ring that tonight.' },
   { id: 'horses', at: ['stable'], label: 'Turn the garrison\'s horses loose', preview: 'They will come on foot, and out of breath', seconds: 3, pence: 0, done: 'You open the doors and say a rude word to the first of them. The rest follow, as horses do.' },
-  { id: 'ale', at: ['alehouse', 'tavern', 'brewhouse'], label: 'Send the watch a barrel (45d)', preview: 'They will see less, and believe more', seconds: 1.5, pence: 45, done: '"With the compliments of the lord mayor," you say. Nobody has ever asked a barrel a question.' },
+  { id: 'ale', at: ['alehouse', 'tavern', 'brewhouse'], label: 'Send the watch a barrel (360 coins)', preview: 'They will see less, and believe more', seconds: 1.5, pence: 45, done: '"With the compliments of the lord mayor," you say. Nobody has ever asked a barrel a question.' },
 ];
 
 type Opt = Pick<ActionOption, 'id' | 'label' | 'target'> & Partial<ActionOption>;
@@ -295,7 +296,7 @@ export function insideOptions(P: MissionPorts, tasks: readonly HeroTask[], targe
       for (const j of b && b.settlement === m.sid ? BEFOREHAND : []) {
         // (the garrison's horses are no matter to a man on his way to one hall)
         if (m.did?.[j.id] || !j.at.includes(b!.kind) || (j.id === 'horses' && m.kind !== 'gates')) continue;
-        out.push({ id: `hero.in.${j.id}`, label: j.label, target: tg, seconds: j.seconds, anim: 'kneel', range: 14, priority: 88, enabled: !busy && (me?.money ?? 0) >= j.pence, reason: busy ? 'Not with steel out.' : `It costs ${j.pence}d.`, preview: j.preview, data });
+        out.push({ id: `hero.in.${j.id}`, label: j.label, target: tg, seconds: j.seconds, anim: 'kneel', range: 14, priority: 88, enabled: !busy && (me?.money ?? 0) >= j.pence, reason: busy ? 'Not with steel out.' : `It costs ${formatMoney(j.pence)}.`, preview: j.preview, data });
       }
     }
     if (m.kind === 'throne' && m.keys && !m.keys.open) {
@@ -303,7 +304,7 @@ export function insideOptions(P: MissionPorts, tasks: readonly HeroTask[], targe
       if (target.kind === 'person' && target.id === k.who && !k.got && !busy && standing(P, [k.who]).length) {
         const o = cutOdds(P, m), price = keysPrice(m.level);
         out.push({ id: 'hero.in.cut', label: 'Cut the keys from his belt', target: tg, seconds: 2.2, anim: 'kneel', range: 2.4, priority: 97, preview: `${o.behind ? 'His back is turned: ' : 'From behind it goes better: '}${pct(o.p)}`, data });
-        out.push({ id: 'hero.in.buy', label: `Buy the keys (${price}d)`, target: tg, range: 3.5, priority: 96, enabled: (me?.money ?? 0) >= price, reason: 'You do not have it on you.', preview: 'He has two daughters to marry', data });
+        out.push({ id: 'hero.in.buy', label: `Buy the keys (${formatMoney(price)})`, target: tg, range: 3.5, priority: 96, enabled: (me?.money ?? 0) >= price, reason: 'You do not have it on you.', preview: 'He has two daughters to marry', data });
         out.push({ id: 'hero.in.take', label: 'Take them off him', target: tg, range: 6, priority: 95, preview: 'He and two more', data });
       }
       if (target.kind === 'building' && target.id === innerGate(H.sim, m.sid)?.id) {

@@ -54,10 +54,10 @@ describe('event to feed mapping', () => {
   it('words trades from the player’s side', () => {
     const describe = (item: string, qty: number): string => `${qty} of ${item}`;
     const bought = feedForTrade({ buyer: PLAYER, seller: 0, settlement: 1, item: 'ale', qty: 3, pence: 3 }, PLAYER, describe);
-    expect(bought).toEqual({ kind: 'info', icon: 'coin', text: 'Bought 3 of ale for 3d.' });
+    expect(bought).toEqual({ kind: 'info', icon: 'coin', text: 'Bought 3 of ale for 24 coins.' });
     const sold = feedForTrade({ buyer: 0, seller: PLAYER, settlement: 1, item: 'wool', qty: 2, pence: 36 }, PLAYER, describe);
     expect(sold?.kind).toBe('gain');
-    expect(sold?.text).toBe('Sold 2 of wool for 3s.');
+    expect(sold?.text).toBe('Sold 2 of wool for 288 coins.');
     expect(feedForTrade({ buyer: 3, seller: 4, settlement: 1, item: 'ale', qty: 1, pence: 1 }, PLAYER, describe)).toBeNull();
   });
 
@@ -114,7 +114,7 @@ describe('toasts and gain chips', () => {
     const goodIcon = (ref: string): 'wheat' | undefined => (ref === 'wheat' ? 'wheat' : undefined);
     expect(gainChip({ label: 'sheaves', amount: 3, ref: 'wheat' }, goodIcon)).toEqual({ icon: 'wheat', text: '+3 sheaves' });
     expect(gainChip({ label: 'Farming', amount: 12, ref: 'farming' }, goodIcon)).toEqual({ icon: 'farming', text: '+12 Farming' });
-    expect(gainChip({ label: '', amount: 14, ref: 'money' }, goodIcon)).toEqual({ icon: 'coin', text: '+1s 2d' });
+    expect(gainChip({ label: '', amount: 14, ref: 'money' }, goodIcon)).toEqual({ icon: 'coin', text: '+112 coins' });
     expect(gainChip({ label: 'a trinket', ref: 'trinket' }, goodIcon)).toEqual({ icon: 'box', text: 'a trinket' });
   });
 });

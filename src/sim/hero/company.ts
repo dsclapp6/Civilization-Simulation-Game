@@ -28,7 +28,7 @@ export interface CompanyOffer { index: number; name: string; mix: Record<HireKin
 
 const NAMES = [
   'the Black Boars', 'the Ash Spears', 'the Red Hounds', 'the March Wolves', 'the Broken Crown', 'the Grey Company', 'the Salt Road Men', 'the Free Lances',
-  'the Crow Banner', 'the Long Knives', 'the Oak Shields', 'the Sons of Nobody', 'the Winter Company', 'the Iron Pennies', 'the Hanged Man\'s Guard',
+  'the Crow Banner', 'the Long Knives', 'the Oak Shields', 'the Sons of Nobody', 'the Winter Company', 'the Iron Coins', 'the Hanged Man\'s Guard',
 ] as const;
 /** Days a contract runs. */
 export const CONTRACT_DAYS = 6;

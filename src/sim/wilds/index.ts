@@ -33,12 +33,17 @@ import { Folk } from './folk';
 import { Fronts, type FrontSave } from './fronts';
 import { Nobles, type NobleSave } from './nobles';
 import { HEARTH_ID, Tribes, type TribeSave } from './tribes';
+import { BUILDINGS } from '../../content/types';
+import { Biome } from '../../world/types';
 import { BED_ID, Nights, type Berth, type NightSave } from './nights';
 
 export type { Meeting } from './parties';
 
 const KEY = 'wilds';
-interface Save extends PartySave, CampSave, ChestSave, NightSave, PackSave, TentSave { v: 1; tribes?: TribeSave; fronts?: FrontSave; nobles?: NobleSave; /** By village: the building of its stall (0 = no room for one). */ stalls?: Record<number, number>; picked: Record<number, number>; gathered: number }
+/** Fresh water by him, as a thing to be used. */
+const WATER_ID = 34_000_000;
+
+interface Save extends PartySave, CampSave, ChestSave, NightSave, PackSave, TentSave { v: 1; /** The chest is known, and a tent left standing before it was gathered in. */ chested?: number; tribes?: TribeSave; fronts?: FrontSave; nobles?: NobleSave; /** By village: the building of its stall (0 = no room for one). */ stalls?: Record<number, number>; picked: Record<number, number>; gathered: number }
 
 export interface WildsRuntime extends WildsApi {
   readonly roads: Roads;
@@ -101,6 +106,23 @@ export function installWilds(sim: Simulation, deps: Wave3Deps, standing: Standin
   camping.packs = packs;
   const tents = new Tents(sim, deps, data, touched, camping, packs);
   nights.tentHere = (x, z) => !!tents.inside(x, z);
+  /** His own roof: the house of his household. */
+  const homeOf = (): import('../state').BuildingState | null => { const me = state.persons.get(state.run.playerId), h = me && state.households.get(me.household); return (h && state.buildings.get(h.home)) || null; };
+  packs.chestAt = () => {
+    const b = deps.player?.body();
+    if (!b || !sim.services.hero?.active()) return null;
+    if (tents.about(b.x, b.z).some((t) => tents.mine(t.id) && Math.hypot(t.x - b.x, t.z - b.z) < 5.5)) return 'in your tent';
+    const h = homeOf();
+    return h && Math.hypot(h.x - b.x, h.z - b.z) < Math.hypot(BUILDINGS[h.kind].w, BUILDINGS[h.kind].d) / 2 + 4 ? 'at home' : null;
+  };
+  /** Once, in a game from before the chest: the tent he had left standing somewhere is rolled up on his horse again. */
+  const upgrade = (): void => {
+    const d = data();
+    if (d.chested || !sim.services.hero?.active()) return;
+    d.chested = 1;
+    if (tents.gather() > 0) notify('gain', 'Your tent is rolled up on your horse again. T by open ground pitches it.');
+    touched();
+  };
   camping.left = (id) => { (data().pitched ??= []).push(id); };
   const yards = new Yards(sim, deps);
   const folk = new Folk(sim, deps, guards);
@@ -117,7 +139,8 @@ export function installWilds(sim: Simulation, deps: Wave3Deps, standing: Standin
   const nobles = new Nobles(sim, deps, standing, () => (data().nobles ??= { by: {}, served: 0 }), touched, notify);
   nobles.seen = (what) => guards.wrong(what);
   const hushes: Array<() => boolean> = [];
-  roads.quiet = halls.quiet = wards.quiet = gates.quiet = camping.quiet = perimeter.quiet = nights.quiet = guards.quiet = tribes.quiet = fronts.quiet = nobles.quiet = () => hushes.some((f) => f()) || !!sim.services.hero?.onStroke?.() || !!sim.services.hero?.bonded?.();
+  roads.quiet = halls.quiet = wards.quiet = gates.quiet = camping.quiet = perimeter.quiet = nights.quiet = guards.quiet = tribes.quiet = fronts.quiet = nobles.quiet = () => hushes.some((f) => f()) || !!sim.services.hero?.onStroke?.() || !!sim.services.hero?.bonded?.() || !!sim.services.hero?.caged?.();
+  tribes.held = () => !!sim.services.hero?.caged?.();
 
   const out: WildThing[] = [];
   const near = (x: number, z: number, range: number): readonly WildThing[] => {
@@ -125,6 +148,9 @@ export function installWilds(sim: Simulation, deps: Wave3Deps, standing: Standin
     things.near(x, z, range, out);
     // (a hedge's own bushes and brambles, while there is fruit on them: they are no solids, so nothing else finds them)
     if (berryName(sim.absDay)) hedge(x, z, range);
+    // (fresh water: a drink, and the skin filled)
+    const wet = drinkable() ? waterBy(x, z) : null;
+    if (wet) out.push({ id: WATER_ID, x: wet.x, z: wet.z, label: 'Fresh water', kind: 'berries' });
     camping.near(x, z, range, out);
     chests.near(x, z, range, out);
     nights.near(x, z, range, out);
@@ -143,6 +169,21 @@ export function installWilds(sim: Simulation, deps: Wave3Deps, standing: Standin
     }
     return out;
   };
+
+  /** Is he thirsty, or his waterskin low? */
+  function drinkable(): boolean {
+    const me = state.persons.get(state.run.playerId);
+    return !!me && !deps.player?.mounted?.() && ((me.needs.thirst ?? 1) < 0.9 || (sim.services.hero?.skinLeft?.() ?? 99) < 5);
+  }
+  /** The nearest edge of a river or a lake (never the sea) within his reach. */
+  function waterBy(x: number, z: number): { x: number; z: number } | null {
+    const w = sim.world, y = deps.player?.body()?.y ?? w.heightAt(x, z);
+    for (const r of [0.6, 1.4, 2.4]) for (let i = 0; i < 8; i++) {
+      const px = x + Math.sin(i * 0.785) * r, pz = z + Math.cos(i * 0.785) * r, s = w.waterSurfaceAt(px, pz);
+      if (s !== null && s > w.heightAt(px, pz) + 0.05 && Math.abs(s - y) < 2.2 && w.biomeAt(px, pz) !== Biome.Sea) return { x: px, z: pz };
+    }
+    return null;
+  }
 
   /** The fruit bushes of the country's own scatter within reach. */
   function hedge(x: number, z: number, range: number): void {
@@ -184,7 +225,7 @@ export function installWilds(sim: Simulation, deps: Wave3Deps, standing: Standin
     const gains = sim.services.hero?.searchBody?.(b.person) ?? [];
     state.touch(me);
     touched();
-    return { ok: true, message: gains.length ? `On ${b.name}: ${gains.map((g) => g.label === 'Pence' ? `${g.amount} pence` : `${g.amount} ${g.label.toLowerCase()}`).join(', ')}.` : `${b.name} has nothing on him worth taking.`, gains };
+    return { ok: true, message: gains.length ? `On ${b.name}: ${gains.map((g) => `${g.amount} ${g.label.toLowerCase()}`).join(', ')}.` : `${b.name} has nothing on him worth taking.`, gains };
   }
 
   /** An ordinary bush or a bramble of the country: a handful or two on it in the season, by the bush. */
@@ -273,6 +314,11 @@ export function installWilds(sim: Simulation, deps: Wave3Deps, standing: Standin
         if (wildBush(target.id)?.fruit) list.push({ provider: 'wilds', category: 'use', target, enabled: true, id: 'wilds.pick', label: `Pick ${berryName(sim.absDay)}`, seconds: 0.8, anim: 'work_sow', offHand: 'basket', range: 3.2, priority: 88 });
         return;
       }
+      if (actor === state.run.playerId && target.kind === 'item' && target.id === WATER_ID) {
+        list.push({ provider: 'wilds', category: 'use', target, enabled: true, id: 'wilds.drink', label: 'Drink, and fill your waterskin', seconds: 1.6, anim: 'kneel', mainHand: 'none', range: 3.4, priority: 84 });
+        return;
+      }
+      if (actor === state.run.playerId && target.kind === 'building' && target.id === homeOf()?.id && sim.services.hero?.active()) list.push({ provider: 'wilds', category: 'use', target, enabled: true, id: 'wilds.chestopen', label: 'Open your chest', seconds: 0, range: 12, priority: 48 });
       if (actor === state.run.playerId) folk.list(target, list);
       if (actor === state.run.playerId && target.kind === 'building') stores(target, list);
       if (actor !== state.run.playerId || (target.kind !== 'item' && target.kind !== 'self' && target.kind !== 'building' && target.kind !== 'animal')) return;
@@ -312,6 +358,13 @@ export function installWilds(sim: Simulation, deps: Wave3Deps, standing: Standin
     },
     complete(ctx, _actor, o, fraction) {
       const t = o.target;
+      if (o.id === 'wilds.drink') {
+        const me = state.persons.get(state.run.playerId);
+        if (!me || fraction < 0.7) return { ok: false };
+        me.needs.thirst = 1; sim.services.hero?.fillSkin?.();
+        state.touch(me);
+        return { ok: true, message: 'You drink your fill, and fill the skin.' };
+      }
       const byBed = nights.complete(o, fraction) ?? yards.complete(o, fraction) ?? tents.complete(o, fraction) ?? packs.complete(o, fraction);
       if (byBed) return byBed;
       const byFire = camping.complete(ctx, o, fraction) ?? gates.complete(o, fraction);
@@ -347,7 +400,7 @@ export function installWilds(sim: Simulation, deps: Wave3Deps, standing: Standin
   }
 
   const offs: Array<() => void> = [
-    sim.registerSystem({ name: 'wilds.step', phase: 'perStep', order: 61, run: (_c, info) => { clock += info.dt; if ((dressT -= info.dt) <= 0) { dressT = 0.7; packs.dress(); } if (sim.services.below?.inside()) return; stalls.step(info.dt); roads.step(info.dt); waters.step(info.dt); raiders.step(info.dt); guards.step(info.dt); halls.step(info.dt); folk.step(info.dt); tribes.step(info.dt); fronts.step(info.dt); nobles.step(info.dt); gates.step(info.dt); wards.step(info.dt); watch.step(info.dt); camping.step(info.dt); perimeter.step(info.dt); } }),
+    sim.registerSystem({ name: 'wilds.step', phase: 'perStep', order: 61, run: (_c, info) => { clock += info.dt; if ((dressT -= info.dt) <= 0) { dressT = 0.7; upgrade(); packs.dress(); } if (sim.services.below?.inside()) return; stalls.step(info.dt); roads.step(info.dt); waters.step(info.dt); raiders.step(info.dt); guards.step(info.dt); halls.step(info.dt); folk.step(info.dt); tribes.step(info.dt); fronts.step(info.dt); nobles.step(info.dt); gates.step(info.dt); wards.step(info.dt); watch.step(info.dt); camping.step(info.dt); perimeter.step(info.dt); } }),
     sim.registerSystem({
       name: 'wilds.hour', phase: 'hourly', order: 70,
       run: () => {
@@ -416,6 +469,7 @@ export function installWilds(sim: Simulation, deps: Wave3Deps, standing: Standin
     camp: (kind, ahead) => camping.raise(kind as CampKind, ahead)?.id ?? 0,
     camps: () => camping.camps,
     packs, tents,
+    hearths: { holds: () => tribes.holds(), gather: (id) => tribes.gather(id), men: () => tribes.men(), broken: (id) => tribes.broken2(id), truce: (id) => tribes.truce(id), rouse: () => tribes.start() },
     roads, gates, wards, watch, things, camping, perimeter, chests, stalls, waters, raiders, nights, guards, folk, tribes, fronts, nobles,
     wars: () => fronts.wars(),
     assault: (home, foe, gate, done) => { const a = sim.world.settlements[home], b = sim.world.settlements[foe]; return !!a && !!b && fronts.begin(a, b, gate, done); },

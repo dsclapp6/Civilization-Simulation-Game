@@ -9,7 +9,8 @@ import { perkTotal } from './perks';
 
 /** Carrying capacity in kg: a strong back carries more. */
 export function capacityOf(p: Person): number {
-  return Math.round((16 + 2.4 * p.trained.str) * (1 + perkTotal(p, 'carry')) * 10) / 10;
+  // (a hero is used to a campaigner's load)
+  return Math.round((16 + 2.4 * p.trained.str) * (p.might ? 1.5 : 1) * (1 + perkTotal(p, 'carry')) * 10) / 10;
 }
 
 export function carriedWeight(p: Person): number { return bagWeight(p.inventory); }

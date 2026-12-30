@@ -94,5 +94,15 @@ registerHotkey(KEYMAP.hero.quick, (_code, _e, ctx) => {
   bus.open = !bus.open;
   return true;
 });
+registerHotkey(KEYMAP.hero.tent, (_code, _e, ctx) => {
+  const g = ctx.game();
+  if (!g?.sim.services.hero?.active()) return false;
+  const r = g.sim.services.wilds?.tents?.toggle?.();
+  if (!r) return true;
+  if (typeof r === 'string') { ctx.say('info', r); return true; }
+  const done = g.player.perform(r);
+  if (!done.ok && done.message) ctx.say('warn', done.message);
+  return true;
+});
 registerHotkey(KEYMAP.ui.menu, () => { if (!bus.open) return false; bus.open = false; return true; });
 for (let n = 1; n <= 9; n++) registerHotkey(`Digit${n}`, () => bus.open && !!bus.use?.(n));

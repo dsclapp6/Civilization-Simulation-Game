@@ -53,10 +53,10 @@
     "jobs.reward": "A post to take, when you are ready",
 
     "errand.title": "A neighbour's errand",
-    "errand.why": "A willing pair of legs earns a penny and a friend. {nb} lives close by.",
+    "errand.why": "A willing pair of legs earns a few coins and a friend. {nb} lives close by.",
     "errand.do.text": "Run an errand for {nbDesc}",
     "errand.do.hint": "Walk up to {nb}, hold E to open the action wheel, and choose 'Run an errand'.",
-    "errand.reward": "A penny or two, and {nb}'s thanks",
+    "errand.reward": "A few coins, and {nb}'s thanks",
     "noble:errand.why": "A page learns the household by carrying its messages. {nb} has something to be taken across the way, and a coin for the trouble.",
     "baron:errand.why": "An heir who has never carried a message does not know what a message costs. {nb} has one, and a coin for the trouble.",
 
@@ -90,7 +90,7 @@
 
 
     "steward.title": "Meet the steward",
-    "steward.why": "A baron's heir must know who keeps the accounts, and the steward knows where every penny goes.",
+    "steward.why": "A baron's heir must know who keeps the accounts, and the steward knows where every coin goes.",
     "steward.talk.text": "Speak with {stewardDesc}",
     "steward.talk.hint": "Press E to talk. Ask about the lands and the people.",
     "steward.reward": "The steward's respect",

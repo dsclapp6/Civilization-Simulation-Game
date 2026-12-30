@@ -197,7 +197,7 @@ export function armyPanel(ctx: PanelCtx, startTab: Tab = 'command'): UiPanel {
         chip(`${f.militia} town militia`, '', 'archery'), chip(`${f.mercenaries} mercenaries`, '', 'coin')),
       h('div.mu-row.mu-wrap.mu-gap-6', null,
         button(`Call the levy (about ${mil.levySize(house.id, 'war') + f.retinue} men)`, { variant: 'primary', icon: 'flag' as IconName, onClick: () => act(mil.callLevy(), 'You raise your banners.') }),
-        button('Hire 10 men-at-arms', { icon: 'coin', tip: '12 pence each and 5 pence a day for a month', onClick: () => act({ ok: mil.hireMercenaries(house.id, 10, 'man_at_arms') > 0, reason: 'No free swords for hire nearby, or your purse is empty.' }, 'A company of free swords takes your pay.') }),
+        button('Hire 10 men-at-arms', { icon: 'coin', tip: '96 coins each and 40 coins a day for a month', onClick: () => act({ ok: mil.hireMercenaries(house.id, 10, 'man_at_arms') > 0, reason: 'No free swords for hire nearby, or your purse is empty.' }, 'A company of free swords takes your pay.') }),
         button('Hire 10 archers', { icon: 'archery', onClick: () => act({ ok: mil.hireMercenaries(house.id, 10, 'archer') > 0, reason: 'No archers for hire nearby, or your purse is empty.' }, 'A band of archers takes your pay.') })));
   };
 

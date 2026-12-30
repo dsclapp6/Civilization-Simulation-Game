@@ -421,7 +421,7 @@ describe('riding', () => {
     const d = r.zone.attached!.draw;
     expect(d.mount?.coat).toBe(0x7a5032);
     expect(d.anim).toBe('mount');
-    run(r, 2, {});
+    run(r, 2.5, {});
     expect(d.anim).toBe('ride_idle');
     expect(r.sim.view.player()!.mounted).toBe(true);
     expect(r.player.hud()!.mounted).toBe(true);

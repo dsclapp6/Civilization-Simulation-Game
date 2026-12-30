@@ -3,8 +3,8 @@
 // pasture or pecks about the croft, by night it is folded away (byre, sty, henhouse, stable: not
 // drawn) or sleeps on the pasture (sheep, goats); dogs follow their owners, cats keep to the houses,
 // flocks follow their shepherd. Wildlife lives in the woods and on the heath around the focus: deer,
-// boar, foxes, hares, and — at night and in winter, deep in remote woods — wolves, which stalk and
-// circle at a distance and set `hostile` (the sim then refuses fast speeds). Everything animals do is
+// boar, foxes, hares, and wolves in the woods away from the villages, more of them at night and in winter, which
+// go round a man in a ring that closes until they are upon him, and set `hostile` (the sim then refuses fast speeds). Everything animals do is
 // visual: the macro tier knows nothing of individual beasts.
 import type { AnimalKind } from '../core/domain';
 import { clamp, hash01, smoothstep } from '../core/math';
@@ -184,6 +184,9 @@ export class Animal implements ZoneAnimal {
   panic = false;
   pack = -1;
   circle = 0;
+  /** Wolves: 0 at the edge of sight … 1 close about him; and whether they are after him now. */
+  stalk = 0;
+  hunting = false;
   spec: Spec | null = null;
   summoned = false;
   /** Its level in a hero run (0 = none): it hits and stands as hard as a man of that level, and is as much bigger. */
@@ -333,7 +336,7 @@ export class AnimalSystem {
     if (!a || !a.claimed) return;
     a.claimed = false;
     a.x = x; a.z = zz; a.y = this.zone.nav.groundY(x, zz); a.yaw = yaw; a.dx = a.dz = a.dy = 0;
-    a.st = A.Idle; a.timer = 3; a.anchorX = x; a.anchorZ = zz; a.homeX = x; a.homeZ = zz;
+    a.st = A.Idle; a.timer = 2.5; a.anchorX = x; a.anchorZ = zz; a.homeX = x; a.homeZ = zz; a.area = 6;
   }
 
   dismiss(id: number): void {
@@ -384,7 +387,8 @@ export class AnimalSystem {
   hostileNear(radius: number): boolean {
     const z = this.zone;
     for (const a of this.items) {
-      if (!a.hostile) continue;
+      // (a pack that keeps to its wood, or slinks round the village he is in, is no danger to a sleeper there)
+      if (!a.hostile || a.dead || (a.kind === 'wolf' && !a.summoned && !a.hunting)) continue;
       const dx = a.x - z.focusX, dz = a.z - z.focusZ;
       if (dx * dx + dz * dz < radius * radius) return true;
     }
@@ -777,10 +781,12 @@ export class AnimalSystem {
     const d = Math.sqrt(dx * dx + dz * dz);
     if (d < 2.4) {
       // here: stands by its owner, facing him; after a while it goes back to its ways
-      a.st = A.Idle; a.cpath = null; a.cstuck = 0; a.cbest = Infinity;
-      a.yaw = turn(a.yaw, Math.atan2(dx, dz), 3 * dt);
+      a.cpath = null; a.cstuck = 0; a.cbest = Infinity;
       a.callT += dt;
-      if (a.callT > 90) a.callee = 0;
+      // (nobody wants her just now: she puts her head down and crops the grass)
+      a.st = a.callT > 5 ? A.Graze : A.Idle;
+      if (a.callT <= 5) a.yaw = turn(a.yaw, Math.atan2(dx, dz), 3 * dt);
+      if (a.callT > 45) { a.callee = 0; a.anchorX = a.homeX = a.x; a.anchorZ = a.homeZ = a.z; a.area = 4; a.timer = 4; }
       return;
     }
     a.callT = 0;
@@ -876,7 +882,9 @@ export class AnimalSystem {
     const z = this.zone;
     const spec = a.spec;
     // dusk: folded animals head home and vanish
-    if (!a.wild && spec && a.nightHidden && night && a.timer < 0 && hash01(a.id, 9) < 0.9) {
+    // (the player's own horse stays by him, by night as by day)
+    const his = a.kind === 'horse' && !!a.owner && a.owner === z.state.persons.get(z.state.run.playerId)?.household;
+    if (!his && !a.wild && spec && a.nightHidden && night && a.timer < 0 && hash01(a.id, 9) < 0.9) {
       a.st = A.Home; a.tx = spec.homeX; a.tz = spec.homeZ;
       return;
     }
@@ -980,41 +988,39 @@ export class AnimalSystem {
     a.st = A.Idle;
   }
 
-  /** Wolves: come up to the edge of sight, then circle at a distance; never closer (combat comes later). */
+  /**
+   * Wolves: they come up to the edge of sight, go round, and draw the ring in until they are upon him (combat/index.ts springs the
+   * attack). They do not give ground to a man on foot. Among houses they let him be and go back to their wood.
+   */
   private wolf(a: Animal, dt: number): void {
     const z = this.zone;
     const dx = a.x - z.focusX, dz = a.z - z.focusZ;
     const dist = Math.hypot(dx, dz) || 1;
-    // keep clear of settlements: the circle widens when the focus is among houses
     const s = z.world.nearestSettlement(z.focusX, z.focusZ);
-    const inTown = Math.hypot(s.x - z.focusX, s.z - z.focusZ) < s.radius + 120;
-    const R = (inTown ? 185 : 52 + 10 * hash01(a.pack + 3, 7)) + 6 * hash01(a.id, 3);
-    a.circle += dt * (0.09 + 0.03 * hash01(a.id, 5));
-    const base = Math.atan2(z.focusZ - a.fleeFromZ, z.focusX - a.fleeFromX);
-    void base;
-    const ang = a.circle + hash01(a.pack, 2) * 6.28;
-    const tx = z.focusX + Math.cos(ang) * R, tz = z.focusZ + Math.sin(ang) * R;
-    const ex = tx - a.x, ez = tz - a.z;
-    const e = Math.hypot(ex, ez);
+    const inTown = Math.hypot(s.x - z.focusX, s.z - z.focusZ) < s.radius + 45 || !!z.sim.services.hero?.caged?.();
     a.hostile = true;
-    if (dist < 24) {
-      // never let one get close: back off from a player who walks up
-      const aw = Math.atan2(dx, dz);
-      a.yaw = turn(a.yaw, aw, 8 * dt);
-      this.moveBy(a, Math.sin(aw) * a.info.trot * 1.2 * dt, Math.cos(aw) * a.info.trot * 1.2 * dt);
-      a.st = A.Trot;
+    a.hunting = !inTown && dist < 95;
+    if (inTown || dist > 210) {
+      // home to the wood
+      a.stalk = 0;
+      const hx = a.homeX - a.x, hz = a.homeZ - a.z;
+      if (!a.summoned && Math.hypot(hx, hz) > 14) this.wolfGo(a, Math.atan2(hx, hz), a.info.trot, dt); else if (inTown && dist < 60) this.wolfGo(a, Math.atan2(dx, dz), a.info.trot, dt);
+      else a.st = hash01(a.id, Math.floor(z.zoneT / 6)) < 0.3 ? A.Lie : A.Idle;
       return;
     }
-    if (e > 4) {
-      const sp = e > 60 ? a.info.trot * 1.1 : a.info.walk * 1.1;
-      const mv = Math.atan2(ex, ez);
-      a.yaw = turn(a.yaw, mv, 5 * dt);
-      this.moveBy(a, Math.sin(mv) * sp * dt, Math.cos(mv) * sp * dt);
-      a.st = e > 60 ? A.Trot : A.Walk;
-    } else {
-      a.yaw = turn(a.yaw, Math.atan2(-dx, -dz), 3 * dt);
-      a.st = hash01(a.id, Math.floor(z.zoneT / 6)) < 0.3 ? A.Lie : A.Idle;
-    }
+    a.stalk = Math.min(1, a.stalk + dt / 11);
+    const R = 40 - 27 * a.stalk + 4 * hash01(a.id, 3);
+    a.circle += dt * (0.12 + 0.05 * hash01(a.id, 5));
+    const ang = a.circle + hash01(a.pack, 2) * 6.28 + 0.5 * hash01(a.id, 9);
+    const ex = z.focusX + Math.cos(ang) * R - a.x, ez = z.focusZ + Math.sin(ang) * R - a.z;
+    const e = Math.hypot(ex, ez);
+    if (e > 3) this.wolfGo(a, Math.atan2(ex, ez), e > 26 ? a.info.run * 0.72 : e > 8 ? a.info.trot * 1.5 : a.info.walk * 1.4, dt);
+    else { a.yaw = turn(a.yaw, Math.atan2(-dx, -dz), 5 * dt); a.st = A.Idle; }
+  }
+  private wolfGo(a: Animal, dir: number, sp: number, dt: number): void {
+    a.yaw = turn(a.yaw, dir, 6 * dt);
+    this.moveBy(a, Math.sin(dir) * sp * dt, Math.cos(dir) * sp * dt);
+    a.st = sp > a.info.trot * 1.6 ? A.Run : sp > a.info.walk * 1.5 ? A.Trot : A.Walk;
   }
 
   private moveBy(a: Animal, mx: number, mz: number): void {
@@ -1349,7 +1355,8 @@ export class AnimalSystem {
         const specs = this.chunkWildlife(cx, cz);
         if (!specs) continue;
         for (const sp of specs) {
-          if (sp.kind === 'wolf' && !(night || winter)) continue;
+          // (by day two packs in three lie up, out of winter)
+          if (sp.kind === 'wolf' && !(night || winter) && hash01(sp.pack, Math.floor(z.now), 5) < 0.62) continue;
           if (this.byId.has(sp.id)) continue;
           // time of day: foxes and boar are about at night too; deer rest but stay visible
           const d = Math.hypot(sp.homeX - fx, sp.homeZ - fz);
@@ -1412,8 +1419,8 @@ export class AnimalSystem {
         if (forest > 0.35 && away > 130 && h(3) < 0.22) mk('boar', 1 + Math.floor(h(4) * 3), 6, 30, -1);
         if (forest > 0.12 && away > 70 && h(5) < 0.07) mk('fox', 1, 11, 45, -1);
         if ((rough || forest < 0.3) && away > 45 && h(6) < 0.26) mk('hare', 1 + Math.floor(h(7) * 2), 9, 30, -1);
-        // wolves: deep in remote woods only
-        if (forest > 0.55 && away > 650 && h(8) < 0.1) mk('wolf', 2 + Math.floor(h(9) * 3), 12, 25, key);
+        // wolves: in the woods away from the villages, by day as by night
+        if (forest > 0.45 && away > 380 && h(8) < 0.17) mk('wolf', 2 + Math.floor(h(9) * 3), 12, 25, key);
         result = out.length ? out : null;
       }
     }

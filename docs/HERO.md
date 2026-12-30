@@ -44,6 +44,7 @@ Levels are gates, not only numbers. The Hero page says what the next one opens, 
 | Men at your back | one at 1, two at 4, three at 7, four at 10, five at 13, six at 17, up to fourteen at 38 (`MEN_LEVEL`). Everyone counts: hired, sworn, or lent |
 | Men you may hire | levies 4, archers 6, men-at-arms 10, knights 18 (`HIRE_OPENS`) |
 | The ranks of a bought upgrade | the first at 4, then every three levels |
+| The war map: hosts to call out and send | 12 (`COMMAND_LEVEL`), or sooner in the story, at the ford. A second host at 16, a third at 22 (docs/WAR.md §The war map) |
 
 The story never waits on this: men the tale gives you come whatever your level.
 
@@ -143,10 +144,15 @@ What you own you put on and take off yourself under **U → Horse**, and it show
 
 One horse is yours, and one comes to the whistle: a gift or a better one takes the stall of the last (`giveHorse`).
 
-### Saddlebags
+### Saddlebags and the chest
 
 **B** beside her, on foot, opens them (`src/ui/panels/saddle.ts`, `src/sim/wilds/packs.ts`): what is on you on the left, on her on the right. A click sends a thing across, *All* the whole lot; spare
 arms and armor go too. She bears 95 kg and goes the slower for it. A piece that is on her can be put on while she is within 12 m.
+
+**The tent** is on her at the start. **T** pitches it on the ground before him, and beside it takes it down again.
+
+**The chest** is the same one at his home and in his tent: **E** by the tent, or **B**, opens the same card with a third side. Nothing in it weighs on anybody. When nobody rides her, his horse stays by him
+and grazes.
 
 A load is felt from a third of what you can bear (`src/sim/load.ts`): it takes pace and breath, gently at first; laden to the full you go at half pace. From then on your plate shows it: *38 of 47 kg*.
 
@@ -177,8 +183,26 @@ Two meters under the breath, one for food and one for drink (`src/sim/economy/ne
 A meal (a loaf) or a drink (a quart) fills 50. So one of each does for eight hours, and after sixteen it takes one and a half, not two. The table at home gives a meal and
 a drink with it; nobody eats or drinks for him any more, except on a fast journey (streams, and what is in his pack) and as a prisoner, who is fed.
 
-**The waterskin** holds four drinks and is on key 6 to begin with. Any well, the water butt at home, and any stream or lake (press its key at the water's edge) slakes him and fills it.
+**The waterskin** holds twelve drinks and is on key 6 to begin with. Any well, the water butt at home, and any stream or lake (press its key at the water's edge) slakes him and fills it.
 The sea does not.
+
+He sets out with a week's food (eight loaves and four pounds of salt meat on him, as much again on his horse), a full skin with twelve more drinks on her, and six bandages. A game begun before
+this gets the same once, when it is loaded. What he cooks over a fire goes into his bag, keeps for some days, and fills him more than bread.
+
+## Coins
+
+Everything has its price in whole coins (`src/sim/money.ts`). The books of the realm are still kept in pence, at eight coins to the penny. Common prices, before plenty and want move them:
+
+| Thing | Coins |
+|---|---|
+| Water | 2 |
+| Bread | 3 |
+| Cheese, eggs, bandage | 6 |
+| Meat | 10 to 13 |
+| Roast meat | 18 |
+| Arms | by strength and rarity: a knife a few dozen, a good sword many hundreds |
+
+Every village has a board of food, water, bandages and plain clothes, and at least one more (a third where forty people live) (`src/sim/wilds/stalls.ts`). They are up from first light to dark.
 
 ## Talking
 
@@ -415,8 +439,8 @@ blows it stops (docs/WAR.md §Sword and shield). Held up with nothing striking i
 
 ## Swimming
 
-Deep water carries you (`src/player/swim.ts`). Swim with the walking keys, **Space** dives, and below you swim where you look. The bar at the top of the screen is your breath: when it
-is gone you drown quickly. Mail tires you. Horses refuse deep water and wait on the bank. Shoals scatter from you and can be caught; a pike in the rivers, a wels in the lakes and a shark in the sea come at
+Deep water carries you (`src/player/swim.ts`). Swim with the walking keys, **Space** dives, and below you swim where you look. Up to the chest he wades, at half to four fifths of his pace, and it splashes; a horse wades too, and swims where it is deep. The bar at the top of the screen is your breath: when it
+is gone you drown quickly. Mail tires you. Shoals scatter from you and can be caught; a pike in the rivers, a wels in the lakes and a shark in the sea come at
 one who stays long (`src/sim/wilds/waters.ts`).
 
 ## Nights
@@ -424,11 +448,28 @@ one who stays long (`src/sim/wilds/waters.ts`).
 A day awake tires you, and a tired man has less breath (`src/sim/wilds/nights.ts`). A fight wakes you up for as long as it lasts, and then it comes back. Sleep mends it: your own bed or a
 bed at an inn wholly, a bed of brush nearly, the bare ground badly. **Where you lie matters**: a road near by, open ground and a fire bring men in the night; trees, a rock at your back, water and
 men on watch keep them away. The card tells you how good the place is before you lie down.
+In a village of his own lord's, or one that likes him, nobody touches him; the watch of a strange one moves him on; where he is wanted they come with steel.
 
 ## The wild tribes
 
 In the deep woods and on the high ground live peoples who bow to no lord (`src/sim/wilds/tribes.ts`). Some go masked, all fight with knives, and each is as strong as its country is hard. A few
 come down on whoever goes through their woods. A hearth that you break stays cold for a season, and what they had taken is there to be found.
+
+### The cage
+
+Beaten by them within reach of a hearth, he is not left lying: he wakes in a cage of poles at the edge of their firelight, in his shirt (`src/sim/hero/caged.ts`). His things lie in a heap by the fire,
+and the same orange mark as in a dungeon (*Your gear*) stands over them till he has them back.
+One of them comes over now and then to look at him, and while he looks nothing can be done. Ways out:
+
+- **The lashings.** Feel about in the bracken for a flint, then saw: three turns. With bare nails it takes nine.
+- **The earth.** They feed him from a horn bowl, and forget it. Four turns of digging.
+- **The one who watches.** Call him over: take him by the collar through the poles (he has a knife, and the peg), pay him, or ask for *the law of the fire*, a duel with knives. Win it and he walks
+  out with everything.
+- **A wolf that is not there.** Howl, and most of them go out to look for it for half a minute.
+- **Wait.** By night all but one of them sleep. After three days they tire of him and turn him out.
+
+Out of the cage he has the firelight to cross: they see far in front of them and hardly behind, a run gives him away. He can take his things from the heap or leave them; left there, they stay till he
+comes back for them. Beaten on the way, he is put back with new hide on the poles.
 
 ## Blessings
 
@@ -501,7 +542,10 @@ gear. Only a city's smiths make rare pieces, for twice the stuff.
 - **Call him** when he is within earshot (450 m). Farther off, **send a pigeon**: choose a place or your own camp fire, pay the bird and his
   food and drink for the way, and he walks there.
 
-Very rarely a side quest ends with somebody who wants to come with you: one for each people, with a weapon and a way of fighting that nobody else has.
+- **Drill** a hired man for money (`drillPrice`): a level and a better arm, once a day, up to three levels over yours.
+
+Very rarely a side quest ends with somebody who wants to come with you for good: one for each people, with a weapon and a way of fighting that nobody else has. There are **four** of these in a life, not
+before levels 4, 9, 15 and 22, and they rise as you rise. The neighbours who lend a hand with the first tasks say so when they come, and say goodbye when it is done.
 
 ## Keys
 
@@ -515,6 +559,7 @@ One key, one thing. **Settings → Controls** binds any of them to another key; 
 | **F** | Horse: mount, dismount |
 | **X** | Whistle for your horse: one press |
 | **B** | Saddlebags, on foot beside your horse |
+| **T** | Your tent: pitch it, or take it down |
 | **E** | Do, talk, take; hold it for every choice |
 | **Tab** | Quick menu: weapons, healing, food |
 | **Z** | Sleep or wait |
@@ -524,7 +569,7 @@ One key, one thing. **Settings → Controls** binds any of them to another key; 
 | **Space** | Jump, vault; facing a foe: dodge (at a run: jump) |
 | **1 to 6** | The quick bar (battle mode has its own numbers) |
 | **Q** / **V** | Your two skills |
-| **C** | Command: your men, or the battle |
+| **C** | Command: your men; the war map, once you command hosts; in a battle, battle mode |
 | **0** | What to do now: opens the card in the top left corner, and closes it |
 | **U** · **M** | You (story, tasks, gear and bag, skills, letters, war) · map. **I** opens the same page at the bag |
 | **Alt** / **Esc** | Free the cursor / close a page, or open the menu |

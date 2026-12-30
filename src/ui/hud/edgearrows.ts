@@ -14,6 +14,9 @@ function margins(w: number, h: number, scale: number): { l: number; r: number; t
   return { l: side, r: side, t: Math.min(h * 0.34, 250 * scale), b: Math.min(150, h * 0.2) };
 }
 
+/** Farther off than this (m) his gear is on the compass and the map only. */
+const GEAR_FAR = 400;
+
 interface Item { el: HTMLElement; arrow: HTMLElement; label: HTMLElement; shown: boolean }
 
 export class EdgeArrows {
@@ -27,6 +30,8 @@ export class EdgeArrows {
     if (nav.street && r) {
       const primary = nav.primary();
       if (primary) want.push(primary);
+      // what was taken off him, wherever it lies hereabouts
+      for (const m of nav.markers) if (m.kind === 'gear' && m.dist < GEAR_FAR) want.push(m);
       // your own marker before the people you look for
       for (const m of nav.markers) if (m.kind === 'pin') want.push(m);
       for (const m of nav.markers) if (m.kind === 'place') want.push(m);
@@ -37,10 +42,16 @@ export class EdgeArrows {
     let px = -1e4, py = -1e4;
     for (const m of want) {
       if (n >= 2 || !r) break;
-      if (m.dist < 8) continue;
+      const gear = m.kind === 'gear';
+      if (m.dist < (gear ? 1.3 : 8)) continue;
       const scr = r.project(m.x, m.y, m.z);
-      const a = edgeArrow(relativeYaw(m.yaw, nav.camYaw), scr, w, hgt, margins(w, hgt, scale));
+      const a: { x: number; y: number; angle: number } | null = edgeArrow(relativeYaw(m.yaw, nav.camYaw), scr, w, hgt, margins(w, hgt, scale))
+        // (his gear is marked where it lies, too: the arrow stands over it and points down)
+        ?? (gear && scr ? { x: scr.x, y: scr.y - 26 * scale, angle: Math.PI } : null);
       if (!a) continue;
+      // what lies behind him is pointed at from beside the middle: the middle is for the work in hand, and for what is said
+      const clear = 290 * scale, off = a.x - w / 2;
+      if (a.y > hgt - 260 * scale && Math.abs(off) < clear) a.x = w / 2 + (off < 0 ? -clear : clear);
       // two that point the same way stand one under the other
       if (Math.abs(a.x - px) < 240 * scale && Math.abs(a.y - py) < 34 * scale) a.y = py + 38 * scale;
       px = a.x; py = a.y;

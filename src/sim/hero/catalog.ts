@@ -237,6 +237,8 @@ const YARD: Array<{ name: string; cls: HeroClass | 'any'; base: string; stats: S
   { name: 'Wooden Knife', cls: 'thief', base: 'dagger', stats: { attack: 1, crit: 2 }, lore: 'It would not frighten a cheese.' },
   // (what a prisoner takes out of his gaoler's hand: bound.ts)
   { name: 'Gaoler\'s Mace', cls: 'any', base: 'mace', stats: { attack: 6 }, lore: 'Iron, on an ash stick, and worn smooth where it was held.' },
+  // (and out of the hand of the one who watched his cage: caged.ts)
+  { name: 'Cage Knife', cls: 'any', base: 'dagger', stats: { attack: 7 }, lore: 'Black stone, bound into a deer\'s foot with its own sinew.' },
 ];
 
 const MYTHIC: Named[] = [

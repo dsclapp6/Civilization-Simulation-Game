@@ -61,8 +61,8 @@ describe('trade basket', () => {
   });
 
   it('words the settlement and the price trend', () => {
-    expect(settlementWords(5, formatMoney)).toBe('You pay 5d');
-    expect(settlementWords(-14, formatMoney)).toBe('You receive 1s 2d');
+    expect(settlementWords(5, formatMoney)).toBe('You pay 40 coins');
+    expect(settlementWords(-14, formatMoney)).toBe('You receive 112 coins');
     expect(settlementWords(0, formatMoney)).toBe('An even exchange');
     expect(trendLevel(0.3)).toBe('up');
     expect(trendLevel(-0.3)).toBe('down');
@@ -210,7 +210,7 @@ describe('authority and obligations', () => {
   });
 
   it('words what is owed', () => {
-    expect(obligationAmount(96, 'pence', formatMoney)).toBe('8s');
+    expect(obligationAmount(96, 'pence', formatMoney)).toBe('768 coins');
     expect(obligationAmount(2, 'days', formatMoney)).toBe('2 days of labour');
     expect(obligationAmount(1, 'days', formatMoney)).toBe('1 day of labour');
     expect(obligationAmount(3, 'goods', formatMoney)).toBe('3 measures of goods');

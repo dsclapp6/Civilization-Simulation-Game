@@ -60,9 +60,20 @@ export interface PlayerDeps {
 }
 
 /** Drawing a weapon and putting it away: how long it takes (s), and when in it the hand closes on the grip (of the whole). */
+/** A hero who asks for his horse this near walks over to her and gets up (m). */
+const WALK_TO_HORSE = 8;
 /** How long he is about something out of the pouch (s). */
 const POUCH_SECONDS = 2.55;
-const WIELD_SECONDS = 0.75, WIELD_GRIP = 0.44;
+/** A weapon out of its sheath or home again: the motion, how long it lasts, when the hand has the hilt or lets it go, and when the shield is on
+ *  the arm or off it (s). */
+interface WieldPlan { anim: AnimState; dur: number; grip: number; shield: number }
+function wieldPlan(main: HeldItem, off: HeldItem, out: boolean): WieldPlan {
+  if (sheathOf(main) === 'back') return out ? { anim: 'draw_back', dur: 0.8, grip: 0.36, shield: 0.56 } : { anim: 'sheathe_back', dur: 0.8, grip: 0.46, shield: 0.2 };
+  if (off !== 'none') return out ? { anim: 'draw_hip_shield', dur: 1.6, grip: 0.4, shield: 1.02 } : { anim: 'sheathe_hip_shield', dur: 1.6, grip: 1.26, shield: 0.5 };
+  return out ? { anim: 'draw_hip', dur: 0.95, grip: 0.4, shield: 0.42 } : { anim: 'sheathe_hip', dur: 1, grip: 0.66, shield: 0.2 };
+}
+/** A torch: taken out and lit, brought up in the left hand beside a blade, put out (s): as long as the motions of clips.ts. */
+const TORCH_LIGHT = 2.3, TORCH_LEFT = 1.1, TORCH_DOUSE = 1.5;
 /** What the arms do while the legs walk under them (the clips' `walkable`): the pace is given to the figure, so the feet do not slide. */
 const WALKING_POSE: ReadonlySet<string> = new Set(['block', 'draw_bow', 'aim_bow', 'shoot_bow', 'aim_crossbow', 'shoot_crossbow', 'draw_hip', 'draw_back', 'sheathe_hip', 'sheathe_back']);
 const EXT_KEY = 'player';
@@ -158,7 +169,7 @@ export class PlayerController implements PlayerApi {
   private readonly goingHud: NonNullable<PlayerHud['going']> = { label: '', action: null, x: 0, z: 0 };
   private drawnWeapon = false;
   /** The weapon on its way out of the sheath (`out`) or home: seconds since the hand went to it. The first blow asked for meanwhile waits. */
-  private wield: { out: boolean; t: number; main: HeldItem; off: HeldItem; queued: 0 | 1 | 2 } | null = null;
+  private wield: { out: boolean; t: number; main: HeldItem; off: HeldItem; queued: 0 | 1 | 2; plan: WieldPlan } | null = null;
   /** The weapon came out by itself because a fight began (it goes back when the fight is over). */
   private autoDrawn = false;
   /** Sheathed by hand in the middle of a fight: it stays away until that fight ends. */
@@ -912,6 +923,9 @@ export class PlayerController implements PlayerApi {
     if (rs) { /* the restraint moves the body */ } else if (this.followId !== null && !frozen) {
       if (wantsMove) this.followId = null;
       else driver = this.followDriver(dt) ?? input;
+    } else if (this.toSide) {
+      if (wantsMove || eCancel || frozen || b.mounted || b.lock) this.toSide = null;
+      else driver = this.sideDriver(dt) ?? input;
     } else if (this.go && !frozen) driver = this.goDriver(dt) ?? input;
     const env: BodyEnv = {
       nav: this.zone.nav, traits: this.traits, frozen, effort: working && active ? workEffort(active.option.anim) : 0,
@@ -920,7 +934,7 @@ export class PlayerController implements PlayerApi {
     // Space: with a foe before him and his feet under him a quick step, else (and always at a run, or in the saddle) a jump
     const jumps = eDodge && !frozen && !rs && (b.mounted !== null || combatPose === null || !combatPose.engaged || input.sprint);
     if (jumps) { env.jump = true; env.dodge = false; }
-    if (this.tentsNear.length) env.cloth = this.clothStop;
+    if (this.tentsNear.length || this.poles) env.cloth = this.clothStop;
     if (this.zone.firm) env.firm = this.firmStop;
     if (combatPose !== null) {
       env.speedScale = combatPose.moveScale;
@@ -1073,11 +1087,7 @@ export class PlayerController implements PlayerApi {
     }
     if (!w) {
       this.drownT = 0;
-      // the horse stops at the water's edge
-      if (b.mounted && b.blocked && b.baseSpeed > 0.5 && this.sim.absDay > this.horseWaterDay) {
-        const nav = this.zone.nav, a = nav.waterAt?.(b.x + Math.sin(b.yaw) * 2.6, b.z + Math.cos(b.yaw) * 2.6);
-        if (a && a.surface - a.bed > 0.2) { this.horseWaterDay = this.sim.absDay + 0.02; this.notify('info', 'Your horse will not go into the water: find a bridge or a ford, or get down (F) and cross on your own.'); }
-      }
+      if (b.wading) this.splash(b, dt);
       return;
     }
     if (w.choke <= 0) { this.drownT = 0; return; }
@@ -1087,7 +1097,23 @@ export class PlayerController implements PlayerApi {
     this.sim.services.combat?.hurt?.(this.personId, 9, 'drowning');
   }
   private toldSwim = false;
-  private horseWaterDay = 0;
+  /** Water thrown up by his feet, or her hooves, step by step. */
+  private splashM = 0;
+  private splash(b: BodyState, dt: number): void {
+    const v = Math.hypot(b.vx, b.vz);
+    if (v < 0.4) return;
+    this.splashM += v * dt;
+    if (this.splashM < (b.mounted ? 1.1 : 0.7)) return;
+    this.splashM = 0;
+    const w = this.zone.nav.waterAt?.(b.x, b.z);
+    if (!w || b.y > w.surface) return;
+    const fx = (this.zone as unknown as { work?: { queue: { add(kind: string, x: number, y: number, z: number, k: number): void } } }).work?.queue;
+    const side = ((this.splashLeft = !this.splashLeft) ? 1 : -1) * (b.mounted ? 0.62 : 0.4), n = b.mounted ? 2 : 1;
+    const c = Math.cos(b.yaw), q = Math.sin(b.yaw), k = Math.min(1, 0.3 + v * (b.mounted ? 0.1 : 0.14));
+    for (let i = 0; i < n; i++) { const f = b.mounted ? (i ? -0.7 : 0.8) : 0.12; fx?.add('splash', b.x + c * side + q * f, w.surface + 0.05, b.z - q * side + c * f, k); }
+    this.sim.events.emit('noise', { sfx: 'splash', x: b.x, z: b.z, gain: b.mounted ? 0.3 : 0.16, reach: 26 });
+  }
+  private splashLeft = false;
   private drownT = 0;
 
   /** Ploughing with a team: he walks behind the plough, hands on the stilts, wherever the oxen draw it (a few quick steps to it first). */
@@ -1148,7 +1174,8 @@ export class PlayerController implements PlayerApi {
       return;
     }
     if (this.restraintNow || this.sim.state.persons.get(this.personId)?.flags.chained) { this.notify('warn', 'Not in irons.'); return; }
-    const best = this.nearestOwnedHorse();
+    // (a hero walks the few steps over to her: she grazes about)
+    const best = this.nearestOwnedHorse(this.sim.state.run.hero ? WALK_TO_HORSE : MOUNT_RANGE);
     if (best === null) { this.notify('info', 'None of your horses is close by. Press X to whistle for one.'); return; }
     const r = this.mountAnimal(best);
     if (r.message) this.notify(r.ok ? 'info' : 'warn', r.message);
@@ -1197,24 +1224,24 @@ export class PlayerController implements PlayerApi {
     const p = this.person();
     if (!a || !a.livery || !p) return { ok: false, message: 'There is no horse to hire here.' };
     if (this.avatar.mounted) return { ok: false, message: 'Get down first.' };
-    if (p.money < LIVERY_PRICE) return { ok: false, message: `Hire costs ${LIVERY_PRICE}d, and your purse is short.` };
+    if (p.money < LIVERY_PRICE) return { ok: false, message: `Hire costs ${formatMoney(LIVERY_PRICE)}, and your purse is short.` };
     p.money = Math.round((p.money - LIVERY_PRICE) * 100) / 100;
     this.sim.state.touch(p);
     this.hired = { animal: a.id, until: this.sim.absDay + LIVERY_DAYS };
     this.interaction.invalidate();
-    return { ok: true, message: `You pay the ostler ${LIVERY_PRICE}d: the horse is yours for two days. Press F beside her${this.sim.state.run.hero ? '' : ', then F again in the gold band,'} to mount.` };
+    return { ok: true, message: `You pay the ostler ${formatMoney(LIVERY_PRICE)}: the horse is yours for two days. Press F beside her${this.sim.state.run.hero ? '' : ', then F again in the gold band,'} to mount.` };
   }
 
-  private nearestOwnedHorse(): number | null {
+  private nearestOwnedHorse(range = MOUNT_RANGE): number | null {
     let best: number | null = null;
-    let bestD = MOUNT_RANGE;
+    let bestD = range;
     const mine = this.person()?.household ?? 0;
     for (const a of this.zone.animals()) {
       if (a.kind !== 'horse' || (a as { claimed?: boolean }).claimed || !this.ownsHorse(a.id).owned) continue;
       // (his own before any other that he may ride: the lord's horses stand about the same yard)
       const r = dist(this.avatar.x, this.avatar.z, a.x, a.z);
-      if (r >= MOUNT_RANGE) continue;
-      const d = a.owner === mine ? r - MOUNT_RANGE : r;
+      if (r >= range) continue;
+      const d = a.owner === mine ? r - range : r;
       if (d < bestD) { bestD = d; best = a.id; }
     }
     return best;
@@ -1225,19 +1252,51 @@ export class PlayerController implements PlayerApi {
     const b = this.avatar;
     if (this.restraintNow) return { ok: false, message: 'You are bound.' };
     if (b.mounted) return { ok: false, message: 'You are already mounted.' };
-    if (b.lock || this.mountTry) return { ok: false, message: 'Wait a moment.' };
+    if (b.lock || this.mountTry || this.toSide) return { ok: false, message: 'Wait a moment.' };
     const own = this.ownsHorse(animalId);
     const a = this.zone.animals().find((x) => x.id === animalId);
     if (!own.owned || !a) return { ok: false, message: own.reason ?? 'You cannot ride that.' };
-    if (dist(b.x, b.z, a.x, a.z) > MOUNT_RANGE) return { ok: false, message: 'The horse is too far away.' };
+    if (dist(b.x, b.z, a.x, a.z) > (this.sim.state.run.hero ? WALK_TO_HORSE : MOUNT_RANGE)) return { ok: false, message: 'The horse is too far away.' };
     this.sim.actions.cancel(this.personId, 'cancelled');
     this.followId = null;
     b.sitting = false;
     this.faceYaw = yawTo(b.x, b.z, a.x, a.z);
     // a hero swings up at once: one press of F, with nothing to time
-    if (this.sim.state.run.hero) return this.swingUp(animalId);
+    if (this.sim.state.run.hero) {
+      const near = dist(b.x, b.z, a.x, a.z) <= MOUNT_RANGE;
+      if (near && (this.sim.services.combat?.isFighting(this.personId) || this.nearSide(a).left < 0.55)) return this.swingUp(animalId);
+      this.toSide = { animal: animalId, t: near ? 0 : -dist(b.x, b.z, a.x, a.z) / 2.5 };
+      return { ok: true };
+    }
     this.mountTry = newMountTry(animalId, this.traits.ridingLevel, this.mountMisses, hash01(animalId, ++this.mountTries));
     return { ok: true, message: 'Foot in the stirrup: press F again to swing up as the marker crosses the gold.' };
+  }
+
+  /** On his way round to the near side of her, to get up as it is done. */
+  private toSide: { animal: number; t: number } | null = null;
+  /** Where he has to go next to stand at her left flank (round her head, if he is on the off side), and how far the flank is. */
+  private nearSide(a: { x: number; z: number; draw: { yaw: number } }): { x: number; z: number; left: number } {
+    const s = Math.sin(a.draw.yaw), c = Math.cos(a.draw.yaw), dx = this.avatar.x - a.x, dz = this.avatar.z - a.z, u = dx * c - dz * s, v = dx * s + dz * c;
+    const to = (p: number, q: number): { x: number; z: number; left: number } => ({ x: a.x + p * c + q * s, z: a.z - p * s + q * c, left: Math.hypot(p - u, q - v) + (p === 0.78 ? 0 : 2) });
+    if (u > 0.45) return to(0.78, 0.08);
+    if (v < 1.75 && u < -0.2) return to(-0.95, 2.05);
+    return to(0.95, 2.05);
+  }
+  private sideDriver(dt: number): InputState | null {
+    const q = this.toSide!, a = this.zone.animals().find((x) => x.id === q.animal);
+    q.t += dt / this.lockScale();
+    if (!a || dist(this.avatar.x, this.avatar.z, a.x, a.z) > WALK_TO_HORSE + 3) { this.toSide = null; return null; }
+    const n = this.nearSide(a);
+    if (n.left < 0.3 || q.t > 2.6) {
+      this.toSide = null;
+      const r = this.swingUp(q.animal);
+      if (r.message) this.notify(r.ok ? 'info' : 'warn', r.message);
+      return null;
+    }
+    const f = this.bindInput;
+    f.right = 0; f.interact = false; f.attack = false; f.block = false; f.sprint = false; f.walk = n.left < 0.8; f.forward = 1;
+    f.cameraYaw = yawTo(this.avatar.x, this.avatar.z, n.x, n.z);
+    return f;
   }
 
   /** A swing that missed: breath lost, and the horse is restless until she is steadied (a few quiet seconds). */
@@ -1694,6 +1753,9 @@ export class PlayerController implements PlayerApi {
   drawn(): boolean { return this.drawnWeapon; }
 
   /** What his hands are at out of the pouch (the quick bar), and since when (s). */
+  /** The torch on its way out of the pack or back into it; whether it burned a frame ago (null: not looked yet). */
+  private torchAct: { anim: 'torch_light' | 'torch_left' | 'torch_douse'; t: number } | null = null;
+  private wasLit: boolean | null = null;
   private pouch: { anim: 'pouch_eat' | 'pouch_drink' | 'pouch_bind'; t: number } | null = null;
   gesture(kind: 'eat' | 'drink' | 'bind'): boolean {
     const b = this.avatar;
@@ -1735,13 +1797,15 @@ export class PlayerController implements PlayerApi {
     if (this.drawnWeapon !== this.wasDrawn) {
       this.wasDrawn = this.drawnWeapon;
       const b = this.avatar;
-      this.wield = this.heldWeapon !== 'none' && !b.swim && !b.lock && b.rung === null ? { out: this.drawnWeapon, t: 0, main: this.heldWeapon, off: this.heldShield, queued: 0 } : null;
+      this.wield = this.heldWeapon !== 'none' && !b.swim && !b.lock && b.rung === null ? { out: this.drawnWeapon, t: 0, main: this.heldWeapon, off: this.heldShield, queued: 0, plan: wieldPlan(this.heldWeapon, this.sim.services.hero?.torchLit?.() ? 'none' : this.heldShield, this.drawnWeapon) } : null;
     }
     const w = this.wield;
     if (w) {
       w.t += dt / this.lockScale();
-      if (this.avatar.swim || this.avatar.lock || this.avatar.dodgeT > 0) w.t = WIELD_SECONDS;
-      if (w.t >= WIELD_SECONDS) { this.wield = null; if (w.queued && w.out) this.lateBlow = 2; }
+      if (this.avatar.swim || this.avatar.lock || this.avatar.dodgeT > 0) w.t = w.plan.dur;
+      // (a blow asked for does not wait for the shield)
+      if (w.out && w.queued && w.t > w.plan.grip + 0.24) w.t = w.plan.dur;
+      if (w.t >= w.plan.dur) { this.wield = null; if (w.queued && w.out) this.lateBlow = 2; }
     }
     // (a man forming up with the host keeps his blade in its sheath until the trumpets, or until he draws it himself)
     const fighting = (this.sim.services.combat?.fightOf?.(this.personId) ?? 0) > 0 && !this.sim.services.combat?.mustering?.();
@@ -2331,8 +2395,19 @@ export class PlayerController implements PlayerApi {
     // the weapon on its way out or home: the hand's own motion, and it is in the hand only from the moment the hand closes on it
     const wd = this.wield && !this.dead && !working && !b.lock && !b.swim && b.ladder === null && b.dodgeT <= 0 && !b.sitting && (anim === 'idle' || anim === 'walk' || anim === 'run' || anim === 'sprint' || mounted || cpAnim && (cp!.anim === 'block')) ? this.wield : null;
     if (wd) {
-      const back = sheathOf(wd.main) === 'back';
-      anim = wd.out ? (back ? 'draw_back' : 'draw_hip') : back ? 'sheathe_back' : 'sheathe_hip';
+      anim = wd.plan.anim;
+    }
+    // a torch comes out of the pack and is lit, or is beaten out and put by; a blow, a leap or any work ends the show of it
+    const lit = !!this.sim.services.hero?.torchLit?.(), busy = this.dead || working || !!b.lock || !!b.air || !!b.swim || b.dodgeT > 0 || b.ladder !== null || mounted || (cpAnim && cp !== null && /^(attack|block|hit|stagger|draw_bow|aim|shoot|reload|down|fall)/.test(cp.anim ?? ''));
+    if (lit !== this.wasLit) {
+      this.torchAct = this.wasLit === null || busy || carry !== 'none' ? null : lit ? { anim: this.drawnWeapon ? 'torch_left' : 'torch_light', t: 0 } : this.drawnWeapon ? null : { anim: 'torch_douse', t: 0 };
+      this.wasLit = lit;
+    }
+    const tc = this.torchAct;
+    if (tc) {
+      tc.t += frameDt;
+      if (busy || wd || this.pouch || tc.t >= (tc.anim === 'torch_light' ? TORCH_LIGHT : tc.anim === 'torch_left' ? TORCH_LEFT : TORCH_DOUSE)) this.torchAct = null;
+      else anim = tc.anim;
     }
     // out of the pouch: a blow struck or taken, a leap or any work ends it
     const pc = this.pouch;
@@ -2346,7 +2421,7 @@ export class PlayerController implements PlayerApi {
       this.animT = 0;
     } else if (b.ladder === null || b.speed > 0.05) this.animT += frameDt; // (hanging still on a ladder, the hands are still)
     d.anim = anim;
-    d.animTime = wd ? wd.t * (0.8 / WIELD_SECONDS) : this.pouch ? this.pouch.t : combatAnim && cp !== null ? cp.animTime : this.animT;
+    d.animTime = wd ? wd.t : this.pouch ? this.pouch.t : this.torchAct ? this.torchAct.t : combatAnim && cp !== null ? cp.animTime : this.animT;
     d.moveSpeed = this.towed >= 0 && working ? this.towed * scale : this.dead || b.lock || working || b.sitting || (combatAnim && !mounted && anim !== 'walk' && !WALKING_POSE.has(anim)) ? 0 : moveSpeed;
     if (cp !== null && !working) {
       if (cp.mainHand !== null) main = cp.mainHand;
@@ -2355,17 +2430,18 @@ export class PlayerController implements PlayerApi {
     if (this.drawnWeapon && !working && main === 'none' && !this.dead) main = this.heldWeapon;
     if (this.drawnWeapon && !working && off === 'none' && !this.dead) off = this.heldShield;
     if (wd) {
-      const inHand = wd.out ? wd.t >= WIELD_SECONDS * WIELD_GRIP : wd.t < WIELD_SECONDS * (1 - WIELD_GRIP);
+      const inHand = wd.out ? wd.t >= wd.plan.grip : wd.t < wd.plan.grip;
       main = inHand ? wd.main : 'none';
-      off = (wd.out ? wd.t >= WIELD_SECONDS * 0.7 : wd.t < WIELD_SECONDS * 0.25) ? wd.off : 'none';
+      off = (wd.out ? wd.t >= wd.plan.shield : wd.t < wd.plan.shield) ? wd.off : 'none';
     }
     if (this.pouch) { main = 'none'; d.moveSpeed = moveSpeed; if (this.pouch.anim === 'pouch_bind') off = 'none'; }
     if (anim === 'walk' && b.turning && b.speed < 0.15 && !mounted && !working) d.moveSpeed = 0.7;
     // a lit torch: in his right hand while that is empty, in his left beside a weapon that leaves it free (the shield goes on his back)
     if (!working && !this.dead && carry === 'none' && !b.swim && this.sim.services.hero?.torchLit?.()) {
-      if (main === 'none' && !this.pouch) main = 'torch';
-      else if (off !== 'none' || !TWO_HANDS.has(main)) off = 'torch';
-    }
+      const q = this.torchAct, held: HeldItem = !q ? 'torch' : q.anim === 'torch_light' ? (q.t < 0.52 ? 'none' : q.t < 1.56 ? 'torch_unlit' : 'torch') : q.t < 0.55 ? 'none' : 'torch';
+      if (main === 'none' && !this.pouch) main = held;
+      else if (off !== 'none' || !TWO_HANDS.has(main)) off = held;
+    } else if (this.torchAct?.anim === 'torch_douse') { main = this.torchAct.t < 0.72 ? 'torch' : this.torchAct.t < 1.06 ? 'torch_unlit' : 'none'; if (off === 'torch') off = 'none'; }
     // what he has on his back between one end of a task and the other (sim/hero/bondage.ts)
     const load = !working && !this.dead && !mounted && !b.swim ? this.sim.services.hero?.bearing?.() : undefined;
     if (load) { carry = load; main = off = 'none'; if (anim === 'walk' || anim === 'run' || anim === 'sprint') anim = d.anim = load === 'bucket' ? anim : 'carry_walk'; }
@@ -2528,7 +2604,9 @@ export class PlayerController implements PlayerApi {
 
   /** Tents within a few steps: their canvas stops him (sim/wilds/tents.ts). */
   private tentsNear: ReadonlyArray<{ x: number; z: number; rot: number; level: number }> = [];
-  private readonly clothStop = (x0: number, z0: number, x1: number, z1: number): { x: number; z: number } | null => canvasStop(this.tentsNear, x0, z0, x1, z1, this.avatar.mounted ? 0.7 : 0.3);
+  private readonly clothStop = (x0: number, z0: number, x1: number, z1: number): { x: number; z: number } | null => (this.poles && this.sim.services.below?.poles?.(x0, z0, x1, z1, this.avatar.mounted ? 0.7 : 0.3)) || canvasStop(this.tentsNear, x0, z0, x1, z1, this.avatar.mounted ? 0.7 : 0.3);
+  /** A cage of poles stands somewhere (hero/caged.ts). */
+  private poles = false;
 
   private readonly firmStop = (x0: number, z0: number, p: { x: number; z: number }, r: number, y: number, dt: number): boolean => this.zone.firm!(x0, z0, p, r, y, dt);
 
@@ -2550,6 +2628,7 @@ export class PlayerController implements PlayerApi {
     t.stride = wilds?.packs?.stride();
     if (this.avatar.mounted) this.avatar.mounted.burden = wilds?.packs?.pace();
     this.tentsNear = wilds?.tents?.about(this.avatar.x, this.avatar.z) ?? [];
+    this.poles = !!this.sim.services.hero?.caged?.();
     // the weapon that comes out on G (a tool in the hand slot stays a tool)
     const main = inv.equipment.main;
     const good = main ? this.economy.good(parseItemKey(main).good) : undefined;

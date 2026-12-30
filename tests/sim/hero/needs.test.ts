@@ -53,20 +53,20 @@ describe('food and drink', () => {
     }
   });
 
-  it('the skin holds four drinks, and nobody eats or drinks for him', () => {
+  it('the skin holds twelve drinks, and nobody eats or drinks for him', () => {
     const { sim, hero, me, player } = rig('skin');
     const at = (id: string) => hero.barChoices!().find((q) => q.id === id)!;
     const still = (): void => { for (let i = 0; i < 60; i++) { sim.step(0.05); player.frame?.(0.05); } };
-    expect(at('drink:skin')).toMatchObject({ n: 4 });
+    expect(at('drink:skin')).toMatchObject({ n: 12 });
     me.needs.thirst = 0.25;
     expect(hero.useQuick!('drink:skin').ok).toBe(true);
     expect(me.needs.thirst).toBeCloseTo(0.75);
-    expect(at('drink:skin')).toMatchObject({ n: 3 });
+    expect(at('drink:skin')).toMatchObject({ n: 11 });
     still();
     // at a well it is filled again, thirsty or not
     expect(hero.skinShort!()).toBe(true);
     expect(hero.fillSkin!()).toBe(true);
-    expect(at('drink:skin')).toMatchObject({ n: 4 });
+    expect(at('drink:skin')).toMatchObject({ n: 12 });
     me.needs.hunger = 0.4; me.inventory.bread = 5;
     sim.advanceHours(2);
     expect(me.needs.hunger).toBeLessThan(0.4);
@@ -83,7 +83,10 @@ describe('the torch', () => {
     expect(torch()).toMatchObject({ icon: 'torch', n: 2, on: false });
     expect(hero.useQuick!('fire:torch').ok).toBe(true);
     expect(hero.torchLit!()).toBe(true);
+    // (it comes out of the pack, and is lit: two seconds and a little)
     player.frame?.(0.05); sim.step(0.05); player.frame?.(0.05);
+    expect(hands().mainHand).toBe('none');
+    for (let i = 0; i < 52; i++) { sim.step(0.05); player.frame?.(0.05); }
     expect(hands().mainHand).toBe('torch');
     player.setDrawn!(true);
     for (let i = 0; i < 40; i++) { sim.step(0.05); player.frame?.(0.05); }

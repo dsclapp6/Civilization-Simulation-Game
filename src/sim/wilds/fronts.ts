@@ -2,6 +2,7 @@
 // the gates of such a place sharpened stakes lie across the road, men stand to arms among them, no stranger is let in on the levy alone, and
 // now and then the other side is there: a band before the gate, fighting the men who have come out to it. He may go round, he may be set
 // upon with the rest, or he may take the city's side. Which places are at war is kept; the bands are not.
+import { formatMoney } from '../money';
 import { hash01, pointInPolygon } from '../../core/math';
 import type { WorldPropView } from '../../core/view';
 import type { Settlement } from '../../world/types';
@@ -241,7 +242,7 @@ export class Fronts {
         const pence = 8 + this.level(s) * 3;
         p.money += pence; this.sim.state.touch(p);
         this.sim.services.standing?.payToll?.(s.id);
-        this.notify('gain', `The gate held. ${pence} pence from the reeve of ${s.name}, and its people will not forget who stood there. The gate is open to you.`);
+        this.notify('gain', `The gate held. ${formatMoney(pence)} from the reeve of ${s.name}, and its people will not forget who stood there. The gate is open to you.`);
       } else if (m < 160) this.notify('info', held ? `The men of ${s.name} have held their gate.` : `The men of ${s.name} are beaten back behind their gate.`);
     }
     if ((f.done && f.t > 6 && m > 90) || m > GONE + 60) {

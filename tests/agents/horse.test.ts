@@ -77,8 +77,9 @@ describe('calling the horse', () => {
     expect(t).toBeLessThan(res.eta! * 2.2 + 10);
     expect(top).toBeLessThanOrEqual(HORSE_TROT * 1.25);
     expect(top).toBeGreaterThan(2.4);
-    expect(Math.hypot(h.x - body.x, h.z - body.z)).toBeLessThan(3.2);
-    expect(h.draw.anim).toBe('idle');
+    // (left to herself she puts her head down, and does not go far for it)
+    expect(Math.hypot(h.x - body.x, h.z - body.z)).toBeLessThan(6);
+    expect(['idle', 'graze', 'walk']).toContain(h.draw.anim);
   }, 90000);
 
   it('a horse stabled for the night comes in from the edge of sight, after the time its ride takes', () => {

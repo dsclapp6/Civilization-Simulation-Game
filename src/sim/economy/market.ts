@@ -6,6 +6,8 @@
 //  - every other good has an index price (base × local factor) and is sold by the shops and stalls
 //    the settlement has; what the player sells piles up as a glut that fades over days, so there is
 //    no money machine in selling a hundred sickles to one town.
+import { COINS_PER_PENNY } from '../money';
+import type { GoodDef } from './types';
 import { settleTrade } from '../../engine/kernels';
 import { hash01 } from '../../core/math';
 import { toDate } from '../../core/time';
@@ -232,6 +234,21 @@ export function postedPrice(E: Econ, sid: number, key: ItemKey, side: 'buy' | 's
 }
 
 const round3 = (v: number): number => Math.round(v * 1000) / 1000;
+
+/** What a plain one costs over a counter, in coins. */
+export function coinPriceOf(def: GoodDef): number { return def.coin ?? Math.max(1, Math.round(def.basePrice * COINS_PER_PENNY)); }
+
+/** The price a buyer sees, in whole coins (as pence): the board's price for a plain one, up and down with what is scarce or plentiful here. */
+export function counterPrice(E: Econ, sid: number, key: ItemKey, side: 'buy' | 'sell', spread = MARKET_SPREAD, factor = 1): number {
+  const def = GOODS[parseItemKey(key).good];
+  if (!def) return 0;
+  const base = basePriceOf(key), posted = postedPrice(E, sid, key, side, spread);
+  if (posted <= 0 || base <= 0) return 0;
+  const plain = coinPriceOf(def) * (base / def.basePrice), v = plain * Math.pow(posted / base, 0.6) * factor;
+  // (what they give is never more than what they ask, even for the smallest things)
+  if (side === 'sell') return Math.max(1, Math.floor(v + 0.15)) / COINS_PER_PENNY;
+  return Math.max(1, Math.round(v)) / COINS_PER_PENNY;
+}
 
 /** What the sellers of a manufactured good have piled up (positive: a glut that sags the price) or bought away (negative: a want that firms it). */
 export function glutFactor(E: Econ, sid: number, good: string): number {
@@ -460,7 +477,7 @@ export const MARKET_BUILDINGS: ReadonlySet<string> = new Set(['market_hall', 'ma
 
 /** What is sold over the board on a village green (sim/wilds/stalls.ts): food and drink, plain clothes, and the small things of the road. */
 export const VILLAGE_STALL: ReadonlySet<string> = new Set([
-  'bread', 'cheese', 'eggs', 'milk', 'meat', 'salt_meat', 'fish', 'vegetables', 'berries', 'apples', 'mushrooms', 'nuts', 'honey', 'ale', 'flour', 'salt', 'pottage', 'roast_meat',
+  'water', 'bread', 'cheese', 'eggs', 'milk', 'meat', 'salt_meat', 'fish', 'vegetables', 'berries', 'apples', 'mushrooms', 'nuts', 'honey', 'ale', 'flour', 'salt', 'pottage', 'roast_meat',
   'clothes', 'cloak', 'cloth', 'linen', 'wool', 'leather', 'firewood', 'tallow', 'candle', 'bandage', 'salve', 'torch', 'lockpick', 'arrow', 'dagger', 'pot', 'sack', 'basket',
 ]);
 
@@ -610,7 +627,7 @@ function tollFor(E: Econ, actor: Person, v: Venue, saleValue: number): number {
   if (home === E.marketFor(v.settlement)) return 0;
   const free = Math.min(1, perkTotal(actor, 'fee'));
   const base = Math.max(0.25, Math.min(3, saleValue * 0.03));
-  return Math.round(base * (1 - free) * 100) / 100;
+  return Math.round(base * (1 - free) * COINS_PER_PENNY) / COINS_PER_PENNY;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -643,15 +660,10 @@ function stockLine(E: Econ, v: Venue, key: ItemKey, actor: Person | null): Marke
     }
   }
   const ref = basePriceOf(keyOf(good, q));
-  let buy = sellsIt ? postedPrice(E, v.settlement, key, 'buy', v.spread) : 0;
-  let sell = buysIt ? postedPrice(E, v.settlement, key, 'sell', v.spread) : 0;
+  const buy = sellsIt ? counterPrice(E, v.settlement, key, 'buy', v.spread, (trade && spare ? spare.factor : 1) * (actor ? 1 - edgeOf(E, actor, v, 'buy', good) : 1)) : 0;
+  let sell = buysIt ? counterPrice(E, v.settlement, key, 'sell', v.spread, (wants ? wants.factor : 1) * (actor ? 1 + edgeOf(E, actor, v, 'sell', good) : 1)) : 0;
+  if (buy > 0 && !wants) sell = Math.min(buy, sell);
   if (!sellsIt) stock = 0;
-  if (trade && spare) buy = round3(buy * spare.factor);
-  if (wants && sell > 0) sell = round3(sell * wants.factor);
-  if (actor) {
-    if (buy > 0) buy = round3(buy * (1 - edgeOf(E, actor, v, 'buy', good)));
-    if (sell > 0) sell = round3(sell * (1 + edgeOf(E, actor, v, 'sell', good)));
-  }
   const trend = ref > 0 ? Math.max(-1, Math.min(1, midPrice(E, v.settlement, good) * (basePriceOf(key) / def.basePrice) / ref - 1)) : 0;
   const line: MarketLine = { key, good: def, quality: q, buy, sell, stock: Math.round(stock * 10) / 10, trend: Math.round(trend * 100) / 100 };
   if (Math.abs(plenty) >= 0.2) line.plenty = plenty;
@@ -660,7 +672,7 @@ function stockLine(E: Econ, v: Venue, key: ItemKey, actor: Person | null): Marke
 }
 
 /** Small things for the road that are never out of stock, however far from where they are made. */
-const EVERYWHERE: ReadonlySet<string> = new Set(['torch', 'lockpick', 'bandage', 'salve', 'arrow', 'bolt', 'flour', 'sack', 'basket', 'bucket', 'pot']);
+const EVERYWHERE: ReadonlySet<string> = new Set(['water', 'berries', 'apples', 'pottage', 'torch', 'lockpick', 'bandage', 'salve', 'arrow', 'bolt', 'flour', 'sack', 'basket', 'bucket', 'pot']);
 
 /** The lines (what the partner sells and buys) for a market, shop or trader, priced for `actor`. */
 export function partnerLines(E: Econ, partner: TradePartnerRef, actor: Person | null): MarketLine[] {
@@ -724,9 +736,14 @@ export function marketView(E: Econ, settlement: number, actor: Person | null): M
   };
 }
 
+/** Why nobody deals there now (null: they do). */
+export function shutNow(E: Econ, partner: TradePartnerRef): string | null { const v = venueOf(E, partner); return v ? isOpen(E, v) : null; }
+
 function isOpen(E: Econ, v: Venue): string | null {
   const day = E.day;
   const part = dayPart(day);
+  // (a village's boards are up from first light to dark, holy day or not: people eat every day)
+  if (v.isMarket && v.sells) return part === 'night' ? 'The boards are shut for the night. Come back when it is light' : null;
   if (isHolyDay(day) && v.isMarket) return 'The market is closed on the holy day';
   if (part === 'night') return 'Everyone is asleep';
   if (v.isMarket && (part === 'dawn' || part === 'dusk')) return 'The stalls are not open now';
@@ -757,7 +774,7 @@ export function quoteTrade(E: Econ, actorId: number, partner: TradePartnerRef, l
       if (line.buy <= 0 || (v.sells && !v.sells.has(good))) { reason = reason ?? `${def.name} is not sold here`; continue; }
       if (line.stock + 1e-6 < l.qty) { reason = reason ?? `Only ${line.stock} ${def.unit} on offer`; continue; }
       if (def.category === 'livestock' && !E.hhOf(actor)?.head) { reason = reason ?? 'Only a household head can keep animals'; continue; }
-      const total = round2(line.buy * l.qty);
+      const total = round3(line.buy * l.qty);
       out.push({ ...l, unitPrice: line.buy, total });
       spend += total;
       weightIn += weightOf(l.key, l.qty);
@@ -770,7 +787,7 @@ export function quoteTrade(E: Econ, actorId: number, partner: TradePartnerRef, l
       let unit = barter ? round3(line.sell * (1 + BARTER_EDGE)) : line.sell;
       if (unit <= 0) unit = round3(basePriceOf(l.key) * 0.4);
       if (def.category === 'livestock' && E.hhOf(actor)?.head !== actor.id) { reason = reason ?? 'Those animals are not yours to sell'; continue; }
-      const total = round2(unit * q);
+      const total = round3(unit * q);
       given.set(l.key, (given.get(l.key) ?? 0) + q);
       out.push({ ...l, unitPrice: unit, total });
       gain += total;
@@ -779,7 +796,7 @@ export function quoteTrade(E: Econ, actorId: number, partner: TradePartnerRef, l
     }
   }
   const toll = tollFor(E, actor, v, saleValue);
-  const money = round2(spend + toll - gain);
+  const money = round3(spend + toll - gain);
   const closed = isOpen(E, v);
   if (!reason && closed) reason = closed;
   if (!reason && money > 0 && !E.canAfford(actor, money, true)) reason = `You need ${pd(money)}`;
@@ -845,12 +862,12 @@ export function doTrade(E: Econ, actorId: number, partner: TradePartnerRef, line
   if (quote.money > 0) {
     E.spend(actor, quote.money, label, true);
     if (v.payer) E.credit(v.payer, quote.money);
-    else if (them) { them.money = round2(them.money + quote.money); E.state.touch(them); }
+    else if (them) { them.money = round3(them.money + quote.money); E.state.touch(them); }
   } else if (quote.money < 0) {
     E.earn(actor, -quote.money, label);
     // (from their own pocket first, when it is an ordinary person)
     let owed = -quote.money;
-    if (them) { const own = Math.min(them.money, owed); them.money = round2(them.money - own); owed -= own; E.state.touch(them); }
+    if (them) { const own = Math.min(them.money, owed); them.money = round3(them.money - own); owed -= own; E.state.touch(them); }
     if (v.payer) E.debit(v.payer, owed);
   }
   // a fair bargain is remembered; one who brought bread to a hungry house is remembered longer
@@ -866,12 +883,12 @@ export function doTrade(E: Econ, actorId: number, partner: TradePartnerRef, line
 export function apiPrice(E: Econ, settlement: number, key: ItemKey, side: 'buy' | 'sell'): number {
   const s = E.settlementById.get(settlement);
   const spread = s?.market ? MARKET_SPREAD : STALL_SPREAD;
-  return postedPrice(E, settlement, key, side, spread);
+  return counterPrice(E, settlement, key, side, spread);
 }
 
 /** Estimated value of a stack at the nearest market (pence, whole stack), for the inventory. */
 export function stackValue(E: Econ, settlement: number, key: ItemKey, qty: number): number {
-  return round2(postedPrice(E, settlement, key, 'sell', MARKET_SPREAD) * qty);
+  return round3(counterPrice(E, settlement, key, 'sell', MARKET_SPREAD) * qty);
 }
 
 export { isHolyDay };

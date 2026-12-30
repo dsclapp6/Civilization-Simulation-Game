@@ -49,6 +49,8 @@ The tale is the same for all three callings, but the trials are your own (`by` i
 - **On the march.** The days pass on the road; if night falls first you make camp, and **Z** sleeps until first light. Before the
   walls the host forms up at a gate it can reach. Your men go in by themselves; you need give no orders, but you can (**C**, or
   4 to 8).
+- **The war map.** In *The Battle at the Ford* the captain hands you the map of the march: **C** opens it from then on, whatever your level, and calling out your lord's men is a step of that chapter. In
+  *Captain of the March* the friendly lords send theirs as well, and you send a host somewhere (docs/WAR.md §The war map).
 - **When it is over** you are free to go where you like. Nobody calls you a deserter for leaving a war that is won.
 
 ## The main tale

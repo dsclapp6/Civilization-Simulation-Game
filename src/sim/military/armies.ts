@@ -358,7 +358,7 @@ export function marchHour(M: Mil, a: Army): boolean {
   const plan = planFor(M, a);
   if (!plan || !a.target) return true;
   const fed = a.supplies > 0 ? 1 : 0.6;
-  const speed = speedOf(a) * (0.7 + 0.3 * a.morale) * fed;
+  const speed = speedOf(a) * (0.7 + 0.3 * a.morale) * fed * (a.pace ?? 1);
   // pace at the current position
   sampleRoute(plan, a.progress, scratch);
   a.progress += (speed * scratch.pace) / 24;

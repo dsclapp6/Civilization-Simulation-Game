@@ -62,14 +62,15 @@ export class Nights {
     const at = this.deps.zone?.nav.interiorAt?.(b.x, b.z, b.y) ?? -1;
     const make = (kind: BerthKind, risk: number): Berth => { const r = clamp(risk, 0, 0.92); return { kind, label: NAME[kind], rest: REST[kind], risk: r, word: riskWord(r), why }; };
     const s = w.settlementAt(b.x, b.z), foot = s ? footing(this.sim, s.id) : 'neutral';
-    const cold = foot === 'enemy' || foot === 'wanted';
+    // (among his own people, and where he is liked, nobody puts a boot in the ribs of a man asleep: they step round him)
+    const cold = foot === 'enemy' || foot === 'wanted', home = foot === 'ours' || foot === 'friend';
     if (at >= 0) {
       if (this.paid && this.paid.building === at && this.paid.until > this.sim.absDay) { why.push('The door is barred for the night'); return make('inn', cold ? 0.1 : 0); }
       const q = this.sim.state.buildings.get(at);
       const mine = !!q && ((!!q.household && q.household === me.household) || q.id === this.sim.state.households.get(me.household)?.home || q.settlement === this.sim.services.hero?.save?.()?.home);
       if (mine) { why.push('A roof and a shut door'); return make('bed', cold ? 0.12 : 0); }
       why.push(cold ? 'They are looking for you here' : 'It is not your roof');
-      return make('indoors', cold ? 0.5 : 0.08);
+      return make('indoors', cold ? 0.5 : home ? 0 : 0.08);
     }
     let kind: BerthKind = 'ground';
     const fire = this.camps.own().find((f) => Math.hypot(f.x - b.x, f.z - b.z) < 9);
@@ -78,6 +79,7 @@ export class Nights {
     else if (fire) kind = 'fire';
     if (s) {
       if (cold) { why.push(`They are looking for you in ${s.name}`); return make(kind, 0.75); }
+      if (home) { why.push(`They know you in ${s.name}`); return make(kind, 0); }
       why.push(`The watch of ${s.name} goes by`);
       return make(kind, 0.1);
     }
@@ -137,6 +139,9 @@ export class Nights {
     this.sim.dispatch({ type: 'cancelSkip' });
     const rng = this.sim.rng('nights'), at = this.deps.player?.body();
     const s = at ? this.sim.world.settlementAt(at.x, at.z) : null;
+    // (a stranger asleep in the street is moved on, not cut down)
+    const foot = s ? footing(this.sim, s.id) : 'neutral';
+    if (s && foot !== 'enemy' && foot !== 'wanted') { this.notify('warn', `A lantern in your face: the watch of ${s.name}. "Not here, friend. There is an inn, or there is the road."`); return; }
     const raid = this.raiders.fall(s
       ? { kind: 'watch', n: rng.int(2, 3), career: 'soldier', arms: ['sword', 'spear'], from: s.id, dist: inside ? 5 : 9 }
       : { kind: 'robbers', n: rng.int(1, 3), dist: 8 });

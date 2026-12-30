@@ -3,6 +3,7 @@
 // few for the threat, works standing idle, fields with no crop named at sowing time, no research under way, a thin treasury, a place in
 // want, a petition from a vassal. Each opens the page where it is decided (the ruler's seat on its page, the build page, battle command,
 // politics). Dangers come first and glow. Pure: reads the game's services, draws nothing (tests/ui/agenda.test.ts).
+import { formatMoney } from '../../sim/money';
 import { toDate } from '../../core/time';
 import type { GameServices } from '../types';
 import type { IconName } from './icons';
@@ -21,7 +22,7 @@ export interface AgendaItem {
 const seat = (page?: string): PanelRequest => ({ panel: 'ext', name: 'ruler', ...(page ? { data: { page } } : {}) });
 const TONE_ORDER = { danger: 0, warn: 1, info: 2 } as const;
 
-const coins = (d: number): string => (d >= 240 ? `£${Math.floor(d / 240)}` : d >= 12 ? `${Math.floor(d / 12)}s` : `${Math.round(d)}d`);
+const coins = (d: number): string => formatMoney(d);
 const men = (troops: Readonly<Record<string, number>>): number => Object.values(troops).reduce((s, n) => s + n, 0);
 
 interface Forces { retinue?: number; garrison?: number; afield?: number }

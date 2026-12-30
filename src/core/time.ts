@@ -23,7 +23,7 @@ export const SPEEDS = [1, 3, 8, SLOW_SPEED] as const;
 export type Speed = (typeof SPEEDS)[number];
 
 /** Fast speeds are refused when a hostile is this close to the player (m). */
-export const FAST_SPEED_HOSTILE_RADIUS = 150;
+export const FAST_SPEED_HOSTILE_RADIUS = 70;
 
 export type Season = 0 | 1 | 2 | 3;
 export const SEASON_NAMES = ['Spring', 'Summer', 'Autumn', 'Winter'] as const;

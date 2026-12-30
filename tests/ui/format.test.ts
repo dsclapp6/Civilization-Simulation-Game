@@ -113,13 +113,14 @@ describe('numbers and words', () => {
     expect(personWord('f', 70)).toBe('old woman');
   });
 
-  it('shows money as pounds, shillings and pence', () => {
-    expect(formatMoney(0)).toBe('0d');
-    expect(formatMoney(14)).toBe('1s 2d');
-    expect(formatMoney(240 + 36 + 5)).toBe('£1 3s 5d');
+  it('shows money as coins, eight to the penny of the books', () => {
+    expect(formatMoney(0)).toBe('0 coins');
+    expect(formatMoney(0.125)).toBe('1 coin');
+    expect(formatMoney(14)).toBe('112 coins');
+    expect(formatMoney(240 + 36 + 5)).toBe('2,248 coins');
     // the price of one small thing: never nothing
-    expect(unitPrice(0.08)).toBe('3 for ¼d');
+    expect(unitPrice(0.08)).toBe('1 coin');
     expect(unitPrice(0.5)).toBe(formatMoney(0.5));
-    expect(unitPrice(14)).toBe('1s 2d');
+    expect(unitPrice(14)).toBe('112 coins');
   });
 });

@@ -11,7 +11,7 @@ import type { GameServices, UiHost } from '../types';
 export interface NavMarker {
   id: string;
   /** 'quest' and 'turnin' (civilization pass): a person with a gold "!" over their head, or a silver "?" (CIV §1). */
-  kind: WorldMarker['kind'] | 'church' | 'market' | 'pin' | 'quest' | 'turnin';
+  kind: WorldMarker['kind'] | 'church' | 'market' | 'pin' | 'quest' | 'turnin' | 'gear';
   x: number;
   z: number;
   /** Height for projecting to the screen. */
@@ -25,7 +25,7 @@ export interface NavMarker {
 }
 
 export const COLOR = {
-  objective: 0xf2c14e, home: 0x6fbf73, work: 0x6fa8dc, person: 0xe0705a, place: 0xb7a6e8, church: 0xf4efe0, market: 0xe6a35a, pin: 0x7fd0d8,
+  objective: 0xf2c14e, home: 0x6fbf73, work: 0x6fa8dc, person: 0xe0705a, place: 0xb7a6e8, church: 0xf4efe0, market: 0xe6a35a, pin: 0x7fd0d8, gear: 0xff9a3c,
   quest: MARK_COLOR.quest, turnin: MARK_COLOR.turnin,
 };
 
@@ -86,6 +86,9 @@ export class NavState {
     // the host is forming up: his place in the line before anything else
     const line = (sim.services.combat as { siegeStatus?(): { muster?: { x: number; z: number; there: boolean } } | null } | undefined)?.siegeStatus?.()?.muster;
     if (line && !line.there) this.push('muster', 'objective', line.x, line.z, sim.world.heightAt(line.x, line.z) + 2.2, 'Your place in the line', COLOR.objective, true);
+    // what was taken off him: where it lies, from the moment he is behind the bars until it is on his back again
+    const gear = sim.services.below?.gear?.();
+    if (gear) this.push('gear', 'gear', gear.x, gear.z, gear.y, gear.label, COLOR.gear, false);
     let haveHome = false, haveWork = false;
     const src = sim.view.worldMarkers?.();
     if (src) {

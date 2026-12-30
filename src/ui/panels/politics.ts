@@ -230,7 +230,7 @@ export function politicsPanel(ctx: PanelCtx, startTab: Tab | undefined): UiPanel
         const can = api.canStand(p.id, s.office, s.place);
         const cy = standing;
         if (cy) {
-          actions.push(button('Give ale (6d)', { size: 'small', icon: 'cup', tip: 'A little generosity moves votes — and invites talk', onClick: () => { const r = api.bribe(p.id, s.office, s.place, 6); say(r.ok, 'The ale flows; the electors remember.', r.reason); render(); } }));
+          actions.push(button('Give ale (48 coins)', { size: 'small', icon: 'cup', tip: 'A little generosity moves votes — and invites talk', onClick: () => { const r = api.bribe(p.id, s.office, s.place, 6); say(r.ok, 'The ale flows; the electors remember.', r.reason); render(); } }));
           actions.push(button('Withdraw', { size: 'small', onClick: () => { api.withdraw(p.id, s.office, s.place); render(); } }));
         } else actions.push(button('Stand for it', { size: 'small', variant: 'primary', icon: 'hand', disabled: !can.ok, tip: can.ok ? undefined : can.reason, onClick: () => { const r = api.stand(p.id, s.office, s.place); say(r.ok, 'You are a candidate.', r.reason); render(); } }));
       } else if (s.patron === p.id) {

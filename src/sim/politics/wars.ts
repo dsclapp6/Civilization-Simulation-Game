@@ -2,6 +2,7 @@
 // military, sieges and occupation — or an abstract campaign when no military is installed), how they
 // end (peace terms move titles, set tribute, make vassals) and what they leave behind (truces,
 // grievances, claims kept by the deposed).
+import { formatMoney } from '../money';
 import { dist2 } from '../../core/math';
 import { killPerson } from '../succession';
 import { ageYears, fullName, TITLE_RANK, type HouseId, type Person, type PersonId, type Title, type TitleId } from '../state';
@@ -436,7 +437,7 @@ export class Wars {
       const taken = c.transferMoney(house, captor, income);
       const cp = c.headOf(captor);
       if (cp) c.sim.events.emit('captured', { captive: head.id, captor: cp.id, ransom: taken });
-      if (c.isPlayerHouse(house) || c.isPlayerHouse(captor)) c.log('ransom', `${fullName(head)} was taken in the field and ransomed for ${taken}d.`, [head.id]);
+      if (c.isPlayerHouse(house) || c.isPlayerHouse(captor)) c.log('ransom', `${fullName(head)} was taken in the field and ransomed for ${formatMoney(taken)}.`, [head.id]);
       return;
     }
     if (combat) {
@@ -510,7 +511,7 @@ export class Wars {
       const taken = family[Math.floor(rng.next() * family.length)];
       const ransom = c.transferMoney(targetHouse, raider, Math.round(c.purseOf(targetHouse) * 0.12));
       c.sim.events.emit('captured', { captive: taken.id, captor: rh.id, ransom });
-      if (c.isPlayerHouse(targetHouse) || c.isPlayerHouse(raider)) c.log('ransom', `${fullName(taken)} was carried off by raiders of ${c.houseLabel(raider)} and ransomed for ${ransom}d.`, [taken.id]);
+      if (c.isPlayerHouse(targetHouse) || c.isPlayerHouse(raider)) c.log('ransom', `${fullName(taken)} was carried off by raiders of ${c.houseLabel(raider)} and ransomed for ${formatMoney(ransom)}.`, [taken.id]);
       captives = 1;
     }
     c.sim.events.emit('raid', { settlement: sid, raider, burned, stolen: Math.round(stolen), captives });

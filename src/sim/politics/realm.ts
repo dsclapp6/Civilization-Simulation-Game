@@ -1,6 +1,7 @@
 // Realm-level machinery: coalitions against whoever grows too strong (SPEC §15), vassals' duties
 // (oaths on succession, aids, opinion of the liege), the run-start difficulty effect, and the
 // union of crowns by marriage and inheritance.
+import { formatMoney } from '../money';
 import { DAYS_PER_YEAR } from '../../core/time';
 import { TITLE_RANK, type HouseId } from '../state';
 import { clamp, type PoliticsCore, YEAR } from './core';
@@ -128,7 +129,7 @@ export class Realms {
       if (rate > 0 && !c.isPlayerHouse(v)) c.transferMoney(v, l, Math.round(c.purseOf(v) * rate));
       else if (rate > 0 && c.isPlayerHouse(v)) {
         const paid = c.transferMoney(v, l, Math.round(c.purseOf(v) * rate));
-        if (paid > 0) c.notify(`You pay your yearly aid of ${paid}d to ${c.houseLabel(l)}.`, 'info');
+        if (paid > 0) c.notify(`You pay your yearly aid of ${formatMoney(paid)} to ${c.houseLabel(l)}.`, 'info');
       }
       this.feelings(v, l);
     }

@@ -166,6 +166,8 @@ export async function buildSession(sim: Simulation, o: SessionOptions): Promise<
     march: (lord, target) => planAttack(sim, campaign, lord, target),
     // the story's last act: the hero's own house marches under his banner (docs/STORY.md)
     inField: () => campaign.phase !== null,
+    rideWith: (army) => campaign.rideWith(army),
+    riding: () => (campaign.phase !== null ? campaign.army : 0),
     marchOwn: (lord, target, size) => planAttack(sim, campaign, lord, target, { armyTo: size }),
   });
   // owner's pass (Dec 2026): what each place thinks of the player, and the open country: berries, game, travellers, gate tolls

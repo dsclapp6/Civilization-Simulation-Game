@@ -1,5 +1,5 @@
 // The body in deep water (docs/HERO.md §Swimming): it floats with its head out, dives at a press of the dodge key and swims where the
-// view looks, holds its breath below, and is soon worn out in mail. A horse does not swim. Pure over the nav, like body.ts.
+// view looks, holds its breath below, and is soon worn out in mail. A horse wades and swims with her rider on her (body.ts). Pure over the nav, like body.ts.
 import { angleDiff, clamp } from '../core/math';
 import type { MoveResult, NavApi } from '../agents/types';
 import type { BodyEnv, BodyState } from './body';
@@ -22,8 +22,10 @@ export interface SwimState {
 }
 
 /** Water this deep takes him off his feet, and this shallow lets him stand again (m). */
-export const SWIM_IN = 1.3;
-export const SWIM_OUT = 1.12;
+export const SWIM_IN = 1.45;
+export const SWIM_OUT = 1.28;
+/** A horse swims when it is deeper than this: her back is awash and her rider wet to the thigh (m). */
+export const HORSE_FLOATS = 1.35;
 /** There is no diving in less than this. */
 export const DIVE_MIN = 1.9;
 const SPEED = 1.55, FAST = 2.7;

@@ -417,7 +417,7 @@ function apprenticeBout(E: Econ, p: Person, d: ApprenticeData): ActionOutcome {
   let message = `${task.name}: the master nods.`;
   const r = E.rng('apprentice').next();
   if (r < 0.1) { giveXpSkill(E, p, skill, 14); message = 'The master shows you a trick of the trade.'; gains.push({ label: 'A lesson', ref: skill }); }
-  else if (r < 0.14) { E.earn(p, 1, 'A tip from the master'); message = 'The master tosses you a penny for a job well done.'; gains.push({ label: 'A penny', amount: 1, ref: 'money' }); }
+  else if (r < 0.14) { E.earn(p, 1, 'A tip from the master'); message = 'The master tosses you a few coins for a job well done.'; gains.push({ label: 'A tip', amount: 1, ref: 'money' }); }
   return { ok: true, message, gains };
 }
 
@@ -546,7 +546,7 @@ function woodWork(E: Econ, p: Person, d: WoodData): ActionOutcome {
     boutDone(E, p, { skill: 'woodcutting', xp: 9, heavy: 1, bouts: 3 });
     wearOut(E, p, axe, 0.02 * 3, 'woodcutting');
     if (illegal && E.rng('woodward').next() < Math.max(0.1, 0.4 - perkSum(p, 'woodcutting', 'fine') * 0.4)) {
-      E.sim.events.emit('notify', { kind: 'warn', text: 'The woodward saw you fell a tree without leave: a fine of 6d.', person: p.id });
+      E.sim.events.emit('notify', { kind: 'warn', text: 'The woodward saw you fell a tree without leave: a fine of 48 coins.', person: p.id });
       addFine(E, p, 6, "Felling a lord's tree without leave", E.lordOf(p.settlement)?.person.id ?? 0);
     }
     gains.push({ label: 'Woodcutting', ref: 'woodcutting' });

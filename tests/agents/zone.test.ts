@@ -361,8 +361,8 @@ describe('animals', () => {
     for (const w of wolves) expect(w.hostile).toBe(true);
     expect(sim.hostileNear()).toBe(true);
     expect(sim.dispatch({ type: 'setSpeed', speed: 8 }).ok).toBe(false);
-    // and they keep their distance
-    for (const w of wolves) expect(Math.hypot(w.x - focus.x, w.z - focus.z)).toBeGreaterThan(20);
+    // and they come in on him, they do not run
+    expect(Math.min(...wolves.map((w) => Math.hypot(w.x - focus.x, w.z - focus.z)))).toBeLessThan(40);
     zone.sched.forceWeather({ rain: 0, snow: 0, temperature: 14 });
     void world;
   });

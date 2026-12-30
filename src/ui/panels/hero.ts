@@ -20,6 +20,7 @@ import type { PanelCtx, UiPanel } from '../app/panel';
 import { panelOf } from './base';
 import { bagView, type BagView } from './inventory';
 import { TREE_H, TREE_W, nodeIcon, treeBackdrop, treePlan } from './skillTree';
+import { keyLabel } from '../core/controls';
 import { registerPanel } from './extRegistry';
 
 export const HERO_PANEL = 'hero';
@@ -486,7 +487,7 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
         why ? h('p.mu-small.mu-bad', null, why) : null),
       path ? h('p.mu-small.mu-dim.mu-ital', null, path.blurb) : null,
       h('p.mu-small.mu-dim', null, v.peak ? `You follow the ${paths.find((p) => p.id === v.peak)?.name} path: the others are closed from tier 3 on.` : 'Tiers 1 and 2 of every path are open to you. From tier 3 on you follow one path only.'),
-      button('Unlearn everything', { size: 'small', icon: 'refresh', variant: 'ghost', disabled: !v.here.abbey, tip: v.here.abbey ? 'A night\'s vigil, 20d a level' : 'At a church or an abbey, 20d a level', onClick: () => say(hero!.respec()) }));
+      button('Unlearn everything', { size: 'small', icon: 'refresh', variant: 'ghost', disabled: !v.here.abbey, tip: v.here.abbey ? 'A night\'s vigil, 160 coins a level' : 'At a church or an abbey, 160 coins a level', onClick: () => say(hero!.respec()) }));
     return [h('div.mu-streewrap', null, h('div.mu-stree-main', null, stage), side)];
   };
 
@@ -654,6 +655,10 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
     const w = v.war;
     const out: HTMLElement[] = [];
     const toOwn = Math.max(0, w.ownFrom - w.conquests), alone = !!v.liege && v.liege.id === sim.state.run.playerId;
+    const open = hero!.command.open();
+    out.push(h('div.mu-row', { style: { gap: '10px', marginBottom: '6px' } },
+      button('The war map', { variant: 'primary', icon: 'swords', disabled: !open, onClick: () => { ctx.close(); ctx.open({ panel: 'ext', name: 'warmap' }); } }),
+      h('span.mu-small.mu-ink2', null, open ? `Call out hosts and send them (${keyLabel('KeyC')}).` : hero!.command.view()?.why ?? '')));
     out.push(heading('Conquests', 'castle'), h('div.mu-card', { style: { padding: '8px 12px' } },
       h('div', null, h('b', null, `${w.conquests} place${w.conquests === 1 ? '' : 's'} taken`), alone ? '.' : ` with your lord's host.`),
       h('div.mu-small.mu-ink2', null, alone ? 'You serve nobody. Every place your host takes is yours, and its men with it.' : toOwn > 1
@@ -715,6 +720,7 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
       if (v.war.company) out.push(button(`Keep ${v.war.company.name} longer`, { size: 'small', onClick: () => say(hero!.engage(-1)) }));
     }
     out.push(heading(`Your men (${m.men.length} of ${m.cap})`, 'users'));
+    out.push(h('p.mu-small.mu-ink2', null, 'Hired men get better when you pay for their drill, one level a day. True companions cannot be bought: at most four ever come, for the deeds you do, and they rise as you rise.'));
     if (!m.men.length && !v.war.company) out.push(empty('Nobody yet. In a tavern or an alehouse the lord\'s men can be hired for a week, or for good.', { icon: 'users' }));
     if (m.men.length > 1) {
       const some = (st: string): boolean => m.men.some((x) => x.state === st && (st === 'with' || x.near));
@@ -722,10 +728,11 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
         button('All stay here', { size: 'small', disabled: !some('with'), onClick: () => say(hero!.order('all', 'stay')) }),
         button('All follow me', { size: 'small', disabled: !some('stay'), onClick: () => say(hero!.order('all', 'follow')) })));
     }
-    for (const x of m.men) out.push(row(x.kind === 'archer' ? 'hunting' : 'swords', x.name, `${x.kind}, level ${x.level}`, `${x.where[0].toUpperCase()}${x.where.slice(1)} · ${x.terms}${x.hurt > 10 ? ` · hurt (${x.hurt}%)` : ''}`,
+    for (const x of [...m.men].sort((a, b) => Number(b.friend) - Number(a.friend))) out.push(row(x.friend ? 'crown' : x.kind === 'archer' ? 'hunting' : 'swords', x.name, `${x.friend ? 'companion, ' : ''}${x.kind}, level ${x.level}`, `${x.where[0].toUpperCase()}${x.where.slice(1)} · ${x.terms}${x.hurt > 10 ? ` · hurt (${x.hurt}%)` : ''}`,
       x.state === 'with' ? button('Stay here', { size: 'small', onClick: () => say(hero!.order(x.id, 'stay')) })
         : x.state === 'stay' && x.near ? button('Follow me', { size: 'small', variant: 'primary', onClick: () => say(hero!.order(x.id, 'follow')) })
           : x.call ? button(`Call him here · ${formatMoney(x.call)}`, { size: 'small', icon: 'scroll', disabled: v.money < x.call, tip: 'A pigeon, and his food and drink for the way', onClick: () => say(hero!.pigeon(x.id, 'here')) }) : null,
+      x.friend ? null : button(`Drill · ${formatMoney(x.drill)}`, { size: 'small', disabled: !!x.whyDrill, tip: x.whyDrill ?? 'A day with an old sergeant: he goes up a level', onClick: () => say(hero!.drill(x.id)) }),
       button('Let go', { size: 'small', variant: 'ghost', tip: 'He goes his way', onClick: () => say(hero!.order(x.id, 'part')) })));
     if (m.calls.length) {
       if (!m.calls.some((c) => c.dest === sendTo)) sendTo = m.calls[0].dest;
@@ -756,7 +763,7 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
     const send = (label: string, run: () => { ok: boolean; reason?: string; message?: string }, off?: string | null): HTMLElement => button(label, { size: 'small', variant: 'primary', disabled: !!(p.why ?? off), tip: p.why ?? off ?? undefined, onClick: () => say(run()) });
     out.push(heading('Send a bird', 'scroll'));
     out.push(row('box', `Your cage: ${p.cage} bird${p.cage === 1 ? '' : 's'}`, p.house ? `You stand at the birds of ${p.house}: send as many as you like, and take some with you.` : 'From here one goes out of the cage. At a dovecote or a tavern they are to be had.',
-      p.house ? button('Take one · 1d', { size: 'small', disabled: p.cage >= 3 || v.money < 1, onClick: () => say(hero!.post.buy()) }) : null));
+      p.house ? button('Take one · 8 coins', { size: 'small', disabled: p.cage >= 3 || v.money < 1, onClick: () => say(hero!.post.buy()) }) : null));
     if (p.raid && !p.raid.ready) out.push(row('castle', `To ${p.raid.home}`, `Men of ${p.raid.foe} are coming${p.raid.in > 0 ? `, in about ${Math.max(1, Math.round(p.raid.in * 24))} hours` : ''}. Tell them to bar the gate.`, send('Warn them', () => hero!.post.write('ready'))));
     for (const q of p.prices) out.push(row('coin', `To the reeve of ${q.name}`, `${formatMoney(q.pence)} on your head, for ${q.days} day${q.days === 1 ? '' : 's'} more. Pay it, and nobody comes for you.`, send(`Pay ${formatMoney(q.pence)}`, () => hero!.post.write('pay', q.sid), v.money < q.pence ? 'Your purse is too light.' : null)));
     if (v.war.retinue > 0) out.push(row('users', 'To your men', 'Tell those you left elsewhere where to meet you.', button('Who, and where', { size: 'small', onClick: () => { tab = 'men'; render(); } })));
@@ -770,7 +777,7 @@ export function heroPanel(ctx: PanelCtx, req: { data?: unknown }): UiPanel {
 
   // owner's pass: only the pages that have something on them; upgrades stand under the skills, the war and the market when there is one
   const first = hero?.view();
-  const showWar = !!first && (tab === 'war' || first.war.conquests > 0 || first.war.held.length > 0 || first.war.tide.word.length > 0 || !!first.story?.buttons.length);
+  const showWar = !!first && (tab === 'war' || !!hero?.command.open() || first.war.conquests > 0 || first.war.held.length > 0 || first.war.tide.word.length > 0 || !!first.story?.buttons.length);
   const showMen = !!first && (tab === 'men' || first.war.retinue > 0 || !!first.war.company);
   const tabBar = tabs([
     { id: 'story', label: 'Story', icon: 'book', tip: 'The tale: chapters, side quests, the chronicle' },

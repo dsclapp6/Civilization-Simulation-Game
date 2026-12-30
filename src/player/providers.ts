@@ -1,6 +1,7 @@
 // The player module's own verbs (SPEC §22, ARCHITECTURE §4b): mount and dismount the household's horse,
 // sleep until dawn at the home door, rest or wait (opens the rest panel), sit down, follow a person, and
 // the choices of a road encounter. Registered on `sim.actions` like any other provider.
+import { formatMoney } from '../sim/money';
 import type { ZoneApi } from '../agents/types';
 import { isNight } from '../core/time';
 import type { ActionOption, ActionOutcome, ActionProvider, TargetRef } from '../sim/actions';
@@ -78,8 +79,8 @@ export function createPlayerProvider(host: ProviderHost): ActionProvider {
             const hire = a.livery ? host.liveryHire?.(a.id) ?? null : null;
             if (hire && !hire.hired) {
               out.push(opt({
-                id: 'hire', label: `Hire this horse · ${hire.price}d`, category: 'trade', target, priority: 9, range: 3.5,
-                enabled: hire.canPay, reason: hire.canPay ? undefined : `Hire costs ${hire.price}d, and your purse is short.`,
+                id: 'hire', label: `Hire this horse · ${formatMoney(hire.price)}`, category: 'trade', target, priority: 9, range: 3.5,
+                enabled: hire.canPay, reason: hire.canPay ? undefined : `Hire costs ${formatMoney(hire.price)}, and your purse is short.`,
                 preview: 'Yours to ride for two days; then she goes back to the stable',
               }));
             }

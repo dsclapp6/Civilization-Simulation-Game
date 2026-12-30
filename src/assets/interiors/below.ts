@@ -156,11 +156,15 @@ export function dungeonPlan(great: boolean): InteriorPlan {
   b.furn('weapon_rack', g0 + 6.0, rz0 + 0.3, 1.8, 0.45, 1.7);
   b.furn('bunk', g0 + 1.4, rz0 + 0.65, 2.1, 0.9, 1.7);
   b.furn('chest', s0 - 1.1, rz0 + 0.55, 1.15, 0.65, 0.72);
+  // the prisoners' bench: what was taken off whoever is in the first cell lies here, in the light, until somebody wants it (`pen`)
+  const px = g0 + 3.85;
+  b.furn('bench', px, rz0 + 0.42, 1.7, 0.5, 0.5);
+  b.plan.pen = { x: px, z: rz0 + 0.36, y: 0.5 };
   b.furn('key_hook', s0 - WALL - 0.06, -4.2, 0.5, 0.14, 0.5, NX, false, 1.35);
   b.furn('barrel', s0 - 1.0, -2.75, 0.6, 0.6, 0.85);
   b.plan.spots.push({ x: g0 + 3.0, z: -4.75, y: 0, yaw: NZ, use: 'sit', seat: 0.46, room: 1 + n }, { x: g0 + 4.4, z: -4.75, y: 0, yaw: NZ, use: 'sit', seat: 0.46, room: 1 + n });
   b.mark('table', g0 + 3.0, -4.7, NZ); b.mark('table2', g0 + 4.4, -4.7, NZ); b.mark('fire', g0 + 1.7, -4.4, NX);
-  b.mark('keys', s0 - 0.95, -4.2, PX); b.mark('chest', s0 - 1.1, rz0 + 1.35, NZ);
+  b.mark('keys', s0 - 0.95, -4.2, PX); b.mark('chest', s0 - 1.1, rz0 + 1.35, NZ); b.mark('gear', px, rz0 + 1.3, NZ);
   // ---- the stair: down from the castle ----
   b.room('the stair', s0, s1, rz0, gz0 - WALL, 6.4);
   b.wallZ(s1 + WALL / 2, rz0, gz0 - WALL);
@@ -208,7 +212,7 @@ export function dungeonPlan(great: boolean): InteriorPlan {
   b.mark('beat0', g0 + 1.2, -0.7, PX); b.mark('beat1', g1 - 1.2, -0.7, NX); b.mark('post', xm + 1.5, -0.9, PZ);
   b.mark('guard0', g0 + 4.3, -2.9, PZ); b.mark('guard1', 3.4, -0.9, PZ); b.mark('guard2', g1 - 2, 0.3, NX); b.mark('guard3', g0 + 2, 0.2, PX);
   void vault;
-  b.light(g0 + 1.4, -5.6, 0.9, 'hearth', 9); b.light(1.7, -4.2, 1.1, 'brazier', 8); b.light(9.7, -5.0, 2.0, 'candle', 8); b.light(xm, -1.95, 2.2, 'candle', 9);
+  b.light(g0 + 1.4, -5.6, 0.9, 'hearth', 9); b.light(1.7, -4.2, 1.1, 'brazier', 8); b.light(9.7, -5.0, 2.0, 'candle', 8); b.light(px, rz0 + 0.12, 1.95, 'candle', 7); b.light(xm, -1.95, 2.2, 'candle', 9);
   for (let x = g0 + 3; x < g1 - 1; x += 6.2) b.light(x, gz0 + 0.12, 2.0, 'candle', 8);
   b.light(xm, rz0 + 0.5, top + 1.7, 'candle', 7);
   const p = b.done();

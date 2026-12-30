@@ -107,7 +107,7 @@
         "I am in a bad way, {name}. Could you lend me {pence}? I will pay it back with interest by the next harvest, on my word.",
         "The reeve has fined me and I cannot pay. Lend me {pence}, {name}, and I shall repay you with a gift on top."
       ],
-      "thanks": ["Bless you. You will have it back, every penny.", "I will not forget your kindness, {name}."]
+      "thanks": ["Bless you. You will have it back, every coin.", "I will not forget your kindness, {name}."]
     },
     "work": {
       "count": [8, 14], "wage": 1, "days": 3,

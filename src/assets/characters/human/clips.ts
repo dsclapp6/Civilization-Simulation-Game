@@ -382,23 +382,104 @@ const SPECS: Record<string, ClipDef> = {
   // ------------------------------------------------------------------ out of the sheath and home again (the player: controller.ts)
   // the off hand holds the scabbard's throat, the hand crosses the body to the hilt, and the blade is drawn up and across into the guard
   draw_hip: {
-    dur: 0.8, loop: false, stance: GUARD_STANCE, walkable: true,
+    dur: 0.95, loop: false, stance: GUARD_STANCE, walkable: true,
     keys: [
       { t: 0, p: {} },
-      { t: 0.2, p: { chest: [8, 14, 0], spine: [5, 6, 0], head: [10, 8, 0], uaR: [-34, 46, 6], faR: [-62, 34, 0], handR: [16, 0, 0], uaL: [10, 0, 14], faL: [-52, 24, 0] } },
-      { t: 0.34, p: { chest: [9, 16, 0], uaR: [-30, 50, 8], faR: [-64, 38, 0], handR: [22, 0, 0] } },
-      { t: 0.54, p: { chest: [2, -4, 0], spine: [2, 0, 0], head: [0, 0, 0], uaR: [-88, 26, -22], faR: [-66, 0, 0], handR: [18, 0, 0], uaL: [2, 0, 14], faL: [-34, 10, 0] } },
-      { t: 0.8, p: { ...GUARD, uaL: [-10, -8, 16], faL: [-50, 0, 0] } },
+      // he looks down; the left hand tips the scabbard forward, the right crosses to the hilt
+      { t: 0.28, p: { chest: [11, 18, 0], spine: [9, 8, 0], head: [16, 16, 0], uaR: [-28, 26, 28], faR: [-16, 20, 0], handR: [16, 0, 0], uaL: [12, 0, 4], faL: [-28, -10, 0] } },
+      { t: 0.4, p: { chest: [11, 20, 0], spine: [9, 8, 0], head: [14, 14, 0], uaR: [-32, 28, 28], faR: [-20, 20, 0], handR: [118, 0, 0], uaL: [16, 0, 4], faL: [-26, -10, 0] } },
+      { t: 0.52, p: { chest: [6, 8, 0], spine: [4, 2, 0], head: [6, 6, 0], uaR: [-62, 34, 12], faR: [-70, 14, 0], handR: [112, 0, 0], uaL: [16, 0, 8], faL: [-24, -6, 0] } },
+      // drawn up and across the body to the arm's whole length, the scabbard pushed back
+      { t: 0.68, p: { chest: [0, -8, 0], spine: [1, -4, 0], head: [-2, 0, 0], uaR: [-104, 20, -26], faR: [-46, 0, 0], handR: [4, 0, 0], uaL: [16, 0, 16], faL: [-40, 18, 0] } },
+      { t: 0.8, p: { chest: [3, 2, 0], uaR: [-70, 6, -34], faR: [-44, 0, 0], handR: [30, 0, 4], uaL: [-6, -4, 18], faL: [-46, 4, 0] } },
+      { t: 0.95, p: { ...GUARD, uaL: [-10, -8, 16], faL: [-50, 0, 0] } },
+    ],
+  },
+  // the same, and then the shield: the left hand goes up to the strap on the shoulder, hauls it round off the back, and the arm goes through
+  draw_hip_shield: {
+    dur: 1.6, loop: false, stance: GUARD_STANCE, walkable: true,
+    keys: [
+      { t: 0, p: {} },
+      { t: 0.28, p: { chest: [11, 18, 0], spine: [9, 8, 0], head: [16, 16, 0], uaR: [-28, 26, 28], faR: [-16, 20, 0], handR: [16, 0, 0], uaL: [12, 0, 4], faL: [-28, -10, 0] } },
+      { t: 0.4, p: { chest: [11, 20, 0], spine: [9, 8, 0], head: [14, 14, 0], uaR: [-32, 28, 28], faR: [-20, 20, 0], handR: [118, 0, 0], uaL: [16, 0, 4], faL: [-26, -10, 0] } },
+      { t: 0.52, p: { chest: [6, 8, 0], spine: [4, 2, 0], head: [6, 6, 0], uaR: [-62, 34, 12], faR: [-70, 14, 0], handR: [112, 0, 0], uaL: [16, 0, 8], faL: [-24, -6, 0] } },
+      { t: 0.68, p: { chest: [0, -8, 0], spine: [1, -4, 0], head: [-2, 0, 0], uaR: [-104, 20, -26], faR: [-46, 0, 0], handR: [4, 0, 0], uaL: [2, -10, 14], faL: [-70, 10, 0] } },
+      // (the shield: he reaches behind his left side for it, brings it round, and the arm is through the straps)
+      { t: 0.92, p: { chest: [3, 26, 0], spine: [3, 8, 0], head: [6, 24, 0], uaR: [-34, 4, -28], faR: [-52, 0, 0], handR: [36, 0, 4], uaL: [50, -10, 24], faL: [-74, 0, 0] } },
+      { t: 1.08, p: { chest: [4, 20, 0], head: [6, 18, 0], uaL: [34, 0, 42], faL: [-62, 20, 0] } },
+      { t: 1.24, p: { chest: [5, 10, 0], head: [0, 8, 0], uaL: [-20, 8, 50], faL: [-58, 20, 0], uaR: [-36, 8, -20], faR: [-60, 0, 0], handR: [40, 0, 6] } },
+      { t: 1.4, p: { chest: [5, 4, 0], head: [-4, 4, 0], uaL: [-50, -26, 18], faL: [-86, 0, 0] } },
+      { t: 1.6, p: { ...GUARD } },
     ],
   },
   sheathe_hip: {
-    dur: 0.8, loop: false, stance: GUARD_STANCE, walkable: true,
+    dur: 1.0, loop: false, stance: GUARD_STANCE, walkable: true,
     base: { ...GUARD, uaL: [-10, -8, 16], faL: [-50, 0, 0] },
     keys: [
       { t: 0, p: {} },
-      { t: 0.26, p: { chest: [4, 2, 0], head: [6, 8, 0], uaR: [-80, 28, -16], faR: [-72, 0, 0], handR: [26, 0, 0], uaL: [8, 0, 14], faL: [-50, 24, 0] } },
-      { t: 0.46, p: { chest: [9, 16, 0], head: [12, 10, 0], uaR: [-30, 50, 8], faR: [-64, 38, 0], handR: [22, 0, 0] } },
-      { t: 0.8, p: { ...NEUTRAL } },
+      // the point brought back over to the throat of the scabbard, which the left hand holds up to it, and sent home
+      { t: 0.34, p: { chest: [4, 4, 0], spine: [4, 4, 0], head: [14, 14, 0], uaR: [-86, 26, 0], faR: [-76, 8, 0], handR: [80, 0, 0], uaL: [12, 0, 6], faL: [-28, -10, 0] } },
+      { t: 0.5, p: { chest: [6, 10, 0], spine: [5, 4, 0], head: [16, 16, 0], uaR: [-62, 34, 12], faR: [-70, 14, 0], handR: [114, 0, 0], uaL: [14, 0, 5], faL: [-26, -10, 0] } },
+      { t: 0.68, p: { chest: [11, 20, 0], spine: [9, 8, 0], head: [14, 12, 0], uaR: [-32, 28, 28], faR: [-20, 20, 0], handR: [104, 0, 0], uaL: [16, 0, 4], faL: [-26, -10, 0] } },
+      { t: 1.0, p: { ...NEUTRAL } },
+    ],
+  },
+  sheathe_hip_shield: {
+    dur: 1.6, loop: false, stance: GUARD_STANCE, walkable: true, base: GUARD,
+    keys: [
+      { t: 0, p: {} },
+      // the shield first: swung up over the shoulder onto the back
+      { t: 0.24, p: { chest: [5, 10, 0], uaL: [-20, 8, 50], faL: [-58, 20, 0], uaR: [-30, 6, -24], faR: [-54, 0, 0], handR: [40, 0, 4] } },
+      { t: 0.44, p: { chest: [4, 20, 0], head: [6, 18, 0], uaL: [34, 0, 42], faL: [-62, 20, 0] } },
+      { t: 0.6, p: { chest: [3, 26, 0], head: [6, 22, 0], uaL: [50, -10, 24], faL: [-74, 0, 0] } },
+      { t: 0.94, p: { chest: [4, 4, 0], spine: [4, 4, 0], head: [14, 14, 0], uaR: [-86, 26, 0], faR: [-76, 8, 0], handR: [80, 0, 0], uaL: [12, 0, 6], faL: [-28, -10, 0] } },
+      { t: 1.1, p: { chest: [6, 10, 0], spine: [5, 4, 0], head: [16, 16, 0], uaR: [-62, 34, 12], faR: [-70, 14, 0], handR: [114, 0, 0], uaL: [14, 0, 5], faL: [-26, -10, 0] } },
+      { t: 1.28, p: { chest: [11, 20, 0], spine: [9, 8, 0], head: [14, 12, 0], uaR: [-32, 28, 28], faR: [-20, 20, 0], handR: [104, 0, 0], uaL: [16, 0, 4], faL: [-26, -10, 0] } },
+      { t: 1.6, p: { ...NEUTRAL } },
+    ],
+  },
+  // ------------------------------------------------------------------ a torch
+  // the right hand goes round to the pack for it, the left has the steel: three strokes down the flint at its head, and it takes
+  torch_light: {
+    dur: 2.3, loop: false, stance: { w: 0.02, zL: 0.05, zR: -0.04 }, walkable: true,
+    keys: [
+      { t: 0, p: {} },
+      { t: 0.3, p: { chest: [2, -16, 0], spine: [4, -8, 0], head: [10, -24, 0], uaR: [44, 14, -26], faR: [-78, 0, 0], handR: [0, 0, 20], uaL: [4, 0, 10], faL: [-30, 0, 0] } },
+      { t: 0.5, p: { chest: [2, -18, 0], spine: [4, -8, 0], head: [10, -24, 0], uaR: [40, 18, -22], faR: [-88, 0, 0], handR: [0, 0, 20] } },
+      { t: 0.85, p: { chest: [6, 4, 0], spine: [6, 2, 0], head: [20, 4, 0], uaR: [-42, 26, -10], faR: [-70, 0, 0], handR: [6, 0, 8], uaL: [-44, -30, 10], faL: [-104, 0, 0], handL: [0, 0, 0] } },
+      { t: 1.0, p: { uaL: [-58, -34, 10], faL: [-112, 0, 0], handL: [-20, 0, 0] } },
+      { t: 1.1, p: { uaL: [-38, -34, 8], faL: [-86, 0, 0], handL: [18, 0, 0] } },
+      { t: 1.24, p: { uaL: [-58, -34, 10], faL: [-112, 0, 0], handL: [-20, 0, 0] } },
+      { t: 1.34, p: { uaL: [-38, -34, 8], faL: [-86, 0, 0], handL: [18, 0, 0] } },
+      { t: 1.48, p: { uaL: [-58, -34, 10], faL: [-112, 0, 0], handL: [-20, 0, 0], head: [20, 4, 0] } },
+      { t: 1.58, p: { uaL: [-38, -34, 8], faL: [-86, 0, 0], handL: [18, 0, 0], head: [14, 2, 0] } },
+      // it catches: held away from his face, and then up
+      { t: 1.82, p: { chest: [-2, -4, 0], spine: [0, 0, 0], head: [-6, 8, 0], uaR: [-58, 0, -26], faR: [-52, 0, 0], handR: [10, 0, 0], uaL: [-10, 0, 10], faL: [-40, 0, 0] } },
+      { t: 2.3, p: { ...NEUTRAL, uaR: [-48, 0, -14], faR: [-56, 0, 0], handR: [14, 0, 0] } },
+    ],
+  },
+  torch_left: {
+    dur: 1.1, loop: false, stance: GUARD_STANCE, walkable: true,
+    base: { ...GUARD },
+    keys: [
+      { t: 0, p: {} },
+      { t: 0.35, p: { chest: [4, 18, 0], head: [8, 20, 0], uaL: [44, -14, 26], faL: [-78, 0, 0] } },
+      { t: 0.55, p: { chest: [4, 18, 0], head: [8, 18, 0], uaL: [38, -18, 22], faL: [-88, 0, 0] } },
+      { t: 1.1, p: { ...GUARD, uaL: [-48, 0, 14], faL: [-56, 0, 0], handL: [14, 0, 0] } },
+    ],
+  },
+  torch_douse: {
+    dur: 1.5, loop: false, stance: { w: 0.02, zL: 0.05, zR: -0.04 }, walkable: true,
+    base: { ...NEUTRAL, uaR: [-48, 0, -14], faR: [-56, 0, 0], handR: [14, 0, 0] },
+    keys: [
+      { t: 0, p: {} },
+      // turned down, and beaten out against his boot, twice
+      { t: 0.35, p: { spine: [16, 0, 0], chest: [10, -6, 0], head: [20, -10, 0], uaR: [-26, 0, -14], faR: [-10, 0, 0], handR: [70, 0, 0] } },
+      { t: 0.5, p: { uaR: [-14, 0, -8], handR: [84, 0, 0] } },
+      { t: 0.62, p: { uaR: [-28, 0, -14], handR: [70, 0, 0] } },
+      { t: 0.74, p: { uaR: [-14, 0, -8], handR: [84, 0, 0] } },
+      { t: 1.08, p: { spine: [4, -8, 0], chest: [2, -16, 0], head: [8, -20, 0], uaR: [42, 16, -24], faR: [-84, 0, 0], handR: [0, 0, 20] } },
+      { t: 1.5, p: { ...NEUTRAL } },
     ],
   },
   // up over the shoulder for what is slung on the back: a bow (it comes to the left hand), a spear, a bill
@@ -870,24 +951,35 @@ const SPECS: Record<string, ClipDef> = {
       ip: [-0.105, 0.745, 0.13], ir: [-2, 9, 0], ch: { ifw: 1, ikR: 1 } },
     keys: [{ t: 0, p: {} }],
   },
+  // Up on the near side, as it is done: facing her flank, the left hand in the mane and the right on the cantle; the left foot in the stirrup;
+  // a dip and a spring off the right leg till he stands in the iron; the right leg straight over the croup; down softly, and the other iron found.
+  // (between the ground beside her, seat 0, and the saddle, seat 1; the height he stands at in the iron is over the line between them)
   mount: {
-    dur: 1.7, loop: false, riding: true, base: { ...NEUTRAL, ch: { seat: 0 } },
+    dur: 2.25, loop: false, riding: true, base: { ...NEUTRAL, ch: { seat: 0 } },
     keys: [
-      { t: 0, p: { uaL: [-100, 0, 10], faL: [-30, 0, 0], uaR: [-96, 0, -8], faR: [-40, 0, 0], thL: [-62, 0, 4], shL: [86, 0, 0], ch: { seat: 0 } } },
-      { t: 0.5, p: { r: [0, 0.1, 0], thR: [12, 0, -18], shR: [24, 0, 0], spine: [12, 0, 0], ch: { seat: 0.3 } } },
-      { t: 0.9, p: { thR: [-24, 0, -78], shR: [30, 0, 0], spine: [26, 0, 0], thL: [-50, 6, 20], shL: [60, 0, 0], ch: { seat: 0.75 } } },
-      { t: 1.3, p: { ...RIDE, spine: [10, 0, 0], ch: { seat: 1 } } },
-      { t: 1.7, p: { ...RIDE } },
+      { t: 0, p: { root: [0, -74, 0], uaL: [-70, 0, 12], faL: [-30, 0, 0], uaR: [-40, 0, -10], faR: [-30, 0, 0] } },
+      { t: 0.38, p: { root: [2, -78, 0], r: [0, -0.012, 0], spine: [8, 0, 0], head: [16, 10, 0], uaL: [-112, 0, 22], faL: [-28, 0, 0], uaR: [-104, 0, -26], faR: [-26, 0, 0], thL: [-92, 0, 10], shL: [96, 0, 0], ftL: [-6, 0, 0], thR: [4, 0, -3], shR: [4, 0, 0] } },
+      { t: 0.6, p: { root: [4, -76, 0], r: [0, -0.055, 0], spine: [14, 0, 0], thL: [-100, 0, 12], shL: [100, 0, 0], thR: [-20, 0, -3], shR: [42, 0, 0], ftR: [-20, 0, 0] } },
+      { t: 0.84, p: { root: [8, -70, 0], r: [0, 0.07, 0], spine: [12, 0, 0], head: [4, 8, 0], uaL: [-92, 0, 20], faL: [-52, 0, 0], uaR: [-84, 0, -24], faR: [-54, 0, 0], thL: [-66, 0, 10], shL: [64, 0, 0], thR: [10, 0, -4], shR: [6, 0, 0], ftR: [40, 0, 0], ch: { seat: 0.24 } } },
+      { t: 1.12, p: { root: [12, -52, 0], r: [0, 0.2, 0], spine: [16, 0, 0], uaL: [-58, 0, 18], faL: [-62, 0, 0], uaR: [-52, 0, -22], faR: [-60, 0, 0], thL: [-10, 0, 10], shL: [8, 0, 0], ftL: [0, 0, 0], thR: [22, 0, -16], shR: [28, 0, 0], ftR: [30, 0, 0], ch: { seat: 0.5 } } },
+      { t: 1.38, p: { root: [16, -24, 0], r: [0, 0.18, 0], spine: [24, 0, 0], head: [-6, 0, 0], uaL: [-62, 0, 12], faL: [-50, 0, 0], uaR: [-60, 0, -14], faR: [-40, 0, 0], thL: [-14, 0, 18], shL: [10, 0, 0], thR: [34, 0, -66], shR: [26, 0, 0], ftR: [20, 0, 0], ch: { seat: 0.74 } } },
+      { t: 1.62, p: { root: [6, -6, 0], r: [0, 0.09, 0], spine: [16, 0, 0], thL: [-28, 4, 28], shL: [24, 0, 0], thR: [-14, -4, -58], shR: [22, 0, 0], ftR: [0, 0, 0], ch: { seat: 0.96 } } },
+      { t: 1.84, p: { ...RIDE, r: [0, -0.006, 0], spine: [10, 0, 0], head: [14, -14, 0], thR: [-34, -6, -38], shR: [22, 0, 0] } },
+      { t: 2.02, p: { ...RIDE, r: [0, 0.004, 0], spine: [2, 0, 0], head: [4, -4, 0] } },
+      { t: 2.25, p: { ...RIDE } },
     ],
   },
   dismount: {
-    dur: 1.6, loop: false, riding: true, base: RIDE,
+    dur: 1.95, loop: false, riding: true, base: RIDE,
     keys: [
       { t: 0, p: { ...RIDE } },
-      { t: 0.4, p: { spine: [24, 0, 0], thR: [-24, 0, -78], shR: [30, 0, 0], uaL: [-90, 0, 10], uaR: [-90, 0, -10], ch: { seat: 0.8 } } },
-      { t: 0.85, p: { thR: [10, 0, -20], shR: [24, 0, 0], thL: [-60, 0, 4], shL: [80, 0, 0], spine: [10, 0, 0], ch: { seat: 0.35 } } },
-      { t: 1.25, p: { ...NEUTRAL, thL: [-20, 0, 4], shL: [30, 0, 0], r: [0, -0.02, 0], ch: { seat: 0 } } },
-      { t: 1.6, p: { ...NEUTRAL, r: [0, 0, 0], ch: { seat: 0 } } },
+      { t: 0.26, p: { spine: [16, 0, 0], head: [10, 8, 0], uaL: [-58, 0, 12], faL: [-48, 0, 0], uaR: [-56, 0, -12], faR: [-46, 0, 0], thR: [-30, -6, -40], shR: [18, 0, 0], r: [0, 0.02, 0] } },
+      { t: 0.55, p: { root: [16, -20, 0], r: [0, 0.17, 0], spine: [24, 0, 0], thL: [-14, 0, 18], shL: [10, 0, 0], thR: [34, 0, -64], shR: [24, 0, 0], ch: { seat: 0.78 } } },
+      { t: 0.86, p: { root: [12, -54, 0], r: [0, 0.2, 0], spine: [14, 0, 0], head: [12, 0, 0], uaL: [-60, 0, 18], faL: [-58, 0, 0], uaR: [-54, 0, -22], faR: [-56, 0, 0], thL: [-8, 0, 8], shL: [8, 0, 0], thR: [12, 0, -8], shR: [10, 0, 0], ch: { seat: 0.46 } } },
+      { t: 1.12, p: { root: [6, -68, 0], r: [0, 0.06, 0], spine: [8, 0, 0], uaL: [-104, 0, 20], faL: [-30, 0, 0], uaR: [-98, 0, -24], faR: [-30, 0, 0], thL: [-22, 0, 6], shL: [30, 0, 0], ftL: [24, 0, 0], thR: [-4, 0, -4], shR: [8, 0, 0], ftR: [26, 0, 0], ch: { seat: 0.14 } } },
+      { t: 1.34, p: { ...NEUTRAL, root: [8, -60, 0], r: [0, -0.08, 0], spine: [14, 0, 0], thL: [-44, 0, 6], shL: [70, 0, 0], ftL: [-22, 0, 0], thR: [-34, 0, -5], shR: [62, 0, 0], ftR: [-22, 0, 0], uaL: [-60, 0, 24], faL: [-34, 0, 0], uaR: [-30, 0, -26], faR: [-34, 0, 0], ch: { seat: 0 } } },
+      { t: 1.62, p: { ...NEUTRAL, root: [2, -26, 0], r: [0, -0.012, 0], thL: [-10, 0, 3], shL: [16, 0, 0], ch: { seat: 0 } } },
+      { t: 1.95, p: { ...NEUTRAL, ch: { seat: 0 } } },
     ],
   },
 };

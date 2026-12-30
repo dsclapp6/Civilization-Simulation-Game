@@ -115,3 +115,29 @@ describe('a rare friend', () => {
     expect(CM.rareFriend(H, s.id, 1)).toBeNull();
   });
 });
+
+describe('friends for life, and paid drill', () => {
+  it('there are never more than four, and they come up with him', () => {
+    const { H, d, s, sim } = rig('town');
+    expect(CM.FRIENDS_MAX).toBe(4);
+    d.level = 30;
+    let n = 0;
+    for (let i = 0; i < 60; i++) { sim.advanceDays(1); const p = CM.rareFriend(H, s.id, 1); if (p) { n++; expect(CM.isFriend(H, p.id)).toBe(true); } }
+    expect(n).toBeGreaterThan(0);
+    expect(n).toBeLessThanOrEqual(4);
+    CM.friendsRise(H);
+    for (const p of C.aliveRetinue(H).filter((q) => CM.isFriend(H, q.id))) expect(p.lvl).toBeGreaterThanOrEqual(30);
+  });
+  it('a hired man is made better for money, once a day, and not far past his master', () => {
+    const { H, d, s, me, sim } = rig('city');
+    expect(CM.hireMan(H, s.id, 'levy', true).ok).toBe(true);
+    const p = C.aliveRetinue(H)[0], l0 = p.lvl ?? 1, had = me.money;
+    d.level = l0;
+    expect(CM.drill(H, p.id).ok).toBe(true);
+    expect(p.lvl).toBe(l0 + 1);
+    expect(me.money).toBeCloseTo(had - CM.drillPrice(l0));
+    expect(CM.drill(H, p.id).ok).toBe(false);
+    for (let i = 0; i < 6; i++) { sim.advanceDays(1); CM.drill(H, p.id); }
+    expect(p.lvl).toBeLessThanOrEqual(l0 + 3);
+  });
+});

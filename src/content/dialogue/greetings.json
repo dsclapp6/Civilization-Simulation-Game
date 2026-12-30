@@ -80,7 +80,7 @@
       {"t": "God's blessing on this holy day, my {addr}.", "tone": "friendly", "if": {"role": "priest", "tag": "holy", "notTag": ["hostile", "spouse", "child", "parent"]}},
       {"t": "Brother in Christ. Come in, the church is quiet.", "tone": "friendly", "if": {"role": "clergy", "notTag": ["hostile", "spouse", "child", "parent"], "rel": "peer", "lsex": "m"}},
       {"t": "Alms for the poor, {addr}, for the love of God?", "tone": "sad", "if": {"tag": "beggar"}},
-      {"t": "A penny for a hungry soul, {addr}?", "tone": "sad", "if": {"tag": "beggar"}},
+      {"t": "A coin for a hungry soul, {addr}?", "tone": "sad", "if": {"tag": "beggar"}},
       {"t": "Pardon, {addr}. My belly is loud and my temper short. What is it?", "tone": "neutral", "if": {"tag": "hungry", "notTag": ["spouse", "child", "parent", "sweetheart"]}},
       {"t": "I'm half asleep on my feet, {first}. Speak, I'll try to follow.", "tone": "neutral", "if": {"tag": "tired", "notTag": ["spouse", "child", "parent", "sweetheart", "hostile"]}},
       {"t": "I'm in a rare good humour, {first}! What can I do for you?", "tone": "pleased", "if": {"tag": "cheerful", "notTag": ["hostile", "stranger", "spouse", "child", "parent", "sweetheart"]}},

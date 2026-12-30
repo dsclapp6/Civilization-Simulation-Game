@@ -139,7 +139,12 @@ export function bagView(ctx: PanelCtx, opts: { inside?: boolean; title?: (t: str
       if (food) acts.push(button(g.category === 'drink' ? 'Drink' : 'Eat', { icon: g.category === 'drink' ? 'cup' : 'bread', variant: 'primary', onClick: () => report(ctx.eco.consume(id, s.key, state.qty), `You ${g.category === 'drink' ? 'drink' : 'eat'} ${ctx.describe(s.key, state.qty)}.`) }));
       if (g.slot && slot === undefined && !(opts.inside && FOUGHT_WITH.has(g.slot))) acts.push(button(g.slot === 'main' || g.slot === 'off' ? 'Wield' : 'Wear', { icon: SLOT_ICON[g.slot], variant: food ? '' : 'primary', onClick: () => report(ctx.eco.equip(id, g.slot as EquipSlot, s.key), `You equip the ${ctx.describe(s.key)}.`) }));
       if (slot !== undefined) acts.push(button('Take off', { icon: SLOT_ICON[slot], onClick: () => report(ctx.eco.equip(id, slot, null), `You put away the ${ctx.describe(s.key)}.`) }));
-      acts.push(button('Stash at home', { icon: 'home', tip: 'Move to the household stores', onClick: () => report(ctx.eco.stash(id, s.key, state.qty), `${ctx.describe(s.key, state.qty)} goes into the stores.`) }));
+      const packs = hero ? ctx.sim.services.wilds?.packs : undefined;
+      if (packs) {
+        const put = (to: 'horse' | 'chest', label: string, ic: 'horse' | 'home'): void => { acts.push(button(label, { icon: ic, onClick: () => { const r = packs.move?.(`good:${s.key}`, to, state.qty) ?? { ok: false }; report(r, `${ctx.describe(s.key, state.qty)}: put by.`); } })); };
+        if (slot === undefined && packs.view?.().horse) put('horse', 'On the horse', 'horse');
+        if (slot === undefined && packs.chestAt?.()) put('chest', 'In the chest', 'home');
+      } else acts.push(button('Stash at home', { icon: 'home', tip: 'Move to the household stores', onClick: () => report(ctx.eco.stash(id, s.key, state.qty), `${ctx.describe(s.key, state.qty)} goes into the stores.`) }));
       acts.push(button('Drop', { icon: 'arrow_down', variant: 'danger', tip: 'Leave it on the ground', onClick: () => {
         const drop = (ctx.eco as unknown as EconomyUiExtras).drop;
         const r = drop ? drop.call(ctx.eco, id, s.key, state.qty) : ctx.eco.give(id, 0, s.key, state.qty);

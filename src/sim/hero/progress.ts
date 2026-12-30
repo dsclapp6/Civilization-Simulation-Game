@@ -42,6 +42,9 @@ export function menAtLevel(level: number): number { let n = 0; for (const [l, m]
 /** The next level that brings another man, or null. */
 export function nextMenLevel(level: number): number | null { return MEN_LEVEL.find(([l]) => l > level)?.[0] ?? null; }
 
+/** The war map (marshal.ts) opens at this level, or before it at the tale's word. */
+export const COMMAND_LEVEL = 12;
+
 /** Who will take his coin, by level. */
 export const HIRE_OPENS = { levy: 4, archer: 6, man_at_arms: 10, knight: 18 } as const;
 
@@ -54,6 +57,7 @@ export function opensAtLevel(level: number): string[] {
   const men = MEN_LEVEL.find(([l]) => l === level);
   if (men && level > 1) out.push(`you can lead ${men[1]} men`);
   for (const [k, l] of Object.entries(HIRE_OPENS)) if (l === level) out.push(`${{ levy: 'spearmen', archer: 'archers', man_at_arms: 'men-at-arms', knight: 'knights' }[k as keyof typeof HIRE_OPENS]} will follow you`);
+  if (level === COMMAND_LEVEL) out.push('you can call out a host and send it (C, the war map)');
   const t = TIER_LEVEL.indexOf(level);
   if (t > 0) out.push(t >= 5 ? 'a higher tier of your path' : t === 4 ? 'the peak of your path' : `tier ${t} of the skill tree`);
   return out;

@@ -7,7 +7,7 @@ import type { Loaded } from '../../agents/nav/interiors';
 import type { ActionGain, ActionOption, ActionOutcome, TargetRef } from '../actions';
 import { GOODS } from '../economy/data';
 import { itemKey } from '../economy/types';
-import { formatMoney } from '../money';
+import { formatMoney, coinsOf } from '../money';
 import type { Simulation } from '../sim';
 import type { BuildingState, Person } from '../state';
 import type { WildThing } from '../wave3';
@@ -137,7 +137,7 @@ export class Chests {
     const s = this.sim.world.settlements[c.b.settlement];
     const gains: ActionGain[] = [];
     const coin = Math.round((c.coin[0] + (c.coin[1] - c.coin[0]) * rng.next() ** 1.3) * measure(s?.kind));
-    if (coin > 0) { me.money += coin; gains.push({ label: 'Pence', amount: coin }); }
+    if (coin > 0) { me.money += coin; gains.push({ label: 'Coins', amount: coinsOf(coin) }); }
     const give = (good: string, count: number): void => {
       if (!GOODS[good] || count <= 0) return;
       const key = itemKey(good);
@@ -156,7 +156,7 @@ export class Chests {
     const lv = Math.max(1, hero?.placeLevel?.(c.b.settlement) ?? hero?.landLevel?.(c.x, c.z) ?? 1);
     if (c.kind === 'arms' || (c.kind === 'rich' && rng.chance(0.45)) || (c.kind === 'good' && rng.chance(0.15))) hero?.loot?.(c.kind === 'arms' ? 'armoury' : 'chest', lv, 'From the chest');
     this.caught(c, me);
-    const said = gains.map((g) => (g.label === 'Pence' ? formatMoney(g.amount ?? 0) : `${g.amount} ${g.label.toLowerCase()}`)).join(', ');
+    const said = gains.map((g) => `${g.amount} ${g.label.toLowerCase()}`).join(', ');
     return { ok: true, message: said ? `In the chest: ${said}.` : 'Nothing in it but moths.', gains };
   }
 

@@ -21,7 +21,7 @@ export function armyPowerRough(a: Army): number {
 export function playerCommanded(M: Mil, a: Army): boolean {
   const pid = M.playerId;
   if (!pid) return false;
-  if (a.commander === pid) return true;
+  if (a.commander === pid || a.by === pid) return true;
   const h = M.state.houses.get(a.house);
   return a.house === M.state.run.houseId && !!h && h.head === pid;
 }
@@ -41,7 +41,7 @@ export function hourlyArmies(M: Mil): void {
           a.task = a.target ? 'march' : 'garrison';
           if (a.target) { a.from = { x: a.x, z: a.z }; a.progress = 0; }
           M.touch();
-          if (M.concernsPlayer(a.house) || a.men.includes(M.playerId)) M.notify(`The muster at ${M.placeName(a.home)} is complete: ${a.men.length} men.`, 'info');
+          if (!a.by && (M.concernsPlayer(a.house) || a.men.includes(M.playerId))) M.notify(`The muster at ${M.placeName(a.home)} is complete: ${a.men.length} men.`, 'info');
         }
         break;
       case 'march':

@@ -2,6 +2,7 @@
 // is, pairs who go their rounds through the streets, a guard before the barracks. Nobody walks the wall without leave but in his own
 // lord's town: he is told once to go down, and then they come for him. And whoever of them sees him at something he should not be doing —
 // a door forced, a chest broken, a man struck, the barracks walked into — runs at him, and shouts the others together.
+import { formatMoney } from '../money';
 import { hash01, pointInPolygon } from '../../core/math';
 import { isNight } from '../../core/time';
 import { underArms, warAt } from '../military/underArms';
@@ -256,7 +257,7 @@ export class Guards {
         me.money -= fine;
         zone.command(eye, { kind: 'face', target: me.id });
         zone.say(eye, 'The bell has rung, stranger. That is a fine, and off to your bed with you.', 5);
-        this.notify('warn', `After the bell no stranger walks the streets of ${s.name}.${fine ? ` You pay a fine of ${fine}d.` : ''} An inn or a friend's house will keep you out of their way.`);
+        this.notify('warn', `After the bell no stranger walks the streets of ${s.name}.${fine ? ` You pay a fine of ${formatMoney(fine)}.` : ''} An inn or a friend's house will keep you out of their way.`);
       }
       return false;
     }

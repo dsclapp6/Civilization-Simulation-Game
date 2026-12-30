@@ -275,12 +275,12 @@ function listSelf(E: Econ, p: Person, out: ActionOption[]): void {
     const hungry = p.needs.hunger;
     const drink = g.category === 'drink';
     const thirst = p.needs.thirst ?? 1;
-    const worth = (g.food ?? 0.3) * (g.raw ? RAW_WORTH : 1) * (p.might ? HERO_FOOD : 1), slakes = p.might ? DRAUGHT * 4 : DRINK_SLAKE;
+    const worth = (g.food ?? 0.3) * (g.raw ? RAW_WORTH : 1) * (p.might ? HERO_FOOD : 1), slakes = (p.might ? DRAUGHT * 4 : DRINK_SLAKE) * (0.25 / (g.sip ?? 0.25));
     const needed = drink ? Math.max(0.1, (0.97 - thirst) / slakes) : Math.max(0.1, (0.95 - hungry) / worth);
-    const unit = drink ? 0.25 : 1;
+    const unit = drink ? g.sip ?? 0.25 : 1;
     const qty = Math.min(have, Math.max(unit, Math.ceil(needed / unit) * unit));
     const o = option({
-      id: `eat.${k}`, label: `${drink ? 'Drink' : g.raw ? 'Eat raw' : 'Eat'} ${g.name.toLowerCase()} (${round1(qty)})`, seconds: 3, anim: drink ? 'drink' : 'eat', mainHand: drink ? 'cup' : 'none',
+      id: `eat.${k}`, label: `${drink ? 'Drink' : g.raw ? 'Eat raw' : 'Eat'} ${(g.raw ? g.name.replace(/^raw /i, '') : g.name).toLowerCase()} (${round1(qty)})`, seconds: 3, anim: drink ? 'drink' : 'eat', mainHand: drink ? 'cup' : 'none',
       preview: drink ? `Slakes thirst by ${Math.round(Math.min(1 - thirst, slakes * qty) * 100)}%` : `Eases hunger by ${Math.round(Math.min(1, worth * qty) * 100)}%${g.raw ? ' · it may turn your stomach: better cooked over a fire' : ''}`,
       priority: g.raw ? (hungry < 0.15 ? 55 : 6) : (drink ? thirst < (p.might ? HUNGRY : 0.4) : hungry < 0.5) ? 60 : 10, ...base, data: { act: 'eat', key: k, qty } as WorkData,
     });
@@ -329,7 +329,7 @@ function listPerson(E: Econ, p: Person, id: number, out: ActionOption[]): void {
     const pay = round2(0.3 * Math.max(0, 1 - n / 12)); // twelve errands fill a game day (their pay is capped by the day, not by the minutes of play); they pay like labour
     const o = option({
       id: 'errand.run', label: `Run an errand for ${q.first}`, seconds: 9, anim: 'carry_walk', mainHand: 'basket', carry: 'basket', category: 'work', priority: 6, repeat: false,
-      preview: pay > 0 ? `A ha'penny or two for the trouble (${pd(pay)}) · Odd jobs` : 'Nobody has more errands for you today', ...base, data: { act: 'errand', person: id } as WorkData,
+      preview: pay > 0 ? `A few coins for the trouble (${pd(pay)}) · Odd jobs` : 'Nobody has more errands for you today', ...base, data: { act: 'errand', person: id } as WorkData,
     });
     const block = holyDayBlock(E) ?? incapable(p);
     if (block) { o.enabled = false; o.reason = block; } else if (pay <= 0) { o.enabled = false; o.reason = 'You have run enough errands today'; }
@@ -376,7 +376,7 @@ function listBuilding(E: Econ, p: Person, id: number, out: ActionOption[]): void
     const isMarket = MARKET_BUILDINGS.has(b.kind);
     out.push(option({
       id: 'trade.building', label: isMarket ? 'Trade at the stalls' : `Buy or sell at the ${BUILDINGS[b.kind].name.toLowerCase()}`, seconds: 0, category: 'trade', priority: 13, ...base,
-      data: { act: 'open', ui: { panel: 'trade', partner: isMarket ? { kind: 'market', settlement: b.settlement } : partner } } as WorkData,
+      data: { act: 'open', ui: { panel: 'trade', partner: isMarket && E.settlementById.get(b.settlement)?.market ? { kind: 'market', settlement: b.settlement } : partner } } as WorkData,
     }));
   }
   // water: the well, and the bucket by the door at home
@@ -535,7 +535,7 @@ function eatItem(E: Econ, p: Person, key: ItemKey, qty: number): ActionOutcome {
 function becomeCareer(E: Econ, p: Person, career: string): ActionOutcome {
   const from = p.career;
   if (career === 'peddler') {
-    if (!E.spend(p, 24, "Pedlar's pack", true)) return { ok: false, message: 'You need 24d.' };
+    if (!E.spend(p, 24, "Pedlar's pack", true)) return { ok: false, message: 'You need 192 coins.' };
     p.career = 'peddler';
     p.careerStage = 0;
     bagAdd(p.inventory, 'sack', 1);
@@ -544,7 +544,7 @@ function becomeCareer(E: Econ, p: Person, career: string): ActionOutcome {
     bagAdd(p.inventory, keyOf('needle', 1), 2);
     E.deed('peddler', 15, 'Became a pedlar');
   } else if (career === 'merchant') {
-    if (skillLevel(p.skills.trade) < 5 || !E.spend(p, 300, 'Merchant capital set aside', true)) return { ok: false, message: 'You need Trade 5 and 300d.' };
+    if (skillLevel(p.skills.trade) < 5 || !E.spend(p, 300, 'Merchant capital set aside', true)) return { ok: false, message: 'You need Trade 5 and 2,400 coins.' };
     // the capital stays yours as stock-in-trade
     const hh = E.hhOf(p);
     if (hh) E.credit(hh, 300);
@@ -553,7 +553,7 @@ function becomeCareer(E: Econ, p: Person, career: string): ActionOutcome {
     if (p.rankTier < 3) shiftFamilyRank(E.sim, p, 3);
     E.deed('merchant', 60, 'Became a merchant');
   } else if (career === 'alewife') {
-    if (skillLevel(p.skills.brewing) < 3 || !E.spend(p, 6, 'Ale-stake and sign', true)) return { ok: false, message: 'You need Brewing 3 and 6d.' };
+    if (skillLevel(p.skills.brewing) < 3 || !E.spend(p, 6, 'Ale-stake and sign', true)) return { ok: false, message: 'You need Brewing 3 and 48 coins.' };
     p.career = 'alewife';
     p.careerStage = 1;
     E.deed('alewife', 20, 'Became an alewife');

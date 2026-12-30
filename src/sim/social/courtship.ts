@@ -7,6 +7,7 @@
 //   proposal   — at progress 1 with every consent in hand; the wedding is done by life.ts `marryPeople`;
 //   arranging  — a household head marries off a ward by agreement with the other family's head: opinion,
 //                rank and dowry decide; wards too young are betrothed and wed when old enough.
+import { formatMoney } from '../money';
 import { dist2 } from '../../core/math';
 import { isHolyDay } from '../calendar';
 import { isCloseKin } from '../kin';
@@ -387,7 +388,7 @@ export class CourtshipEngine {
     if (core.rng().next() >= c.chance) {
       core.opinion.adjust(partnerHead.id, head.id, -2, 'refused');
       const dowryShort = c.dowryOffered < c.dowryExpected * 0.7;
-      return { ...c, ok: false, code: dowryShort ? 'dowry' : 'refused', reason: dowryShort ? `They look for a dowry of about ${c.dowryExpected}d.` : `${partnerHead.first} will not hear of it.` };
+      return { ...c, ok: false, code: dowryShort ? 'dowry' : 'refused', reason: dowryShort ? `They look for a dowry of about ${formatMoney(c.dowryExpected)}.` : `${partnerHead.first} will not hear of it.` };
     }
     // dowry: the bride's household pays the groom's
     const brideHh = this.householdOfPerson(woman), groomHh = this.householdOfPerson(man);

@@ -53,12 +53,12 @@ const WARM = 4.6;
 
 /** What can be made over an open fire: what goes in, what comes out, and whether it wants a pot. */
 export const CAMP_DISHES: ReadonlyArray<{ id: string; label: string; needs: Array<{ good: string; n: number }>; out: string; per: number; max: number; pot: boolean; seconds: number; doing: string }> = [
-  { id: 'roast', label: 'Roast the meat on a spit', needs: [{ good: 'meat', n: 1 }], out: 'roast_meat', per: 1, max: 4, pot: false, seconds: 5, doing: 'roast' },
-  { id: 'fish', label: 'Grill the fish', needs: [{ good: 'fish', n: 1 }], out: 'fish_dish', per: 1, max: 4, pot: false, seconds: 4, doing: 'grill' },
-  { id: 'stew', label: 'Stew meat with roots', needs: [{ good: 'meat', n: 1 }, { good: 'vegetables', n: 1 }], out: 'stew', per: 2, max: 3, pot: true, seconds: 7, doing: 'stew' },
-  { id: 'mushroom_stew', label: 'Stew mushrooms and roots', needs: [{ good: 'mushrooms', n: 1 }, { good: 'vegetables', n: 1 }], out: 'pottage', per: 2, max: 3, pot: true, seconds: 6, doing: 'boil' },
-  { id: 'pottage', label: 'Boil a pottage', needs: [{ good: 'vegetables', n: 1 }], out: 'pottage', per: 2, max: 3, pot: true, seconds: 6, doing: 'boil' },
-  { id: 'porridge', label: 'Boil porridge', needs: [{ good: 'oats', n: 0.2 }], out: 'porridge', per: 2, max: 3, pot: true, seconds: 5, doing: 'boil' },
+  { id: 'roast', label: 'Roast the meat on a spit', needs: [{ good: 'meat', n: 1 }], out: 'roast_meat', per: 1, max: 12, pot: false, seconds: 5, doing: 'roast' },
+  { id: 'fish', label: 'Grill the fish', needs: [{ good: 'fish', n: 1 }], out: 'fish_dish', per: 1, max: 12, pot: false, seconds: 4, doing: 'grill' },
+  { id: 'stew', label: 'Stew meat with roots', needs: [{ good: 'meat', n: 1 }, { good: 'vegetables', n: 1 }], out: 'stew', per: 2, max: 6, pot: true, seconds: 7, doing: 'stew' },
+  { id: 'mushroom_stew', label: 'Stew mushrooms and roots', needs: [{ good: 'mushrooms', n: 1 }, { good: 'vegetables', n: 1 }], out: 'pottage', per: 2, max: 6, pot: true, seconds: 6, doing: 'boil' },
+  { id: 'pottage', label: 'Boil a pottage', needs: [{ good: 'vegetables', n: 1 }], out: 'pottage', per: 2, max: 6, pot: true, seconds: 6, doing: 'boil' },
+  { id: 'porridge', label: 'Boil porridge', needs: [{ good: 'oats', n: 0.2 }], out: 'porridge', per: 2, max: 6, pot: true, seconds: 5, doing: 'boil' },
 ];
 
 /** What the hands can do by a fire with what is in the bag: for wounds, and for the dark. */
@@ -668,7 +668,8 @@ export class Camps {
       this.touched();
       this.sim.state.touch(me);
       const gains: ActionGain[] = [{ label: GOODS[d.out]?.name ?? d.out, amount: made, ref: key }];
-      return { ok: true, message: `You ${d.doing} it over the fire: ${made} ${GOODS[d.out]?.unit ?? d.out}.`, gains };
+      const at = this.sim.services.hero?.toBar?.(`eat:${key}`) ?? -1;
+      return { ok: true, message: `You ${d.doing} it over the fire: ${made} ${GOODS[d.out]?.unit ?? d.out} in your bag.${at >= 0 ? ` ${at + 1} eats one.` : ''}`, gains };
     }
     if (o.id === 'wilds.arrows') { const r = this.sim.services.hero?.lightArrows?.(); return r?.ok ? { ok: true, message: r.message } : { ok: false, message: r?.reason }; }
     if (o.id.startsWith('wilds.make.')) {

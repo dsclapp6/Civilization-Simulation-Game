@@ -421,7 +421,7 @@ export class Bondage {
     const r = this.rec;
     if (!r || !this.asked) return null;
     if (this.asked === 'gift') return { key: 'gift', title: 'A present', who: `The clerk of ${this.lordName(r.lord)}`, icon: 'signpost', line: this.line, options: [
-      { id: 'go', label: 'Climb up beside the driver', detail: `A carriage, to ${this.placeName(r.to ?? -1)}. Your own arms stay here in the chest`, enabled: true, tone: 'primary' },
+      { id: 'go', label: 'Climb up beside the driver', detail: `A carriage, to ${this.placeName(r.to ?? -1)}. Your own arms stay here, in the guardroom`, enabled: true, tone: 'primary' },
       { id: 'why', label: '"Am I worth more than the eels?"', detail: 'He looks at the list again', enabled: true },
     ] };
     if (this.asked === 'given') { const l = this.H.lordOf(r.to ?? -1); return { key: 'given', title: `The gate of ${this.placeName(r.to ?? -1)}`, who: 'The captain of the gate', icon: 'crown', line: this.line, options: [
@@ -438,7 +438,7 @@ export class Bondage {
     if (!r || !d || !me || !asked) return null;
     const standing = (sid: number, by: number, why: string): void => { this.sim.services.standing?.change(sid, by, why); };
     if (asked === 'gift') {
-      if (id === 'why') { this.line = '"The eels are thirty pence," he says, having looked. "You are not down for anything." He waits. "It is a good carriage."'; this.H.touch(); return { ok: true, message: '' }; }
+      if (id === 'why') { this.line = '"The eels are thirty coins," he says, having looked. "You are not down for anything." He waits. "It is a good carriage."'; this.H.touch(); return { ok: true, message: '' }; }
       this.asked = null;
       const to = this.sim.world.settlements[r.to ?? -1];
       const g = r.guard; r.guard = 0;

@@ -268,9 +268,16 @@ export class Nav implements NavApi {
     return this.wet;
   }
 
+  /** The lip of a river's or a lake's bank, however steep: one scrambles in and out over it. */
+  private bank(x: number, z: number): boolean {
+    const w = this.world;
+    for (let k = 0; k < 8; k++) if (w.waterSurfaceAt(x + Math.sin(k * 0.785) * 2.4, z + Math.cos(k * 0.785) * 2.4) !== null) return true;
+    return false;
+  }
+
   /** Terrain (water, cliff) test, exact near the edges of impassable cells. */
   terrainOk(x: number, z: number): boolean {
-    if (this.swimmer && x > SEA_EDGE && z > SEA_EDGE && x < WORLD_SIZE - SEA_EDGE && z < WORLD_SIZE - SEA_EDGE && this.world.waterSurfaceAt(x, z) !== null) return true;
+    if (this.swimmer && x > SEA_EDGE && z > SEA_EDGE && x < WORLD_SIZE - SEA_EDGE && z < WORLD_SIZE - SEA_EDGE && (this.world.waterSurfaceAt(x, z) !== null || this.bank(x, z))) return true;
     const g = this.grid;
     const i = Math.floor(x / CELL), j = Math.floor(z / CELL);
     if (!g.inWindow(i, j)) return Number.isFinite(this.world.walkCostAt(x, z));

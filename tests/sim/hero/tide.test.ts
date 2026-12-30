@@ -72,6 +72,19 @@ describe('the tide of war', () => {
     expect(t.foes).toHaveLength(0);
   });
 
+  it('an attack announced comes in the end though he stays within sight of it, and never while he stands in it', () => {
+    const { sim, H, d } = rig('tide-c');
+    const s = sim.world.settlements.find((q) => q.id !== d.home)!, house = sim.state.persons.get(d.person)!.house;
+    const ports = (off: number) => ({ at: { x: s.x + s.radius + off, z: s.z }, zone: null, quiet: true, hunt: () => false });
+    const due = (late: number): void => { T.tideSave(H)!.next = sim.absDay + 90; d.tide!.plan = { house, from: 0, sids: [s.id], day: sim.absDay - late }; };
+    due(0.1); T.tideHourly(H, ports(300)); expect(d.tide!.plan).toBeTruthy();
+    due(0.6); T.tideHourly(H, ports(-20)); expect(d.tide!.plan).toBeTruthy();
+    due(2.1); T.tideHourly(H, ports(-20)); expect(d.tide!.plan).toBeUndefined();
+    expect(d.tide!.word[0].text).toMatch(/gone home to think/);
+    due(0.6); T.tideHourly(H, ports(300)); expect(d.tide!.plan).toBeUndefined();
+    expect(d.tide!.word[0].text).toMatch(/has taken/);
+  });
+
   it('never behind his back: not his own places, not his home, not where he stands', () => {
     const { sim, H, d } = rig('tide-b');
     for (const s of sim.world.settlements.slice(0, 6)) {

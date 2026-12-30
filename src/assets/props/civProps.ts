@@ -27,7 +27,83 @@ function carcass(b: MeshBuilder, top: number, r: () => number, lod: 0 | 1 | 2): 
   b.blob(0, cy - 0.58 * k, 0.03, 0.1 * k, 0.12 * k, 0.11 * k, FLESH, 0.15, 0, 3);
 }
 
+/** A cage of the wild tribes: a pole every hand's breadth, rails lashed round them with hide, more poles across the top, bracken on the floor.
+ *  The gate is at +z. `how`: shut, its gate swung out, or two poles of the back wall pushed aside. */
+function cage(b: MeshBuilder, r: () => number, lod: 0 | 1 | 2, how: 'shut' | 'gate' | 'back'): void {
+  const H = 1.2, top = 2.02, n = lod === 2 ? 5 : 8, sides = lod === 0 ? 5 : 4, HIDE = 0xa88a62;
+  const pole = (x: number, z: number, dx = 0, dz = 0, t = 0.042): void => { const j = (r() - 0.5) * 0.07, h = top + 0.08 + r() * 0.34; b.tube([x, -0.25, z], [x + dx + j, h, z + dz + (r() - 0.5) * 0.07], t + r() * 0.012, t * 0.8, sides, { side: r() < 0.5 ? WOOD : WOOD_D, top: LOG_END, bottom: LOG_END }); };
+  const rail = (a: [number, number, number], c: [number, number, number]): void => { b.tube(a, c, 0.045, 0.038, sides, { side: WOOD_D, top: LOG_END, bottom: LOG_END }); };
+  const tie = (x: number, y: number, z: number): void => { if (lod === 0) { b.box(x - 0.062, y - 0.05, z - 0.062, x + 0.062, y + 0.05, z + 0.062, HIDE); if (r() < 0.25) b.beam([x, y - 0.04, z], [x + 0.05, y - 0.24, z + 0.03], 0.018, 0.012, HIDE); } };
+  // the corners, stout
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.tube([sx * H, -0.3, sz * H], [sx * (H - 0.03), top + 0.34, sz * (H - 0.03)], 0.085, 0.07, sides, { side: BARK, top: LOG_END, bottom: LOG_END });
+  const across = (i: number): number => -H + ((2 * H) * i) / n;
+  for (let i = 1; i < n; i++) {
+    const t = across(i), mid = Math.abs(t) < 0.66;
+    pole(-H, t); pole(H, t);
+    if (!(mid && how === 'gate')) pole(t, H);
+    if (mid && how === 'back') { if (Math.abs(t) > 0.45) pole(t, -H, Math.sign(t || 1) * 0.3, -0.2); } else pole(t, -H);
+  }
+  for (const y of [0.34, 1.86, 1.12]) {
+    rail([-H, y, -H - 0.1], [-H, y + 0.03, H + 0.1]); rail([H, y + 0.02, -H - 0.1], [H, y, H + 0.1]);
+    if (how !== 'gate' || y > 1.8) rail([-H - 0.1, y, H], [H + 0.1, y + 0.02, H]); else { rail([-H - 0.1, y, H], [-0.66, y, H]); rail([0.66, y, H], [H + 0.1, y, H]); }
+    if (how !== 'back' || y > 1.8) rail([-H - 0.1, y + 0.02, -H], [H + 0.1, y, -H]); else { rail([-H - 0.1, y, -H], [-0.6, y - 0.05, -H]); rail([0.6, y - 0.05, -H], [H + 0.1, y, -H]); }
+    for (let i = 0; i <= n; i += 4) { const t = across(i); if (y === 1.12) break; tie(-H, y, t); tie(H, y, t); tie(t, y, H); if (how !== 'back' || Math.abs(t) > 0.6) tie(t, y, -H); }
+  }
+  // across the top, with boughs thrown over one corner
+  for (let i = 0; i <= n; i += lod === 0 ? 1 : 2) { const t = across(i); b.tube([-H - 0.16, top - 0.02 + r() * 0.05, t], [H + 0.16, top + r() * 0.05, t + (r() - 0.5) * 0.12], 0.036, 0.03, 5, { side: WOOD, top: LOG_END, bottom: LOG_END }); }
+  if (lod < 2) for (let i = 0; i < 5; i++) b.blob(-0.6 + r() * 0.7, top + 0.12, -0.6 + r() * 0.6, 0.4, 0.07, 0.3, i % 2 ? 0x5c5a34 : 0x6e5c38, 0.2, 0, i);
+  // the gate: its own frame, swung out on hide hinges
+  if (how === 'gate') {
+    const a = 1.95, c = Math.cos(a), s = Math.sin(a), g = (u: number, y: number): [number, number, number] => [0.66 - u * c * 1 , y, H + u * s];
+    for (let i = 0; i < 4; i++) b.tube(g(0.1 + i * 0.37, 0.1), g(0.1 + i * 0.37, 1.8), 0.04, 0.034, sides, { side: WOOD, top: LOG_END, bottom: LOG_END });
+    rail(g(0, 1.5), g(1.3, 1.5));
+  } else if (lod === 0) { b.tube([0.2, 1.12, H + 0.02], [0.52, 1.14, H + 0.09], 0.03, 0.022, 6, LOG_END); }
+  // bracken underfoot, and what is left of somebody's dinner
+  for (let i = 0; i < (lod === 0 ? 4 : 3); i++) b.blob(-0.8 + r() * 1.6, 0.03, -0.8 + r() * 1.6, 0.3 + r() * 0.2, 0.05, 0.24, i % 3 ? 0x8a6a38 : 0x6e5a30, 0.3, 0, i);
+  if (lod === 0) { for (let i = 0; i < 4; i++) { const x = 0.3 + r() * 0.6, z = -0.2 + r() * 0.8; b.beam([x, 0.09, z], [x + 0.16, 0.1, z + 0.09], 0.03, 0.02, 0xe0d6bc); } }
+}
+
+/** What was taken off a prisoner, laid out: a shield, a sword in its scabbard, a helmet on a folded coat, a belt with its purse, and his boots.
+ *  `base`: the height it lies at (a bench); the boots stand on the floor before it (docs/HERO.md §Your gear). */
+export function captiveGear(b: MeshBuilder, base: number, lod: 0 | 1 | 2): void {
+  const STEEL = 0xa8aeb2, STEEL_D = 0x7e868c, LEATHER = 0x5a3b22, COAT = 0x7a2f2a, sides = lod === 0 ? 10 : 7;
+  // the shield, leaning back, its boss to the room
+  b.push(); b.translate(-0.42, base + 0.36, -0.12); b.rotX(-0.2);
+  const ring = (r: number, z: number): [number, number, number][] => Array.from({ length: sides + 2 }, (_, i) => { const a = (i / (sides + 2)) * Math.PI * 2; return [Math.cos(a) * r, Math.sin(a) * r, z] as [number, number, number]; });
+  b.poly(ring(0.36, 0.0), 0x8a3a2c); b.poly(ring(0.36, -0.03).reverse(), WOOD_D);
+  b.poly(ring(0.2, 0.006), 0xd8c89a);
+  b.blob(0, 0, 0.03, 0.085, 0.085, 0.06, STEEL, 0.05, 0, 3);
+  if (lod === 0) { const o = ring(0.355, 0.012); for (let i = 0; i < o.length; i++) b.beam(o[i], o[(i + 1) % o.length], 0.03, 0.03, STEEL_D); }
+  b.pop();
+  // the coat, folded, the helmet on it
+  b.box(0.0, base, -0.2, 0.46, base + 0.1, 0.16, { side: COAT, top: 0x8c3a33 });
+  b.box(0.02, base + 0.1, -0.18, 0.44, base + 0.16, 0.12, { side: 0x6a2824, top: COAT });
+  b.lathe([[0.135, 0], [0.14, 0.08], [0.11, 0.17], [0.05, 0.22], [0.0, 0.235]].map(([r, y]) => [r, y + base + 0.16] as [number, number]), sides, STEEL);
+  b.box(-0.016, base + 0.2, 0.1, 0.016, base + 0.32, 0.15, STEEL_D);
+  // the sword along the front edge, in its scabbard
+  b.beam([-0.5, base + 0.03, 0.2], [0.36, base + 0.03, 0.22], 0.055, 0.03, LEATHER);
+  b.beam([0.42, base + 0.04, 0.12], [0.42, base + 0.04, 0.33], 0.03, 0.03, STEEL_D);
+  b.beam([0.43, base + 0.04, 0.222], [0.58, base + 0.04, 0.226], 0.032, 0.032, 0x3a2618);
+  b.blob(0.62, base + 0.04, 0.228, 0.034, 0.034, 0.034, STEEL, 0.05, 0, 5);
+  // the belt and the purse
+  if (lod < 2) { b.box(0.52, base, -0.14, 0.7, base + 0.03, 0.04, LEATHER); b.blob(0.61, base + 0.08, -0.05, 0.075, 0.08, 0.065, 0x9a7440, 0.12, 0, 7); }
+  // his boots, on the ground
+  for (const x of [-0.24, -0.06]) { b.box(x - 0.05, 0, 0.32, x + 0.05, 0.07, 0.56, LEATHER); b.cyl(x, 0.37, 0.06, 0.3, 0.06, 0.068, 7, { side: LEATHER, top: 0x2a1a10 }); }
+}
+
 export const CIV_PROPS: Record<string, Fn> = {
+  captive_gear(b, r, lod) {
+    // a hide spread by the fire, a split log across it, and what they took on the log
+    b.push(); b.scale(1.12, 1, 1);
+    b.blob(0, 0.012, 0.12, 0.86, 0.03, 0.62, HIDE_OUT, 0.2, 0, 2 + Math.floor(r() * 9));
+    b.pop();
+    b.tube([-0.78, 0.1, -0.02], [0.8, 0.1, 0.0], 0.15, 0.14, lod === 0 ? 8 : 6, { side: BARK, top: LOG_END, bottom: LOG_END });
+    b.box(-0.76, 0.2, -0.22, 0.78, 0.26, 0.2, WOOD);
+    captiveGear(b, 0.26, lod);
+  },
+  pole_cage(b, r, lod) { cage(b, r, lod, 'shut'); },
+  pole_cage_open(b, r, lod) { cage(b, r, lod, 'gate'); },
+  pole_cage_gap(b, r, lod) { cage(b, r, lod, 'back'); },
   carcass_hook(b, r, lod) { carcass(b, 2.12, r, lod); },
   carcass_hanging(b, r, lod) {
     // sheerlegs: two poles crossing over the carcass, a third behind as a prop

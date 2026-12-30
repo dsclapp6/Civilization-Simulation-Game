@@ -1,6 +1,7 @@
 // The player's military life (SPEC §6 "Arms", §7 command by rank): levy call-ups, enlisting, pay and drill,
 // campaigns where the player marches with the army, plunder and ransom shares, promotion sergeant →
 // captain → knighted for valour. Battle deeds become points through `score.award('deed', …)`.
+import { formatMoney } from '../money';
 import { Rng } from '../../core/rng';
 import { setRank } from '../succession';
 import { gainSkill, trainStat } from '../skills';
@@ -100,7 +101,7 @@ export class CareerSystem {
     M.state.touch(p);
     if (lord) M.social.adjustOpinion(lord.id, p.id, -12, 'ignored the levy');
     p.rep.honour = Math.max(-100, p.rep.honour - 4);
-    M.notify(`You ignore the call to arms. You are fined ${fine} pence and the lord will remember.`, 'warn', p.id);
+    M.notify(`You ignore the call to arms. You are fined ${formatMoney(fine)} and the lord will remember.`, 'warn', p.id);
     return { ok: true };
   }
 

@@ -634,6 +634,20 @@ export class WoundBook {
     return { tended, stopped, extracted, message };
   }
 
+  /** A hero's bandage or salve: the worst `n` of his wounds are closed for good, the rest bound; no fever in any of them. Returns how many are left. */
+  close(p: Person, n: number): number {
+    const rec = this.ext().hurt[p.id];
+    if (!rec) return 0;
+    rec.wounds.sort((a, b) => Number(b.rate > 0) - Number(a.rate > 0) || b.severity - a.severity);
+    rec.wounds.splice(0, n);
+    for (const w of rec.wounds) { w.infected = false; w.lodged = undefined; w.rate = 0; w.bleeding = false; w.care = Math.max(w.care, 1); }
+    rec.blood = Math.min(1, rec.blood + 0.15 * n);
+    if (rec.wounds.length === 0) { rec.blood = 1; if (rec.stunned === undefined) delete this.ext().hurt[p.id]; this.dropCondition(p); } else this.syncCondition(p, rec);
+    this.state.touch(p);
+    this.touch();
+    return rec.wounds.length;
+  }
+
   /** Death or removal: forget the record. */
   forget(id: PersonId): void {
     const e = this.ext();

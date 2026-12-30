@@ -376,13 +376,14 @@ export class Econ {
     if (amount <= 0) return true;
     const hh = this.hhOf(p);
     const fromPurse = useHousehold && hh && hh.head === p.id ? hh.purse : 0;
-    if (p.money + fromPurse + 1e-9 < amount) return false;
+    if (p.money + fromPurse + 0.06 < amount) return false; // (half a coin is not looked at)
+    amount = Math.min(amount, p.money + fromPurse);
     const pocket = Math.min(p.money, amount);
-    p.money = Math.round((p.money - pocket) * 100) / 100;
+    p.money = Math.round((p.money - pocket) * 1000) / 1000;
     this.state.touch(p);
     const rest = amount - pocket;
     if (rest > 1e-9 && hh) {
-      hh.purse = Math.round((hh.purse - rest) * 100) / 100;
+      hh.purse = Math.round((hh.purse - rest) * 1000) / 1000;
       this.state.touchHousehold(hh);
     }
     if (hh) this.ledgerLine(hh.id, label, -amount);
@@ -396,9 +397,9 @@ export class Econ {
     const pocket = Math.min(p.money, amount);
     const rest = amount - pocket;
     if (rest > 1e-9 && (!hh || hh.purse + 1e-9 < rest)) return false;
-    p.money = Math.round((p.money - pocket) * 100) / 100;
+    p.money = Math.round((p.money - pocket) * 1000) / 1000;
     this.state.touch(p);
-    if (rest > 1e-9 && hh) { hh.purse = Math.round((hh.purse - rest) * 100) / 100; this.state.touchHousehold(hh); }
+    if (rest > 1e-9 && hh) { hh.purse = Math.round((hh.purse - rest) * 1000) / 1000; this.state.touchHousehold(hh); }
     if (hh) this.ledgerLine(hh.id, label, -amount);
     return true;
   }
@@ -406,12 +407,12 @@ export class Econ {
   canAfford(p: Person, amount: number, useHousehold = true): boolean {
     const hh = this.hhOf(p);
     const fromPurse = useHousehold && hh && hh.head === p.id ? hh.purse : 0;
-    return p.money + fromPurse + 1e-9 >= amount;
+    return p.money + fromPurse + 0.06 >= amount;
   }
 
   earn(p: Person, amount: number, label: string): void {
     if (amount <= 0) return;
-    p.money = Math.round((p.money + amount) * 100) / 100;
+    p.money = Math.round((p.money + amount) * 1000) / 1000;
     this.state.touch(p);
     const hh = this.hhOf(p);
     if (hh) this.ledgerLine(hh.id, label, amount);
@@ -420,7 +421,7 @@ export class Econ {
   /** Credits a household purse (rents, wages paid by an NPC household …). */
   credit(hh: Household | undefined, amount: number): void {
     if (!hh || amount <= 0) return;
-    hh.purse = Math.round((hh.purse + amount) * 100) / 100;
+    hh.purse = Math.round((hh.purse + amount) * 1000) / 1000;
     this.state.touchHousehold(hh);
   }
 
@@ -428,7 +429,7 @@ export class Econ {
   debit(hh: Household | undefined, amount: number): number {
     if (!hh || amount <= 0) return 0;
     const take = Math.min(hh.purse, amount);
-    hh.purse = Math.round((hh.purse - take) * 100) / 100;
+    hh.purse = Math.round((hh.purse - take) * 1000) / 1000;
     this.state.touchHousehold(hh);
     return take;
   }

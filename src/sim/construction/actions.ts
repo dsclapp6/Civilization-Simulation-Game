@@ -2,6 +2,7 @@
 // and lay stones, thatch the roof — in bouts like any other labour (a bout is twelve seconds; the hero does about twice what a
 // capable adult does in the same game hours), earning skill and a little strength, and a day's wage when the work is someone
 // else's. Each bout is a short run of visible steps with its animation, tool and sound.
+import { formatMoney } from '../money';
 import { DAY_SECONDS } from '../../core/time';
 import type { SkillId } from '../../core/domain';
 import type { HeldItem } from '../../core/view';
@@ -165,7 +166,7 @@ export function constructionProvider(C: Construction): ActionProvider {
         id: 'build.work', provider: '', label: labelFor(rec, kindName), category: 'work', target, enabled: !reason,
         seconds: Math.max(5, Math.min(60, Math.round((BOUT / speed) * 10) / 10)),
         anim: steps[0].anim, mainHand: steps[0].mainHand as HeldItem | undefined,
-        preview: `${pct}% done · ${skill === 'masonry' ? 'Masonry' : 'Carpentry'}${wage > 0 ? ` · ${r2(wage)}d a day from the paying household` : ''}`,
+        preview: `${pct}% done · ${skill === 'masonry' ? 'Masonry' : 'Carpentry'}${wage > 0 ? ` · ${formatMoney(wage)} a day from the paying household` : ''}`,
         range: 12, priority: 36, repeat: true, bouts: boutsTo(toStage), steps, data: { site: rec.id, skill },
       };
       o.preview += ` · ${o.bouts} bout${o.bouts === 1 ? '' : 's'} to the ${NEXT_NAMES[nextStageIndex(rec)]}`;

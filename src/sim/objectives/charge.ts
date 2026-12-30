@@ -213,7 +213,7 @@ function makeArms(O: Obj, me: Person): number {
     ...base(O, 'arms', key, `Your blade is ${edgeWord(edge)} (${Math.round(edge * 100)}%): see it ground`, 'A blunt blade glances off where a keen one bites. Grind it yourself on a wheel (steady hand), hone it on a whetstone, or pay the smith.', due,
       { kind: 'arms', who: smith?.id ?? 0, sid: me.settlement, cost: 1 }, smith),
     steps: [{
-      text: smith ? `Grind it on a wheel or a whetstone, or pay ${smith.first} the smith (1d)` : 'Grind it on a wheel, or hone it on a whetstone',
+      text: smith ? `Grind it on a wheel or a whetstone, or pay ${smith.first} the smith (8 coins)` : 'Grind it on a wheel, or hone it on a whetstone',
       hint: 'Before the week is out', target: smith ? personTarget(O, smith) : undefined, m: act(['edge.grind', 'edge.hone', 'charge.arms'], 1),
     }],
   };

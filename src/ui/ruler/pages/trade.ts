@@ -1,5 +1,6 @@
 // Trade: what your lands yield and what they lack, and the steward's standing orders — sell the surplus when the price is right, buy
 // what the works need, keep so much in store (CIV §6.6). The profit is the realm's gold.
+import { coinsOf, penceOf } from '../../../sim/money';
 import type { TradeOrder } from '../../../sim/realm/types';
 import { button, chip, heading, seg } from '../../components/widgets';
 import { h } from '../../core/dom';
@@ -69,12 +70,12 @@ export function buildTrade(env: RulerEnv): HTMLElement {
     const placeSel = h<HTMLSelectElement>('select.mu-input', { 'aria-label': 'Market' },
       ...(v.markets ?? []).map((id) => h('option', { value: String(id), selected: id === f.settlement }, `${ctx.placeName(id)} market`)),
       h('option', { value: '-1', selected: f.settlement === -1 }, 'The treasury’s own market'));
-    const limit = h<HTMLInputElement>('input.mu-input.mu-rul-num', { type: 'number', min: '0', step: '0.5', value: String(f.limit), 'aria-label': 'Price limit in pence' });
+    const limit = h<HTMLInputElement>('input.mu-input.mu-rul-num', { type: 'number', min: '0', step: '1', value: String(coinsOf(f.limit)), 'aria-label': 'Price limit in coins' });
     const keep = h<HTMLInputElement>('input.mu-input.mu-rul-num', { type: 'number', min: '0', step: '10', value: String(f.keep), 'aria-label': 'Amount to keep in store' });
     const priceEl = h('div.mu-tiny.mu-dim');
     const sideSeg = seg([{ id: 'sell' as const, label: 'Sell the surplus' }, { id: 'buy' as const, label: 'Buy up to' }], f.side, (s) => { f.side = s; read(); });
     function read(): void {
-      f.good = goodSel.value; f.settlement = Number(placeSel.value); f.limit = Number(limit.value); f.keep = Number(keep.value);
+      f.good = goodSel.value; f.settlement = Number(placeSel.value); f.limit = penceOf(Number(limit.value)); f.keep = Number(keep.value);
       const market = f.settlement >= 0 ? f.settlement : v.markets?.[0] ?? -1;
       const p = market >= 0 ? safe(() => ctx.eco.price(market, f.good, f.side)) : null;
       priceEl.textContent = p !== null ? `Now at ${ctx.placeName(market)}: ${formatMoney(p)} each${f.side === 'sell' ? ' if you sell' : ' if you buy'}.` : '';
@@ -93,7 +94,7 @@ export function buildTrade(env: RulerEnv): HTMLElement {
         sideSeg,
         h('label', null, h('span.mu-small', null, 'Good'), goodSel),
         h('label', null, h('span.mu-small', null, 'At'), placeSel),
-        h('label', null, h('span.mu-small', null, f.side === 'sell' ? 'Not below (pence, 0 = any)' : 'Not above (pence, 0 = any)'), limit),
+        h('label', null, h('span.mu-small', null, f.side === 'sell' ? 'Not below (coins, 0 = any)' : 'Not above (coins, 0 = any)'), limit),
         h('label', null, h('span.mu-small', null, f.side === 'sell' ? 'Keep in store' : 'Stock up to'), keep)),
       priceEl,
       h('div.mu-row.mu-gap-8', { style: { marginTop: '8px' } }, button('Give the order', { variant: 'primary', icon: 'check', onClick: add }), chip(`${orders.length} of 24 orders`, '')),

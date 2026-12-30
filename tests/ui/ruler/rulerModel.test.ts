@@ -35,9 +35,9 @@ describe('the pages', () => {
 describe('the treasury and the books', () => {
   it('words the year as a surplus, a deficit or balanced', () => {
     expect(yearWords(2400, 1200)).toMatchObject({ net: 1200, tone: 'green' });
-    expect(yearWords(2400, 1200).word).toBe('A surplus of £5');
+    expect(yearWords(2400, 1200).word).toBe('A surplus of 9,600 coins');
     expect(yearWords(100, 1300)).toMatchObject({ net: -1200, tone: 'vermilion' });
-    expect(yearWords(100, 1300).word).toBe('A deficit of £5');
+    expect(yearWords(100, 1300).word).toBe('A deficit of 9,600 coins');
     expect(yearWords(1000, 995).word).toBe('Balanced');
     expect(yearWords(0, 0).word).toMatch(/not yet closed/);
   });
@@ -196,7 +196,7 @@ describe('trade', () => {
   });
 
   it('words an order and checks the form', () => {
-    expect(orderWords({ side: 'sell', limit: 48, keep: 300 }, 'wheat', 'Dromore')).toBe('Sell wheat above 4s, keeping 300 in store, at Dromore');
+    expect(orderWords({ side: 'sell', limit: 48, keep: 300 }, 'wheat', 'Dromore')).toBe('Sell wheat above 384 coins, keeping 300 in store, at Dromore');
     expect(orderWords({ side: 'buy', limit: 0, keep: 200 }, 'bricks', '')).toBe('Buy bricks, up to 200 in store');
     expect(orderFormProblem({ good: 'wheat', side: 'sell', limit: 0, keep: 0, settlement: 3 })).toBeNull();
     expect(orderFormProblem({ good: '', side: 'sell', limit: 0, keep: 10, settlement: 3 })).toMatch(/good/);

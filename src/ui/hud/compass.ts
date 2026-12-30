@@ -14,10 +14,10 @@ const MAX_MARKS = 6;
 const KIND_ICON: Record<NavMarker['kind'], IconName> = {
   objective: 'flag', home: 'home', work: 'hammer', person: 'user', place: 'pin', church: 'church', market: 'market', pin: 'pin',
   // quest marks draw their own glyph (a gold "!", a silver "?"); the icon is only a fallback
-  quest: 'exclaim', turnin: 'question',
+  quest: 'exclaim', turnin: 'question', gear: 'bag',
 };
 
-const PRIORITY: Record<NavMarker['kind'], number> = { objective: 0, pin: 1, turnin: 1.4, quest: 1.5, person: 2, work: 3, home: 4, place: 5, church: 6, market: 7 };
+const PRIORITY: Record<NavMarker['kind'], number> = { objective: 0, gear: 0.5, pin: 1, turnin: 1.4, quest: 1.5, person: 2, work: 3, home: 4, place: 5, church: 6, market: 7 };
 
 interface Slot { el: HTMLElement; ico: HTMLElement; dist: HTMLElement; kind: string; side: number }
 

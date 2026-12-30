@@ -63,11 +63,11 @@ describe('costs and requirements in words', () => {
     expect(lines.map((l) => l.kind)).toEqual(['good', 'good', 'good', 'labour', 'pence']);
     expect(lines[0]).toMatchObject({ good: 'straw', qty: 30, text: '30 straw' });
     expect(lines[3].text).toBe('8 worker-days');
-    expect(lines[4].text).toBe('6s 2d');
+    expect(lines[4].text).toBe('592 coins');
   });
 
   it('summarises in one line, labour first, long lists cut', () => {
-    expect(costSummary(cost, describe1)).toBe('8 worker-days · 30 straw · 20 planks · 4 nails · 6s 2d');
+    expect(costSummary(cost, describe1)).toBe('8 worker-days · 30 straw · 20 planks · 4 nails · 592 coins');
     expect(costSummary({ goods: { a: 5, b: 4, c: 3, d: 2, e: 1 }, labour: 1, pence: 0 }, describe1, 2)).toBe('1 worker-day · 5 a · 4 b · +3 more');
     expect(workerDays(1)).toBe('1 worker-day');
     expect(workerDays(2.5)).toBe('2.5 worker-days');

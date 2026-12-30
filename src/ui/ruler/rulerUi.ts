@@ -46,13 +46,13 @@ export function section(title: string, ico: IconName | null, ...children: Child[
     ...children);
 }
 
-/** "£3 4s" in the pence the realm counts in. */
+/** An amount of money in words. */
 export function money(pence: number): string { return formatMoney(Math.round(pence)); }
 
-/** A signed amount of money: "+£3" in green, "−£1 2s" in red. */
+/** A signed amount of money: "+640 coins" in green, "−20 coins" in red. */
 export function signedMoney(pence: number): HTMLElement {
   const v = Math.round(pence);
-  if (v === 0) return h('span.mu-dim', null, '£0');
+  if (v === 0) return h('span.mu-dim', null, '0 coins');
   return h('span', { class: v > 0 ? 'mu-good' : 'mu-bad' }, `${v > 0 ? '+' : ''}${formatMoney(v)}`);
 }
 

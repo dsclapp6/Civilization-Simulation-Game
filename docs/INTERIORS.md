@@ -193,7 +193,8 @@ bars are open, and the ladder goes up into the city.
 ## Taken
 
 Beaten by the men of a lord who has a dungeon within 9 km (from level 3), or beaten in one, you are not left lying: you wake in a cell
-(`src/sim/hero/bound.ts`). Your arms, your purse and your bag are in the chest in the guardroom. The tale has you taken as well, once (docs/STORY.md, The Sunken Lane).
+(`src/sim/hero/bound.ts`). Your arms, your purse and your bag lie on a bench in the guardroom, behind a low rail with a candle by it, where you can see them through the bars. An orange mark
+(*Your gear*) shows the way from the moment you wake (`BelowApi.gear()`). The tale has you taken as well, once (docs/STORY.md, The Sunken Lane).
 No level is lost by it. There are several ways out:
 
 | Way | How |
@@ -206,7 +207,7 @@ No level is lost by it. There are several ways out:
 | Silver | Promise him some. Your name decides what your word is worth, and it is taken from your purse |
 | Anger | Make him angry enough to come in |
 
-You may leave without your gear: it stays in the chest in the guardroom (`BelowSave.stash`), and the old drain goes both ways, so you can come
+You may leave without your gear: it stays on that bench (`BelowSave.stash`), the mark then stands at the way down, and the old drain goes both ways, so you can come
 back for it. At home you are lent a plain sword and a coat. On the way you can open the other cells, and those men fight beside you. Beaten again you are put back, and a trick that
 failed is a little harder the next time. Out, by the stair or the drain, you gain renown and experience. A game saved in the cell is woken from in the cell.
 

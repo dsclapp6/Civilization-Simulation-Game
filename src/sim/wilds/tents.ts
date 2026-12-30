@@ -52,10 +52,18 @@ export class Tents {
   inside(x: number, z: number): BuildingState | null { return this.near(x, z, 3).find((b) => Math.hypot(b.x - x, b.z - z) < tentRadius(b)) ?? null; }
   mine(id: number): boolean { return this.pitched().includes(id) || this.camps.own().some((f) => f.tent === id); }
 
+  /** Every tent of his that stands somewhere comes down and goes on his horse (a game from before he could find it again). Returns how many. */
+  gather(): number {
+    const ids = this.pitched().splice(0);
+    for (const id of ids) { this.camps.strike(id); const g = this.packs.goods(); g.tent = (g.tent ?? 0) + 1; }
+    if (ids.length) this.touched();
+    return ids.length;
+  }
+
   /** Why no tent can go up just here, or null. */
   cannotPitch(): string | null {
     const b = this.deps.player?.body(), w = this.sim.world;
-    if (!b) return 'Not now.';
+    if (!b || this.sim.services.hero?.caged?.()) return 'Not now.';
     if (this.deps.player?.mounted?.()) return 'Get down from your horse first.';
     const at = this.packs.tent();
     if (at === 'far') return 'Your tent is on your horse: whistle for her (X).';
@@ -77,13 +85,27 @@ export class Tents {
     return { x: b.x + Math.sin(b.yaw) * 3.6, z: b.z + Math.cos(b.yaw) * 3.6, rot: b.yaw + Math.PI };
   }
 
+  /** What T would do where he stands: take down his own tent beside him, or pitch the one he has; or why neither. */
+  toggle(): ActionOption | string {
+    const b = this.deps.player?.body(), out: ActionOption[] = [];
+    if (!b) return 'Not now.';
+    const own = this.near(b.x, b.z, 5).find((t) => this.mine(t.id));
+    if (own) this.list({ kind: 'building', id: own.id }, out);
+    const down = out.find((o) => o.id === 'wilds.strike');
+    if (down) return down;
+    const why = this.cannotPitch();
+    if (why) return why;
+    this.list({ kind: 'self' }, out);
+    return out.find((o) => o.id === 'wilds.pitch') ?? 'Not now.';
+  }
+
   list(target: TargetRef, out: ActionOption[]): void {
     const opt = (o: Partial<ActionOption> & Pick<ActionOption, 'id' | 'label' | 'seconds'>): void => { out.push({ provider: 'wilds', category: 'use', target, enabled: true, range: 5.5, priority: 60, ...o }); };
     if (target.kind === 'self') {
       if (!this.packs.tent()) return;
       const why = this.cannotPitch();
       if (why === 'Not indoors.') return;
-      opt({ id: 'wilds.pitch', label: 'Pitch your tent', seconds: 5, anim: 'work_hammer', mainHand: 'hammer', range: 999, priority: 12, enabled: !why, reason: why ?? undefined, preview: 'Out of the rain, and a bed for the night' });
+      opt({ id: 'wilds.pitch', label: 'Pitch your tent', seconds: 3.4, anim: 'kneel', range: 999, steps: [{ share: 0.45, label: 'Unroll the canvas', anim: 'kneel', mainHand: 'none' }, { share: 0.55, label: 'Drive in the pegs', anim: 'work_hammer', mainHand: 'hammer' }], priority: 12, enabled: !why, reason: why ?? undefined, preview: 'Out of the rain, and a bed for the night' });
       return;
     }
     if (target.kind !== 'building') return;
@@ -91,7 +113,8 @@ export class Tents {
     if (b?.kind !== 'tent') return;
     const own = this.mine(b.id), held = own ? null : this.keeper(b), night = dayPart(this.sim.absDay) === 'night';
     opt({ id: 'wilds.tentbed', label: 'Lie down and sleep', seconds: 0, category: 'rest', priority: night ? 92 : 62, enabled: !held, reason: held ?? undefined, preview: own ? 'On your own blankets, until dawn' : 'Nobody is left to mind' });
-    if (own) opt({ id: 'wilds.strike', label: 'Take your tent down', seconds: 3, anim: 'kneel', priority: 24, preview: this.packs.atHand() ? 'It goes on your horse' : 'You carry it yourself' });
+    if (own) opt({ id: 'wilds.chestopen', label: 'Open your chest', seconds: 0, priority: 50, preview: 'What you put by: it is the same chest at home and in your tent' });
+    if (own) opt({ id: 'wilds.strike', label: 'Take your tent down', seconds: 2.2, anim: 'kneel', priority: 24, preview: this.packs.atHand() ? 'It goes on your horse' : 'You carry it yourself' });
   }
 
   /** Whose tent it is, if there is anybody about who would mind. */
@@ -104,6 +127,7 @@ export class Tents {
   }
 
   complete(o: ActionOption, fraction: number): ActionOutcome | null {
+    if (o.id === 'wilds.chestopen') return { ok: true, ui: { panel: 'ext', name: 'saddle' } };
     if (o.id === 'wilds.pitch') {
       if (fraction < 1) return { ok: false };
       const why = this.cannotPitch();

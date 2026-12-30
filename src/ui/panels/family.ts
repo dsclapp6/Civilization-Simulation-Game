@@ -1,5 +1,6 @@
 // Family & House (H): the family tree, the household and what each member is doing, the House
 // (heraldry, titles, sworn people), and courtship / match candidates. "Play as" for eligible people.
+import { formatMoney } from '../../sim/money';
 import { RANK_NAMES, type RankTier } from '../../core/domain';
 import { houseCard, householdCard, familyTree, kinshipLabel, personCard, type FamilyNode, type MemberLine } from '../../sim/api';
 import { roleLabel } from '../../sim/careers';
@@ -136,7 +137,7 @@ export function familyPanel(ctx: PanelCtx, startTab: FamilyTab | undefined): UiP
       h('div.mu-fam-main', null,
         h('div.mu-row.mu-between.mu-wrap', { style: { marginBottom: '8px' } },
           h('div', null, h('div.mu-big.mu-bold', null, hhHead ? `The household of ${fullName(hhHead)}` : 'Your household'),
-            h('div.mu-dim.mu-small', null, `${plural(hc.members.length, 'soul')} · ${hc.settlementName} · purse ${thousands(hc.purse)}d`)),
+            h('div.mu-dim.mu-small', null, `${plural(hc.members.length, 'soul')} · ${hc.settlementName} · purse ${formatMoney(hc.purse)}`)),
           button('Orders & stores', { icon: 'ledger', onClick: () => ctx.open({ panel: 'ledger', tab: 'household' }) })),
         h('div.mu-list.mu-scroll', null, rows)),
       detail(selected));

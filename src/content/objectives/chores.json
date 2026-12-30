@@ -55,7 +55,7 @@
   "wood.hint": "Walk to the {kind} marked by the beacon and press E. Fallen wood needs no axe; the household's store grows when you stash it (I).",
 
   "errand.title": "Run an errand",
-  "errand.why": "{nb} has a message and a basket to be carried, and a penny for whoever will carry them.",
+  "errand.why": "{nb} has a message and a basket to be carried, and a few coins for whoever will carry them.",
   "errand.step": "Run an errand for {nbDesc}",
   "errand.hint": "Walk up to {nb}, hold E for the action wheel and choose 'Run an errand'.",
 

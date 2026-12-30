@@ -207,7 +207,7 @@ strokes of the rhythmic ones while the step lasts. The
   trunks, flour at the mill, wool, milk, manure, joints of meat.
 - **Riding.** Stand near a horse your household owns and press **F**: walk 2.2, trot 7 (default), canter 11.5,
   gallop 17 m/s. Any weapon works from the saddle. A hero's home town keeps a **livery stable** (raised on the first morning if it has none): three horses stand
-  tied at its rail; **E** on one hires her for 8d for two days. To get up: **F**. In a hero
+  tied at its rail; **E** on one hires her for 64 coins for two days. To get up: **F**. In a hero
   run that is all; in a full run it starts the swing, and **F** again while the needle is in the gold band finishes it. **F** once more
   gets you down, and she waits there. A horse cannot strafe, and turns on a wide circle at a gallop. Crossing the continent takes about
   a quarter of an hour at 1× gallop.
@@ -299,7 +299,7 @@ and what is asked, and the ways out: **wait for ransom** (your House or family p
 the sentence** on the lord's works, **try to escape** at night (your Agility and Strength against the watch; caught, it goes worse) —
 or live as someone else. Only an enemy soldier who killed the lord's men, at war, under a cruel lord risks the rope, and is warned.
 
-In a hero run you are thrown into a dungeon instead, and get yourself out of it (docs/INTERIORS.md §Taken).
+In a hero run you are thrown into a dungeon instead, and get yourself out of it (docs/INTERIORS.md §Taken). An orange mark shows where your gear lies, there and in the cage of the wild tribes.
 
 ### Under the castles and the cities
 

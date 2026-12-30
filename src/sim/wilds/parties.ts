@@ -12,7 +12,7 @@ import type { CareerId } from '../careers';
 import type { ActionGain } from '../actions';
 import { GOODS } from '../economy/data';
 import { itemKey } from '../economy/types';
-import { formatMoney } from '../money';
+import { formatMoney, coinsOf } from '../money';
 import { createPerson, type PersonSpec } from '../people';
 import type { Simulation } from '../sim';
 import { fullName, NONE, type Person, type PersonId } from '../state';
@@ -908,7 +908,7 @@ export class Roads {
     const rng = this.rng(), noble = p.kind === 'noble';
     me.money += p.coin;
     const got = [formatMoney(p.coin)];
-    const gains: ActionGain[] = [{ label: 'Pence', amount: p.coin }];
+    const gains: ActionGain[] = [{ label: 'Coins', amount: coinsOf(p.coin) }];
     const take = (good: string, n: number): void => {
       if (n <= 0) return;
       const key = itemKey(good);

@@ -54,7 +54,7 @@ export interface BeastInfo {
   courage: number;
 }
 export const BEASTS: Partial<Record<AnimalKind, BeastInfo>> = {
-  wolf: { hp: 38, radius: 0.32, height: 0.85, run: 6.6, walk: 2.6, weapon: 'wolf_bite', evade: 0.22, courage: 38 },
+  wolf: { hp: 38, radius: 0.32, height: 0.85, run: 6.6, walk: 2.6, weapon: 'wolf_bite', evade: 0.22, courage: 66 },
   boar: { hp: 55, radius: 0.42, height: 0.9, run: 6.2, walk: 2.0, weapon: 'boar_tusk', evade: 0.08, courage: 60 },
   dog: { hp: 25, radius: 0.28, height: 0.6, run: 6.0, walk: 2.0, weapon: 'wolf_bite', evade: 0.15, courage: 55 },
 };

@@ -1,5 +1,5 @@
 // Behind the bars (docs/INTERIORS.md §Taken). The hero was beaten by too many, or fell under a castle: he wakes in the first cell with
-// nothing but his shirt. What he carried is in the chest of the guardroom. Getting out is his own business, and there are several ways:
+// nothing but his shirt. What he carried lies on the prisoners' bench in the guardroom, marked for him from the start. Getting out is his own business, and there are several ways:
 //
 //   the gaoler comes when he is called, and can be fooled (a fever), beaten at dice, promised gold, or made angry enough to come in
 //   the one in the next cell knows the gaoler's habits, and what is wrong with the wall
@@ -447,7 +447,7 @@ export class BoundScene {
       this.slept = o.ok;
       return { ok: o.ok, message: o.ok ? 'You pull the straw over you.' : o.reason ?? 'You cannot sleep now.' };
     }
-    if (asked === 'wake') { this.asked = null; Z.say(g.held[1], 'Psst. You, next door. Are you dead?', 5); return { ok: true, message: 'Everything you had is in the guardroom chest. First, the door.' }; }
+    if (asked === 'wake') { this.asked = null; Z.say(g.held[1], 'Psst. You, next door. Are you dead?', 5); return { ok: true, message: 'Everything you had lies on the bench in the guardroom: it is marked. First, the door.' }; }
     if (asked === 'next') {
       r.told ??= {};
       const say = (t: string): { ok: boolean; message: string } => { this.line = t; H.touch(); return { ok: true, message: '' }; };
@@ -510,7 +510,7 @@ export class BoundScene {
         return { ok: true, message: 'One jug, then another. He slides down the bars and begins to snore, with the keys at his belt an arm\'s length from you.' };
       }
       case 'gold': {
-        if (!luck('gold')) { say('A lord\'s promise. I could paper the wall with them.'); return failed('gold', 'He would rather have a penny in the hand.'); }
+        if (!luck('gold')) { say('A lord\'s promise. I could paper the wall with them.'); return failed('gold', 'He would rather have a coin in the hand.'); }
         r.owes = this.price();
         g.open |= 1;
         say('I am going to count the barrels. I count very slowly.');

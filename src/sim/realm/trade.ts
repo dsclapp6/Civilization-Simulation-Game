@@ -1,6 +1,7 @@
 // The steward's trade orders (docs/CIV.md §6.6): "sell surplus grain at Dromore when the price is above X", "buy 200 bricks at the
 // best market", "keep 300 bushels in store". Orders belong to a treasury (the ruling household) and are carried out once a day when
 // the markets are open, through the economy's `sell` and `procure` (both optional: without them the orders only wait).
+import { formatMoney } from '../money';
 import { NEWS, TRADE } from './config';
 import { bookIn, bookOut } from './books';
 import { bagCount, round2 } from './bags';
@@ -95,7 +96,7 @@ export function tradeDaily(R: Rlm, shard = 0, shards = 1): void {
       const surplus = Math.floor(have - o.keep);
       if (surplus < 1) { o.note = `Nothing above the ${o.keep} kept`; continue; }
       const price = eco.price(settlement, o.good, 'sell');
-      if (o.limit > 0 && price + 1e-9 < o.limit) { o.note = `The price (${round2(price)}d) is under your ${o.limit}d`; continue; }
+      if (o.limit > 0 && price + 1e-9 < o.limit) { o.note = `The price (${formatMoney(price)}) is under your ${formatMoney(o.limit)}`; continue; }
       const qty = Math.min(surplus, TRADE.dayLimit, Math.floor(bagCount(hh.stores, o.good)));
       if (qty < 1) { o.note = 'The treasury\'s own stores hold none'; continue; }
       const before = hh.purse;
@@ -105,7 +106,7 @@ export function tradeDaily(R: Rlm, shard = 0, shards = 1): void {
         o.done = round2(o.done + r.sold);
         o.money = round2(o.money + r.income);
         if (income > 0) bookIn(R, hh.id, income, 'Sales');
-        o.note = `Sold ${round2(r.sold)} for ${round2(r.income)}d at ${R.placeName(r.settlement)}`;
+        o.note = `Sold ${round2(r.sold)} for ${formatMoney(r.income)} at ${R.placeName(r.settlement)}`;
       } else o.note = 'The market would not take it';
     } else {
       if (!eco.procure) { o.note = 'There is no merchant to buy from'; continue; }
@@ -114,7 +115,7 @@ export function tradeDaily(R: Rlm, shard = 0, shards = 1): void {
       const need = Math.floor(o.keep - have - coming);
       if (need < 1) { o.note = `Stocked up to ${o.keep}`; continue; }
       const price = eco.price(settlement, o.good, 'buy');
-      if (o.limit > 0 && price - 1e-9 > o.limit) { o.note = `The price (${round2(price)}d) is over your ${o.limit}d`; continue; }
+      if (o.limit > 0 && price - 1e-9 > o.limit) { o.note = `The price (${formatMoney(price)}) is over your ${formatMoney(o.limit)}`; continue; }
       const budget = hh.purse * NEWS.buyShare;
       if (price > 0 && budget < price) { o.note = 'The treasury is too thin to buy'; continue; }
       const qty = Math.min(need, TRADE.dayLimit, price > 0 ? Math.floor(budget / price) : need);
@@ -126,7 +127,7 @@ export function tradeDaily(R: Rlm, shard = 0, shards = 1): void {
         o.money = round2(o.money + r.cost);
         if (paid > 0) bookOut(R, hh.id, paid, 'Goods bought');
         if (r.days > 0) o.transit.push([today + Math.ceil(r.days), r.got]);
-        o.note = `Bought ${round2(r.got)} for ${round2(r.cost)}d at ${R.placeName(r.settlement)}${r.days > 0 ? `, ${Math.ceil(r.days)} days on the road` : ''}`;
+        o.note = `Bought ${round2(r.got)} for ${formatMoney(r.cost)} at ${R.placeName(r.settlement)}${r.days > 0 ? `, ${Math.ceil(r.days)} days on the road` : ''}`;
       } else o.note = 'The market has none to sell';
     }
   }

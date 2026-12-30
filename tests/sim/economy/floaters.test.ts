@@ -67,7 +67,7 @@ describe('floating texts', () => {
     const o = { id: 'test.pay', provider: 'test', label: 'pay', category: 'work' as const, target: { kind: 'self' as const }, enabled: true, seconds: 0, range: 5, priority: 1 };
     sim.actions.start(f.player.id, o);
     const texts = f.settle().map((x) => x.text);
-    expect(texts).toContain('+3d');
+    expect(texts).toContain('+24 coins');
     expect(texts).toContain('+2 eggs');
   });
 
@@ -91,7 +91,7 @@ describe('floating texts', () => {
     f.sim.events.emit('opinion', { of: other.id, about: f.player.id, delta: 3, reason: 'a fair price' });
     f.sim.events.emit('opinion', { of: other.id, about: f.player.id, delta: 0.2, reason: 'nothing much' });
     const texts = f.settle().map((x) => x.text);
-    expect(texts).toContain('+2d'); // 4 earned, 2 spent
+    expect(texts).toContain('+16 coins'); // 4d earned, 2d spent, at eight coins to the penny
     expect(texts.some((x) => /^\+2 eggs$/.test(x)), texts.join('|')).toBe(true);
     expect(texts.some((x) => /^−3 wheat$/.test(x))).toBe(true);
     expect(texts).toContain('♥ +3');

@@ -57,6 +57,8 @@ function safe<T>(label: string, fn: (e: T) => void): (e: T) => void {
 }
 
 /** The page keys a hero run keeps beside U (the one book of the hero: story, tasks, gear, skills). Tab is the quick menu's, C the command's. */
+/** Are there hosts he may send (sim/hero/marshal.ts)? Then C is the war map. */
+const commandOpen = (sim: GameServices['sim']): boolean => !!(sim.services.hero as { command?: { open(): boolean } } | undefined)?.command?.open();
 const HERO_KEYS: ReadonlySet<PanelKey> = new Set<PanelKey>(['map', 'rest', 'help']);
 
 export class UiApp implements GameUIExt {
@@ -824,7 +826,9 @@ export class UiApp implements GameUIExt {
     // civilization pass: module hotkeys (the battle HUD's troop groups and tactical view) come before the UI's own keys
     if (this.screen === 'game' && this.bound && !e.ctrlKey && !e.altKey && !e.metaKey && !isTypingTarget(e.target)) {
       const top = this.stack.top();
-      const held = !!top && (top.group === 'screen' || top.group === 'dialogue' || top.group === 'trade' || top.escape === 'ignore');
+      const held = !!top && (top.group === 'screen' || top.group === 'dialogue' || top.group === 'trade' || top.escape === 'ignore'
+        // (a card with numbered answers has the numbers: they are not for the bar at the foot of the screen)
+        || (top.captures && !!top.key && /^(Digit|Numpad)/.test(code)));
       if (!held && runHotkeys(code, e, this.extCtx)) { e.preventDefault(); e.stopPropagation(); return; }
     }
     // the task card: 0 opens the whole of what is asked, and 0 closes it again (no pointer needed)
@@ -885,7 +889,7 @@ export class UiApp implements GameUIExt {
         }
         // (C: his men, when he has any; in a battle C is battle mode, src/ui/hud/battle.ts)
         const men = intent.panel === 'command' ? (sim.services.hero as { view?(): { war: { retinue: number; company: unknown } } | null } | undefined)?.view?.()?.war : undefined;
-        if (!HERO_KEYS.has(intent.panel) && !(men && (men.retinue > 0 || men.company))) return false;
+        if (!HERO_KEYS.has(intent.panel) && !(men && (men.retinue > 0 || men.company || commandOpen(sim)))) return false;
       }
       // the "What now?" card is a part of the HUD, not a page
       if (intent.panel === 'whatNow') {
@@ -917,7 +921,9 @@ export class UiApp implements GameUIExt {
     // a hero with men and no field of battle about him: the page of his men (follow, stay, the pigeon); in a battle, the command of it
     if (key === 'command' && isHeroRun(sim) && !this.inBattle()) {
       const hero = sim.services.hero as { view?(): { war: { retinue: number; company: unknown } } | null } | undefined, w = hero?.view?.()?.war;
-      if (w && (w.retinue > 0 || w.company)) target = { request: { panel: 'ext', name: 'hero', data: { tab: 'men' } }, panelId: 'hero' };
+      // (once hosts are his to send, C is the war map; his own few men are on the Hero page)
+      if (commandOpen(sim)) target = { request: { panel: 'ext', name: 'warmap' }, panelId: 'warmap' };
+      else if (w && (w.retinue > 0 || w.company)) target = { request: { panel: 'ext', name: 'hero', data: { tab: 'men' } }, panelId: 'hero' };
     }
     if (!target) return;
     if (this.stack.has(target.panelId)) this.stack.close(target.panelId);
